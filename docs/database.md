@@ -148,8 +148,14 @@ the machine: like the window, the worktree and `head_at_start`, they mean nothin
 
 `opened_with` is what keeps a story from being called worked-on because somebody pressed "Discuss
 it". A live session moves a story out of `Backlog`, `Discussed` or `Planned` into `Working` by
-itself — but only `/k0-work`, and a session opened with nothing at all, are the work: everything
-else the interface can start only talks about the story.
+itself — but only `/k0-work`, `/k0-ultracode`, and a session opened with nothing at all, are the
+work: everything else the interface can start only talks about the story.
+
+`k0-ultracode` also names the post-it of a conductor. `/k0-ultracode` on an epic makes a story for
+itself and puts its own, already running session on it (`POST /api/backlog/story/:id/attach`), so
+the row is written without a window k0 opened; the board reads `opened_with` to mark that note
+*Conductor*. A session is put on one story at a time — the attach is refused while another story's
+current session is the same one.
 
 ## `session_event`
 

@@ -459,6 +459,8 @@ const publicStory = (s) => ({
   session_id: s.session_id,
   session_alive: s.session_alive,
   auto_closed: s.auto_closed,
+  // What the session was opened to do: the post-it of `/k0-ultracode` driving an epic says so.
+  opened_with: s.opened_with ?? null,
   completed_at: s.completed_at,
   created_at: s.created_at,
   updated_at: s.updated_at,
@@ -839,6 +841,8 @@ function whatsNew(asked = null) {
 async function startSession(res, id, body = {}, { resume = false, prompt = null, command = null } = {}) {
   const story = db.getStory(id)
   if (!story) return send(res, 404, { error: 'Story not found' })
+  const asked = backlog.permissionMode(body.permission_mode)
+  if (asked.error) return send(res, 400, { error: asked.error })
   const resuming = resume && !!story.session_id
   const wasDone = !!story.completed_at
   // Resumed once already while it was Done: the terminal is still there, and a second
@@ -882,7 +886,7 @@ async function startSession(res, id, body = {}, { resume = false, prompt = null,
     // made from the board has `auto_send` off — the field is not even in the dialog — which left
     // every suggestion opening a window with `/k0-plan K42` sitting unsent under the cursor.
     const opening = prompt ? { ...row, prompt, auto_send: true } : row
-    const out = await launch({ story: opening, sessionId, mode: resuming ? 'resume' : 'start' })
+    const out = await launch({ story: opening, sessionId, mode: resuming ? 'resume' : 'start', permissionMode: asked.mode })
     db.setTerminalWindow(id, out.winId)
     db.setAutoClosed(id, false) // there is a window again: whoever shut the last one is history
     // Reopened only now that the terminal is really there: a launch that fails leaves the story
@@ -1154,8 +1158,12 @@ async function backlogApi(req, res, url, seg) {
       const { prompt, error } = backlog.commandPrompt(body.command, epic.key)
       if (error) return send(res, 400, { error })
       const standIn = { title: `${epic.key} ${epic.title}`, project_path: epic.project_path, prompt, auto_send: true }
+      // A conductor has no plan of its own to approve — it starts sessions, merges and reports —
+      // so it does not begin inside a plan it would only have to be let out of. The sessions it
+      // starts get plan mode or not as the user chose; see `/k0-ultracode`.
+      const permissionMode = prompt.startsWith('/k0-ultracode') ? 'bypassPermissions' : 'plan'
       try {
-        const out = await launch({ story: standIn, sessionId: crypto.randomUUID() })
+        const out = await launch({ story: standIn, sessionId: crypto.randomUUID(), permissionMode })
         return send(res, 200, { ...out, epic: backlog.publicEpic(epic) })
       } catch (err) {
         return send(res, 500, { error: String(err.message || err) })
@@ -1295,6 +1303,20 @@ async function backlogApi(req, res, url, seg) {
       const asked = body.command == null || body.command === '' ? null : backlog.commandPrompt(body.command, story.key)
       if (asked?.error) return send(res, 400, { error: asked.error })
       return await startSession(res, id, body, { prompt: asked?.prompt ?? null, command: asked?.name ?? null })
+    }
+
+    // A session that is already running, put on this story without a window being opened for it:
+    // `/k0-ultracode` driving an epic makes a post-it for itself, and it is its own terminal. From
+    // here on the watching loop follows it like any other, by its id.
+    if (third === 'attach' && req.method === 'POST') {
+      const asked = backlog.attachRequest(id, body)
+      if (asked.error) return send(res, asked.status, { error: asked.error })
+      if (!asked.already) {
+        if (story.session_id) forgetSession(story.session_id)
+        db.attachSession(id, asked.sessionId, asked.command)
+        tick()
+      }
+      return wrote(res, { ok: true, story: db.getStory(id), session: db.currentSession(id) }, mirrorStory(id))
     }
 
     // ── The discussion, the decisions, the plan and the log ────────────────

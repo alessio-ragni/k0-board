@@ -601,8 +601,9 @@ function epicPanelHtml(v) {
     </section>
     <section class="block">
       <h3>The whole thing at once</h3>
-      <p class="rule">A terminal on <code>/k0-ultracode ${esc(e.key)}</code>: one story at a time,
-        agents under it, and the tests and the counter-check before each one is called done.</p>
+      <p class="rule">A terminal on <code>/k0-ultracode ${esc(e.key)}</code>: a conductor that opens a
+        window for every story, drives each from plan to merge in the order the arrows allow, and
+        tests and counter-checks each one before it is called done.</p>
       <button type="button" class="run" data-epic-run="${e.id}">Ultracode</button>
     </section>`
 }

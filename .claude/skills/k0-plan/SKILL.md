@@ -156,7 +156,8 @@ there is already a checklist, this third call does not happen at all.
 
 ## 5. Close
 
-It depends on the answer to the last question (§2).
+It depends on the answer to the last question (§2) — unless a conductor is driving this story,
+which asks no last question: see *Driven by a conductor* below.
 
 - **Just the plan** → two lines: the story is `Planned`, and `/k0-work` is what does it — in this
   session or any other, since everything it needs is now stored on the story. Do not start the
@@ -169,3 +170,24 @@ It depends on the answer to the last question (§2).
 
 What keeps a plan a plan is the order, not the session: it is approved and stored on the story
 before a single file is touched, so the work can always be held up against it afterwards.
+
+## Driven by a conductor
+
+A story whose Log has a line beginning `[ultracode] driven by` — the latest such line counts — is
+one of the sessions `/k0-ultracode` is driving across an epic. The line names the conductor's
+session and the contract the user chose. Everything above still holds — the user is in this window
+and talks to you here, the questions are his — with these differences:
+
+- **A dependency that is not Done** is not a question: the conductor started you knowing it. Say
+  it in one line and plan.
+- **The last question is not asked.** Whether the work starts now is the conductor's to decide,
+  because it is the one that knows what else is running. Approve, store (§4), then write
+  `[ultracode] planned` in the Log and stop. The conductor will tell you, in this session, when to
+  build it — a message asking for `/k0-work`.
+- **In `autonomous`** (the contract says so) nobody is there to approve a plan: do not enter plan
+  mode. Write the plan with the same constraints block, store it, write each choice you took alone
+  as `[ultracode] assumption: …`, then `[ultracode] planned`, and stop.
+- **A question you cannot settle** in `autonomous` goes into the Log as `[ultracode] question: …`
+  before you wait for the answer, so the conductor can tell the user which window is waiting.
+
+The lines and what the conductor does with them are in `../k0-ultracode/references/conductor.md`.

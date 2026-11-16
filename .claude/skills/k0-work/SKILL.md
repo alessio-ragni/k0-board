@@ -181,6 +181,8 @@ Whether they run there is the repository's business, not this skill's.
 
 ## 6. Merge, and put the worktree away
 
+Not when a conductor is driving this story — see *Driven by a conductor* at the end: it merges.
+
 ```bash
 curl -sS --max-time 30 -X POST "http://127.0.0.1:$PORT/api/backlog/worktree" \
   -H 'content-type: application/json' -d "{\"session\": $SESSION_ID, \"action\": \"merge\"}"
@@ -223,3 +225,26 @@ A last Log entry saying the work is merged and what is in it. Then, to the user,
 Do not set the story to `Review` — `/k0-verify` does that when it starts a run. Do not set it to
 `Done` under any circumstances: `Done` is the button the user presses, and nothing else may press
 it.
+
+## Driven by a conductor
+
+A story whose Log has a line beginning `[ultracode] driven by` — the latest such line counts — is
+being driven by `/k0-ultracode` across an epic, and other stories are being built in other windows
+at the same time. Everything above holds, with these differences:
+
+- **No merge.** §6 is the conductor's: it merges one story at a time so two windows never land on
+  the base branch together. When the work is done in the worktree, write
+  `[ultracode] ready-to-merge · <the files, briefly>` in the Log and stop. Leave the worktree
+  standing.
+- **When the conductor writes to you** — a message, arriving as a request from another session —
+  it is one of three things: *bring the base branch into your worktree and resolve the conflict*
+  (do it in the worktree, then `ready-to-merge` again); *repair this* (the work is merged by then:
+  fix it on the base branch in the repository, commit `fix: …`, write `[ultracode] repaired · <what>`);
+  or *you can stop here*.
+- **Stuck** — something only a person can settle, or a step you cannot do — write
+  `[ultracode] question: …` or `[ultracode] blocked: …` before you wait. The user may be in another
+  window; that line is how the conductor finds out to send him here.
+- **§7 is not yours either**: the conductor runs the tests and the counter-check after the merge.
+  Your last word is the `ready-to-merge` line.
+
+The lines and what the conductor does with them are in `../k0-ultracode/references/conductor.md`.
