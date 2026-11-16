@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Work next door, merge back — k0</title>
-  <meta name="description" content="/k0-work runs a planned story in Claude Code inside its own git worktree, logs as it goes, and merges back into your branch. /k0-ultracode does it with a manager and agents.">
+  <meta name="description" content="/k0-work runs a planned story in Claude Code inside its own git worktree, logs as it goes, and merges back into your branch. /k0-ultracode conducts a whole epic.">
   <link rel="canonical" href="https://k0-board.com/features/worktree/">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="k0">
   <meta property="og:url" content="https://k0-board.com/features/worktree/">
   <meta property="og:title" content="Work next door, merge back — k0">
-  <meta property="og:description" content="/k0-work runs a planned story in Claude Code inside its own git worktree, logs as it goes, and merges back into your branch. /k0-ultracode does it with a manager and agents.">
+  <meta property="og:description" content="/k0-work runs a planned story in Claude Code inside its own git worktree, logs as it goes, and merges back into your branch. /k0-ultracode conducts a whole epic.">
   <meta name="twitter:card" content="summary">
   <meta name="theme-color" content="#f3f1ea" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#1b1a17" media="(prefers-color-scheme: dark)">
@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
   <link rel="stylesheet" href="/site.css">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Work next door, merge back","description":"/k0-work runs a planned story in Claude Code inside its own git worktree, logs as it goes, and merges back into your branch. /k0-ultracode does it with a manager and agents.","url":"https://k0-board.com/features/worktree/","dateModified":"2026-11-02","isPartOf":{"@type":"WebSite","name":"k0","url":"https://k0-board.com/"},"about":{"@type":"SoftwareApplication","name":"k0","applicationCategory":"DeveloperApplication"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Work next door, merge back","description":"/k0-work runs a planned story in Claude Code inside its own git worktree, logs as it goes, and merges back into your branch. /k0-ultracode conducts a whole epic.","url":"https://k0-board.com/features/worktree/","dateModified":"2026-11-16","isPartOf":{"@type":"WebSite","name":"k0","url":"https://k0-board.com/"},"about":{"@type":"SoftwareApplication","name":"k0","applicationCategory":"DeveloperApplication"}}</script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -42,7 +42,7 @@
       <div class="feature-copy">
         <p class="kicker">a copy of its own</p>
         <h1>Work next door, merge back</h1>
-        <p class="lede">/k0-work runs a planned story in Claude Code inside its own git worktree, logs as it goes, and merges back into your branch. /k0-ultracode does it with a manager and agents.</p>
+        <p class="lede">/k0-work runs a planned story in Claude Code inside its own git worktree, logs as it goes, and merges back into your branch. /k0-ultracode conducts a whole epic.</p>
         <p class="small">Since k0 0.5.0</p>
       </div>
       <figure class="art" aria-hidden="true">
@@ -77,15 +77,12 @@ never does, each of which has already cost somebody a day:</p>
 <ul><li><strong>It never pushes and never opens a pull request.</strong> Publishing is your decision.</li><li><strong>It never resolves a conflict.</strong> A program cannot tell a conflict it resolved correctly from one it resolved plausibly. A conflict stops everything and names the files.</li><li><strong>It never runs tests, a build or a dev server in there.</strong> A copied <code>.env</code> carries the base repository's port, and a test runner that finds a server already on it goes green against the old checkout. Tests run on your branch, after the merge.</li></ul>
 <h2>How to use it</h2>
 <ol><li>Plan the story first: <strong>Plan</strong> on the note, or <code>/k0-plan K150</code>.</li><li>Press <strong>Work</strong>, or type <code>/k0-work K150</code>.</li><li>If the terminal closes, <strong>Resume</strong> picks the conversation up where it was.</li><li>Once it has merged, run your tests on your branch, then <code>/k0-verify K150</code>.</li></ol>
-<h2>The same work, with a manager over it</h2>
-<p>Next to <strong>Work</strong> sits a quieter word: <strong>Ultracode</strong>. <code>/k0-ultracode</code> makes one session a
-<strong>manager</strong>: it cuts the plan into assignments, gives each to an agent in a copy of the repository
-of its own, brings the work back one piece at a time, and then — on your branch — runs the tests,
-has the result read by an agent that wrote none of it, and walks the story past every decision. On
-an epic it goes story after story.</p>
-<p>It asks two things, once: <strong>how much rope</strong> — <em>interactive</em>, <em>checkpoint</em> or <em>autonomous</em> — and
-<strong>how hard</strong>: two, three or five agents at a time, one repair attempt or two. It never pushes,
-never presses <strong>Done</strong>, and stops when the repairs are spent, saying what is still broken.</p>
+<h2>A whole epic, conducted</h2>
+<p>Next to <strong>Work</strong> sits a quieter word: <strong>Ultracode</strong>. On an epic, <code>/k0-ultracode</code> makes one session a
+<a href="/features/ultracode/">conductor</a> that opens a window like this one for every story, merges them
+one at a time and tells you which window needs you. On a single story it cuts the plan into
+assignments for agents in copies of their own instead, then tests and counter-checks the result on
+your branch. Either way it never pushes and never presses <strong>Done</strong>.</p>
 <h2>Small print</h2>
 <p>Merging commits whatever the session left pending, and a commit runs your hooks. k0 does not skip
 them with <code>--no-verify</code>, so a <code>pre-commit</code> hook that runs the suite does run next door — and k0
@@ -114,7 +111,7 @@ says so.</p>
       <p class="pager">
         <a href="/features/arrows/">← Arrows between notes</a>
         <a class="btn btn-outline" href="/features/">All features</a>
-        <a href="/features/cloud/">Your board, on every machine →</a>
+        <a href="/features/ultracode/">A conductor for the whole epic →</a>
       </p>
     </section>
 
