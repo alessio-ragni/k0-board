@@ -6,6 +6,24 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **Ultracode on an epic is now a conductor with a window per story.** The session you start it in
+  no longer works the stories itself with agents nobody could see: it opens an ordinary Claude Code
+  session for each story — a real terminal you can type into, its note going live on the board —
+  and drives each one from its plan to finished work in the order the arrows allow. It puts a note
+  of its own in the epic, marked *Conductor*, with an arrow to every story it drives. It merges the
+  stories one at a time, runs the tests on your branch, has each change read by an agent that wrote
+  none of it, sends repairs back to the session that knows the code, and checks every story against
+  its decisions before moving it to Review. When a window needs you it tells you which one by name;
+  ask it where things stand and it answers with a line per story. Besides how much rope and how
+  hard, it now asks whether the plans are made as the stories become ready or all at the start. In
+  *autonomous* the sessions start with every permission skipped. `/k0-plan` and `/k0-work` know
+  when they are being driven: the first does not ask whether to start building, the second leaves
+  the merge to the conductor. On a single story Ultracode still works with agents, as before.
+  Written and covered by tests for the parts that can be; not yet run end to end on a real epic.
+- The site has a page for the conductor, and the page about worktrees points to it.
+
 ## [0.12.0]
 
 The notes on the board are much smaller: key, age, the whole title and one thin line, with the

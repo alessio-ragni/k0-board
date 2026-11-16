@@ -706,6 +706,17 @@ body {
 .postit .detail > * { flex: none; max-width: 100%; }
 .postit .detail .body { align-self: stretch; }
 .postit .detail .epic { margin-top: 7px; }
+/* The note of the session that drives the others: a word, quiet like the rest of the foot. */
+.postit .conductor {
+  padding: 1px 7px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-size: .68rem;
+  font-weight: 700;
+  letter-spacing: .02em;
+  text-transform: uppercase;
+  opacity: .75;
+}
 .postit .dead { font-style: italic; }
 
 /* ── What the backlog adds to a note ──────────────────────────────────

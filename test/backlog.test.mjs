@@ -898,6 +898,46 @@ section('More than one decision broken at once')
     backlog.publicStory(db.getStory(story.id)).violations_open, 2)
 }
 
+section('A session already running, put on a story')
+{
+  // `/k0-ultracode` on an epic is its own terminal: it makes a post-it for itself and asks to be
+  // put on it, and the board has to follow it from then on like a session it opened.
+  const REPO = '/tmp/k0-backlog-attach'
+  const conductor = db.createStory({ project_path: REPO, title: 'Ultracode' })
+  const other = db.createStory({ project_path: REPO, title: 'Somebody else' })
+  const sid = '11111111-2222-4333-8444-555555555555'
+  check('a session id that is not one is refused',
+    backlog.attachRequest(conductor.id, { session_id: 'nope', command: 'k0-ultracode' }).status, 400)
+  check('a command that is not on the list is refused like a start would be',
+    backlog.attachRequest(conductor.id, { session_id: sid, command: 'k0-deploy' }).status, 400)
+  const asked = backlog.attachRequest(conductor.id, { session_id: sid, command: '/k0-ultracode' })
+  check('a good one says what to attach, spelled the one way', `${asked.sessionId} ${asked.command} ${asked.already}`,
+    `${sid} k0-ultracode false`)
+  db.attachSession(conductor.id, sid, asked.command)
+  check('the story now has that session', db.currentSession(conductor.id).session_id, sid)
+  check('and it remembers what it was opened to do', db.currentSession(conductor.id).opened_with, 'k0-ultracode')
+  check('asking again on the same story is a yes with nothing to do',
+    backlog.attachRequest(conductor.id, { session_id: sid, command: 'k0-ultracode' }).already, true)
+  const taken = backlog.attachRequest(other.id, { session_id: sid, command: 'k0-ultracode' })
+  check('another story cannot take a session that is running somewhere else', taken.status, 409)
+  check('and the refusal names where it is', taken.error.includes(conductor.key), true)
+}
+
+section('How a new session is told to begin')
+{
+  check('nothing said is plan mode, as always', backlog.permissionMode(undefined).mode, 'plan')
+  check('a driven session may skip every question', backlog.permissionMode('bypassPermissions').mode,
+    'bypassPermissions')
+  check('anything else Claude Code knows is still refused', backlog.permissionMode('acceptEdits').mode, null)
+  const { startArgs } = await import('../server/launcher.js')
+  const sid = '11111111-2222-4333-8444-555555555555'
+  check('plan mode keeps the bypass within reach without imposing it', startArgs({ sessionId: sid }).join(' '),
+    `--allow-dangerously-skip-permissions --permission-mode plan --session-id ${sid}`)
+  check('an unattended session skips the questions from the first line',
+    startArgs({ sessionId: sid, permissionMode: 'bypassPermissions' }).join(' '),
+    `--dangerously-skip-permissions --session-id ${sid}`)
+}
+
 after(() => {
   db.close()
   for (const suffix of ['', '-wal', '-shm']) fs.rmSync(process.env.K0_DB + suffix, { force: true })

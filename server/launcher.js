@@ -194,13 +194,24 @@ async function waitForPrompt(handle, timeoutMs = 15000) {
 export const SESSION_ENV = { CLAUDE_CODE_ENABLE_TODO_TOOLS: '1' }
 
 /**
+ * The flags a new session opens with: plan mode, unless the caller asked for a session nobody will
+ * be watching. Kept apart from `launch` so it can be checked without opening a terminal.
+ */
+export function startArgs({ sessionId, permissionMode = 'plan' }) {
+  // Driven and unattended — see `PERMISSION_MODES` in backlog.js. The flag that skips every
+  // question is the one that also switches plan mode off, and here that is the point.
+  if (permissionMode === 'bypassPermissions') return ['--dangerously-skip-permissions', '--session-id', sessionId]
+  return ['--allow-dangerously-skip-permissions', '--permission-mode', 'plan', '--session-id', sessionId]
+}
+
+/**
  * Starts (or resumes) a story's session.
  * mode: 'start' assigns a new session id, 'resume' reopens the existing one.
  *
  * `story` is the flat row `db.listStories()` hands over, session and all: `auto_send` lives on
  * the session now, and it is read from there through the same row rather than looked up again.
  */
-export async function launch({ story, sessionId, mode = 'start' }) {
+export async function launch({ story, sessionId, mode = 'start', permissionMode = 'plan' }) {
   const name = sessionName(story)
   const bin = findClaude()
   const resume = mode === 'resume'
@@ -220,7 +231,7 @@ export async function launch({ story, sessionId, mode = 'start' }) {
     // `--allow-dangerously-skip-permissions` instead keeps "stop asking me" within reach of
     // shift+tab without imposing it from the start, and it is the only way to really begin
     // inside a plan. The price is that once the plan is approved it asks for confirmations.
-    args.push('--allow-dangerously-skip-permissions', '--permission-mode', 'plan', '--session-id', sessionId)
+    args.push(...startArgs({ sessionId, permissionMode }))
   }
   args.push('-n', name)
   // With "send it for me" the prompt goes straight to the CLI and starts without touching

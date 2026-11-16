@@ -788,7 +788,7 @@ directory, and you never type them.
 | `/k0-split` | a story that will not close, cut into tasks that inherit its decisions |
 | `/k0-plan` | plan mode, with the standing decisions written into the plan as constraints |
 | `/k0-work` | the worktree, the work, the log as it goes, and the merge back |
-| `/k0-ultracode` | a whole epic, or one story, run by a manager with agents under it |
+| `/k0-ultracode` | a whole epic driven by a conductor, a window per story; one story with agents under it |
 | `/k0-verify` | the counter-check |
 | `/k0-next` | what to pick up now, and why |
 | `/k0-order` | priority and dependencies, dictated: *K51 to the top, K42 waits on K37, flag K19* |
@@ -1010,29 +1010,55 @@ does not step round it with `--no-verify` — a commit that only went through be
 hooks has not been checked at all — so the hook does run, next door, with the wrong `.env` beside
 it. k0 says so when it happens rather than being quiet about it.
 
-### `/k0-ultracode`: the same work, with a manager over it
+### `/k0-ultracode`: a conductor over the whole epic
 
-On a note that is ready to be worked on, next to **Work**, there is a quieter word: **Ultracode**.
-It is the same act at a larger size. One session becomes a **manager**: it cuts the story's plan
-into **assignments**, gives each one to an **agent** working in a copy of the repository of its own,
-brings the work back one piece at a time, and only then — on your branch, where the code on the disk
-is the code that was merged — runs the tests, has the result read by an agent that wrote none of it,
-and walks the story past every decision. It is offered on an epic too, from the epic's panel, and
-that is what it is really for: story after story, each one finished before the next one starts.
+On an epic's panel, under *The whole thing at once*, there is **Ultracode**, and on a note that is ready to be worked on, next to **Work**,
+a quieter word: **Ultracode**. Both start `/k0-ultracode`, and on an epic it is the largest thing k0
+does. The session it opens becomes the **conductor**. It does not plan and it does not write code:
+it opens an ordinary Claude Code session for every story of the epic — a real window, the story's
+post-it going live and moving through the columns by itself — and drives each one from its plan to
+merged work, in the order the arrows between the stories allow.
 
-Before it does anything it asks you two questions and never asks again. **How much rope** —
-*interactive*, where every question an agent brings back reaches you while it is warm; *checkpoint*,
-which stops at the cut, before the merge and on a red test run; or *autonomous*, which goes to the
-end and comes back with the list of everything it decided on your behalf. And **how hard** — two,
-three or five agents at a time, one repair attempt or two, one pair of fresh eyes or three. Both
-answers go into the Log, so a terminal you closed halfway through is picked up again on the same
-terms rather than on new ones.
+You can see it doing it. The conductor makes a post-it for itself in the epic, marked **Conductor**,
+with an arrow to every story it is driving. Every window is yours as much as its: type into any of
+them whenever you like. While one session is asking you about its plan you can be answering another
+one in the next window, and the conductor is the one place that says where things stand — ask it
+*where are we?* and it answers with a line per story: its column, what its window is doing, and
+whether it is waiting for something or for you. When a window needs you — a question, a plan to
+approve — it tells you which one, by name, and sends a notification if you have stepped away.
+
+It merges the stories itself, **one at a time**, so two windows never land on your branch together.
+A session finishes its work in its own worktree and says it is ready instead of merging; the
+conductor merges it, runs the tests on your branch — where the code on the disk is the code that
+was merged — has the result read by an agent that wrote none of it, sends any repair back to the
+session that knows the code, and walks the story past every decision. The story goes to `Review`,
+and anything that was waiting on it can start. **Done** stays yours: the conductor never presses it.
+
+Before it starts it asks once, and never again. **How much rope** — *interactive*, where you see
+every session before it starts and every merge before it happens; *checkpoint*, the usual one,
+where you approve each plan in its own window and are stopped only by a conflict or a red test run;
+or *autonomous*, where the sessions start with every permission skipped, store their own plans and
+build them, and the conductor comes back at the end with everything it decided on your behalf.
+**How hard** — two, three or five sessions at work at once, one repair attempt or two, one pair of
+fresh eyes or three. And **when the plans are made** — *as they come*, each story when the ones it
+waits on are done, or *all first*, every plan straight away so you answer every question in one
+sitting and the rest of the run needs you as little as possible. The answers go into the
+conductor's Log with everything else the run does, so a conductor whose terminal you closed — or
+whose conversation ran long — is started again on the same epic and carries on from where the Log
+says it was, on the same terms.
+
+It keeps its own conversation short on purpose: it reads the board and the Logs, never the code
+and never another session's conversation, and everything it needs again is written down the moment
+it happens. The sessions do the reading; the conductor keeps the thread.
+
+On **a single story** there is nothing to conduct, so it works the other way: the session cuts the
+story's plan into assignments and gives each one to an agent in a copy of the repository of its
+own, then merges, tests and counter-checks exactly as above.
 
 What it does not do is the point of the shape. It never pushes. It never runs anything inside a
-worktree, for the reason above. It never presses **Done** — the stories come back sitting in
-`Review`, counter-checked, waiting for you. And it stops: the repair attempts are spent and then it
-tells you what is still broken, having merged everything that works. A run that never ends is not
-thoroughness, it is a run nobody can plan around.
+worktree, for the reason above. It never presses **Done**. And it stops: the repair attempts are
+spent and then it tells you what is still broken, having merged everything that works. A run that
+never ends is not thoroughness, it is a run nobody can plan around.
 
 ### The `.k0/` folder
 
@@ -2091,8 +2117,10 @@ web/             the pages (html, css, js served exactly as they are)
   k0-split/      a story too big to close, split into tasks that inherit its decisions
   k0-plan/       plan mode, with the standing decisions injected as constraints
   k0-work/       the worktree, the work, the Log as it goes, and the merge back
-  k0-ultracode/  the manager: a plan cut into assignments, an agent and a worktree each, and every
-                 story tested and counter-checked before the next one starts
+  k0-ultracode/  the conductor: on an epic, a real session per story, driven through plan and
+                 work, merged one at a time, tested and counter-checked; references/watch.mjs is
+                 its eyes — it prints a line only when a session needs something. On one story,
+                 the older shape: a plan cut into assignments, an agent and a worktree each
   k0-verify/     the counter-check: every decision one by one, the checklist, the outcome
   k0-next/       what to pick up now, and why — the server decides, not the model
   k0-order/      priority and dependencies, dictated

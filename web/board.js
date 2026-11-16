@@ -251,6 +251,17 @@ function depMark(story) {
 }
 
 /**
+ * The note `/k0-ultracode` made for itself when it took an epic on: its window drives the others,
+ * and the arrows going out of it are the stories it is driving. It looks like any other post-it
+ * because it is one — it moves through the columns and closes like the rest — and this word is
+ * what says it is not doing the work itself.
+ */
+function conductorMark(story) {
+  if (story.opened_with !== 'k0-ultracode') return ''
+  return `<span class="conductor" title="Drives the sessions its arrows point to">Conductor</span>`
+}
+
+/**
  * The flag, at the bottom right, mirroring the pencil at the top.
  *
  * It is a mark and not a target: it is put on from the pencil's dialog, where the rest of the
@@ -473,7 +484,7 @@ function postit(story, now) {
         // place in the redraw signature: `auto_closed` never moves without `session_alive`
         // moving with it, and that one is in there.
         dead ? `<span class="dead">${story.auto_closed ? 'closed automatically' : 'session closed'}</span>` : ''
-      }${backlogOn ? depMark(story) : ''}
+      }${backlogOn ? conductorMark(story) : ''}${backlogOn ? depMark(story) : ''}
     </div>
     ${backlogOn && !story.completed_at ? tieMark(story) : ''}
     ${keepMark(story)}

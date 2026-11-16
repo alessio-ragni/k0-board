@@ -218,6 +218,9 @@ function sessionOf(story) {
     auto_closed: !!story.auto_closed,
     started_at: story.session_started_at ?? null,
     ended_at: story.session_ended_at ?? null,
+    // What the conversation was opened to do. The board reads one word of it: a session opened
+    // with `/k0-ultracode` is the one driving the others, and its post-it says so.
+    opened_with: story.opened_with ?? null,
   }
 }
 
@@ -596,6 +599,50 @@ export function commandPrompt(raw, key = null) {
   // kept against the session (see `attachSession`), and a session recorded as having been opened
   // with `/k0-plan ` — somebody's spacing — is a session nothing can ask a question about later.
   return { prompt: key ? `/${name} ${key}` : `/${name}`, name, error: null }
+}
+
+/**
+ * How a new session may be told to begin, and nothing else. `plan` is how every session k0 opens
+ * has always begun. `bypassPermissions` is for the sessions `/k0-ultracode` drives when the user
+ * chose to let the whole epic run by itself: nobody is sitting at those windows to approve a plan
+ * or a command, and a session that stops to ask a person who is not there is a session that never
+ * finishes. Two words and not whatever Claude Code accepts, because the line is built into a
+ * command and the request came over HTTP.
+ */
+export const PERMISSION_MODES = ['plan', 'bypassPermissions']
+
+/** The mode a start request asked for — `plan` when it said nothing — or a sentence saying why not. */
+export function permissionMode(raw) {
+  if (raw == null || raw === '') return { mode: 'plan', error: null }
+  if (PERMISSION_MODES.includes(raw)) return { mode: raw, error: null }
+  return { mode: null, error: `A session can begin in ${PERMISSION_MODES.join(' or ')}, not "${raw}".` }
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/**
+ * Whether a session that is already running may be put on a story: `/k0-ultracode` on an epic,
+ * which makes a post-it for itself and has no window for k0 to open — it is the window.
+ *
+ * The answer is what to attach, or a status and a sentence. The command is held against the same
+ * list a start is, because it is what the board reads back later to decide whether the story is
+ * being worked on. A session another story is running on right now is refused rather than moved:
+ * taking it would leave that story with a window that no longer answers to it, and nobody would
+ * have said so. On the story that already has it, the answer is yes and there is nothing to do.
+ */
+export function attachRequest(storyId, body = {}) {
+  const sessionId = String(body.session_id ?? '').trim()
+  if (!UUID.test(sessionId)) return { status: 400, error: 'session_id has to be the id of a Claude Code session.' }
+  const asked = commandPrompt(body.command)
+  if (asked.error) return { status: 400, error: asked.error }
+  const current = db.currentSession(storyId)
+  if (current?.session_id === sessionId) return { sessionId, command: asked.name, already: true }
+  const holder = db.storyOfSession(sessionId)
+  if (holder && holder !== storyId && db.currentSession(holder)?.session_id === sessionId) {
+    const other = db.getStory(holder)
+    return { status: 409, error: `That session is already on ${other?.key ?? 'another story'}.` }
+  }
+  return { sessionId, command: asked.name, already: false }
 }
 
 // Where a story is in its life, most nearly finished first. It is the first thing `next()` sorts

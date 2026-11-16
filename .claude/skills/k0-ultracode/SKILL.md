@@ -1,20 +1,24 @@
 ---
 name: k0-ultracode
-description: Runs a whole epic — or one story — as a manager with agents under it: it takes what the board already knows, cuts the plan into assignments, hands each one to an agent working in an isolated copy of the repository, brings the work back one piece at a time, and closes every story with the tests, a fresh pair of eyes and the counter-check before moving to the next. Use this skill when the user types "/k0-ultracode" or "/k0-ultracode K7", or says "run the whole epic", "take this and go", "do it with agents", "hand it to the manager", "fallo tutto tu", "porta avanti l'epica", "usa gli agenti", "vai fino in fondo". Do not use it to talk a story through (that is /k0-discuss), to write a plan and stop (/k0-plan), to do one story by hand in one session (/k0-work), or to push, tag or release anything (/release).
+description: Runs a whole epic as a conductor — this session opens a real Claude Code session, in its own window, for every story of the epic, moves each one from plan to merged work in the order the arrows allow, merges them one at a time, runs the tests and the counter-check, and tells the user where things stand and which window needs him; on a single story it runs the work with agents under it instead. Use this skill when the user types "/k0-ultracode" or "/k0-ultracode K7", or says "run the whole epic", "take this and go", "drive the sessions", "do it with agents", "fallo tutto tu", "porta avanti l'epica", "pilota le sessioni", "usa gli agenti", "vai fino in fondo". Do not use it to talk a story through (that is /k0-discuss), to write a plan and stop (/k0-plan), to do one story by hand in one session (/k0-work), or to push, tag or release anything (/release).
 ---
 
 # /k0-ultracode [key]
-
-One manager, several agents, and a board that says at every moment where the work is.
 
 `[key]` is an epic such as `K7` or a story such as `K42`. With no argument, the story is the one
 this session is attached to. With something that is not a key — a sentence, a file — there is
 nothing on the board yet, and §2 puts it there before anything else happens.
 
-Three words are used here and nowhere else in k0. The **manager** is you, this session. An
-**assignment** is one slice of a plan. An **agent** is a subagent that carries out exactly one
-assignment in a copy of the repository of its own. Agents never speak to the user: everything the
-user hears comes from the manager.
+**On an epic this session is the conductor.** It does not plan and it does not write code. It opens
+an ordinary session for every story — a window the user can type into whenever he likes, a post-it
+that moves through the columns by itself — drives each one through `/k0-plan` and `/k0-work`,
+merges the work one story at a time, and is the one place that says where the epic stands and which
+window is waiting for a person. While one session asks him about its plan, he can be answering
+another in the next window.
+
+**On a single story** there is nothing to conduct: follow §1 to §3 here, then
+`references/single-story.md`, where the work is cut into assignments for agents under this session.
+Every path in this skill is relative to the folder it was loaded from.
 
 ## 1. Find what you were pointed at
 
@@ -29,7 +33,7 @@ curl -sS --max-time 30 --get --data-urlencode "repo=$REPO" \
 `127.0.0.1`, not `k0.localhost`: browsers resolve that name by themselves, `curl` does not.
 `--get --data-urlencode`, not `?repo=$REPO`: a repository path with a space in it makes `curl`
 refuse the address outright, and one with a `#` in it quietly sends half. `$SCRATCH` is the
-session's scratch directory, and nothing is written outside it and the worktrees of §6.
+session's scratch directory, and nothing is written outside it.
 
 - `curl` cannot connect → the k0 server is not running. Say so (`k0-board start`, or the tray
   icon → *Restart*) and **stop**.
@@ -38,8 +42,8 @@ session's scratch directory, and nothing is written outside it and the worktrees
   the path he gives.
 
 An epic key gives the epic and the stories under it, in the order the board already has them and
-with the dependencies it already knows. A story key gives one story. If two things could be meant,
-ask once, showing both.
+with the arrows it already knows. A story key gives one story. If two things could be meant, ask
+once, showing both.
 
 ## 2. Nothing on the board yet
 
@@ -53,199 +57,209 @@ after this reads the board and nothing else.
 Follow those skills rather than paraphrasing them. When they are done there is a key, and §3 starts
 on it.
 
-## 3. Ask once: how much rope, and how hard
+## 3. Ask once
 
-One `AskUserQuestion`, two questions, and **never a `preview` on an option** — the free-text box
-disappears when there is one, and this is the moment he is most likely to want it.
+Read `references/modes.md` now and hold it for the whole run. Then one `AskUserQuestion`, and
+**never a `preview` on an option** — the free-text box disappears when there is one:
 
-**How much rope** — `interactive`, `checkpoint` or `autonomous`. **How hard** — `light`, `medium`
-(the default) or `hard`. What each one means, how many agents it allows at once, how many repair
-attempts it buys and where it stops is in `references/modes.md`. Read it now and hold it for the
-whole run; the path is relative to the folder this skill was loaded from.
+- **how much rope** — `interactive`, `checkpoint` (default) or `autonomous`;
+- **how hard** — `light`, `medium` (default) or `hard`;
+- **when the plans are made**, on an epic only — `as they come` (default) or `all first`;
+- **the stories outside the epic**, only when there are some: a story filed elsewhere — often in
+  another repository — that waits on a story of this epic. Read them off
+  `GET /api/backlog/story/<any story of the epic>/linked` (the `stories` whose `repo` or epic is
+  not this one) and ask whether to drive them too, naming each with its repository.
 
-Say the answer back in one line — "autonomous, medium: three agents at a time, two repair
-attempts, and I come back when the epic is done or when something is genuinely stuck" — and write
-that same line into the Log of the epic, or of the story when there is no epic. That line is the
-contract, and §9 reads it back after a crash.
+Say the answer back in one line, the way `modes.md` shows. On a single story, write it into the
+story's Log and go to `references/single-story.md`. On an epic, it goes into the conductor's Log as
+`[ultracode] contract: …` as soon as §4 has made it.
 
-## 4. One story at a time
+## 4. The conductor's post-it
 
-Stories are taken in the board's order, and a story whose dependencies are not `Done` waits for
-them. A story is finished — merged, tested, counter-checked — before the next one starts. On an
-epic that is the whole point: a mistake caught in the first story is a mistake the other six never
-inherit.
-
-For each story, §5 to §8, then a Log entry saying it is closed, then the next one.
-
-## 5. Decisions, a plan, and the cut
-
-```bash
-curl -sS --max-time 30 "http://127.0.0.1:$PORT/api/backlog/story/$STORY_ID" -o "$SCRATCH/k0-story.json"
-```
-
-`$STORY_ID` is the `id` of the story, not its key.
-
-- **No decisions** → the rounds of `../k0-discuss/references/rounds.md`, which is also where the
-  shape of a decision and the collision rule live. In `autonomous` only the questions that would
-  change the work get asked; the rest you settle yourself and write down as assumptions (§8), never
-  as decisions.
-- **No plan** → write one in the shape `/k0-plan` gives it: `## What you get`, then
-  `## Constraints — already decided` listing every standing decision verbatim **by `label`**, then
-  steps that each end with the labels they serve. Store it and move the story on:
-
-  ```bash
-  curl -sS --max-time 30 -X POST "http://127.0.0.1:$PORT/api/backlog/story/$STORY_ID/plan" \
-    -H 'content-type: application/json' -d @"$SCRATCH/k0-plan.json"      # {"text": "…"}
-  curl -sS --max-time 30 -X PATCH "http://127.0.0.1:$PORT/api/backlog/story/$STORY_ID" \
-    -H 'content-type: application/json' -d '{"state": "Planned"}'
-  ```
-
-- **The decisions that are still standing** are the constraints every agent works under. Leave out
-  any with `superseded_by` set, and call each one by its `label` and never by its number: an
-  inherited one is `K7·D3`, and the story may have a `D3` of its own saying something else entirely.
-
-Then cut the plan into **assignments**, and cut it by file:
-
-- two assignments that would write the same file are one assignment, or they are done one after the
-  other — never at the same time;
-- an assignment that cannot be described without naming another one is not ready to be cut;
-- where the repository's own `CLAUDE.md` asks for documentation with every change — k0's does — the
-  last assignment of every story is the documentation and the changelog line.
-
-One `TaskCreate` per assignment, in order, plus one for the merge and one for the counter-check;
-exactly one `in_progress` at a time. If `TaskCreate` is not among your tools, say so in one line and
-carry on with the Log alone — never call it again to see whether it has come back.
-
-Write the cut into the Log before an agent is spawned: what each assignment is, which files it
-owns, which of them run together. In `interactive` and `checkpoint`, show it and wait.
-
-## 6. The worktrees
-
-Every agent writes in a copy of the repository of its own, and the manager owns all of them.
-
-```
-<the branch you are on>
-└─ k0u-K42                the story's own branch      → $SCRATCH/k0u/K42
-   ├─ k0u-K42-a1          assignment 1                → $SCRATCH/k0u/K42-a1
-   └─ k0u-K42-a2          assignment 2                → $SCRATCH/k0u/K42-a2
-```
+The conductor is a post-it like any other, in the epic, with an arrow to every story it drives —
+*the conductor waits on K1271* is exactly what the arrow means — and the board marks it
+*Conductor*. Find it first: a story of this epic whose `session.opened_with` is `k0-ultracode`.
+When there is one, this is a run picked up again: go to §9 before anything else. When there is
+none, make it:
 
 ```bash
-git -C "$REPO" worktree add -b "k0u-$KEY" "$SCRATCH/k0u/$KEY" HEAD
-git -C "$REPO" worktree add -b "k0u-$KEY-a1" "$SCRATCH/k0u/$KEY-a1" "k0u-$KEY"
+curl -sS --max-time 30 -X POST "http://127.0.0.1:$PORT/api/backlog/story" \
+  -H 'content-type: application/json' -d @"$SCRATCH/k0-conductor.json"
+# {"project_path": "<the epic's repository>", "epic_key": "K7", "title": "Ultracode · K7",
+#  "body": "<the contract line>", "lang": "<the user's language>"}
 ```
 
-From the branch you are on — not `main`, not `origin`. No `git pull`, no `git fetch`, no checking
-out anything else first: if the user is on a feature branch, that is the branch this work belongs
-to and the branch the merge goes back into.
-
-They live in the session's scratch directory rather than in `.claude/worktrees/`, which belongs to
-k0 and is swept by the server. They have no `.env` and no `node_modules`, and that is not an
-oversight: it is the physical reason an agent cannot start a server or run a suite even if it
-forgets it was told not to.
-
-k0's own `POST /api/backlog/worktree` is not used here. It records one worktree against one
-session, and `POST /api/backlog/story/:id/start` opens a real terminal window — on an epic of eight
-stories that would be eight windows. The board stays honest all the same, because the state and the
-Log are written by the manager.
-
-## 7. The agents
-
-One agent per assignment, `general-purpose`, on the model this session is already running. How many
-run at once is the number `references/modes.md` gave you in §3 and no more: a fourth agent waits for
-a free slot rather than starting.
-
-What an agent is handed and what it owes back is `references/agent-brief.md` — the assignment, the
-standing decisions verbatim by label, the path of its worktree as the only place on disk it may
-write, and the shape of its report. Read it before spawning the first one.
-
-An agent cannot ask the user anything. It comes back with its questions written down, and they are
-the manager's to answer: in `interactive` they go to the user as they arrive; in `checkpoint` they
-are held to the next stop; in `autonomous` you answer them yourself unless the answer would
-contradict a standing decision — that one always comes back to the user — and each answer becomes
-an assumption in the Log.
-
-An agent that comes back empty, or that says it could not do the assignment, is not retried on the
-spot. That is a repair, and repairs are counted and spent in §8.
-
-## 8. Back together, then the only things that are ever run
-
-The agents' branches come into the story's branch one at a time, in the order the assignments were
-cut:
+Then put this session on it — no window is opened, this session *is* the window:
 
 ```bash
-git -C "$SCRATCH/k0u/$KEY" merge --no-ff "k0u-$KEY-a1"
+curl -sS --max-time 30 -X POST "http://127.0.0.1:$PORT/api/backlog/story/$CONDUCTOR_ID/attach" \
+  -H 'content-type: application/json' \
+  -d "{\"session_id\": \"$CLAUDE_CODE_SESSION_ID\", \"command\": \"k0-ultracode\"}"
 ```
 
-A conflict here means the cut was wrong. In `interactive` and `checkpoint`: stop, show which files,
-let the user decide. In `autonomous`: resolve it only where the conflict is inside the files that
-assignment owned and a standing decision says which side wins; otherwise leave that assignment out,
-say so plainly, and carry on with the rest — the good work still goes in.
+A `409` says this session is already running on another story: say so in one line — the conductor
+is best started from a fresh terminal or from the *Ultracode* button on the epic's panel — and carry on unattached; the
+post-it and its arrows still do their job.
 
-Then the story goes into the branch the run started on:
+Then one arrow per driven story, the conductor on the waiting end:
 
 ```bash
-git -C "$SCRATCH/k0u/$KEY" add -A && git -C "$SCRATCH/k0u/$KEY" commit -m "…"   # if anything is pending
-git -C "$REPO" merge --no-ff "k0u-$KEY"
+curl -sS --max-time 30 -X POST "http://127.0.0.1:$PORT/api/backlog/dependency" \
+  -H 'content-type: application/json' -d '{"story_key": "<conductor key>", "depends_on_key": "K1271"}'
 ```
 
-One line, Conventional Commits, English, written from the diff, saying what changed for the person
-using this project rather than which function moved. The base repository must be clean first: if it
-is not, stop and say so rather than committing somebody else's work.
+Stories already `Done` are left out. The arrows between the stories themselves are the board's and
+stay as they are: they are what decides the order.
 
-**Never `git push`. Never a pull request.** Not with a flag, not because the branch tracks a remote,
-not to be helpful. What leaves this machine leaves it through `/release`, and only when
-the user asks.
+Last, the name other sessions reach this one by: the first line `ListAgents` returns ("This session
+is …"). Keep it; every `driven by` line carries it.
 
-Then, in the base repository and nowhere else:
+## 5. The eyes
 
-1. **The tests.** `npm test` in k0, and whatever the repository says its gate is anywhere else.
-   This is the only thing this skill ever runs, and it runs here because here the code on the disk
-   is the code that was merged. Inside a worktree it would be a green run against the wrong code.
-2. **A fresh pair of eyes.** An agent that wrote none of it reads this story's diff against the plan
-   and the standing decisions and tries to knock it down. On `hard`, two of them with a lens each —
-   one on the decisions, one on correctness — and a third asking what the plan forgot.
-3. **The repairs.** Red tests, or a finding worth acting on: one agent, in the base repository,
-   committing `fix: …`. Two attempts on `medium` and `hard`, one on `light`. After the last one,
-   stop. Say in one line what is still broken and leave everything else merged — work that passes
-   is not held hostage by work that does not.
-4. **The counter-check.** `/k0-verify` on this story: the state goes to `Review`, every standing
-   decision gets `kept`, `violated` or `na` with its evidence, and the run goes in one call. Do not
-   set `Done`: `Done` is the button the user presses, and nothing else may press it.
+```
+Monitor  command: node "<this skill's folder>/references/watch.mjs" <conductor id>
+         description: "k0-ultracode K7: sessions that need attention"   timeout_ms: 1800000
+```
 
-Last, put the worktrees away — whatever happened, including after a failure:
+`watch.mjs` asks k0 every three seconds about the stories the conductor's arrows point to, and
+prints a line **only** when something needs acting on: a story changing column, a session starting
+or ending, a session waiting (`ASK`, `PLANNED` — a plan waiting for approval —, `IDLE`), and the
+`[ultracode]` lines of `references/conductor.md`. Its first lines are a roll call of where every
+story stands. When it expires, arm it again; when every driven story is in `Review` or `Done` it
+ends by itself, and so does the run.
+
+It is the only way the conductor looks at the sessions. Never poll the board by hand, never ask a
+session whether it has finished, never read a session's transcript.
+
+## 6. Driving the sessions
+
+A story **can start** when every story it waits on is in `Review` or `Done` (the conductor's own
+arrows do not count — they point the other way). A **place** is a session planning or building
+right now; how many there are is in `modes.md`.
+
+While there is a free place, in the board's order:
+
+1. Pick the next story that needs a session — under `as they come`, one that can start; under
+   `all first`, any story with no plan yet comes before any story waiting to be built.
+2. Write `[ultracode] driven by <this session's name> · <contract line>` into its Log.
+3. Start it:
+
+   ```bash
+   curl -sS --max-time 60 -X POST "http://127.0.0.1:$PORT/api/backlog/story/$STORY_ID/start" \
+     -H 'content-type: application/json' \
+     -d '{"command": "k0-plan", "permission_mode": "plan"}'
+   ```
+
+   `k0-plan` when the story has no plan, `k0-work` when it has one. `permission_mode` is `plan`,
+   except in `autonomous`, where it is `bypassPermissions`. A window opens, the post-it goes live,
+   and the answer carries `name` — the window's name, which is also the name `SendMessage` reaches
+   it by. Log `[ultracode] launched K42 (plan)` on the conductor.
+
+What the session does then is `/k0-plan` and `/k0-work`'s own business: both have a section *Driven
+by a conductor* that reads the `driven by` line. In short, it plans with the user in its window,
+stores the plan and writes `[ultracode] planned`; it builds in a k0 worktree and writes
+`[ultracode] ready-to-merge` **instead of merging**, then waits.
+
+What the conductor does with each line from the watch:
+
+| The watch says | The conductor |
+|---|---|
+| `K42 ASK` · `K42 PLANNED` · `[ultracode] question: …` | tells the user, in one line, which window and what it is waiting for — *K1272 is waiting for you in K1272-Progetti-Gruppi-Di-Repo: its plan is ready to approve.* In `autonomous`, answers a question itself only as `modes.md` allows. |
+| `[ultracode] planned` | if the story can start, sends its session `/k0-work K42`; otherwise it is parked and its place is free |
+| `[ultracode] ready-to-merge` | §7 |
+| `[ultracode] blocked: …` | tells the user; a repair is spent if the cause is something to fix |
+| `K42 session ended` with work not merged | opens a new session on it with `k0-work` — the plan and the Log carry everything over. Once; a second death is the user's to hear about |
+| `K42 IDLE` with no `[ultracode]` line since the last one | one message asking it to write the line that says where it is; nothing more |
+
+A session holding a message for the user's approval is the user's to unblock: say which window.
+When the user may have stepped away and something needs him, send a `PushNotification` as well —
+one line, the window first.
+
+When a story becomes able to start because another just went to `Review`, its turn comes at the
+next free place: the parked plan is built in the session that wrote it if that session is still
+there, in a new one otherwise.
+
+## 7. Merging, one story at a time
+
+Only one story is ever being merged. A second `ready-to-merge` waits for the first to be closed.
 
 ```bash
-git -C "$REPO" worktree remove --force "$SCRATCH/k0u/$KEY-a1"
-git -C "$REPO" branch -D "k0u-$KEY-a1"
+curl -sS --max-time 30 "http://127.0.0.1:$PORT/api/backlog/story/$STORY_ID/live" -o "$SCRATCH/k0-live.json"
+curl -sS --max-time 120 -X POST "http://127.0.0.1:$PORT/api/backlog/worktree" \
+  -H 'content-type: application/json' -d "{\"session\": $SESSION_ROW_ID, \"action\": \"merge\"}"
 ```
 
-A run that ends with a `k0u-*` branch still standing is a run that lied about being finished.
+`$SESSION_ROW_ID` is `session.id` from `/live`. k0 commits what is pending, merges `--no-ff` into
+the branch the worktree came from and removes it. **Never `git push`, never a pull request** — what
+leaves this machine leaves it through `/release`, when the user asks.
+
+- `409` with `overlap` → uncommitted changes in that repository touch the same files. They are not
+  the conductor's to move: say which files and wait for the user.
+- `409` with a conflict → send the session: *merge the base branch into your worktree, resolve, and
+  write `[ultracode] ready-to-merge` again*. Under `interactive` and `checkpoint` tell the user
+  first. A second conflict on the same story stops and goes to him.
+
+Then, in the repository the story belongs to and nowhere else:
+
+1. **The tests.** `npm test` in k0, and whatever that repository's `CLAUDE.md` names as its gate
+   anywhere else. Here the code on disk is the code that was merged; in a worktree it would be a
+   green run against the wrong code.
+2. **A fresh pair of eyes.** A subagent that wrote none of it reads this merge's diff against the
+   story's plan and its standing decisions, by label, and tries to knock it down. It answers in at
+   most fifteen lines. On `hard`, the lenses of `modes.md`.
+3. **The repairs.** Red tests, or a finding worth acting on: send the list to the story's session —
+   it has the context — to fix on the base branch, commit `fix: …` and write `[ultracode] repaired`.
+   If that session is gone, one subagent does it in the base repository. As many attempts as
+   `modes.md` allows; after the last, say in one line what is still broken and leave the rest
+   merged — work that passes is not held hostage by work that does not.
+4. **The counter-check.** A subagent runs `/k0-verify` on the story: every standing decision gets
+   `kept`, `violated` or `na` with its evidence, and the story goes to `Review`. Its answer, too, is
+   fifteen lines at most. Do not set `Done`: `Done` is the user's button and nobody else's.
+
+Log `[ultracode] merged …` and `[ultracode] closed · in Review` on the story, one line on the
+conductor, and tell the session it can stop there. Then back to §6: something may have just become
+able to start.
+
+## 8. Keeping this session light
+
+The conductor's context is the one thing the whole epic depends on, and it is spent on purpose:
+
+- it reads the watch's lines, the board's answers and the Logs — never code, never a diff, never a
+  session's transcript; reading is what the sessions and the subagents are for;
+- every subagent answers in fifteen lines or fewer, and the answer goes into a Log line, not into a
+  retelling;
+- every fact the run needs again is in the conductor's Log the moment it happens: the contract, each
+  launch, each merge, each assumption, each story closed. A compaction then costs nothing, and
+  neither does a closed terminal;
+- no checking messages, no "are you done?", no re-reading the plan of a story: the session that
+  owns the story holds it.
 
 ## 9. Picking it up cold
 
-The Log is the state of this run and there is no second copy of it. Each of these gets an entry the
-moment it happens — on the story, and on the epic when a story closes:
+Running `/k0-ultracode K7` again finds the conductor's post-it (§4) and reads its Log. The
+`contract` line is the contract — keep it, do not ask again. If this session is not the one on the
+post-it, put it there with `attach`: the old one is over. Arm the watch, let its roll call say where
+every story stands, say in one line where the run got to, and carry on from §6. Nothing the Log
+records as merged is merged twice, and a session that is still alive is driven, not replaced.
 
-- the line from §3 saying which mode and how hard;
-- the cut into assignments, before any agent starts;
-- each assignment as it lands, with the files it touched;
-- each assumption taken alone;
-- the merge, the tests, the counter-check, and anything left out.
+## 10. Where we are
 
-So a session that runs out of context, or a terminal somebody closed, costs nothing but the
-assignment that was in flight. Running `/k0-ultracode` again on the same key reads the Log, says in
-one line where the last run got to, and starts from the first assignment that never landed. Nothing
-the Log records as merged is ever done twice.
+Whenever the user asks — *a che punto siamo?* — and every time a story closes, one short table
+from a single `GET /api/backlog/story/<conductor id>/linked`: one row per driven story with its
+column, whether a window is open and what it is doing, what it waits on, and who it is waiting for
+— *you, in K1272-…* or *K1272*. Then, in one line, what happens next.
 
-## 10. Close
+## 11. Close
 
-To the user, in his language — the two headings too — and nothing after it:
+When the watch says every driven story is in `Review` or `Done`, or when the run stops on one of
+the reasons in `modes.md`, Log it on the conductor. When every driven story made it, move the
+conductor's own post-it to `Review` too (`PATCH /api/backlog/story/<conductor id>` with
+`{"state": "Review"}`) — it closes with them, by the user's hand. Then say, in the user's language — the two
+headings too — and nothing after it:
 
-**What I did** — what is different now, story by story: whether the tests were green, what the
-fresh pair of eyes said, how the counter-check came out.
+**What I did** — story by story: merged or not, whether the tests were green, what the fresh pair
+of eyes said, how the counter-check came out.
 
 **What is left for you** — the assumptions taken alone, so he can overturn any of them with
-`/k0-discuss`; the assignments left out and what they needed; whatever the repairs did not fix; and
-that the stories are sitting in `Review` waiting for him to press `Done`, which is his and nobody
-else's.
+`/k0-discuss`; anything left unmerged and what it needs; whatever the repairs did not fix; and that
+the stories are in `Review` waiting for him to press `Done`, the conductor's post-it with them.

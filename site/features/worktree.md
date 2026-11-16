@@ -1,11 +1,11 @@
 ---
 title: Work next door, merge back
 card: /k0-work builds a planned story in its own git worktree, keeps a log as it goes, and merges back into the branch it came from.
-summary: /k0-work runs a planned story in Claude Code inside its own git worktree, logs as it goes, and merges back into your branch. /k0-ultracode does it with a manager and agents.
+summary: /k0-work runs a planned story in Claude Code inside its own git worktree, logs as it goes, and merges back into your branch. /k0-ultracode conducts a whole epic.
 kicker: a copy of its own
 order: 130
 since: 0.5.0
-updated: 2026-11-02
+updated: 2026-11-16
 related: backlog, git-and-globe, terminal
 ---
 
@@ -38,17 +38,13 @@ never does, each of which has already cost somebody a day:
 3. If the terminal closes, **Resume** picks the conversation up where it was.
 4. Once it has merged, run your tests on your branch, then `/k0-verify K150`.
 
-## The same work, with a manager over it
+## A whole epic, conducted
 
-Next to **Work** sits a quieter word: **Ultracode**. `/k0-ultracode` makes one session a
-**manager**: it cuts the plan into assignments, gives each to an agent in a copy of the repository
-of its own, brings the work back one piece at a time, and then — on your branch — runs the tests,
-has the result read by an agent that wrote none of it, and walks the story past every decision. On
-an epic it goes story after story.
-
-It asks two things, once: **how much rope** — *interactive*, *checkpoint* or *autonomous* — and
-**how hard**: two, three or five agents at a time, one repair attempt or two. It never pushes,
-never presses **Done**, and stops when the repairs are spent, saying what is still broken.
+Next to **Work** sits a quieter word: **Ultracode**. On an epic, `/k0-ultracode` makes one session a
+[conductor](/features/ultracode/) that opens a window like this one for every story, merges them
+one at a time and tells you which window needs you. On a single story it cuts the plan into
+assignments for agents in copies of their own instead, then tests and counter-checks the result on
+your branch. Either way it never pushes and never presses **Done**.
 
 ## Small print
 
