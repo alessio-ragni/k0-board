@@ -1853,7 +1853,9 @@ for the same reason.
 - **Right-click the pill** for its menu, drawn by k0 rather than the system's: the **Transcript
   history** — the last ten phrases, the first two lines of each and when you said it; click one to
   paste it again — **Paste last transcript**, which is what you want when a paste went nowhere, and
-  the **Microphone**. Each phrase goes into those ten before it is pasted. A click elsewhere, or
+  the **Microphone**, with a tick on the one the next phrase will record from: a chosen microphone
+  that is not connected stays chosen, but until it is back *System default* — named — is ticked,
+  because that is what records. Each phrase goes into those ten before it is pasted. A click elsewhere, or
   Escape, closes the menu; it never takes the cursor away from where you were typing.
 - A phrase in which nobody spoke is thrown away before any engine hears it, and the phrases Whisper is
   known to invent over silence — "Thank you.", a lone full stop, subtitle credits — are never pasted.

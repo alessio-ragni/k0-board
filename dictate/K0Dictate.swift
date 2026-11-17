@@ -641,6 +641,18 @@ final class MenuRow: NSView {
     override var isFlipped: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
+    /// The whole row is one target. The labels inside it used to take the click themselves, and in a
+    /// panel that is never key a label does not accept the first click: it was swallowed, and no
+    /// phrase in the menu was ever pasted.
+    override func hitTest(_ point: NSPoint) -> NSView? { frame.contains(point) ? self : nil }
+
+    override func mouseDown(with event: NSEvent) { lit = true }
+    override func mouseUp(with event: NSEvent) {
+        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+        lit = inside
+        if inside { action() }
+    }
+
     override func updateTrackingAreas() {
         trackingAreas.forEach(removeTrackingArea)
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
@@ -649,7 +661,6 @@ final class MenuRow: NSView {
 
     override func mouseEntered(with event: NSEvent) { lit = true }
     override func mouseExited(with event: NSEvent) { lit = false }
-    override func mouseUp(with event: NSEvent) { if lit { action() } }
 
     override func draw(_ dirtyRect: NSRect) {
         guard lit else { return }
@@ -668,8 +679,8 @@ final class MenuPanel {
 
     static let width: CGFloat = 360
 
-    init(history: [(text: String, at: Double)], microphones: [(uid: String, name: String)], chosen: String?,
-         paste: @escaping (String) -> Void, choose: @escaping (String?) -> Void, reset: @escaping () -> Void) {
+    init(history: [(text: String, at: Double)], microphones: [(uid: String, name: String)], standard: String?,
+         chosen: String?, paste: @escaping (String) -> Void, choose: @escaping (String?) -> Void, reset: @escaping () -> Void) {
         panel = PillPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered,
                           defer: false)
         panel.isOpaque = false
@@ -750,9 +761,13 @@ final class MenuPanel {
             line()
         }
         header("Microphone")
-        row("System default", mark: chosen == nil) { choose(nil) }
+        // The tick is on the microphone the next phrase will really use. One chosen but not connected
+        // — AirPods in their case — is still remembered, and is used again the moment it is back;
+        // until then the system's default is what records, so that is what is ticked.
+        let inUse = microphones.contains { $0.uid == chosen } ? chosen : nil
+        row(standard.map { "System default (\($0))" } ?? "System default", mark: inUse == nil) { choose(nil) }
         for mic in microphones {
-            row(mic.name, mark: mic.uid == chosen) { choose(mic.uid) }
+            row(mic.name, mark: mic.uid == inUse) { choose(mic.uid) }
         }
         line()
         row("Reset dictation") { reset() }
@@ -1403,15 +1418,18 @@ final class Dictation: NSObject, NSApplicationDelegate {
         Task.detached {
             let history = await Dictation.lastTen()
             let microphones = Microphones.all().map { (uid: $0.uid, name: $0.name) }
-            await MainActor.run { self.showMenu(history, microphones) }
+            let standard = Microphones.name(Microphones.standard())
+            await MainActor.run { self.showMenu(history, microphones, standard) }
         }
     }
 
-    func showMenu(_ history: [(text: String, at: Double)], _ microphones: [(uid: String, name: String)]) {
+    func showMenu(_ history: [(text: String, at: Double)], _ microphones: [(uid: String, name: String)],
+                  _ standard: String?) {
         menuOpening = false
         let menu = MenuPanel(
             history: history,
             microphones: microphones,
+            standard: standard,
             chosen: UserDefaults.standard.string(forKey: Microphones.key),
             paste: { [weak self] text in
                 self?.menuPanel?.close()

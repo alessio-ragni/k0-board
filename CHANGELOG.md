@@ -24,6 +24,18 @@ All notable changes to this project are documented here. The format follows
   Written and covered by tests for the parts that can be; not yet run end to end on a real epic.
 - The site has a page for the conductor, and the page about worktrees points to it.
 
+### Fixed
+
+- **Clicking a phrase in the dictation pill's menu pastes it again.** Since the menu became k0's
+  own, a click on a phrase in the history, on *Paste last transcript*, on a microphone or on *Reset
+  dictation* did nothing at all; each of them now does what it says, and the phrase lands where you
+  were typing.
+- **The pill's menu always ticks the microphone that will record.** With the chosen microphone not
+  connected — AirPods in their case — nothing was ticked; now *System default* is, with the name of
+  the microphone that stands for it, and the chosen one gets its tick back the moment it returns.
+- **Done can be clicked on a note full of text.** On an open note that had reached its full size,
+  the buttons slid under the bottom line and took no clicks; now the text is what gets shorter.
+
 ## [0.12.0]
 
 The notes on the board are much smaller: key, age, the whole title and one thin line, with the

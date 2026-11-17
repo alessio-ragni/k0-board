@@ -704,8 +704,11 @@ body {
   flex: 0 1 auto;
 }
 .postit .detail > * { flex: none; max-width: 100%; }
-.postit .detail .body { align-self: stretch; }
-.postit .detail .epic { margin-top: 7px; }
+/* The text is what gives way when the note reaches its square, never the epic or the buttons. The
+   rule above used to catch the body too, so on a note full of text nothing shrank: the epic was
+   squeezed to a sliver and Done slid out under the foot, which took its clicks. */
+.postit .detail .body { align-self: stretch; flex: 1 1 auto; min-height: 0; overflow: hidden; }
+.postit .detail .epic { margin-top: 7px; flex: none; }
 /* The note of the session that drives the others: a word, quiet like the rest of the foot. */
 .postit .conductor {
   padding: 1px 7px;
