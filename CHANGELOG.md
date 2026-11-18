@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.13.0]
+
+Ultracode can now run a whole epic as a conductor: one session opens a real Claude Code window for
+every story and drives each from its plan to merged, tested work, telling you which window needs
+you. Dictation's menu works again — a click on a phrase pastes it — and always ticks the microphone
+that will record; and Done can be clicked on a note full of text.
+
 ### Changed
 
 - **Ultracode on an epic is now a conductor with a window per story.** The session you start it in
@@ -1087,7 +1094,9 @@ here is everything that had to change for it to be somebody else's tool as well.
 - The personal fixtures k0 grew up on. `test/clean.test.mjs` now fails the build if any of them
   come back.
 
-[Unreleased]: https://github.com/alessio-ragni/k0-board/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/alessio-ragni/k0-board/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/alessio-ragni/k0-board/compare/v0.12.0...v0.13.0
+[0.12.0]: https://github.com/alessio-ragni/k0-board/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/alessio-ragni/k0-board/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/alessio-ragni/k0-board/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/alessio-ragni/k0-board/compare/v0.8.0...v0.9.0

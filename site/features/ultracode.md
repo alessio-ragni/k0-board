@@ -4,8 +4,8 @@ card: /k0-ultracode opens a Claude Code window for every story of an epic, drive
 summary: /k0-ultracode turns one Claude Code session into a conductor: a window per story, driven from plan to merged work in order, tested and counter-checked.
 kicker: one window conducts
 order: 135
-since:
-updated: 2026-11-16
+since: 0.13.0
+updated: 2026-11-18
 related: worktree, arrows, backlog
 ---
 

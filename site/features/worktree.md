@@ -5,7 +5,7 @@ summary: /k0-work runs a planned story in Claude Code inside its own git worktre
 kicker: a copy of its own
 order: 130
 since: 0.5.0
-updated: 2026-11-16
+updated: 2026-11-18
 related: backlog, git-and-globe, terminal
 ---
 
