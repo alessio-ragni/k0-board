@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Dictation no longer pastes a sentence Whisper got stuck on.** On a long phrase Whisper could
+  repeat the same sentence dozens of times; three or more copies in a row are now pasted as one, on
+  the trial page too. A sentence said twice is left alone.
+
 ## [0.13.0]
 
 Ultracode can now run a whole epic as a conductor: one session opens a real Claude Code window for

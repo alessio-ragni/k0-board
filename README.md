@@ -1859,6 +1859,8 @@ for the same reason.
   Escape, closes the menu; it never takes the cursor away from where you were typing.
 - A phrase in which nobody spoke is thrown away before any engine hears it, and the phrases Whisper is
   known to invent over silence — "Thank you.", a lone full stop, subtitle credits — are never pasted.
+- When Whisper gets stuck on a sentence and says it over and over — it happens on long phrases — three
+  or more copies in a row are pasted as one. A sentence said twice is left as it is.
 - **It never stays stuck.** Plugging or unplugging a monitor with a webcam in it, an iPhone's
   microphone wandering into range, sleep, a locked screen: none of these leaves the pill up and
   Control dead any more, and switching dictation off and on is never needed. Twice a second k0

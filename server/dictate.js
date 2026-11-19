@@ -270,7 +270,34 @@ export function spoken(json = {}) {
   const parts = Array.isArray(json.segments) && json.segments.length
     ? json.segments.map((s) => String(s?.text ?? ''))
     : String(json.text ?? '').split('\n')
-  return parts.join('').replace(/\s+/g, ' ').trim()
+  return unloop(parts.join('').replace(/\s+/g, ' ').trim())
+}
+
+/**
+ * Whisper can get stuck on a sentence and say it fifty times: past 30 seconds it decodes in windows,
+ * each one fed the text of the last, and once a sentence repeats the loop feeds itself. Cutting that
+ * context (`--max-context 0`) would also cut the Italian PROMPT, so the loop is undone here instead.
+ * Three or more copies in a row become one; twice in a row is left alone, people do say things twice.
+ */
+export function unloop(text = '') {
+  const words = String(text).split(' ')
+  const key = (w) => w.toLowerCase().replace(/[.,;:!?…"'«»)]+$/, '')
+  const same = (a, b, n) => {
+    for (let k = 0; k < n; k++) if (key(words[a + k]) !== key(words[b + k])) return false
+    return true
+  }
+  for (let n = 3; n <= 40; n++) {
+    for (let i = 0; i + 3 * n <= words.length; i++) {
+      let copies = 1
+      while (i + (copies + 1) * n <= words.length && same(i, i + copies * n, n)) copies++
+      if (copies >= 3) {
+        // Keep the last copy, whose closing punctuation is the one that leads into what follows.
+        words.splice(i, (copies - 1) * n)
+        i = Math.max(-1, i - 1)
+      }
+    }
+  }
+  return words.join(' ')
 }
 
 /**

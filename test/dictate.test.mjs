@@ -183,6 +183,21 @@ check('the segments win over the text when they are there',
   dictate.spoken({ text: 'x', segments: [{ text: ' Ciao,' }, { text: ' come va' }] }), 'Ciao, come va')
 check('nothing heard is an empty phrase', dictate.spoken({}), '')
 
+section('A sentence Whisper got stuck on')
+const loop = 'So you need to do each time a different way.'
+check('fifty copies in a row become one, and what is around them stays',
+  dictate.unloop(`It will break something. ${Array(50).fill(loop).join(' ')} So once again, I would love to.`),
+  `It will break something. ${loop} So once again, I would love to.`)
+check('a sentence said twice is left alone', dictate.unloop(`${loop} ${loop}`), `${loop} ${loop}`)
+check('copies that differ only in case or the closing stop still count',
+  dictate.unloop('go on and on, Go on and on go on and on. done'), 'go on and on. done')
+check('ordinary text is untouched', dictate.unloop('Allora, facciamo il deploy e poi la review.'),
+  'Allora, facciamo il deploy e poi la review.')
+check('a short word repeated is not a loop', dictate.unloop('no no no, ho detto'), 'no no no, ho detto')
+check('the loop is undone across segments too',
+  dictate.spoken({ segments: [{ text: ' Ciao.' }, ...Array(5).fill({ text: ' Questa frase si ripete.' }), { text: ' Fine.' }] }),
+  'Ciao. Questa frase si ripete. Fine.')
+
 section('What Whisper invents over silence')
 
 check('"Thank you." on its own is invented', dictate.invented('Thank you.'), true)
