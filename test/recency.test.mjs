@@ -14,7 +14,15 @@ const H = 3600e3
 const FRI = 1_000_000_000_000 // Friday, late afternoon, as far as these tests are concerned
 const MON = FRI + 3 * DAY // three days later: nothing happened over the weekend
 
-const story = (path, at, status = 'COMPLETED') => ({ project_path: path, updated_at: at, status })
+// Every story here has its terminal open, unless a test says otherwise: what holds a column is a
+// session going on, and the cases below are about which statuses count.
+const story = (path, at, status = 'COMPLETED', alive = true) => ({
+  project_path: path,
+  updated_at: at,
+  status,
+  session_id: alive ? `s-${path}-${at}` : null,
+  session_alive: alive,
+})
 const list = (a) => a.join(' ')
 
 // ── An ordinary day ──────────────────────────────────────────────────────────
@@ -67,6 +75,28 @@ section('A session alive in there')
       }).open
     ),
     '/repo/site'
+  )
+  // The column in the screenshot that started this: a story still red, its terminal long closed.
+  check(
+    'a question whose terminal is closed does not hold its column',
+    list(split({ paths: PAIR, stories: [story('/repo/board', FRI), story('/repo/site', stale, 'ASK', false)] }).old),
+    '/repo/site'
+  )
+  check(
+    'and a column you put away with nothing open in it stays away, whatever its statuses say',
+    list(
+      split({
+        paths: ['/repo/site'],
+        stories: [story('/repo/site', FRI, 'ASK', false), story('/repo/site', FRI, 'PLANNED', false)],
+        folded: new Set(['/repo/site']),
+      }).old
+    ),
+    '/repo/site'
+  )
+  check(
+    'a finished story is not a session going on, even with a stale flag',
+    busy([{ ...story('/x', FRI, 'WORKING'), completed_at: FRI }]).size,
+    0
   )
   check(
     'a column with nothing but backlog in it is not alive',

@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **A knife on every column closes that repository's idle terminals in one go.** It sits between
+  the `+` and the button that puts the column away, with the number it would close beside it. A
+  click closes the ones at your turn; ⌘-click closes everything that is not working, questions and
+  plans waiting included, and holding ⌘ shows that number before you click. It is `Close` on each
+  post-it — the stories stay put and `Resume` picks them up — and it asks first, listing them.
+
+### Changed
+
+- **A column can be put away once no session is open in it,** whatever its post-its say. A red
+  story whose terminal was closed days ago no longer keeps its column on the board.
+- **The confirmation dialog looks better:** the question in bold, a line saying what it means, the
+  stories it is about when there are several, and no focus ring round Cancel when it opens.
+
 ### Fixed
 
 - **Dictation no longer pastes a sentence Whisper got stuck on.** On a long phrase Whisper could

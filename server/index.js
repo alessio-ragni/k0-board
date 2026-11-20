@@ -53,6 +53,8 @@ import { report as platformReport, capabilities, why, dictate as dictateApp } fr
 // The same front-matter reader the viewer uses: the PDF has to be called what the page is
 // called, and two different readings of the same header would give two different names.
 import { matter, titleOf } from '../web/md.js'
+// The knife's rule, shared with the board so the number on the button is what actually closes.
+import { closable } from '../web/knife.js'
 
 const WEB = path.join(ROOT, 'web')
 const PORT = Number(process.env.K0_PORT || 4319)
@@ -1554,6 +1556,34 @@ async function api(req, res, url) {
   // simply says nothing.
   if (resource === 'update' && idRaw === 'check' && req.method === 'POST') {
     return send(res, 200, { latest: await update.check({ force: true }), version: update.version() })
+  }
+
+  // ── The knife: close the terminals sitting still in one repository ─────────
+  // `Close` on every post-it the knife counted, one after the other. Counted again here rather than
+  // trusted from the board, which is a second behind; and each story is looked at once more just
+  // before its window goes, because closing the one before it took a moment and this one may have
+  // started thinking meanwhile. Nothing that is working is stopped from here.
+  if (resource === 'projects' && idRaw === 'close-terminals' && req.method === 'POST') {
+    const b = await readBody(req).catch(() => ({}))
+    if (!b?.project_path) return send(res, 400, { error: 'Which repository?' })
+    const closed = []
+    const skipped = []
+    for (const s of closable(db.listStories(), b.project_path, { all: !!b.all })) {
+      const now = db.getStory(s.id)
+      if (!now?.session_alive || busy(now.status)) {
+        skipped.push({ key: s.key, title: s.title, why: 'it started working' })
+        continue
+      }
+      try {
+        await closeStorySession(now)
+        closed.push({ key: s.key, title: s.title })
+      } catch (err) {
+        // One window that refuses to go must not keep the others open.
+        skipped.push({ key: s.key, title: s.title, why: String(err?.message || err) })
+      }
+    }
+    tick()
+    return send(res, 200, { closed, skipped })
   }
 
   // ── The backlog ────────────────────────────────────────────────────────────

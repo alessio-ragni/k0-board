@@ -445,13 +445,16 @@ makes it survive a weekend: on Monday the freshest thing on the board is Friday 
 you find is Friday — not an empty board on the one morning you most need to see where you left
 off. The moment you start something on Monday the line moves with you.
 
-Two things never fold. **A column with something going on in it** — working, planning, asking you
-something, holding a plan up for approval — stays where it is however old it is: hiding the one
+Two things never fold. **A column with something going on in it** — a session open in it that is
+working, planning, asking you something, holding a plan up for approval — stays where it is however
+old it is: hiding the one
 that is waiting for you is the opposite of what the board is for. A terminal simply left open at
 **Your turn** is not one of those: it is the resting state of every window you have not closed,
 and a session you finished with three weeks ago would otherwise hold its column at full width for
 ever. It folds like anything else — and folding closes nothing, so the terminal is still open and
-the story is still exactly where you left it. And **nothing folds while you are looking at it**: within one visit the set of columns can only grow, and the board tidies itself
+the story is still exactly where you left it. A question whose terminal has since been closed is
+not one of them either: the post-it is still red, but nobody is on the other end of it, so the
+column is as quiet as an empty one. And **nothing folds while you are looking at it**: within one visit the set of columns can only grow, and the board tidies itself
 on the next reload, so a column never disappears out from under your hands.
 
 **The last two columns on the right are `Old` and `Others`**, and they are the same list twice
@@ -468,6 +471,17 @@ waiting for it to go quiet on its own — for when you are finished with a repos
 and would rather not look at it. On a column with something going on in it the button goes faint
 and refuses, and says why if you hover it — it does not disappear, because a column runs and goes
 back to your turn every few seconds and it would spend the session blinking.
+
+**Between the two sits the knife, which closes that repository's terminals in one go** — the same
+as pressing `Close` on each of their post-its: the session stops, the window shuts, the story stays
+where it is with its status, and `Resume` picks the conversation up. Beside the blade is how many
+it would close. **A plain click closes only the ones at Your turn**, which lose nothing; **⌘-click
+closes everything that is not working**, questions and plans waiting included. Hold ⌘ and every
+knife on the board shows the second number, in red, before you click anything. Working and planning
+terminals are never closed from here, and neither is a note marked **always active**. A click asks
+first, with the number and the stories it is about; with nothing to close the knife goes faint.
+It frees memory now rather than at the hour the automatic closing would, and it is how a column
+full of finished sessions becomes one you can put away.
 Unlike the automatic fold, this one is remembered across reloads, until you fetch the column back
 or something in it wakes up. It **closes nothing**: no session is stopped and no terminal is
 shut. It is the board that gets smaller, not the work — what closes a session is `Close` or `Done`
@@ -2092,7 +2106,11 @@ web/             the pages (html, css, js served exactly as they are)
                  nobody can see must not be asking the server anything — asking is also how the
                  server learns somebody is watching
   md.js          markdown laid out, written by hand because nothing here is compiled
-  recency.js     which repositories are still warm, and which fold away into `Old`
+  recency.js     which repositories are still warm, and which fold away into `Old` — a status
+                 holds a column only while its session is open
+  knife.js       which terminals of one repository the knife closes: at your turn, or with ⌘
+                 everything not working, never always active. The server imports it too, so the
+                 number on the button and the windows that close are one rule
   arrows.js      the arrows between notes, without a page: which there are (read off the `deps`
                  every story already carries), what a story reaches along them, the arrow that
                  would close a ring, what letting go means (a note, or a repository and so a new

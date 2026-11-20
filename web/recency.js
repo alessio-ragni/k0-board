@@ -20,6 +20,11 @@ export const DAY = 24 * 60 * 60 * 1000
  * everything else — recent, and it stays; a fortnight old, and it goes to `Old`, where it is one
  * click away. Nothing is closed either way: the terminal is still open, and the story is still
  * exactly where you left it.
+ *
+ * And a status only holds a column while its terminal is open. A question asked a week ago in a
+ * window that has since been closed is still red on the post-it, but there is nobody on the other
+ * end of it any more: the column is as quiet as one with nothing in it, and you may put it away.
+ * Resume brings the session back, and with it the column.
  */
 const DEMANDING = new Set(['ASK', 'PLANNED', 'WORKING', 'PLANNING'])
 
@@ -33,10 +38,12 @@ export function lastTouched(stories) {
   return map
 }
 
-/** The repositories with something going on in them right now. */
+/** The repositories with something going on in them right now: a demanding status, and its session open. */
 export function busy(stories) {
   const set = new Set()
-  for (const c of stories) if (DEMANDING.has(c.status)) set.add(c.project_path)
+  for (const c of stories) {
+    if (DEMANDING.has(c.status) && c.session_id && c.session_alive && !c.completed_at) set.add(c.project_path)
+  }
   return set
 }
 
@@ -58,7 +65,7 @@ export function cutoff(touched) {
 /**
  * Which columns stay open, and which fold into `Old`. Four rules, in this order:
  *
- * 1. a repository with something going on in it is always open — see DEMANDING above, and note
+ * 1. a repository with a session going on in it is always open — see DEMANDING above, and note
  *    this beats a fold you did by hand: something in there woke up and wants you;
  * 2. one you opened by hand during this visit stays open;
  * 3. one you put away by hand stays away;

@@ -134,10 +134,38 @@ dialog input.bad { border-color: #d97070; background: #fff6f6; }
 dialog footer { display: flex; gap: 8px; align-items: center; margin-top: 4px; }
 dialog .spacer { flex: 1; }
 
-/* The house confirmation: only ever asked before throwing a card away. */
-dialog.ask { width: min(380px, 88vw); padding: 22px 24px 18px; }
-dialog.ask p { margin: 0 0 20px; font-size: 1rem; }
-dialog.ask footer { margin: 0; }
+/* The house confirmation. A question in bold, what it means underneath, and — when it is about
+   several stories at once — the stories themselves, so the number on the button is not taken on
+   trust. The buttons sit apart under a hairline, the way the answers of a question should. */
+dialog.ask { width: min(440px, 90vw); padding: 24px 26px 20px; border-radius: 16px; }
+dialog.ask:focus { outline: none; }
+dialog.ask #confirm-text { margin: 0; font-size: 1.06rem; font-weight: 650; line-height: 1.4; }
+dialog.ask #confirm-detail { margin: 8px 0 0; font-size: .9rem; line-height: 1.5; color: var(--muted); }
+dialog.ask #confirm-list {
+  margin: 14px 0 0;
+  padding: 6px 0;
+  list-style: none;
+  max-height: 220px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+}
+dialog.ask #confirm-list li {
+  display: flex;
+  gap: 10px;
+  padding: 5px 12px;
+  font-size: .9rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+dialog.ask #confirm-list li b { flex: none; font: 600 .82rem/1.6 var(--mono); color: var(--muted); }
+dialog.ask #confirm-list li span { overflow: hidden; text-overflow: ellipsis; }
+dialog.ask [hidden] { display: none; }
+dialog.ask footer { margin: 20px 0 0; padding-top: 16px; border-top: 1px solid var(--line); }
+dialog.ask footer button { min-width: 92px; }
+dialog.ask footer button:focus-visible { outline: 2px solid #c9c3b4; outline-offset: 2px; }
 
 /* ── The account ──────────────────────────────────────────────────────────────
    The chip at the end of the bar, and the screen in front of the board until an account is
