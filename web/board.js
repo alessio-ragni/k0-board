@@ -257,6 +257,17 @@ function depMark(story) {
  * because it is one — it moves through the columns and closes like the rest — and this word is
  * what says it is not doing the work itself.
  */
+/**
+ * A session that asked for its own story to be closed — `/k0-done`, or a skill ending its round —
+ * and is finishing the turn it asked in. The story closes by itself when it has; Done or Close
+ * pressed here before then is the answer instead.
+ */
+function closingMark(story) {
+  if (!story.close_asked || story.completed_at) return ''
+  const by = story.close_asked_by ? ` (asked by ${esc(story.close_asked_by)})` : ''
+  return `<span class="closing" title="Closes by itself when its session has finished${by}. Done or Close here withdraws it.">closes when finished</span>`
+}
+
 function conductorMark(story) {
   if (story.opened_with !== 'k0-ultracode') return ''
   return `<span class="conductor" title="Drives the sessions its arrows point to">Conductor</span>`
@@ -485,7 +496,7 @@ function postit(story, now) {
         // place in the redraw signature: `auto_closed` never moves without `session_alive`
         // moving with it, and that one is in there.
         dead ? `<span class="dead">${story.auto_closed ? 'closed automatically' : 'session closed'}</span>` : ''
-      }${backlogOn ? conductorMark(story) : ''}${backlogOn ? depMark(story) : ''}
+      }${closingMark(story)}${backlogOn ? conductorMark(story) : ''}${backlogOn ? depMark(story) : ''}
     </div>
     ${backlogOn && !story.completed_at ? tieMark(story) : ''}
     ${keepMark(story)}

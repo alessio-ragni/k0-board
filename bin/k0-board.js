@@ -300,6 +300,7 @@ const SKILLS = [
   ['k0-work', 'the worktree, the work, the log, the merge back'],
   ['k0-ultracode', 'a whole epic, run by a manager with agents under it'],
   ['k0-verify', 'the counter-check, one decision at a time'],
+  ['k0-done', 'closes the story, when the session has finished'],
   ['k0-next', 'what to pick up now, and why'],
   ['k0-order', 'priority and dependencies, dictated'],
   ['k0-arrows', 'what a story is joined to, in any repository, and the arrows themselves'],
@@ -566,6 +567,70 @@ async function restart() {
   ok((await waitForServer()) ? 'restarted' : 'restarted, but not answering yet')
 }
 
+/**
+ * Closes a story from a terminal — the brick a skill of somebody's own project ends its round
+ * with. With no key it is the story this command is running inside: the server walks up from this
+ * process to the Claude Code session that started it. Run from inside that session the story is
+ * not closed there and then (that would shut the very window still writing its last answer): it
+ * stays in Working and closes by itself once the session has finished. It never verifies anything;
+ * it only says, in one line, when no counter-check has ever looked at the story.
+ *
+ * One line out, and an exit code a script can branch on: 0 closed or waiting to close, 2 refused,
+ * 3 nothing to close here — k0 not running, the backlog off, no story.
+ */
+async function done() {
+  const rest = args.slice(args.indexOf('done') + 1)
+  const value = (name) => {
+    const i = rest.indexOf(`--${name}`)
+    return i >= 0 && rest[i + 1] && !rest[i + 1].startsWith('-') ? rest[i + 1] : null
+  }
+  const by = value('by')
+  const key = rest.find((a, i) => !a.startsWith('-') && rest[i - 1] !== '--by') ?? null
+  let repo = null
+  if (key) {
+    try {
+      const common = execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+      }).trim()
+      repo = common.replace(/\/\.git$/, '')
+    } catch {
+      fail('this is not a git repository, so there is no board to find that key on')
+      process.exit(3)
+    }
+  }
+  let res, answer
+  try {
+    res = await fetch(`http://127.0.0.1:${PORT}/api/backlog/finish`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: `http://127.0.0.1:${PORT}` },
+      body: JSON.stringify({ pid: process.pid, key, repo, by, when: flag('now') ? 'now' : undefined }),
+      signal: AbortSignal.timeout(30000),
+    })
+    answer = await res.json()
+  } catch {
+    say('k0 is not running: nothing was closed')
+    process.exit(3)
+  }
+  if (answer.enabled === false) {
+    say('the k0 backlog is switched off: nothing was closed')
+    process.exit(3)
+  }
+  const name = answer.key ? `${answer.key} ${answer.title}` : 'the story'
+  const unchecked = answer.verified === false ? `\n${dim('not verified: no counter-check has looked at it (/k0-verify)')}` : ''
+  if (res.status === 409) {
+    fail(`${name} was not closed. ${answer.error}`)
+    process.exit(2)
+  }
+  if (!res.ok || answer.nothing) {
+    say(`nothing to close: ${answer.error || res.statusText}`)
+    process.exit(3)
+  }
+  if (answer.scheduled) say(`${name} closes as soon as this session has finished${unchecked}`)
+  else if (answer.already) say(`${name} was already done${unchecked}`)
+  else ok(`${name} is done${unchecked}`)
+}
+
 async function status() {
   const running = await alive()
   say(running ? `k0 is running on http://k0.localhost:${PORT}` : 'k0 is not running')
@@ -594,6 +659,9 @@ ${bold('k0-board')} — a board of sticky notes that drives your Claude Code ses
   ${bold('k0-board status')}      is it running?
   ${bold('k0-board doctor')}      what this machine can and cannot do, and why
   ${bold('k0-board skills')}      copy the k0 commands for Claude Code, or bring them up to date
+  ${bold('k0-board done [K42]')}   close a story — with no key, the one this session is on; it closes
+                       when the session has finished. ${bold('--now')} closes at once, ${bold('--by <name>')}
+                       says who asked, in the story's Log
   ${bold('k0-board login')}       sign in to k0 Cloud with GitHub or Google (on the board)
   ${bold('k0-board logout')}      sign out; the board stays on this machine
 
@@ -617,7 +685,7 @@ async function skills() {
   ok('the commands for Claude Code are up to date')
 }
 
-const commands = { install, uninstall, start, restart, status, doctor, skills, login, logout, 'shift-enter': shiftEnter }
+const commands = { install, uninstall, start, restart, status, doctor, skills, done, login, logout, 'shift-enter': shiftEnter }
 
 if (flag('help') || flag('h') || command === 'help') {
   usage()

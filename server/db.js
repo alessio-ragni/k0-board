@@ -373,6 +373,14 @@ addColumns('session', [
   ['pid', 'INTEGER'],
   ['proc_start', 'TEXT'],
 ])
+// A close asked for from inside the session itself — `k0-board done` run by a skill as its last
+// step. The story cannot be closed there and then: Done shuts the terminal, and that terminal is
+// the one still writing its last answer. So the ask is written down, with when and by whom, and
+// the watching loop closes the story once the session has finished. NULL is nobody asked.
+addColumns('session', [
+  ['close_asked_at', 'INTEGER'],
+  ['close_asked_by', 'TEXT'],
+])
 
 // Renaming migrations. The loop above only ever adds columns, so anything renamed when k0
 // went from Italian to English needs its own step. These run once and then find nothing to
@@ -1091,6 +1099,7 @@ const STORY_COLUMNS = `
   COALESCE(v.auto_send, 0) AS auto_send, COALESCE(v.auto_closed, 0) AS auto_closed,
   v.started_at AS session_started_at, v.ended_at AS session_ended_at, v.opened_with,
   v.pid AS session_pid, v.proc_start AS session_proc_start,
+  v.close_asked_at, v.close_asked_by,
   CASE
     WHEN s.completed_at IS NOT NULL THEN 'COMPLETED'
     WHEN v.session_id IS NULL OR v.session_id = '' THEN 'BACKLOG'
@@ -1518,6 +1527,23 @@ export function setWorkPath(storyId, workPath) {
  */
 export function setAutoClosed(storyId, on) {
   return setSessionColumn(storyId, 'auto_closed', on ? 1 : 0)
+}
+
+/**
+ * Asks for the story to be closed as soon as its session has finished the turn it is in, or
+ * withdraws the ask. Written on the current session, because it is that session's turn that has
+ * to end: a later session on the same story starts with nothing asked.
+ */
+export function askClose(storyId, by) {
+  const cur = currentSession(storyId)
+  if (cur) q('UPDATE session SET close_asked_at = ?, close_asked_by = ? WHERE id = ?').run(now(), by || null, cur.id)
+  return getStory(storyId)
+}
+
+export function cancelClose(storyId) {
+  q('UPDATE session SET close_asked_at = NULL, close_asked_by = NULL WHERE story_id = ? AND close_asked_at IS NOT NULL')
+    .run(storyId)
+  return getStory(storyId)
 }
 
 /** Where HEAD was when the session started: everything after it is this session's doing. */

@@ -672,10 +672,12 @@ gesture on every note, which is what makes it worth having — and if the window
 hand while the session is still thinking, k0 goes and looks for it by name before it tells you
 anything, and offers to open it again when there is really nothing left to find.
 
-**Done is yours and nothing else's.** No command sets it and no gesture sets it: when the work is
-really finished you press **Done** on the note, and it closes the terminal with it. A story that
-came through its counter-check clean is offered no command at all — there is nothing left for one
-to do, and the only thing in front of it is you pressing Done. `/k0-verify` and `/k0-split` are
+**Done is yours, by the button or by asking.** When the work is really finished you press **Done**
+on the note, and it closes the terminal with it, at once and with no questions. Or you say so from
+the session itself — `/k0-done`, or a skill of your own that ends its round by closing the story
+(see [Closing a story from a session, or from your own skills](#closing-a-story-from-a-session-or-from-your-own-skills)).
+A story that came through its counter-check clean is offered no command at all — there is nothing
+left for one to do, and the only thing in front of it is you closing it. `/k0-verify` and `/k0-split` are
 still there and still do what they always did: they are commands you type, on the days you want
 them, rather than advice the board pushes at you.
 
@@ -789,7 +791,7 @@ was always the wrong gesture — states move from the terminal, and from the Don
 
 ### The ten commands
 
-Eleven you type, and the installer offers twelve — these eleven plus
+Twelve you type, and the installer offers thirteen — these twelve plus
 [`/k0-import`](#filling-the-board-with-what-you-have-already-done) — and one more thing that is not a
 command at all, [the `k0-links` mod](#what-claude-points-at-one-click-away). `/k0-whatsnew` and
 `/k0-changelog` are deliberately not on that list: k0 runs those two itself, out of its own
@@ -805,12 +807,13 @@ directory, and you never type them.
 | `/k0-work` | the worktree, the work, the log as it goes, and the merge back |
 | `/k0-ultracode` | a whole epic driven by a conductor, a window per story; one story with agents under it |
 | `/k0-verify` | the counter-check |
+| `/k0-done` | closes the story — from inside its session, once the session has finished |
 | `/k0-next` | what to pick up now, and why |
 | `/k0-order` | priority and dependencies, dictated: *K51 to the top, K42 waits on K37, flag K19* |
 | `/k0-arrows` | what a story is joined to, in this repository or any other — where each one stands and what its Log last said — and the arrows themselves: draw one, remove it, turn it round |
 
-The first ten are also the only ten a button on the board may start; `/k0-arrows` is only ever
-typed. They are written out by name in
+The first ten are also the only ten a button on the board may start; `/k0-arrows` and `/k0-done`
+are only ever typed. They are written out by name in
 the server and checked against that list before anything reaches a command line — and it is a list
 and not a directory listing on purpose: a folder arriving in your skills directory, from a clone or
 a package or an installer, must not thereby become something a web page can ask k0 to run.
@@ -881,7 +884,8 @@ No transition is required. Any state may follow any other, and `Backlog` straigh
 legal thing to do that nothing will warn you about — a backlog that argues with you about the road
 is a backlog you route around. `Working` sets itself when a session goes live. `Review` is where
 `/k0-verify` puts a story when it starts checking it. **`Done` is only ever yours**: nothing in k0
-sets it, and the Done button on the note is still what confirms it.
+sets it on its own — it is the Done button on the note, or `/k0-done` and `k0-board done` when you
+have asked for them, or put them at the end of a skill of yours.
 
 The post-it itself still draws one word and one colour, exactly as before — the two clocks put
 back together. Nothing about the board you know got louder.
@@ -981,6 +985,39 @@ was wrong. What you cannot do is talk past it: a story with a broken decision is
 so that it cannot be scrolled past, and pressing Done on it comes back with the sentence rather than
 the story closed.
 
+### Closing a story from a session, or from your own skills
+
+The Done button is immediate: it closes the terminal, then marks the story. From *inside* that
+terminal the same gesture would shut the window halfway through its last answer, so asking from the
+session works differently. **The story stays in `Working`, its note says *closes when finished*, and
+the moment the session has finished its turn k0 closes it the way the button would — story to
+`Done`, window shut.** If the session stops on a question or a permission instead, the story waits
+with it. Pressing Done or Close on the note in the meantime withdraws the wait: what you press wins.
+
+The refusal over a broken decision applies here too, twice: when you ask, and again when the
+session finishes. Refused at that second moment, the story is handed back to you — it goes to
+`Review`, the window stays open, and its Log says why.
+
+- **`/k0-done`** closes the story the session is on, or `/k0-done K42`. If the story has decisions
+  and no counter-check has ever looked at them it runs `/k0-verify` first; `/k0-done now` (or
+  `subito`) skips that. Nothing is forced: a story already checked, or with no decisions, simply
+  closes.
+- **Your own skills** can end with the same close. A `branch-commit-push-close` is your
+  `branch-commit-push` with one more line at the bottom:
+
+  ```bash
+  curl -sS --max-time 30 -X POST "http://127.0.0.1:${K0_PORT:-4319}/api/backlog/finish" \
+    -H 'content-type: application/json' -d "{\"pid\": $$, \"by\": \"branch-commit-push-close\"}" || true
+  ```
+
+  `$$` is the shell the line runs in, and that shell belongs to the session: k0 walks up from it to
+  the session and from the session to its story, so the skill needs to know nothing about the
+  board. Where k0 is not running the line does nothing, and `|| true` keeps the skill going.
+- **`k0-board done [K42] [--now] [--by <name>]`** is the same from a terminal, where the `k0-board`
+  command is installed. It never verifies anything; it says in one line when the story has never
+  been checked, and exits 0 when the story is closed or closing, 2 when k0 refused, 3 when there was
+  nothing to close (k0 not running, the backlog off, no story).
+
 There is also a **checklist** on the story — what has to be true for it to be finished. `/k0-verify`
 does itself everything a machine can do, runs the project's tests, drives the browser when the thing
 is a web application, and leaves you only the lines that genuinely need a person.
@@ -1047,7 +1084,7 @@ A session finishes its work in its own worktree and says it is ready instead of 
 conductor merges it, runs the tests on your branch — where the code on the disk is the code that
 was merged — has the result read by an agent that wrote none of it, sends any repair back to the
 session that knows the code, and walks the story past every decision. The story goes to `Review`,
-and anything that was waiting on it can start. **Done** stays yours: the conductor never presses it.
+and anything that was waiting on it can start. **Done** stays yours: the conductor never closes a story.
 
 Before it starts it asks once, and never again. **How much rope** — *interactive*, where you see
 every session before it starts and every merge before it happens; *checkpoint*, the usual one,
@@ -2052,6 +2089,10 @@ server/
   idle.js        which terminals have sat still long enough to be closed and given back, and
                  never one marked always active (story.keep_alive). Only the deciding: it kills
                  nothing, so every rule in it can be proved without a machine
+  finish.js      closing a story from a skill or `k0-board done`: now, or — asked from inside its
+                 own session — once that session has finished, which the loop watches for through
+                 session.close_asked_at; and which session a shell belongs to, by walking up its
+                 parents to a Claude Code session's process. Only the deciding, like idle.js
   watcher.js     reads Claude Code's own files and derives the statuses; also renames a session
   names.js       keeps every session of every story called by its key and title: the loop asks it
                  each round, it acts only when a story's name has changed, and its first look after

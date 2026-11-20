@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import * as db from './db.js'
+import { verified } from './finish.js'
 import * as settings from './settings.js'
 import { projectName } from './projects.js'
 
@@ -221,6 +222,9 @@ function sessionOf(story) {
     // What the conversation was opened to do. The board reads one word of it: a session opened
     // with `/k0-ultracode` is the one driving the others, and its post-it says so.
     opened_with: story.opened_with ?? null,
+    // A close asked for from inside this session, waiting for it to finish: see finish.js.
+    close_asked_at: story.close_asked_at ?? null,
+    close_asked_by: story.close_asked_by ?? null,
   }
 }
 
@@ -739,6 +743,12 @@ function reasonFor(c) {
 }
 
 // ── Moving a story to Done ───────────────────────────────────────────────────
+
+/** Whether a counter-check has ever looked at the decisions this story is held to. */
+export function isVerified(id) {
+  const decisions = db.effectiveDecisions(id).filter((d) => !d.superseded_by).length
+  return verified({ decisions, checks: db.listDecisionChecks(id).length })
+}
 
 /**
  * Whether this story may be marked finished, and why not when it may not.
