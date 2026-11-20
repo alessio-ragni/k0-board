@@ -620,8 +620,9 @@ const ICON = {
   plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
   // Put this column away: it slides off to the right, where `Old` is.
   fold: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6l6 6-6 6"/><path d="M19 5v14"/></svg>',
-  // Close the terminals sitting still in this column: a kitchen knife, blade up, handle down.
-  knife: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 14.5L20 3c-4 1.5-9.5 6.5-11 10z"/><path d="M9 13l5.5 1.5"/><path d="M11.5 14l-6.8 6.8a1.4 1.4 0 0 1-2-2L9.5 12"/></svg>',
+  // Close the terminals sitting still in this column: a kitchen knife lying flat, handle left. Any
+  // knife drawn on a slant read as the pencil that edits a note, which is the one thing it must not.
+  knife: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 6h12c-1 5.5-5.5 10-12 10z"/><path d="M10 8H4a2 2 0 0 0 0 4h6"/></svg>',
   // The dev server: a world, because what is behind it is a site. A meridian and a parallel are
   // enough to read it at twelve pixels — more lines and it goes back to being a circle.
   globe: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><ellipse cx="12" cy="12" rx="4" ry="9"/></svg>',
@@ -1527,6 +1528,7 @@ function ask(text, { yes = 'Delete', destructive = true, detail = '', items = []
     $('#confirm-no').onclick = () => close(false)
     dlg.onclose = () => resolve(false) // Esc is a no too; the first answer is the one that counts
     dlg.showModal()
+    dlg.focus() // see the dialog in index.html: nothing inside opens wearing a focus ring
   })
 }
 
@@ -1557,6 +1559,7 @@ function choose(text, { one, all }) {
       resolve(null)
     }
     dlg.showModal()
+    dlg.focus() // see the dialog in index.html: nothing inside opens wearing a focus ring
   })
 }
 

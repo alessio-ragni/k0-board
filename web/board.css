@@ -520,7 +520,7 @@ body {
   align-items: center;
   gap: 2px;
 }
-.column > h2 .knife svg { width: 15px; height: 15px; display: block; }
+.column > h2 .knife svg { width: 17px; height: 17px; display: block; }
 .column > h2 .knife b { font: 700 .72rem/1 var(--sans); }
 .column > h2 .knife b:empty { display: none; }
 .column > h2 .knife:not([disabled]) { opacity: .55; }

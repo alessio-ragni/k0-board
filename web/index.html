@@ -196,9 +196,10 @@
     </form>
   </dialog>
 
-  <!-- `autofocus` on the dialog itself, so nothing inside it opens with a focus ring drawn round it:
-       the first button used to, and it read as if Cancel had already been pressed. Esc still says no. -->
-  <dialog id="confirm" class="ask" autofocus>
+  <!-- The dialog itself takes the focus when it opens (`tabindex` and a `focus()` in board.js), so
+       nothing inside it opens with a ring drawn round it: the first button used to, and it read as if
+       Cancel had already been pressed. Tab still reaches the buttons and Esc still says no. -->
+  <dialog id="confirm" class="ask" tabindex="-1">
     <p id="confirm-text"></p>
     <p id="confirm-detail" hidden></p>
     <ul id="confirm-list" hidden></ul>
