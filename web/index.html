@@ -196,8 +196,12 @@
     </form>
   </dialog>
 
-  <dialog id="confirm" class="ask">
+  <!-- `autofocus` on the dialog itself, so nothing inside it opens with a focus ring drawn round it:
+       the first button used to, and it read as if Cancel had already been pressed. Esc still says no. -->
+  <dialog id="confirm" class="ask" autofocus>
     <p id="confirm-text"></p>
+    <p id="confirm-detail" hidden></p>
+    <ul id="confirm-list" hidden></ul>
     <footer>
       <span class="spacer"></span>
       <button type="button" id="confirm-no">Cancel</button>

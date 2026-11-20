@@ -504,6 +504,31 @@ body {
 .column > h2 .fold[disabled] { opacity: .12; cursor: default; }
 .column > h2 .fold[disabled]:hover { opacity: .12; background: none; }
 
+/* The knife, between the two: cut from the same cloth, with the number of terminals it would close
+   beside the blade. With nothing to close it goes as faint as a fold that cannot fold. Holding ⌘
+   turns the number red, because that click takes the questions and plans waiting as well. */
+.column > h2 .knife {
+  padding: 0 3px 0 2px;
+  height: 19px;
+  margin-right: 5px;
+  border: none;
+  background: none;
+  border-radius: 5px;
+  color: #5f5a4e;
+  opacity: .32;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.column > h2 .knife svg { width: 15px; height: 15px; display: block; }
+.column > h2 .knife b { font: 700 .72rem/1 var(--sans); }
+.column > h2 .knife b:empty { display: none; }
+.column > h2 .knife:not([disabled]) { opacity: .55; }
+.column > h2 .knife:hover { opacity: 1; background: rgba(0, 0, 0, .07); }
+.column > h2 .knife.all:not([disabled]) { color: #b91c1c; opacity: .85; }
+.column > h2 .knife[disabled] { opacity: .12; cursor: default; }
+.column > h2 .knife[disabled]:hover { opacity: .12; background: none; }
+
 /* Where the state columns used to be there is now a view of its own: see list.css. */
 
 .empty {
@@ -1208,6 +1233,9 @@ html[data-driving] .column .add svg { width: 20px; height: 20px; }
 html[data-driving] .column > h2 .fold { width: 26px; height: 26px; }
 html[data-driving] .column > h2 .fold svg { width: 20px; height: 20px; }
 html[data-driving] .column > h2 .fold[disabled] { opacity: .12; }
+html[data-driving] .column > h2 .knife { height: 26px; }
+html[data-driving] .column > h2 .knife svg { width: 20px; height: 20px; }
+html[data-driving] .column > h2 .knife b { font-size: .9rem; }
 
 /* The git lens: it is the door to the files, and at 12px it is a target for sitting still. */
 html[data-driving] .git svg { width: 18px; height: 18px; }

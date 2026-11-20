@@ -3,6 +3,7 @@ import { initView, refit } from '/view.js'
 import { weight, gb } from '/units.js'
 import { setFavicon } from '/favicon.js'
 import { split } from '/recency.js'
+import { closable } from '/knife.js'
 import { drawList, leaveList } from '/list.js'
 import { search as fuzzy } from '/fuzzy.js'
 import { whileVisible } from '/awake.js'
@@ -619,6 +620,8 @@ const ICON = {
   plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
   // Put this column away: it slides off to the right, where `Old` is.
   fold: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6l6 6-6 6"/><path d="M19 5v14"/></svg>',
+  // Close the terminals sitting still in this column: a kitchen knife, blade up, handle down.
+  knife: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 14.5L20 3c-4 1.5-9.5 6.5-11 10z"/><path d="M9 13l5.5 1.5"/><path d="M11.5 14l-6.8 6.8a1.4 1.4 0 0 1-2-2L9.5 12"/></svg>',
   // The dev server: a world, because what is behind it is a site. A meridian and a parallel are
   // enough to read it at twelve pixels — more lines and it goes back to being a circle.
   globe: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><ellipse cx="12" cy="12" rx="4" ry="9"/></svg>',
@@ -928,6 +931,9 @@ function render(data) {
     // its own. It sits there in plain sight next to the `+`, because a button you have to go
     // hunting for with the pointer is a button nobody knows exists.
     //
+    // What cannot be put away is a column with a session open in it and a status that wants you —
+    // see `busy` in recency.js. A red post-it whose terminal is closed does not hold it.
+    //
     // Where the column cannot be put away it goes faint and refuses, rather than not being drawn
     // at all. Not being drawn was the first idea and it was the wrong one: a column runs and
     // goes back to your turn every few seconds, so the button would have spent the whole session
@@ -938,7 +944,7 @@ function render(data) {
     // In a lane there is no fold at all. There is one column and it is the epic: putting it away
     // would leave an empty board with a strip at the top saying which epic it is empty of.
     const live = alive.has(col.path)
-    const away = live ? `${col.name} has something going on: it cannot be put away` : `Put ${col.name} away`
+    const away = live ? `${col.name} has a session running: it cannot be put away` : `Put ${col.name} away`
     const fold = inEpic
       ? ''
       : `<button class="fold" title="${esc(away)}" aria-label="${esc(away)}"${
@@ -955,21 +961,28 @@ function render(data) {
     const name = url
       ? `<a class="name" href="${esc(url)}" target="_blank" title="${esc(url)}">${esc(col.name)}</a>`
       : `<span class="name">${esc(col.name)}</span>`
+    // Between them, the knife: the terminals of this repository sitting still, closed in one go.
+    // Not in a lane, for the same reason as the fold. Its number and title are written by
+    // `paintKnives`, which runs again on its own whenever ⌘ goes down or up.
+    const knife = inEpic ? '' : `<button class="knife" data-p="${esc(col.path)}">${ICON.knife}<b></b></button>`
     wrap.innerHTML = `<h2><button class="add" title="${add}" aria-label="${add}">${
       ICON.plus
-    }</button>${fold}${name}${gitChip(col.git, col.path)}${serverChip(col.server, col.path)}</h2>`
+    }</button>${knife}${fold}${name}${gitChip(col.git, col.path)}${serverChip(col.server, col.path)}</h2>`
     // The path on the header is for an arrow let go over the `+` or the name: arrowboard.js reads
     // it to know which repository the new story it asks for goes into.
     wrap.querySelector('h2').dataset.p = col.path
     wrap.querySelector('.add').onclick = () => openEditor(null, col.path)
     const folder = wrap.querySelector('.fold')
     if (folder) folder.onclick = () => putAway(col.path)
+    const cut = wrap.querySelector('.knife')
+    if (cut) cut.onclick = (e) => closeColumnTerminals(col, e.metaKey)
     const globe = wrap.querySelector('.globe')
     if (globe) wireGlobe(globe, col.path, col.server)
     for (const c of stories) wrap.append(postit(c, data.now))
     wrap.addEventListener('pointerleave', () => closeColumn(wrap))
     board.append(wrap)
   }
+  paintKnives()
 
   // The two columns on the right are about the repositories that are NOT in front of you, which is
   // a question a lane has already answered — there is one repository in here, and it is this one —
@@ -1102,6 +1115,70 @@ function putAway(path) {
   folded.add(path)
   held.delete(path)
   saveFolded()
+  lastSignature = ''
+  refresh()
+}
+
+// ── The knife ───────────────────────────────────────────────────────────────
+// A plain click closes the yellow terminals of a column, ⌘-click every one that is not working.
+// Holding ⌘ is enough for every knife on the board to show the second number, so you can see what
+// the bigger click would take before you make it. Tracked here and not read off the click, because
+// the number has to change while the key is down and nothing has been pressed yet.
+let metaHeld = false
+function setMeta(on) {
+  if (on === metaHeld) return
+  metaHeld = on
+  paintKnives()
+}
+addEventListener('keydown', (e) => setMeta(e.metaKey))
+addEventListener('keyup', (e) => setMeta(e.metaKey))
+// ⌘-Tab away from the page sends the keydown here and the keyup to somebody else.
+addEventListener('blur', () => setMeta(false))
+// A pointer that moves carries the truth about ⌘ too, which repairs anything the two above missed.
+addEventListener('pointermove', (e) => setMeta(e.metaKey), { passive: true })
+
+/** Writes the number on every knife, and the sentence that says what a click would do. */
+function paintKnives() {
+  for (const b of document.querySelectorAll('.column > h2 .knife')) {
+    const name = b.closest('.column')?.querySelector('.name')?.textContent ?? 'this repository'
+    const n = closable(drawn, b.dataset.p, { all: metaHeld }).length
+    b.querySelector('b').textContent = n ? String(n) : ''
+    b.disabled = !n
+    b.classList.toggle('all', metaHeld)
+    const what = metaHeld ? 'every terminal not working' : 'the terminals at your turn'
+    const title = n
+      ? `Close ${what} in ${name}: ${n}` + (metaHeld ? '' : ' — hold ⌘ to include questions and plans waiting')
+      : `Nothing to close in ${name}` + (metaHeld ? '' : ' at your turn — hold ⌘ to count the rest')
+    b.title = title
+    b.setAttribute('aria-label', title)
+  }
+}
+
+/** The click: asks with the number and the stories, then closes them and says how it went. */
+async function closeColumnTerminals(col, all) {
+  const list = closable(drawn, col.path, { all })
+  if (!list.length) return
+  const n = list.length
+  const terminals = `${n} terminal${n === 1 ? '' : 's'}`
+  const ok = await ask(`Close ${terminals} in ${col.name}?`, {
+    yes: `Close ${n}`,
+    detail: all
+      ? 'Everything that is not working, questions and plans waiting included. The stories stay where they are and Resume picks each one up.'
+      : 'The ones at your turn. The stories stay where they are and Resume picks each one up.',
+    items: list,
+  })
+  if (!ok) return
+  try {
+    const r = await api('/api/projects/close-terminals', {
+      method: 'POST',
+      body: JSON.stringify({ project_path: col.path, all }),
+    })
+    const done = r.closed?.length ?? 0
+    const left = (r.skipped ?? []).map((s) => `${s.key} (${s.why})`).join(', ')
+    toast(`${done} terminal${done === 1 ? '' : 's'} closed in ${col.name}` + (left ? ` — left open: ${left}` : ''), left ? 8000 : 4000)
+  } catch (e) {
+    toast(`Couldn't do it: ${e.message}`, 8000)
+  }
   lastSignature = ''
   refresh()
 }
@@ -1412,6 +1489,21 @@ async function startStory(story) {
 }
 
 /**
+ * Writes the question into the house dialog: the line in bold, the sentence under it, and the
+ * stories it is about as `{ key, title }`. What a question leaves out is hidden, so the one before
+ * cannot leave its list behind in this one.
+ */
+function fillQuestion(text, { detail = '', items = [] } = {}) {
+  $('#confirm-text').textContent = text
+  const d = $('#confirm-detail')
+  d.textContent = detail
+  d.hidden = !detail
+  const list = $('#confirm-list')
+  list.innerHTML = items.map((s) => `<li><b>${esc(s.key ?? '')}</b><span>${esc(s.title ?? '')}</span></li>`).join('')
+  list.hidden = !items.length
+}
+
+/**
  * The house confirmation, not the browser's. It is asked before throwing a story away — the one
  * thing there is no coming back from — and before starting work that waits on something else.
  * "Done" is not asked about: that one is undone with Reopen.
@@ -1420,10 +1512,10 @@ async function startStory(story) {
  * says `Delete`; going ahead anyway is the ordinary dark button, because it is the answer you are
  * expected to give.
  */
-function ask(text, { yes = 'Delete', destructive = true } = {}) {
+function ask(text, { yes = 'Delete', destructive = true, detail = '', items = [] } = {}) {
   const dlg = $('#confirm')
   return new Promise((resolve) => {
-    $('#confirm-text').textContent = text
+    fillQuestion(text, { detail, items })
     const go = $('#confirm-yes')
     go.textContent = yes
     go.className = destructive ? 'destructive' : 'primary'
@@ -1446,7 +1538,7 @@ function choose(text, { one, all }) {
   const dlg = $('#confirm')
   const alt = $('#confirm-alt')
   return new Promise((resolve) => {
-    $('#confirm-text').textContent = text
+    fillQuestion(text)
     const go = $('#confirm-yes')
     go.textContent = all
     go.className = 'primary'
