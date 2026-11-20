@@ -31,6 +31,7 @@ import {
 import * as mode from './mode.js'
 import * as settings from './settings.js'
 import { dueForClose } from './idle.js'
+import { finishDue, whenToFinish, sessionOfPid } from './finish.js'
 import { listProjects, onDisk, projectName, rootOf } from './projects.js'
 import { scanSessions } from './sessions.js'
 import * as git from './git.js'
@@ -49,7 +50,7 @@ import * as cloud from './cloud.js'
 import * as sync from './sync.js'
 import * as names from './names.js'
 import * as dictate from './dictate.js'
-import { report as platformReport, capabilities, why, dictate as dictateApp } from '../platform/index.js'
+import { report as platformReport, capabilities, why, dictate as dictateApp, metrics } from '../platform/index.js'
 // The same front-matter reader the viewer uses: the PDF has to be called what the page is
 // called, and two different readings of the same header would give two different names.
 import { matter, titleOf } from '../web/md.js'
@@ -146,6 +147,9 @@ function tick() {
   // The forgotten terminals, on the same cadence but half a minute off it, so the two jobs that
   // only run once a minute never land in the same round as each other.
   if (due('sweep', MINUTE)) sweepIdle(live)
+  // A close asked for from inside a session, now that the session has finished: every round, not
+  // once a minute, because the window is waiting to go and somebody is watching it.
+  finishWaiting(live)
   // The one request k0 makes. Once an hour is how often it is OFFERED: `check` asks npm at most
   // once a day and answers out of what it already knows the rest of the time, and it never
   // rejects — a laptop with no network simply leaves the board saying nothing about updates.
@@ -224,6 +228,46 @@ async function sweepIdle(live) {
     }
   } finally {
     sweeping = false
+  }
+}
+
+/**
+ * Closes the stories whose own session asked for it, once that session has finished its turn.
+ *
+ * The same door as the post-it's Done, the refusal over a broken decision included: a decision
+ * broken since the ask is just as broken. Refused, the story is handed back — Review, the window
+ * left open, and the reason in its Log — rather than left waiting for a close that is not coming.
+ * Not awaited by `tick`, and latched, for the same reasons as `sweepIdle`.
+ */
+let finishing = false
+async function finishWaiting(live) {
+  if (finishing) return
+  const due = finishDue({ stories: db.listStories(), live })
+  if (!due.length) return
+  finishing = true
+  try {
+    for (const story of due) {
+      const by = story.close_asked_by || 'a session'
+      try {
+        const may = backlog.enabled() ? backlog.mayFinish(story.id) : { ok: true }
+        if (!may.ok) {
+          db.cancelClose(story.id)
+          db.setState(story.id, 'Review')
+          db.addLogEntry(story.id, { text: `Not closed: ${by} asked for it, but ${may.why}` })
+          mirrorStory(story.id)
+          console.log(`k0 — "${story.title}" was not closed: a decision is broken. It is in Review.`)
+          continue
+        }
+        await finishStory(story)
+        db.addLogEntry(story.id, { text: `Closed by ${by} when its session had finished.` })
+        mirrorStory(story.id)
+        console.log(`k0 — "${story.title}" is done: ${by} asked, and its session has finished`)
+      } catch (err) {
+        console.error(`k0 — could not close "${story.title}": ${String(err?.message || err)}`)
+      }
+    }
+  } finally {
+    finishing = false
   }
 }
 
@@ -461,6 +505,9 @@ const publicStory = (s) => ({
   session_id: s.session_id,
   session_alive: s.session_alive,
   auto_closed: s.auto_closed,
+  // A session that asked for its own story to be closed, and is finishing the turn it asked in.
+  close_asked: !!s.close_asked_at,
+  close_asked_by: s.close_asked_by ?? null,
   // What the session was opened to do: the post-it of `/k0-ultracode` driving an epic says so.
   opened_with: s.opened_with ?? null,
   completed_at: s.completed_at,
@@ -1058,9 +1105,49 @@ async function finishLinked(s) {
     if (!may.ok) return 'its last counter-check found a decision broken'
   }
   if (s.session_id && busy(s.status)) return 'it is working'
+  await finishStory(s)
+}
+
+/**
+ * Done asked for by a skill or the command line. From inside the story's own session it cannot be
+ * done there and then — Done shuts that terminal, and it is still writing — so the ask is written
+ * down and the watching loop closes the story when the session has finished. Anywhere else it is
+ * the post-it's button. Either way the refusal over a broken decision comes first, and the answer
+ * says whether a counter-check has ever looked at the story: said, never required.
+ */
+async function finishRequest(res, story, body, asker) {
+  const id = story.id
+  const verified = backlog.isVerified(id)
+  const out = (extra) => ({ ...extra, verified, key: story.key, title: story.title })
+  if (story.completed_at) return send(res, 200, out({ done: true, already: true }))
+  const may = backlog.mayFinish(id)
+  // Asking without doing: which story this is, whether it could be closed, whether it was ever
+  // checked. `/k0-done` reads this to decide whether to run the counter-check first.
+  if (body.dry) return send(res, 200, out({ dry: true, ok: may.ok, id, error: may.why ?? undefined }))
+  if (!may.ok) return send(res, 409, out({ error: may.why, violations: may.violations }))
+  const by = String(body.by ?? '').trim().slice(0, 80) || null
+  const when = whenToFinish(story, { when: body.when, asker })
+  if (when === 'idle') {
+    if (!story.session_id) return send(res, 400, out({ error: 'This story has no session to wait for' }))
+    db.askClose(id, by)
+    return wrote(res, out({ scheduled: true }), mirrorStory(id))
+  }
+  await finishStory(story)
+  if (by) db.addLogEntry(id, { text: `Closed by ${by}.` })
+  return wrote(res, out({ done: true }), mirrorStory(id))
+}
+
+/**
+ * Done, once the refusal has been asked and answered: the terminal shut first — finished work must
+ * not leave behind a window k0 has stopped watching — then the story marked, and any close still
+ * waiting withdrawn, since this is it.
+ */
+async function finishStory(s) {
   if (s.session_id) await closeStorySession(s)
+  db.cancelClose(s.id)
   db.setCompleted(s.id, true)
   mirrorStory(s.id)
+  tick()
 }
 
 async function backlogApi(req, res, url, seg) {
@@ -1091,6 +1178,40 @@ async function backlogApi(req, res, url, seg) {
     const listing = backlog.listing(repo, url.searchParams.get('epic'))
     const restored = back.stories || back.epics || back.error ? back : null
     return send(res, 200, restored ? { ...listing, restored } : listing)
+  }
+
+  // Done from a skill in any repository, without it knowing which story it is on: it sends `pid`,
+  // the number of its own shell, and the story is the one whose session that shell runs inside.
+  // A key with its repository names one outright, from anywhere.
+  if (kind === 'finish' && !second && req.method === 'POST') {
+    let story = null
+    let asker = body.session_id ?? null
+    if (body.key) {
+      const repo = backlog.backlogRepo(body.repo)
+      story = repo ? backlog.storyByKey(repo, body.key) : null
+      if (!story) return send(res, 404, { error: `There is no ${body.key} in ${body.repo || 'that repository'}`, nothing: true })
+    }
+    if (body.pid) {
+      const found = sessionOfPid({ pid: body.pid, procs: await metrics.processes(), live: readLiveSessions() })
+      asker = asker ?? found
+      if (!story) {
+        const id = found ? db.storyOfSession(found) : null
+        story = id ? db.getStory(id) : null
+        // Only the story this session is the CURRENT session of: an old row from before a /clear
+        // names a conversation that has since moved on, and closing from it would close blind.
+        if (story && story.session_id !== found) story = null
+        if (!story) {
+          return send(res, 404, {
+            error: found
+              ? 'This session is not on any story of the board.'
+              : 'This is not running inside a Claude Code session k0 can see.',
+            nothing: true,
+          })
+        }
+      }
+    }
+    if (!story) return send(res, 400, { error: 'Say which story: `key` with `repo`, or `pid`.' })
+    return await finishRequest(res, story, body, asker)
   }
 
   if (kind === 'next' && req.method === 'GET') {
@@ -1382,6 +1503,8 @@ async function backlogApi(req, res, url, seg) {
       const written = db.recordRunChecks(id, run, body.results)
       return wrote(res, { run, written, violations: backlog.mayFinish(id).violations }, mirrorStory(id))
     }
+    // Done from a skill or the command line, by id. See `finishRequest`.
+    if (third === 'finish' && req.method === 'POST') return await finishRequest(res, story, body, body.session_id)
     if (third === 'plan' && req.method === 'POST') {
       db.setPlan(id, body.text)
       return wrote(res, backlog.publicStory(db.getStory(id)), mirrorStory(id))
@@ -1878,7 +2001,11 @@ async function api(req, res, url) {
       if (done && story.session_id) {
         await closeTerminal({ winId: story.terminal_window_id, pid: readLiveSessions().get(story.session_id)?.pid })
       }
-      if ('completed' in b) updated = db.setCompleted(id, done)
+      if ('completed' in b) {
+        // Whatever you pressed, it is the answer: a close a session asked for stops waiting.
+        db.cancelClose(id)
+        updated = db.setCompleted(id, done)
+      }
       // Done asked for the stories this one was waiting for as well. Each is put through the same
       // door — the refusal over a broken decision, the terminal closed first — and one that is
       // refused does not stop the others: it is named in the answer.
@@ -1944,6 +2071,8 @@ async function api(req, res, url) {
       // started thinking since. Nothing that is working gets stopped from here.
       if (busy(story.status)) return send(res, 409, { error: 'It is working: let it finish' })
       const out = await closeStorySession(story)
+      // Close is not Done: a close the session had asked for is withdrawn with its window.
+      db.cancelClose(id)
       // Asked from the story the arrows leave: what it waits for is closed with it. The ones that
       // are working are walked past and named, for the same reason this one would have been.
       const group = b?.downstream ? await overDownstream(id, closeLinked) : null

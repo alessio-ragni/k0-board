@@ -128,6 +128,8 @@ at a time — and the newest is "the session" everywhere else in k0.
 | `opened_with` | TEXT | The command the interface opened it with — `k0-plan`, `k0-discuss` — or nothing when somebody pressed Start |
 | `pid` | INTEGER | The process it runs in, as the session file last reported it while it was alive |
 | `proc_start` | TEXT | When that process started, as the session file says it. With `pid`, it tells the same terminal from a stranger that inherited the number |
+| `close_asked_at` | INTEGER | When this session asked for its own story to be closed — `/k0-done`, `k0-board done`, a skill ending its round — or nothing. The watching loop closes the story once the session has finished its turn, and clears it; so do Done and Close on the note |
+| `close_asked_by` | TEXT | Who asked, as the asker named itself (`/k0-done`, `branch-commit-push-close`), for the line it leaves in the story's Log |
 | `started_at` | INTEGER | Milliseconds |
 | `ended_at` | INTEGER | When the process went, or nothing while it is running |
 
@@ -145,6 +147,14 @@ conversation now running there, carrying over the window, the worktree, `head_at
 `opened_with` and the process itself. The closed row stays so the conversation before the clear is
 still the story's on the Usage page and is not offered again by `/k0-import`. Neither column leaves
 the machine: like the window, the worktree and `head_at_start`, they mean nothing anywhere else.
+
+`close_asked_at` exists because Done shuts the terminal before it marks the story, and a close asked
+for from inside that terminal would cut off the answer it is still writing. So the ask is written
+on the current session and the story stays where it is; a few seconds later, once the session is
+`IDLE` on the board and `idle` in its own file — or its process is gone — the loop closes it the
+way the button would. A decision found broken in the meantime stops it: the ask is cleared, the
+story goes to `Review` and its Log says why. A new session starts with nothing asked, and nothing
+here leaves the machine.
 
 `opened_with` is what keeps a story from being called worked-on because somebody pressed "Discuss
 it". A live session moves a story out of `Backlog`, `Discussed` or `Planned` into `Working` by

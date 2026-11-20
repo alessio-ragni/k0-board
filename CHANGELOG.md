@@ -13,6 +13,15 @@ All notable changes to this project are documented here. The format follows
   click closes the ones at your turn; ⌘-click closes everything that is not working, questions and
   plans waiting included, and holding ⌘ shows that number before you click. It is `Close` on each
   post-it — the stories stay put and `Resume` picks them up — and it asks first, listing them.
+- **A story can be closed from its own session: `/k0-done`, or a line at the end of your own
+  skills.** Asked from inside the session, the story does not close on the spot — that would shut
+  the window halfway through its last answer. Its post-it says *closes when finished*, and the story
+  goes to Done, window and all, as soon as the session has finished. A decision the counter-check
+  found broken still stops it: the story comes back to you in Review with the reason in its Log.
+  `/k0-done` runs the counter-check first when a story has never had one (`/k0-done now` skips it).
+  Your own skills — a `branch-commit-push-close`, say — can end with the same close in one line;
+  the README has it. There is also `k0-board done [K42]` for the terminal. Done and Close on the
+  post-it still work as before, and pressing either withdraws a close that is waiting.
 
 ### Changed
 

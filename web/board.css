@@ -742,6 +742,9 @@ body {
   opacity: .75;
 }
 .postit .dead { font-style: italic; }
+/* A close the session asked for, waiting for it to finish: said in the foot, as quietly as the
+   rest of it — the note is still working, and it is not your move yet. */
+.postit .closing { font-style: italic; opacity: .8; }
 
 /* ── What the backlog adds to a note ──────────────────────────────────
    Four marks and no more: what the story is called, the epic it belongs to, the star, and whether

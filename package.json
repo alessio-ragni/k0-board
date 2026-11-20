@@ -47,6 +47,7 @@
     ".claude/skills/k0-order",
     ".claude/skills/k0-arrows",
     ".claude/skills/k0-verify",
+    ".claude/skills/k0-done",
     ".claude/skills/k0-next",
     ".claude/skills/k0-whatsnew",
     ".claude/skills/k0-links",

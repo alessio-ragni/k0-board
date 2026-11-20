@@ -5,7 +5,7 @@ summary: A backlog for Claude Code: stories discussed in rounds, every decision 
 kicker: decided, then checked
 order: 120
 since: 0.5.0
-updated: 2026-11-02
+updated: 2026-11-20
 related: worktree, views, statuses
 ---
 
@@ -41,7 +41,7 @@ superseded.
    something big, which opens a terminal running `/k0-epic`.
 3. Press the one button on the note — **Discuss**, **Plan** or **Work**. A terminal opens with the
    command already in it.
-4. When it is built, `/k0-verify`, then **Done** — which only you can press.
+4. When it is built, `/k0-verify`, then **Done** on the note — or `/k0-done` from the session.
 
 | Command | What it does |
 |---|---|
@@ -51,7 +51,18 @@ superseded.
 | `/k0-plan` | plan mode, with the decisions as constraints |
 | `/k0-work` | the work, [in a worktree of its own](/features/worktree/) |
 | `/k0-verify` | the counter-check |
+| `/k0-done` | closes the story once the session has finished |
 | `/k0-next` | what to pick up now, and why |
+
+## Closing it from the session
+
+Done on the note shuts the terminal at once. Asked from inside that terminal — `/k0-done`, or a
+line at the end of a skill of your own, such as a commit-and-push that should also close the story
+— k0 does not cut the session off mid-answer: the note says *closes when finished*, and the story
+goes to Done, window and all, the moment the session has finished. `/k0-done` runs the
+counter-check first if the story never had one. A broken decision still stops it, and the story
+comes back to you in Review with the reason in its Log. `k0-board done` does the same from a
+terminal.
 
 ## Small print
 

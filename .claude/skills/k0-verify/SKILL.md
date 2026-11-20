@@ -1,6 +1,6 @@
 ---
 name: k0-verify
-description: The counter-check on a story whose work is finished — it takes every decision that was made about that story one at a time, not as a group, and records kept, violated or not applicable with the evidence, the file and the line or a sentence saying why it does not apply. Then it runs the checklist, doing itself everything a machine can do (the project's tests, and the browser through Chrome DevTools when the thing is a web application) and leaving the user only what genuinely needs a person. Use this skill when the user types "/k0-verify" or says "check it against what we decided", "verify this story", "did it do what we agreed", "controlla se ha rispettato le decisioni", "verifica la storia", "fai il controllo finale". Do not use it to review code in general, to run the tests on their own, or to mark a story Done: it proposes closing, it never closes.
+description: The counter-check on a story whose work is finished — it takes every decision that was made about that story one at a time, not as a group, and records kept, violated or not applicable with the evidence, the file and the line or a sentence saying why it does not apply. Then it runs the checklist, doing itself everything a machine can do (the project's tests, and the browser through Chrome DevTools when the thing is a web application) and leaving the user only what genuinely needs a person. Use this skill when the user types "/k0-verify" or says "check it against what we decided", "verify this story", "did it do what we agreed", "controlla se ha rispettato le decisioni", "verifica la storia", "fai il controllo finale". Do not use it to review code in general, to run the tests on their own, or to mark a story Done: it proposes closing, and closing is /k0-done or the Done button.
 ---
 
 # /k0-verify [story key]
@@ -179,11 +179,12 @@ Present it in the user's language, in this order and nothing more:
 4. the checks that failed;
 5. the checks still waiting on him.
 
-Then, and only then, the proposal. **You never close anything.** `Done` is the button on the
-board, pressed by the user, and nothing else may set it.
+Then, and only then, the proposal. **The counter-check never closes anything by itself.** Closing
+is the user's call: the **Done** button on the post-it, or `/k0-done`, which closes the story once
+this session has finished. When `/k0-done` is what ran this check, hand back to it and let it close.
 
-- Everything kept, every check passed → say the story looks finished and that pressing **Done**
-  on the post-it is what closes it.
+- Everything kept, every check passed → say the story looks finished, and that **Done** on the
+  post-it or `/k0-done` here is what closes it.
 - **A `violated` verdict standing unacknowledged → do not propose closing at all.** Not softly,
   not with a caveat. Say what is broken and offer to fix it, or wait for him to say the verdict
   is wrong or that he accepts it — an acknowledged violation is one he has answered, and his
