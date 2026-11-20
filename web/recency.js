@@ -65,10 +65,12 @@ export function cutoff(touched) {
 /**
  * Which columns stay open, and which fold into `Old`. Four rules, in this order:
  *
- * 1. a repository with a session going on in it is always open — see DEMANDING above, and note
- *    this beats a fold you did by hand: something in there woke up and wants you;
- * 2. one you opened by hand during this visit stays open;
- * 3. one you put away by hand stays away;
+ * 1. one you opened by hand during this visit stays open;
+ * 2. one you put away by hand stays away — even with a session going on in it. It used to be the
+ *    other way round, and it meant a column you wanted out of your sight could not be moved at
+ *    all while one terminal in it was asking something. Now it waits in `Old`, drawn in red so
+ *    the session is not forgotten, one click from coming back;
+ * 3. a repository with a session going on in it is open — see DEMANDING above;
  * 4. otherwise, open if it was touched after the cutoff.
  *
  * `held` carries the fifth rule, which lives in the caller: within one visit the set of open
@@ -85,8 +87,7 @@ export function split({ paths, stories, folded = new Set(), held = new Set() }) 
   const open = []
   const old = []
   for (const p of paths) {
-    const stays =
-      alive.has(p) || held.has(p) || (!folded.has(p) && (touched.get(p) ?? 0) >= line)
+    const stays = held.has(p) || (!folded.has(p) && (alive.has(p) || (touched.get(p) ?? 0) >= line))
     ;(stays ? open : old).push(p)
   }
   return { open, old, touched, alive }

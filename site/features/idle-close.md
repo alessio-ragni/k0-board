@@ -44,9 +44,9 @@ Next to each column's `+` there is a **knife, with the number of terminals it wo
 
 ## Columns that tidy away
 
-Once no session is open in a repository, its column can be **put away** with the button next to
-the knife — whatever colour its notes are. A red note whose terminal was closed days ago has nobody
-on the other end of it any more, so it no longer holds the column on the board.
+Any column can be **put away** with the button next to the knife. One with a session still running
+goes to `Old` with its name in red — out of your way, not forgotten — and comes back with a click.
+A red note whose terminal was closed days ago no longer holds a column on the board by itself.
 
 ## How to use it
 

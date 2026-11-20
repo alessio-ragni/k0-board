@@ -445,7 +445,7 @@ makes it survive a weekend: on Monday the freshest thing on the board is Friday 
 you find is Friday — not an empty board on the one morning you most need to see where you left
 off. The moment you start something on Monday the line moves with you.
 
-Two things never fold. **A column with something going on in it** — a session open in it that is
+Two things never fold by themselves. **A column with something going on in it** — a session open in it that is
 working, planning, asking you something, holding a plan up for approval — stays where it is however
 old it is: hiding the one
 that is waiting for you is the opposite of what the board is for. A terminal simply left open at
@@ -468,9 +468,10 @@ there with the `+`.
 
 Next to a column's `+` there is one more button, which **puts that column away now** instead of
 waiting for it to go quiet on its own — for when you are finished with a repository for the day
-and would rather not look at it. On a column with something going on in it the button goes faint
-and refuses, and says why if you hover it — it does not disappear, because a column runs and goes
-back to your turn every few seconds and it would spend the session blinking.
+and would rather not look at it. **It works on any column, even one with a session running in
+it**: that column goes to `Old` like the others but its name there is **red**, so the session is
+out of your way without being forgotten, and a click on the row brings the column back. A column
+you put away by hand stays away until you bring it back, whatever wakes up in it.
 
 **Between the two sits the knife, which closes that repository's terminals in one go** — the same
 as pressing `Close` on each of their post-its: the session stops, the window shuts, the story stays

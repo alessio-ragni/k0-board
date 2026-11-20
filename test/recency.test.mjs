@@ -65,17 +65,14 @@ section('A session alive in there')
     list(split({ paths: ['/repo/site'], stories: [story('/repo/site', stale, 'PLANNED')] }).open),
     '/repo/site'
   )
-  check(
-    'and it beats a column you put away by hand',
-    list(
-      split({
-        paths: ['/repo/site'],
-        stories: [story('/repo/site', stale, 'WORKING')],
-        folded: new Set(['/repo/site']),
-      }).open
-    ),
-    '/repo/site'
-  )
+  // You asked for it out of sight, and out of sight it stays: in `Old`, where the board draws it red.
+  const putAway = split({
+    paths: ['/repo/site'],
+    stories: [story('/repo/site', stale, 'WORKING')],
+    folded: new Set(['/repo/site']),
+  })
+  check('but a column you put away by hand stays away, session or not', list(putAway.old), '/repo/site')
+  check('and split still says it is alive, so Old can say so', putAway.alive.has('/repo/site'), true)
   // The column in the screenshot that started this: a story still red, its terminal long closed.
   check(
     'a question whose terminal is closed does not hold its column',

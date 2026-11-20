@@ -932,25 +932,20 @@ function render(data) {
     // its own. It sits there in plain sight next to the `+`, because a button you have to go
     // hunting for with the pointer is a button nobody knows exists.
     //
-    // What cannot be put away is a column with a session open in it and a status that wants you —
-    // see `busy` in recency.js. A red post-it whose terminal is closed does not hold it.
-    //
-    // Where the column cannot be put away it goes faint and refuses, rather than not being drawn
-    // at all. Not being drawn was the first idea and it was the wrong one: a column runs and
-    // goes back to your turn every few seconds, so the button would have spent the whole session
-    // blinking in and out — and it would have done it on exactly the columns you are working on.
-    // A control that stays where it was and says why it will not move is worth more than one
-    // that is only there when it agrees with you. The title carries the reason.
+    // It always answers, whatever is going on in the column. A column with a session running in it
+    // used to refuse, and that left you stuck looking at a repository you were done with because one
+    // terminal in it was asking something. Put away, it waits in `Old` drawn in red — see
+    // `oldColumn` — so the session is out of the way without being forgotten. The title says so.
     //
     // In a lane there is no fold at all. There is one column and it is the epic: putting it away
     // would leave an empty board with a strip at the top saying which epic it is empty of.
     const live = alive.has(col.path)
-    const away = live ? `${col.name} has a session running: it cannot be put away` : `Put ${col.name} away`
+    const away = live
+      ? `Put ${col.name} away — a session is running in it: it waits in Old, in red`
+      : `Put ${col.name} away`
     const fold = inEpic
       ? ''
-      : `<button class="fold" title="${esc(away)}" aria-label="${esc(away)}"${
-          live ? ' disabled' : ''
-        }>${ICON.fold}</button>`
+      : `<button class="fold" title="${esc(away)}" aria-label="${esc(away)}">${ICON.fold}</button>`
     // Two groups and a name between them: what you press on the left, what tells you how things
     // stand on the right. The count of post-its that used to sit after the name is gone — it
     // took up the room the name now uses, and it never answered a question anybody had.
@@ -989,7 +984,7 @@ function render(data) {
   // a question a lane has already answered — there is one repository in here, and it is this one —
   // and which the repository filter answers the same way.
   if (!inEpic && !only) {
-    board.append(oldColumn(columns.filter(({ col }) => !openSet.has(col.path))))
+    board.append(oldColumn(columns.filter(({ col }) => !openSet.has(col.path)), alive))
     board.append(repoColumn(data.projects ?? [], new Set(columns.map((c) => c.col.path))))
   }
   showEmpty(columns.length === 0, inEpic, only)
@@ -1195,7 +1190,8 @@ function bringBack(path) {
 
 /**
  * The second-to-last column: the repositories that DO have work on the board, just not lately —
- * nothing touched in the day before your most recent piece of work, and nothing alive inside.
+ * nothing touched in the day before your most recent piece of work — and the ones you put away by
+ * hand, which may have a session still running: those are drawn in red.
  * They are the reason the board was three screens wide: a dozen of them, standing at full width
  * between the three you are actually on.
  *
@@ -1207,7 +1203,7 @@ function bringBack(path) {
  * in here once, and both had to go — three numbers on a row you are meant to read at a glance is
  * two too many, and the answer to either is one click away in the column itself.
  */
-function oldColumn(columns) {
+function oldColumn(columns, alive = new Set()) {
   if (!columns.length) return document.createDocumentFragment()
 
   const wrap = document.createElement('section')
@@ -1223,8 +1219,13 @@ function oldColumn(columns) {
       .sort((a, b) => a.col.name.localeCompare(b.col.name, undefined, { sensitivity: 'base' }))
       .map(({ col }) => {
         const add = `New story in ${esc(col.name)}`
-        const back = `Bring ${col.name} back onto the board`
-        return `<div class="repo" data-p="${esc(col.path)}">
+        // A column put away by hand with a session still going on in it: red, so it is out of the
+        // way but not out of mind, and the title says why.
+        const live = alive.has(col.path)
+        const back = live
+          ? `A session is running in ${col.name} — bring it back onto the board`
+          : `Bring ${col.name} back onto the board`
+        return `<div class="repo${live ? ' alive' : ''}" data-p="${esc(col.path)}">
           <button class="add" title="${add}" aria-label="${add}">${ICON.plus}</button>
           <button class="name" title="${esc(back)}">${esc(col.name)}</button>${gitChip(col.git, col.path)}
         </div>`

@@ -16,8 +16,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
-- **A column can be put away once no session is open in it,** whatever its post-its say. A red
-  story whose terminal was closed days ago no longer keeps its column on the board.
+- **Any column can be put away now, even with a session running in it.** It goes to `Old` with its
+  name in red, so the session is out of the way but not forgotten, and stays there until you click
+  it back. A red story whose terminal was closed days ago no longer holds its column either.
 - **The confirmation dialog looks better:** the question in bold, a line saying what it means, the
   stories it is about when there are several, and no focus ring round Cancel when it opens.
 

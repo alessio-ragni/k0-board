@@ -496,13 +496,9 @@ body {
 .column > h2 .fold svg { width: 15px; height: 15px; display: block; }
 .column .add:hover { opacity: 1; background: rgba(0, 0, 0, .07); }
 /* And next to it, the one that puts the column away. It stands there in plain sight, exactly as
-   faint as the `+`: a button that only comes out on hover is a button nobody knows exists. Where
-   the column cannot be put away it goes fainter still and stops answering — it does not leave,
-   because a column runs and goes back to your turn every few seconds and the button would spend
-   the session blinking. */
+   faint as the `+`: a button that only comes out on hover is a button nobody knows exists. It
+   always answers: a column with a session running goes to `Old` in red rather than refusing. */
 .column > h2 .fold:hover { opacity: 1; background: rgba(0, 0, 0, .07); }
-.column > h2 .fold[disabled] { opacity: .12; cursor: default; }
-.column > h2 .fold[disabled]:hover { opacity: .12; background: none; }
 
 /* The knife, between the two: cut from the same cloth, with the number of terminals it would close
    beside the blade. With nothing to close it goes as faint as a fold that cannot fold. Holding ⌘
@@ -984,6 +980,8 @@ body {
    `Others` has nothing to say about: how much work is parked in there, and how long it has been
    quiet. The name is a button here, not a label: it is what brings the column back. */
 .column.old .repo { cursor: pointer; }
+/* Put away with a session still running in it: out of the way, not out of mind. */
+.column.old .repo.alive .name { color: #b91c1c; font-weight: 700; }
 .column.old .name {
   padding: 0;
   border: none;
@@ -1232,7 +1230,6 @@ html[data-driving] .column .add svg { width: 20px; height: 20px; }
 /* Putting a column away: the same target as the `+`, and it grows with it. */
 html[data-driving] .column > h2 .fold { width: 26px; height: 26px; }
 html[data-driving] .column > h2 .fold svg { width: 20px; height: 20px; }
-html[data-driving] .column > h2 .fold[disabled] { opacity: .12; }
 html[data-driving] .column > h2 .knife { height: 26px; }
 html[data-driving] .column > h2 .knife svg { width: 20px; height: 20px; }
 html[data-driving] .column > h2 .knife b { font-size: .9rem; }

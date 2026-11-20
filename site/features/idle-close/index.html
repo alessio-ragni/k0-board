@@ -78,9 +78,9 @@ touched: k0 keeps four clocks for a session and the newest wins.</p>
 Next to each column's <code>+</code> there is a <strong>knife, with the number of terminals it would close</strong>:</p>
 <ul><li><strong>Click</strong>: closes that repository's terminals at <em>Your turn</em>.</li><li><strong>⌘-click</strong>: closes everything that is not working — questions and plans waiting included. Hold ⌘ and every knife shows that bigger number, in red, before you click.</li><li>It asks first, listing the stories. With nothing to close, it goes faint.</li></ul>
 <h2>Columns that tidy away</h2>
-<p>Once no session is open in a repository, its column can be <strong>put away</strong> with the button next to
-the knife — whatever colour its notes are. A red note whose terminal was closed days ago has nobody
-on the other end of it any more, so it no longer holds the column on the board.</p>
+<p>Any column can be <strong>put away</strong> with the button next to the knife. One with a session still running
+goes to <code>Old</code> with its name in red — out of your way, not forgotten — and comes back with a click.
+A red note whose terminal was closed days ago no longer holds a column on the board by itself.</p>
 <h2>How to use it</h2>
 <ul><li>Nothing to switch on. The chip says it is watching: <code>RAM 79% · CPU 19% · closes at 12h</code>.</li><li>A note k0 closed reads <em>closed automatically</em>; one you closed reads <em>session closed</em>.</li><li>Change the hours with <code>closeIdleTerminalsAfterHours</code> in <code>~/.k0/config.json</code>. <code>0</code> switches the automatic closing off; the knife is always there.</li></ul>
     </article>
