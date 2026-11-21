@@ -95,7 +95,7 @@ question here* inside the skill itself for when and why. It ships with the repos
 the package. What follows is what it does.
 
 A release publishes everything: from `main` (a branch or a worktree is merged in first), the
-package to npm and then the site to Amplify with `npm run site:deploy`, after checking that every
+package to npm and then the site to Firebase Hosting with `npm run site:deploy`, after checking that every
 feature it brings has its page and asking Alessio to look at the pages that are new or changed —
 the one question a release still asks.
 

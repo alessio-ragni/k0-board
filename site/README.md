@@ -79,7 +79,7 @@ would not mind seeing there.
 
 ## Deploying
 
-The folder is deployed as it is, as static files on AWS Amplify — there is no build. Whatever is
+The folder is deployed as it is, as static files on Firebase Hosting (`firebase.json` at the root of the repository says what is left out) — there is no build. Whatever is
 in `site/` is what is served, except the files that only exist to make it: this README,
 `build.mjs`, `serve.mjs`, `deploy.sh` and the feature sources.
 
@@ -87,6 +87,6 @@ in `site/` is what is served, except the files that only exist to make it: this 
 npm run site:deploy
 ```
 
-It refuses a site that was not rebuilt, uploads the zip, waits for Amplify to finish, then asks the
+It refuses a site that was not rebuilt, publishes it to Firebase from this machine, then asks the
 live site for every address in the sitemap and compares the sitemap online with this one. The
 release runs it as its last step; `docs/cloud.md` has the same thing written out by hand.

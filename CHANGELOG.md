@@ -30,6 +30,9 @@ All notable changes to this project are documented here. The format follows
   it back. A red story whose terminal was closed days ago no longer holds its column either.
 - **The confirmation dialog looks better:** the question in bold, a line saying what it means, the
   stories it is about when there are several, and no focus ring round Cancel when it opens.
+- **k0-board.com is served from somewhere else now, and nothing about it changes for you.** The
+  site moved to Firebase Hosting, its DNS to Namecheap, and mail to `hello@k0-board.com` now arrives
+  through Namecheap's forwarding: the AWS account they lived in is closing.
 
 ### Fixed
 
