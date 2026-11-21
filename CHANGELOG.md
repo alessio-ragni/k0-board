@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.14.0]
+
+A story can now be closed from its own session, with `/k0-done` or a line at the end of your own
+skills, and it waits for the session to finish before it goes. Every column has a knife that closes
+its idle terminals in one go, any column can be put away even with a session running, and dictation
+no longer pastes a sentence Whisper repeated.
+
 ### Added
 
 - **A knife on every column closes that repository's idle terminals in one go.** It sits between
@@ -30,9 +37,6 @@ All notable changes to this project are documented here. The format follows
   it back. A red story whose terminal was closed days ago no longer holds its column either.
 - **The confirmation dialog looks better:** the question in bold, a line saying what it means, the
   stories it is about when there are several, and no focus ring round Cancel when it opens.
-- **k0-board.com is served from somewhere else now, and nothing about it changes for you.** The
-  site moved to Firebase Hosting, its DNS to Namecheap, and mail to `hello@k0-board.com` now arrives
-  through Namecheap's forwarding: the AWS account they lived in is closing.
 
 ### Fixed
 
@@ -1128,7 +1132,8 @@ here is everything that had to change for it to be somebody else's tool as well.
 - The personal fixtures k0 grew up on. `test/clean.test.mjs` now fails the build if any of them
   come back.
 
-[Unreleased]: https://github.com/alessio-ragni/k0-board/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/alessio-ragni/k0-board/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/alessio-ragni/k0-board/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/alessio-ragni/k0-board/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/alessio-ragni/k0-board/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/alessio-ragni/k0-board/compare/v0.10.0...v0.11.0
