@@ -1,47 +1,34 @@
 #!/bin/sh
-# Puts k0-board.com online: refuses a site that was not rebuilt, zips `site/` without the files that
-# only exist to make it, hands the zip to Amplify, waits for the deployment to finish, and then asks
-# the live site for every address in the sitemap. A deployment Amplify calls a success is not yet a
-# site that answers, so the last step is the one that decides.
+# Puts k0-board.com online: refuses a site that was not rebuilt, publishes `site/` to Firebase Hosting
+# (project and site `k0-board`, see firebase.json for what is left out), and then asks the live site
+# for every address in the sitemap. A release Firebase calls a success is not yet a site that
+# answers, so the last step is the one that decides.
 #
 #   npm run site:deploy
+#   K0_SITE_URL=https://k0-board.web.app npm run site:deploy   # check the provisional address instead
 #
-# Needs the AWS CLI with the `raypath` profile (see docs/cloud.md). Nothing here is secret.
+# Needs gcloud signed in as the ISH Consulting account under ~/.config/gcloud-ish (see docs/cloud.md).
+# Nothing here is secret, and no key lives in the repository or on GitHub.
 set -eu
 
 cd "$(dirname "$0")"
-export AWS_PROFILE="${AWS_PROFILE:-raypath}" AWS_REGION="${AWS_REGION:-eu-west-1}"
-APP=d2a5vvbyu1rsx6
-ZIP="${TMPDIR:-/tmp}/k0-site-$$.zip"
+BASE="${K0_SITE_URL:-https://k0-board.com}"
+FIREBASE_TOOLS=firebase-tools@15.35.0
 
 node build.mjs --check
 
-rm -f "$ZIP"
-# The Markdown and the drawings are the sources of the feature pages, not pages: they stay home.
-zip -qr "$ZIP" . -x README.md build.mjs serve.mjs deploy.sh 'features/*.md' 'features/*.art.html'
-
-set -- $(aws amplify create-deployment --app-id "$APP" --branch-name main --query '[jobId,zipUploadUrl]' --output text)
-JOB=$1 URL=$2
-curl -fsS -X PUT -T "$ZIP" "$URL"
-aws amplify start-deployment --app-id "$APP" --branch-name main --job-id "$JOB" >/dev/null
-rm -f "$ZIP"
-
-STATUS=PENDING
-for _ in $(seq 1 60); do
-  STATUS=$(aws amplify get-job --app-id "$APP" --branch-name main --job-id "$JOB" --query 'job.summary.status' --output text)
-  case "$STATUS" in SUCCEED | FAILED | CANCELLED) break ;; esac
-  sleep 5
-done
-[ "$STATUS" = SUCCEED ] || { echo "Amplify job $JOB ended $STATUS" >&2; exit 1; }
+export GOOGLE_APPLICATION_CREDENTIALS="${GOOGLE_APPLICATION_CREDENTIALS:-$HOME/.config/gcloud-ish/application_default_credentials.json}"
+export GOOGLE_CLOUD_QUOTA_PROJECT=k0-board
+(cd .. && npx -y "$FIREBASE_TOOLS" deploy --only hosting --project k0-board --non-interactive)
 
 BAD=0
-for U in $(sed -n 's:.*<loc>\(.*\)</loc>.*:\1:p' sitemap.xml); do
-  CODE=$(curl -s -o /dev/null -w '%{http_code}' "$U")
-  echo "$CODE $U"
+for U in $(sed -n 's:.*<loc>https\://k0-board\.com\(.*\)</loc>.*:\1:p' sitemap.xml); do
+  CODE=$(curl -s -o /dev/null -w '%{http_code}' "$BASE$U")
+  echo "$CODE $BASE$U"
   [ "$CODE" = 200 ] || BAD=1
 done
 # The sitemap online must be this one: an old copy answering 200 everywhere would hide a
-# deployment that never arrived.
-curl -fsS https://k0-board.com/sitemap.xml | cmp -s - sitemap.xml || { echo 'the live sitemap is not this one' >&2; BAD=1; }
-[ "$BAD" = 0 ] && echo "k0-board.com is up to date (job $JOB)."
+# release that never arrived.
+curl -fsS "$BASE/sitemap.xml" | cmp -s - sitemap.xml || { echo 'the live sitemap is not this one' >&2; BAD=1; }
+[ "$BAD" = 0 ] && echo "$BASE is up to date."
 exit "$BAD"

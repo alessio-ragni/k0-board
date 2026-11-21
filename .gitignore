@@ -9,3 +9,7 @@ node_modules/
 
 # Worktrees live inside the repository, but they are working copies: they are not committed.
 .claude/worktrees/
+
+# What firebase-tools leaves behind after a deploy of the site.
+.firebase/
+firebase-debug.log

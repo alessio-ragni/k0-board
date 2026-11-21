@@ -16,10 +16,10 @@ again where a key lives or how somebody is let in.
 | Secrets for development | `~/.config/k0-cloud/.env`, mode 600, never in a repository | the machine |
 | The board's own copy of a sign-in | `~/.k0/cloud.json`, mode 600 | each user's machine |
 | Read-only board and admin page | `site/app/`, static, deployed with the site at `k0-board.com/app/` | this repository |
-| Domain | `k0-board.com`, registered at Namecheap, its DNS on Route 53 (zone `Z03605431S6KOXV9INFOC` in the "playground" AWS account). `www` answers with a permanent redirect to the bare domain | Namecheap account + the "playground" AWS account |
+| Domain | `k0-board.com`, registered at Namecheap, which also serves its DNS (BasicDNS, *Advanced DNS* tab). `www` answers with a permanent redirect to the bare domain | the Namecheap account |
 | Waitlist and sign-in emails | Supabase edge function `notify` (`supabase/functions/notify`), called by the database on every early-access request and every account waiting for approval; sends through Resend from `hello@mail.k0-board.com` | Resend team "ISH CONSULTING SRL", domain `mail.k0-board.com`, a sending-only key |
-| `hello@k0-board.com` | Amazon SES receives it (rule set `k0-board`, eu-west-1), keeps the raw message in the S3 bucket `k0-board-inbound-mail` for 30 days, and the Lambda `k0-mail-forward` (`infra/mail-forward`) forwards it through Resend with the original attached and Reply-To set to the sender | the "playground" AWS account |
-| The site's hosting | AWS Amplify app **k0-board** (`d2a5vvbyu1rsx6`, eu-west-1, the AWS account called "playground", reached on this machine with the CLI profile `raypath`), branch `main`, served at `https://main.d2a5vvbyu1rsx6.amplifyapp.com` until `k0-board.com` points at it | the "playground" AWS account |
+| `hello@k0-board.com` | Namecheap's free email forwarding (domain → *Advanced DNS* → *Mail settings: Email Forwarding*) sends it on to the owner's Gmail as it is; answering from there answers the sender. Nothing is stored on the way | the Namecheap account |
+| The site's hosting | Firebase Hosting, site **k0-board** in the Google Cloud project `k0-board` (the same one as Google sign-in), configured by `firebase.json` at the root of this repository. `https://k0-board.web.app` always serves the same release as `k0-board.com` | the ISH Consulting Google account |
 
 Both OAuth apps send people back to the same place: `https://pegjzrbsogextluajmjm.supabase.co/auth/v1/callback`.
 Supabase then sends them on to k0 on their own machine (`http://k0.localhost:4319/auth/callback`)
@@ -34,8 +34,7 @@ or to the site; those addresses are the redirect allow-list in `supabase/config.
 function; also kept in Supabase Vault as `k0_hook_secret`).
 
 The `notify` function's own secrets live in Supabase (`supabase secrets list`): `RESEND_API_KEY`,
-`K0_HOOK_SECRET` and `K0_NOTIFY_EMAIL`, the address that gets told about new requests. The
-forwarder's live on the Lambda: `FORWARD_TO`, `RESEND_API_KEY`, `BUCKET`, `PREFIX`.
+`K0_HOOK_SECRET` and `K0_NOTIFY_EMAIL`, the address that gets told about new requests.
 
 Load it with `set -a; . ~/.config/k0-cloud/.env; set +a` before any `supabase` command that needs it.
 
@@ -63,33 +62,39 @@ reliable way is the Management API with the CLI's token (`~/.supabase/access-tok
 `PATCH https://api.supabase.com/v1/projects/pegjzrbsogextluajmjm/config/auth`.
 
 **Changing the emails.** Edit `supabase/functions/notify/index.js` and run
-`supabase functions deploy notify --project-ref pegjzrbsogextluajmjm --use-api`. The forwarder:
-zip `infra/mail-forward/index.mjs` and `aws lambda update-function-code --function-name k0-mail-forward --zip-file fileb://…`
-(profile `raypath`, eu-west-1).
+`supabase functions deploy notify --project-ref pegjzrbsogextluajmjm --use-api`.
 
 **Rotating a secret.** Generate the new one where it lives (GitHub app page, Google client page,
 Supabase dashboard), put it in `~/.config/k0-cloud/.env`, and push it to Supabase's Auth settings
 the same way. Nothing in the repository changes.
 
-**Putting the site online.** The Amplify app is not connected to GitHub: it takes a zip of `site/`.
-`npm run site:deploy` does all of what follows and then checks the live site answers for every
-address in the sitemap; the release runs it. By hand:
+**Putting the site online.** `npm run site:deploy` publishes `site/` to Firebase Hosting from this
+machine and then checks the live site answers for every address in the sitemap; the release runs it.
+There is no key anywhere: it uses gcloud signed in as the ISH Consulting account under
+`~/.config/gcloud-ish`. By hand:
 
 ```bash
-export AWS_PROFILE=raypath AWS_REGION=eu-west-1 APP=d2a5vvbyu1rsx6
-(cd site && rm -f /tmp/k0-site.zip && zip -qr /tmp/k0-site.zip . -x README.md build.mjs serve.mjs deploy.sh 'features/*.md' 'features/*.art.html')
-read JOB URL < <(aws amplify create-deployment --app-id $APP --branch-name main --query '[jobId,zipUploadUrl]' --output text)
-curl -sS -X PUT -T /tmp/k0-site.zip "$URL" && aws amplify start-deployment --app-id $APP --branch-name main --job-id $JOB
+GOOGLE_APPLICATION_CREDENTIALS=~/.config/gcloud-ish/application_default_credentials.json \
+GOOGLE_CLOUD_QUOTA_PROJECT=k0-board npx -y firebase-tools@15.35.0 deploy --only hosting --project k0-board
 ```
 
-A page that does not exist is answered with `404.html` (a rewrite rule on the app).
+`K0_SITE_URL=https://k0-board.web.app npm run site:deploy` checks Firebase's own address instead of
+the domain. Every release is kept: console → Hosting → Release history → Rollback.
+
+A page that does not exist is answered with `site/404.html` and a 404, which Firebase does by itself.
+
+**The DNS.** On Namecheap: apex `A` → `199.36.158.100` and `www` `CNAME` → `k0-board.web.app`
+(Firebase), `TXT hosting-site=k0-board` and the two `_acme-challenge` TXT records Firebase renews its
+certificate with, `_dmarc`, and the three Resend records under `mail.` (`resend._domainkey.mail`,
+`send.mail`, `rsend.mail`) that sending needs. Mail settings are *Email Forwarding*, which brings its
+own `MX` and SPF records and leaves no room for an `MX` on `mail.`: nothing receives mail there, and
+nobody needs to — every email k0 sends carries Reply-To `hello@k0-board.com`. Firebase lists what it expects under Hosting → the domain → *View DNS*.
 
 ## How it was tested
 
 The waitlist emails were tried with Resend's test address `delivered@resend.dev`: the request was
-saved, the function answered `ok`, and the notice reached the owner's inbox (not spam). The
-forwarder was tried by mailing `hello@k0-board.com` from `mail.k0-board.com`: SES stored it and the
-forwarded copy reached the inbox with the original attached.
+saved, the function answered `ok`, and the notice reached the owner's inbox (not spam). Mail to
+`hello@k0-board.com` was tried after the move to Namecheap's forwarding: it reached the owner's inbox.
 
 Google sign-in is **In production** since 17 October 2026: anybody with a Google account can sign
 in (and then waits to be approved). The consent screen points at `k0-board.com`, its privacy page and

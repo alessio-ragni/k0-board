@@ -1,0 +1,30 @@
+{
+  "hosting": {
+    "site": "k0-board",
+    "public": "site",
+    "trailingSlash": true,
+    "cleanUrls": false,
+    "ignore": [
+      "**/.*",
+      "README.md",
+      "build.mjs",
+      "serve.mjs",
+      "deploy.sh",
+      "features/*.md",
+      "features/*.art.html"
+    ],
+    "headers": [
+      {
+        "source": "**",
+        "headers": [
+          { "key": "X-Content-Type-Options", "value": "nosniff" },
+          { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" }
+        ]
+      },
+      {
+        "source": "**/*.html",
+        "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }]
+      }
+    ]
+  }
+}

@@ -203,7 +203,7 @@ Only when the user asked for one. Steps 1–5 have already happened; what follow
     ```bash
     npm run site:deploy
     ```
-    It refuses a site that was not rebuilt, uploads `site/` to Amplify, waits for the job, and asks
+    It refuses a site that was not rebuilt, publishes `site/` to Firebase Hosting from this machine, and asks
     the live site for every address in the sitemap; it ends with `k0-board.com is up to date` or
     names what did not answer. Only that line counts as the site being online.
 
