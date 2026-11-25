@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How a story lives — k0</title>
+  <meta name="description" content="The development loop k0 gives Claude Code — discuss, plan, work, verify, Done — and what each step writes down so the next one can be checked.">
+  <link rel="canonical" href="https://k0-board.com/features/lifecycle/">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="k0">
+  <meta property="og:url" content="https://k0-board.com/features/lifecycle/">
+  <meta property="og:title" content="How a story lives — k0">
+  <meta property="og:description" content="The development loop k0 gives Claude Code — discuss, plan, work, verify, Done — and what each step writes down so the next one can be checked.">
+  <meta name="twitter:card" content="summary">
+  <meta name="theme-color" content="#f3f1ea" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#1b1a17" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
+  <link rel="stylesheet" href="/site.css">
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"How a story lives","description":"The development loop k0 gives Claude Code — discuss, plan, work, verify, Done — and what each step writes down so the next one can be checked.","url":"https://k0-board.com/features/lifecycle/","dateModified":"2026-11-25","isPartOf":{"@type":"WebSite","name":"k0","url":"https://k0-board.com/"},"about":{"@type":"SoftwareApplication","name":"k0","applicationCategory":"DeveloperApplication"}}</script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="wrap site-header">
+    <a class="logo" href="/" aria-label="k0, home">k0</a>
+    <nav class="site-nav" aria-label="Main">
+      <a href="/features/">Features</a>
+      <a href="/features/statuses/">How it works</a>
+      <a href="/#pricing">Pricing</a>
+      <a href="https://github.com/alessio-ragni/k0-board">GitHub</a>
+      <a href="/app/">Sign in</a>
+    </nav>
+    <a class="btn" href="/#access">Get early access</a>
+  </header>
+
+  <main id="main" class="wrap feature">
+    <nav class="crumbs" aria-label="Breadcrumb"><a href="/features/">Features</a> <span aria-hidden="true">/</span> <span>How a story lives</span></nav>
+    <div class="feature-top">
+      <div class="feature-copy">
+        <p class="kicker">from idea to Done</p>
+        <h1>How a story lives</h1>
+        <p class="lede">The development loop k0 gives Claude Code — discuss, plan, work, verify, Done — and what each step writes down so the next one can be checked.</p>
+      </div>
+      <figure class="art" aria-hidden="true">
+<div class="art-stage">
+          <div class="mini grey"><b>1 · /k0-discuss</b><i>Discuss</i><small>rounds → decisions</small></div>
+          <div class="mini amber"><b>2 · /k0-plan</b><i>Plan</i><small>TLDR, goal, questions</small></div>
+          <div class="mini blue"><b>3 · /k0-work</b><i>Work</i><small>a worktree and a log</small></div>
+          <div class="mini sky"><b>4 · /k0-verify</b><i>Verify</i><small>one decision at a time</small></div>
+          <div class="mini green"><b>5 · /k0-done</b><i>Done</i><small>the window closes too</small></div>
+          <div class="screen">
+            <div class="bar"><i></i><i></i><i></i><span>/k0-done</span></div>
+            <div class="body"><span class="dim">something changed since the last check</span>
+D1 one row per invoice   <span class="ok">kept</span>
+D2 round after the sum   <span class="bad">violated</span>
+<span class="hi">back to step 3, then verified again</span>
+D2 round after the sum   <span class="ok">kept</span>
+<span class="dim">K150 closes when this answer ends</span></div>
+          </div>
+        </div>
+      </figure>
+    </div>
+
+    <article class="prose">
+<h2>One loop, five steps</h2>
+<p>A story starts as a sentence and ends as finished work you have reason to trust. In between it goes
+through the same five steps, each a command in Claude Code, and each leaves something written on the
+story for the next one to be held to.</p>
+<table><thead><tr><th>Step</th><th>What happens</th><th>What stays on the story</th></tr></thead><tbody><tr><td><strong>Discuss</strong> · <code>/k0-discuss</code></td><td>rounds of questions, each saying how many are left</td><td>every round, and the decisions, one sentence each</td></tr><tr><td><strong>Plan</strong> · <code>/k0-plan</code></td><td>a plan you approve before anything is touched</td><td>the plan, with every question and its answer</td></tr><tr><td><strong>Work</strong> · <code>/k0-work</code></td><td>the work, <a href="/features/worktree/">in a worktree of its own</a>, merged back</td><td>a log, written as it goes</td></tr><tr><td><strong>Verify</strong> · <code>/k0-verify</code></td><td>each decision against the finished work, one at a time</td><td>a verdict for each, with the evidence</td></tr><tr><td><strong>Done</strong> · <code>/k0-done</code></td><td>the story closes, and its window with it</td><td>when it closed</td></tr></tbody></table>
+<h2>Why it is a loop</h2>
+<p>A decision found broken does not slip through: the story cannot be marked Done until the work is put
+right, or you change your mind and a new decision takes the old one's place. Either way it is
+verified again. Nothing is rewritten, so you can see what was decided, what was reversed and when.</p>
+<h2>You always know what a window is for</h2>
+<p>Every session opens with what its story is about: the sentence in its first message, then why it is
+needed and who asked for it. <strong>Resume</strong> says it again, with where you had got to. A plan begins the
+same way — a <strong>TLDR</strong>, a <strong>goal</strong>, and every question asked while making it, yours and Claude's.</p>
+<h2>How to use it</h2>
+<ol><li>Put a story on the board with <code>+</code>, or <code>/k0-story</code> in a session.</li><li>Press the button on its note. It is always the next step: <strong>Discuss</strong>, <strong>Plan</strong> or <strong>Work</strong>.</li><li>Answer, approve, and watch the note move through the columns by itself.</li><li>Type <code>/k0-done</code>. If the counter-check is missing, or something changed after it, it runs first; then the story closes.</li></ol>
+<h2>Small print</h2>
+<p>No step is compulsory. A story can go straight to Done, and <code>/k0-done now</code> skips the check. A whole
+epic can be driven through the loop by <a href="/features/ultracode/">a conductor</a>.</p>
+    </article>
+
+    <section class="more-features" aria-labelledby="more-title">
+      <h2 id="more-title">Keep reading</h2>
+      <div class="grid">
+        <a class="card feature-card" href="/features/backlog/">
+          <h3>Decide it, then check it</h3>
+          <p>Epics, stories and tasks, discussed in rounds, every decision written down — and the finished work checked against each one.</p>
+          <span class="more" aria-hidden="true">Read more →</span>
+        </a>
+        <a class="card feature-card" href="/features/worktree/">
+          <h3>Work next door, merge back</h3>
+          <p>/k0-work builds a planned story in its own git worktree, keeps a log as it goes, and merges back into the branch it came from.</p>
+          <span class="more" aria-hidden="true">Read more →</span>
+        </a>
+        <a class="card feature-card" href="/features/ultracode/">
+          <h3>A conductor for the whole epic</h3>
+          <p>/k0-ultracode opens a Claude Code window for every story of an epic, drives each from plan to merge, and tells you which one needs you.</p>
+          <span class="more" aria-hidden="true">Read more →</span>
+        </a>
+      </div>
+      <p class="pager">
+        <a href="/features/files/">← Every file a session touched</a>
+        <a class="btn btn-outline" href="/features/">All features</a>
+        <a href="/features/backlog/">Decide it, then check it →</a>
+      </p>
+    </section>
+
+    <section class="cta" aria-label="Get early access">
+      <p>k0 is in early access. Leave your address and you will hear when your account is ready.</p>
+      <a class="btn" href="/#access">Get early access</a>
+    </section>
+  </main>
+
+  <footer class="wrap site-footer">
+    <span>k0 · source-available under the Sustainable Use License · made by Alessio Ragni</span>
+    <span class="footer-links">
+      <a href="/features/">Features</a>
+      <a href="https://github.com/alessio-ragni/k0-board">GitHub</a>
+      <a href="/privacy.html">Privacy</a>
+      <a href="/terms.html">Terms</a>
+    </span>
+  </footer>
+</body>
+</html>
