@@ -617,7 +617,8 @@ async function done() {
     process.exit(3)
   }
   const name = answer.key ? `${answer.key} ${answer.title}` : 'the story'
-  const unchecked = answer.verified === false ? `\n${dim('not verified: no counter-check has looked at it (/k0-verify)')}` : ''
+  const why = answer.stale ? 'something changed after its counter-check' : 'no counter-check has looked at it'
+  const unchecked = answer.verified === false ? `\n${dim(`not verified: ${why} (/k0-verify)`)}` : ''
   if (res.status === 409) {
     fail(`${name} was not closed. ${answer.error}`)
     process.exit(2)

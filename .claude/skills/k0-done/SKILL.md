@@ -1,6 +1,6 @@
 ---
 name: k0-done
-description: Closes the k0 story this session is working on — or the one named — and does it the safe way from inside a session, where Done cannot be pressed there and then because it shuts the very terminal still writing: the story stays in Working and closes by itself, window and all, as soon as this session has finished its last answer. If no counter-check has ever looked at the story it runs /k0-verify first, unless told "now" or "subito". k0 refuses the close while a decision found broken is still standing, and then the story comes back to the user in Review. Use this skill when the user types "/k0-done" or "/k0-done K42", or says "close the story", "mark it done", "we're done here, close it", "chiudi la storia", "segnala come fatta", "abbiamo finito, chiudi". Do not use it to check the work against the decisions on its own (that is /k0-verify), and never close a story the user did not ask to close.
+description: Closes the k0 story this session is working on — or the one named — and does it the safe way from inside a session, where Done cannot be pressed there and then because it shuts the very terminal still writing: the story stays in Working and closes by itself, window and all, as soon as this session has finished its last answer. If the story has never been counter-checked, or something changed after its last counter-check, it runs /k0-verify first, so this one command is both, unless told "now" or "subito". k0 refuses the close while a decision found broken is still standing, and then the story comes back to the user in Review. Use this skill when the user types "/k0-done" or "/k0-done K42", or says "close the story", "mark it done", "we're done here, close it", "chiudi la storia", "segnala come fatta", "abbiamo finito, chiudi". Do not use it to check the work against the decisions on its own (that is /k0-verify), and never close a story the user did not ask to close.
 ---
 
 # /k0-done [key] [now | subito]
@@ -35,15 +35,17 @@ and nothing to guess.
 - `"ok": false` → k0 would refuse: its `error` says which decision a counter-check found broken.
   Say it in the user's words and offer to put it right — **do not try to close**.
 
-## 2. The counter-check, only when there has never been one
+## 2. The counter-check, when it is missing or out of date
 
-`"verified": false` means the story has decisions and no counter-check has ever looked at them.
-Then, unless the user said `now` or `subito`, run `/k0-verify` on that story first and follow it to
+`"verified": false` means the story has decisions and no counter-check that still holds: none was
+ever run, or — with `"stale": true` — a decision, a commit or an uncommitted file changed after the
+last one. The commit may be another session's in the same repository; check again anyway. Then say
+in one line which of the two it is and, unless the user said `now` or `subito`, run `/k0-verify` on that story first and follow it to
 the end. If it finds a decision broken, stop there: the close would be refused anyway, and what is
 broken is what the user needs to hear.
 
 With `now` or `subito`, or `"verified": true`, go straight on. Nothing is forced: a story with no
-decisions, or one already checked, is closed without ceremony.
+decisions, or one checked and unchanged since, is closed without ceremony.
 
 ## 3. Close it
 

@@ -52,6 +52,9 @@ curl -sS --max-time 30 -X PATCH "http://127.0.0.1:$PORT/api/backlog/story/$STORY
 
 A run of checks is what puts a story in `Review`.
 
+**Say what the story is first**, in two or three lines — §0 of `../k0-discuss/references/rounds.md`.
+When `/k0-done` brought you here in a session that has already said it, do not repeat it.
+
 **The run number comes out of that file, not out of your head.** It carries `latest_run`, and the
 run you are about to write is **`latest_run + 1`** — `0` there means nothing has ever been checked
 and this is run 1. `runs` beside it lists what each earlier run found. Do not count anything

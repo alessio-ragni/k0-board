@@ -25,6 +25,20 @@ decision at a time. Write them so it can.
 
 ---
 
+## 0. Say what the story is, first
+
+For a story that exists. A discussion that starts before there is one, as in `/k0-epic`, skips this.
+
+Say what the story is before doing anything with it: two or three plain lines, in the user's
+language — **what** it is about, **why** it is needed, **who** asked for it when the story says so.
+Start from the `TLDR:` line at the top of the body when there is one, and from the rest of the story
+when there is not; never invent a reason or a person. No jargon and no file names. Put the same
+lines at the top of the first question too, or of the first message that ends a turn: where Claude
+Code shows only the last thing said, text in the middle of a turn is never seen. A session opened
+by k0 was already asked for this in its first message — say it once, not twice.
+
+---
+
 ## 1. How many rounds, and saying it out loud
 
 Before the first question, list the **open unknowns**: the things where a different answer
@@ -238,6 +252,10 @@ curl -sS -X POST "http://127.0.0.1:$PORT/api/backlog/story/$STORY_ID/round" \
 with `{ "n": 3, "estimated_total": 8, "question": "…", "answer": "…" }` — `n` is 1-based per
 story, `estimated_total` is what you announced for *that* round. Decisions go the same way, the
 instant they are settled, not when the discussion ends.
+
+What the user asks is recorded too, not only what you ask: a question of theirs, with the answer
+it got, goes into the `answer` of the round it arrived in — a message that lands halfway through a
+turn included.
 
 The reason is plain: terminals die. A crash at round three must not take the first three with
 it, and it must not leave the user re-answering questions he has already answered — that is

@@ -929,13 +929,15 @@ section('How a new session is told to begin')
   check('a driven session may skip every question', backlog.permissionMode('bypassPermissions').mode,
     'bypassPermissions')
   check('anything else Claude Code knows is still refused', backlog.permissionMode('acceptEdits').mode, null)
-  const { startArgs } = await import('../server/launcher.js')
+  const { startArgs, resumeArgs } = await import('../server/launcher.js')
   const sid = '11111111-2222-4333-8444-555555555555'
   check('plan mode keeps the bypass within reach without imposing it', startArgs({ sessionId: sid }).join(' '),
     `--allow-dangerously-skip-permissions --permission-mode plan --session-id ${sid}`)
   check('an unattended session skips the questions from the first line',
     startArgs({ sessionId: sid, permissionMode: 'bypassPermissions' }).join(' '),
     `--dangerously-skip-permissions --session-id ${sid}`)
+  check('a resumed one forces no mode', resumeArgs({ sessionId: sid }).join(' '),
+    `--dangerously-skip-permissions --resume ${sid}`)
 }
 
 after(() => {

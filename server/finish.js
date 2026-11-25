@@ -47,12 +47,18 @@ export function finishDue({ stories, live, now = Date.now() }) {
 }
 
 /**
- * Whether a counter-check has ever looked at this story. Not a condition for closing — nothing is
- * forced — only something said in one line, so that a story closed unchecked is closed knowingly.
- * A story with no decisions has nothing to check, and is never called unverified.
+ * Where the counter-check stands: `fresh`, `stale` — something changed after the last one — or
+ * `missing`. Not a condition for closing: it is what `/k0-done` reads to know whether to run it
+ * first, and what is said in one line when somebody closes anyway. A story with no decisions has
+ * nothing to check, and is always fresh.
+ *
+ * `checkedAt` is when the last run was recorded, `changedAt` when a decision, a commit or a file
+ * left uncommitted last moved; both in milliseconds.
  */
-export function verified({ decisions, checks }) {
-  return decisions === 0 || checks > 0
+export function checkState({ decisions, checks, checkedAt = 0, changedAt = 0 }) {
+  if (decisions === 0) return 'fresh'
+  if (checks === 0) return 'missing'
+  return changedAt > checkedAt ? 'stale' : 'fresh'
 }
 
 /**

@@ -56,7 +56,8 @@ the same.
   and the session name both come out this way — and a sentence does not fit on a post-it: it is
   cut off after five words. If it needs a colon or a verb clause, it is a TLDR, not a title.
 - **`body`** — opens with **`TLDR: `** and one sentence saying what the story is. Then a blank
-  line and the rest: the *why*, the context, what he said about it. **His words, his
+  line and the rest: the *why*, **who asked for it** when he said so, the context, what he said about
+  it. k0 puts the TLDR in front of every session it opens, and the session adds why and who from here. **His words, his
   language**, tidied but not translated and not padded. If he said one sentence, the body is
   the TLDR line and nothing else.
 - **`lang`** — the language he spoke: `it`, `en`, and so on.
