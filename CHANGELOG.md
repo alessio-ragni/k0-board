@@ -22,6 +22,9 @@ All notable changes to this project are documented here. The format follows
 - **`/k0-done` checks again when the last counter-check is out of date.** A decision, a commit or an
   uncommitted file changed since runs `/k0-verify` first; a fresh one closes at once. One command
   now checks and closes.
+- **An open post-it no longer shows the story's prompt.** Only the notes you wrote on it come out,
+  with the epic and the buttons, so a note no longer grows three lines for text that is meant for
+  the terminal. The prompt is still there and still goes into the session when it starts.
 
 ## [0.14.0]
 

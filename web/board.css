@@ -672,8 +672,8 @@ body {
   word-break: break-word;
 }
 /* What the card is about. On imported sessions it is the only thing that says what happened in
-   there, so it sits right under the title — and in italics, so it is not mistaken for the prompt,
-   which is something that ends up in the terminal. */
+   there, so it sits right under the title, in italics. It is the only text an open note shows: the
+   prompt is for the terminal and stays off it. */
 .postit .desc {
   font-size: .86rem;
   font-style: italic;
@@ -681,17 +681,6 @@ body {
   margin-top: 6px;
   /* The notes are written one per line and have to read that way: `- OMI` under `- Locato`, not
      `- OMI - Locato` run together. Three lines, like the prompt, so two notes that wrap both show. */
-  white-space: pre-wrap;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.postit .prompt {
-  font-size: .86rem;
-  color: rgba(0, 0, 0, .62);
-  margin-top: 6px;
-  /* The prompt's line breaks stay line breaks: a list has to read like a list. */
   white-space: pre-wrap;
   display: -webkit-box;
   -webkit-line-clamp: 3;
