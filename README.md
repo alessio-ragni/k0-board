@@ -305,7 +305,7 @@ on something, and the arrow, sun and flag at its right end. The repository's nam
 is written at the top of the column the note stands in. That is what lets a column hold twice the
 notes it used to.
 
-**Stop the pointer on a note and it opens**: what it is about (its notes and the prompt), its epic
+**Stop the pointer on a note and it opens**: the notes you wrote on it — never the prompt, which is for the terminal — its epic
 and its buttons come out, and the notes below move down to make room. It stays open for as long as
 the pointer is in that column — move down to the next note and the first one stays as it is, so
 the column does not bounce under you — and every note in the column closes when the pointer leaves

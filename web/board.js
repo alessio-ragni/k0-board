@@ -475,16 +475,12 @@ function postit(story, now) {
     <div class="title">${esc(story.title)}</div>
     <div class="detail">
       ${
-        // Description and prompt travel together in one box, and that box is the only part of the
-        // story allowed to shrink: whatever the text does, the title, the age and the buttons stay
-        // where they are. No repository name anywhere on the note: it is written at the top of the
-        // column the note is standing in.
-        story.description || story.prompt
-          ? `<div class="body">
-               ${story.description ? `<div class="desc">${esc(story.description)}</div>` : ''}
-               ${story.prompt ? `<div class="prompt">${esc(story.prompt)}</div>` : ''}
-             </div>`
-          : ''
+        // Only the notes you wrote yourself. The prompt stays off the note: it is what goes into
+        // the terminal, it ran three lines long on every story and said nothing the title did not,
+        // and an open note that grows for it pushes the whole column down. The box is the only
+        // part of the story allowed to shrink: whatever the text does, the title, the age and the
+        // buttons stay where they are.
+        story.description ? `<div class="body"><div class="desc">${esc(story.description)}</div></div>` : ''
       }
       ${backlogOn ? epicChip(story) : ''}
       <div class="actions"></div>
@@ -2336,7 +2332,6 @@ async function refresh() {
         c.session_alive,
         c.title,
         c.description,
-        c.prompt,
         c.project_path,
         // What folds a column away and what brings it back: the day is measured from the
         // freshest of these, so when none of them moves nothing can fold, and the board is

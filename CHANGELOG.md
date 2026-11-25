@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **An open post-it no longer shows the story's prompt.** Only the notes you wrote on it come out,
+  with the epic and the buttons, so a note no longer grows three lines for text that is meant for
+  the terminal. The prompt is still there and still goes into the session when it starts.
+
 ## [0.14.0]
 
 A story can now be closed from its own session, with `/k0-done` or a line at the end of your own
