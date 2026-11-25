@@ -17,11 +17,11 @@ story for the next one to be held to.
 
 | Step | What happens | What stays on the story |
 |---|---|---|
-| **Discuss** · `/k0-discuss` | rounds of questions, each saying how many are left | every round, and the decisions, one sentence each |
-| **Plan** · `/k0-plan` | a plan you approve before anything is touched | the plan, with every question and its answer |
-| **Work** · `/k0-work` | the work, [in a worktree of its own](/features/worktree/), merged back | a log, written as it goes |
-| **Verify** · `/k0-verify` | each decision against the finished work, one at a time | a verdict for each, with the evidence |
-| **Done** · `/k0-done` | the story closes, and its window with it | when it closed |
+| **Discuss** | rounds of questions, each saying how many are left | every round, and the decisions, one sentence each |
+| **Plan** | a plan you approve before anything is touched | the plan, with every question and its answer |
+| **Work** | the work, [in a worktree of its own](/features/worktree/), merged back | a log, written as it goes |
+| **Verify** | each decision against the finished work, one at a time | a verdict for each, with the evidence |
+| **Done** | the story closes, and its window with it | when it closed |
 
 ## Why it is a loop
 
