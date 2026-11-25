@@ -28,6 +28,7 @@ import {
   relayoutWindows,
   forgetRenameAttempts,
 } from './launcher.js'
+import { resumeMessage, startMessage } from './opening.js'
 import * as mode from './mode.js'
 import * as settings from './settings.js'
 import { dueForClose } from './idle.js'
@@ -934,8 +935,18 @@ async function startSession(res, id, body = {}, { resume = false, prompt = null,
     // the user pressed, so there is nothing on it for anybody to read over before sending. A story
     // made from the board has `auto_send` off — the field is not even in the dialog — which left
     // every suggestion opening a window with `/k0-plan K42` sitting unsent under the cursor.
-    const opening = prompt ? { ...row, prompt, auto_send: true } : row
-    const out = await launch({ story: opening, sessionId, mode: resuming ? 'resume' : 'start', permissionMode: asked.mode })
+    const opening = { ...row, prompt: startMessage(row, prompt ?? row.prompt) }
+    if (prompt) opening.auto_send = true
+    // A close asked for before the window went is withdrawn: the turn in which a reopened session
+    // says where things stand would otherwise be the one that closes it.
+    if (resuming) db.cancelClose(id)
+    const out = await launch({
+      story: opening,
+      sessionId,
+      mode: resuming ? 'resume' : 'start',
+      permissionMode: asked.mode,
+      resumeWith: resuming ? resumeMessage(row) : '',
+    })
     db.setTerminalWindow(id, out.winId)
     db.setAutoClosed(id, false) // there is a window again: whoever shut the last one is history
     // Reopened only now that the terminal is really there: a launch that fails leaves the story
@@ -1113,16 +1124,16 @@ async function finishLinked(s) {
  * done there and then — Done shuts that terminal, and it is still writing — so the ask is written
  * down and the watching loop closes the story when the session has finished. Anywhere else it is
  * the post-it's button. Either way the refusal over a broken decision comes first, and the answer
- * says whether a counter-check has ever looked at the story: said, never required.
+ * says whether a counter-check has looked at the story and still holds: said, never required.
  */
 async function finishRequest(res, story, body, asker) {
   const id = story.id
-  const verified = backlog.isVerified(id)
-  const out = (extra) => ({ ...extra, verified, key: story.key, title: story.title })
+  const check = backlog.verification(id, await git.lastChange(story.project_path))
+  const out = (extra) => ({ ...extra, verified: check === 'fresh', stale: check === 'stale', key: story.key, title: story.title })
   if (story.completed_at) return send(res, 200, out({ done: true, already: true }))
   const may = backlog.mayFinish(id)
-  // Asking without doing: which story this is, whether it could be closed, whether it was ever
-  // checked. `/k0-done` reads this to decide whether to run the counter-check first.
+  // Asking without doing: which story this is, whether it could be closed, whether its
+  // counter-check is missing or out of date. `/k0-done` reads this to decide whether to run the counter-check first.
   if (body.dry) return send(res, 200, out({ dry: true, ok: may.ok, id, error: may.why ?? undefined }))
   if (!may.ok) return send(res, 409, out({ error: may.why, violations: may.violations }))
   const by = String(body.by ?? '').trim().slice(0, 80) || null

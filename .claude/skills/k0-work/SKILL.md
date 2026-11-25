@@ -86,6 +86,10 @@ curl -sS --max-time 30 -X PATCH "http://127.0.0.1:$PORT/api/backlog/story/$STORY
   -H 'content-type: application/json' -d '{"state": "Working"}'
 ```
 
+**Say what the story is, before the tasks and before the worktree** — the two or three lines of §0 of
+`../k0-discuss/references/rounds.md`. Picking up from a Log, say them again before carrying on, with
+where the last session had got to: whoever comes back has to know where they are.
+
 **Then turn the plan into tasks — every time, before the worktree.** One `TaskCreate` for each
 step of the stored plan, in the plan's order: the subject is the step in a few words, the
 description is the step in full with the labels of the decisions it serves. On a handover, only

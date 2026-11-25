@@ -358,6 +358,12 @@ one of its buttons has the focus.
 - **Start** — opens a new terminal window, runs `claude` in the right repository under the story's
   name, and puts the prompt in it. You press Enter.
 
+  **The first thing in it is what the story is about**: its `TLDR:` sentence — or, without one, the
+  prompt's first line, or the title — followed by a request to say, in two or three plain lines and
+  in the story's language, what the work is, why it is needed and who asked for it when the story
+  says so. It is there on every start, a button that runs a command included, where it stands under
+  the command. The prompt stored on the story is not touched.
+
   The session is **born in plan mode**, always. On the board the story turns **Planning** as soon
   as it gets to work, and amber **Needs approval** when the plan is ready. If you need something
   else, shift+tab as usual. **Resume** forces nothing: that session already had a mode, and it
@@ -384,9 +390,11 @@ one of its buttons has the focus.
   it. It is what stops you losing track of which window is which.
 
 - **Resume** — appears once the terminal has been closed, by you or by k0 after a long silence: it
-  reopens the same conversation exactly where it was. The story's prompt is **not** put back in —
-  that conversation answered it hours ago, and typing it in again would be at best something stale
-  in the way.
+  reopens the same conversation exactly where it was, and the session says straight away what the
+  story is about and where you had got to, then waits for you. That is one short turn, on your
+  Claude account. The story's prompt is **not** put back in — that conversation answered it hours
+  ago, and typing it in again would be at best something stale in the way. A close that was waiting
+  for the session to finish is withdrawn.
 
 - **Done** — closes the work **and its terminal**, with no questions: undo it with **Reopen**, and
   pick the conversation up again with **Resume**. Resume on a finished story — on its card, or on
@@ -645,8 +653,8 @@ there is nothing on it for you to read over first, and a prompt left sitting uns
 cursor is a window that did nothing.
 
 **Or you take the short way in.** **Quick Start** is the other road out of a story and it is not
-the same road: it opens a terminal on that repository with *nothing* in it and leaves the typing to
-you. That is the whole of it — no discussion, no plan, no command. It sits at the end of the row as
+the same road: it opens a terminal on that repository with only the story's opening in it and leaves
+the typing to you. That is the whole of it — no discussion, no plan, no command. It sits at the end of the row as
 a quiet link on a story that has a suggestion, and it is the plain button on one that has not.
 
 Only `/k0-work` counts as the work having begun. Press *Discuss* or *Plan* and the story stays
@@ -654,8 +662,9 @@ where it was until the discussion or the plan moves it itself — otherwise walk
 discussion half way through would leave a story sitting in `Working` with nothing worked on.
 
 **You work in the terminal, and only in the terminal.** The discussion asks its rounds and writes
-each one down as it is answered; the plan comes back for your approval with the standing decisions
-written into it as constraints, and its last question is whether to carry it out straight away — say
+each one down as it is answered; the plan comes back for your approval opening with a TLDR, a goal, and
+every question asked while it was made — yours and Claude's, with the answers — and then the standing
+decisions written into it as constraints, and its last question is whether to carry it out straight away — say
 yes and the same session stores the plan and goes on into the work, with nothing planned twice;
 `/k0-work` opens a worktree, does the work, keeps the log, and
 merges it back; `/k0-verify` walks the result past every decision one at a time. None of that
@@ -999,9 +1008,11 @@ session finishes. Refused at that second moment, the story is handed back to you
 `Review`, the window stays open, and its Log says why.
 
 - **`/k0-done`** closes the story the session is on, or `/k0-done K42`. If the story has decisions
-  and no counter-check has ever looked at them it runs `/k0-verify` first; `/k0-done now` (or
-  `subito`) skips that. Nothing is forced: a story already checked, or with no decisions, simply
-  closes.
+  and no counter-check, or if a decision, a commit or an uncommitted file changed after the last
+  one, it runs `/k0-verify` first; `/k0-done now` (or `subito`) skips that. So it is the one
+  command that checks and closes. k0 cannot tell whose commit it was, so somebody else's in the
+  same repository means checking again. A story checked and unchanged since, or with no decisions,
+  simply closes.
 - **Your own skills** can end with the same close. A `branch-commit-push-close` is your
   `branch-commit-push` with one more line at the bottom:
 
@@ -1014,8 +1025,8 @@ session finishes. Refused at that second moment, the story is handed back to you
   the session and from the session to its story, so the skill needs to know nothing about the
   board. Where k0 is not running the line does nothing, and `|| true` keeps the skill going.
 - **`k0-board done [K42] [--now] [--by <name>]`** is the same from a terminal, where the `k0-board`
-  command is installed. It never verifies anything; it says in one line when the story has never
-  been checked, and exits 0 when the story is closed or closing, 2 when k0 refused, 3 when there was
+  command is installed. It never verifies anything; it says in one line when the story's
+  counter-check is missing or out of date, and exits 0 when the story is closed or closing, 2 when k0 refused, 3 when there was
   nothing to close (k0 not running, the backlog off, no story).
 
 There is also a **checklist** on the story — what has to be true for it to be finished. `/k0-verify`
@@ -2092,7 +2103,8 @@ server/
   finish.js      closing a story from a skill or `k0-board done`: now, or — asked from inside its
                  own session — once that session has finished, which the loop watches for through
                  session.close_asked_at; and which session a shell belongs to, by walking up its
-                 parents to a Claude Code session's process. Only the deciding, like idle.js
+                 parents to a Claude Code session's process; and whether a counter-check still holds,
+                 given when the repository last moved (git.js). Only the deciding, like idle.js
   watcher.js     reads Claude Code's own files and derives the statuses; also renames a session
   names.js       keeps every session of every story called by its key and title: the loop asks it
                  each round, it acts only when a story's name has changed, and its first look after
@@ -2110,6 +2122,8 @@ server/
                  back. The only place k0 starts a model, and it never leaves the machine to do
                  it. Keyed by skill and by window, so the ChangeLog and the What is New page can
                  be writing at the same time without cancelling each other
+  opening.js     what a session is opened with: the story's sentence, and the request to say what the
+                 work is, why and for whom — on a start, and again on a resume. Pure text
   launcher.js    starts and resumes sessions, through the platform's terminal
   servers.js     the dev server of a repository: what starts it, whether it is up, and on what
                  port. The only thing k0 starts that is meant to outlive k0

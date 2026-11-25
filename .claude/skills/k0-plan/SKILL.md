@@ -57,6 +57,9 @@ for any of it, and do not work it out yourself.
 - **A dependency that is not Done** → say which, before planning. The user decides whether to
   carry on.
 
+**Then say what the story is**, in two or three lines, before the first question — §0 of
+`../k0-discuss/references/rounds.md`.
+
 ## 2. Plan mode
 
 Enter plan mode and stay in it. Read the code, follow the story, ask what you must — nothing on
@@ -68,6 +71,11 @@ how to ask, and what never to ask. The path is relative to the folder this skill
 the two skills are siblings wherever k0 is installed. Read that file; it is not restated here,
 and if you cannot find it, say so and **stop**. Planning is usually two or three rounds, not
 eight: most of the unknowns were closed by the discussion.
+
+**Nothing said while planning is left in the conversation.** Every round is POSTed before the next
+question and every decision the moment it is settled, as §6 of `rounds.md` says. Keep a list of
+every question asked, yours and the user's, with its answer: it goes into the plan (§3). A question
+the user types in the middle of your work counts like any other.
 
 **The last question is always the same one.** However many rounds there were, the final round
 ends — before `ExitPlanMode` — with a single-choice question: *execute it too, or just the plan?*
@@ -83,11 +91,17 @@ never call it again to see whether it has come back.
 
 ## 3. The constraints go in the plan, in writing
 
-The plan opens with two blocks, above anything technical:
+The plan opens with these blocks, in this order, above anything technical, in the user's language:
 
 ```markdown
-## What you get
-<one or two sentences, in the user's language: what is different once this is done>
+## TLDR
+<two or three lines: what is being worked on, why, and who asked for it>
+
+## Goal
+<one or two sentences: what the user will have once this is done>
+
+## Questions
+- **<who asked>: <the question>** → <the answer it got>
 
 ## Constraints — already decided
 - **D1** <the decision, word for word as it is recorded>
@@ -95,6 +109,12 @@ The plan opens with two blocks, above anything technical:
 ```
 
 Then the plan itself. Rules that make it worth reading:
+
+- **TLDR and Goal are two different things.** The TLDR says what the work is, the Goal says what it
+  brings. Neither repeats the other, and neither says how.
+- **Every question is in the plan**, the user's and yours, each with its answer, in a line or two.
+  None is dropped because it was small, came late or was answered by a decision. With no questions
+  at all, the section says so in one line.
 
 - **Every decision that is still standing appears.** Copy the sentence as recorded, in the
   language it was written in; do not summarise it, do not translate it, do not tidy it up.
@@ -137,7 +157,7 @@ curl -sS --max-time 30 -X PATCH "http://127.0.0.1:$PORT/api/backlog/story/$STORY
   -H 'content-type: application/json' -d '{"state": "Planned"}'
 ```
 
-Store the plan **as it was approved**, in the user's language, the constraints block included —
+Store the plan **as it was approved**, in the user's language, the TLDR, questions and constraints included —
 it is what `/k0-work` reads and what `/k0-verify` holds the finished work up against. Write the
 JSON to a file under `$SCRATCH` and send it with `-d @file`: a plan pasted inline dies on its
 first quote or newline.

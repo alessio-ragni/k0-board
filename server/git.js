@@ -329,3 +329,29 @@ export async function dirtyFiles(dir) {
     .then((out) => parseChanged(out).slice(0, MAX_DIRTY))
     .catch(() => [])
 }
+
+/**
+ * When the repository last moved, in milliseconds: its newest commit, or a file edited since and
+ * not committed. `.k0/` is left out of both — k0 rewrites it on every verdict, and counting it
+ * would make every counter-check out of date the moment it was recorded. 0 when there is no git.
+ */
+export async function lastChange(dir) {
+  if (!available()) return 0
+  const committed = await run(gitPath(), [
+    '--no-optional-locks', '-C', dir, 'log', '-1', '--format=%ct', '--', '.', ':(exclude).k0',
+  ], OPTS).then((out) => Number(out.trim()) * 1000 || 0).catch(() => 0)
+  let newest = committed
+  for (const f of await dirtyFiles(dir)) {
+    if (f === '.k0' || f.startsWith('.k0/')) continue
+    const full = path.join(dir, f)
+    try {
+      newest = Math.max(newest, fs.statSync(full).mtimeMs)
+    } catch {
+      // A deleted file has no time of its own: its folder's moved when it went.
+      try {
+        newest = Math.max(newest, fs.statSync(path.dirname(full)).mtimeMs)
+      } catch {}
+    }
+  }
+  return newest
+}

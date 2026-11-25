@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import * as db from './db.js'
-import { verified } from './finish.js'
+import { checkState } from './finish.js'
 import * as settings from './settings.js'
 import { projectName } from './projects.js'
 
@@ -744,10 +744,20 @@ function reasonFor(c) {
 
 // ── Moving a story to Done ───────────────────────────────────────────────────
 
-/** Whether a counter-check has ever looked at the decisions this story is held to. */
-export function isVerified(id) {
-  const decisions = db.effectiveDecisions(id).filter((d) => !d.superseded_by).length
-  return verified({ decisions, checks: db.listDecisionChecks(id).length })
+/**
+ * Whether a counter-check has looked at the decisions this story is held to, and still holds.
+ * `codeChangedAt` is when the repository last moved — `git.lastChange` — since reading it takes a
+ * process and everything in this file answers at once.
+ */
+export function verification(id, codeChangedAt = 0) {
+  const standing = db.effectiveDecisions(id).filter((d) => !d.superseded_by)
+  const checks = db.listDecisionChecks(id)
+  return checkState({
+    decisions: standing.length,
+    checks: checks.length,
+    checkedAt: Math.max(0, ...checks.map((c) => c.at)),
+    changedAt: Math.max(codeChangedAt, ...standing.map((d) => d.at)),
+  })
 }
 
 /**

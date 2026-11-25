@@ -5,8 +5,8 @@ summary: A backlog for Claude Code: stories discussed in rounds, every decision 
 kicker: decided, then checked
 order: 120
 since: 0.5.0
-updated: 2026-11-20
-related: worktree, views, statuses
+updated: 2026-11-25
+related: lifecycle, worktree, views
 ---
 
 ## The rest of a post-it
@@ -34,6 +34,8 @@ each — kept, violated or not applicable — with the evidence. A run that skip
 story with a broken decision cannot be marked Done until the work is put right or the decision is
 superseded.
 
+How the whole thing fits together, step by step, is on [its own page](/features/lifecycle/).
+
 ## How to use it
 
 1. Say yes when the installer offers to copy the commands into `~/.claude/skills/`.
@@ -51,7 +53,7 @@ superseded.
 | `/k0-plan` | plan mode, with the decisions as constraints |
 | `/k0-work` | the work, [in a worktree of its own](/features/worktree/) |
 | `/k0-verify` | the counter-check |
-| `/k0-done` | closes the story once the session has finished |
+| `/k0-done` | checks if the last check is missing or out of date, then closes the story once the session has finished |
 | `/k0-next` | what to pick up now, and why |
 
 ## Closing it from the session
@@ -60,7 +62,7 @@ Done on the note shuts the terminal at once. Asked from inside that terminal —
 line at the end of a skill of your own, such as a commit-and-push that should also close the story
 — k0 does not cut the session off mid-answer: the note says *closes when finished*, and the story
 goes to Done, window and all, the moment the session has finished. `/k0-done` runs the
-counter-check first if the story never had one. A broken decision still stops it, and the story
+counter-check first if the story never had one, or if something changed since. A broken decision still stops it, and the story
 comes back to you in Review with the reason in its Log. `k0-board done` does the same from a
 terminal.
 

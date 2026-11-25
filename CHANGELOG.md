@@ -6,6 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Every session says what its story is about before it does anything.** The story's sentence is in
+  the first message, and Claude adds in two or three plain lines why it is needed and who asked for
+  it. **Resume** says it again, with where you had got to, and waits for you. Resuming takes one
+  short turn.
+- **A page on the site about how a story lives**, from the discussion to Done.
+
+### Changed
+
+- **A plan opens with a TLDR, a goal and the questions.** Every question asked while planning, yours
+  and Claude's, is in the plan with its answer, above the constraints, and is saved on the story as
+  it is asked.
+- **`/k0-done` checks again when the last counter-check is out of date.** A decision, a commit or an
+  uncommitted file changed since runs `/k0-verify` first; a fresh one closes at once. One command
+  now checks and closes.
+
 ## [0.14.0]
 
 A story can now be closed from its own session, with `/k0-done` or a line at the end of your own

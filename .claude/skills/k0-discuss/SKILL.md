@@ -66,7 +66,7 @@ refuse the address outright, and one with a `#` in it quietly sends half.
    first one is worse than no second discussion, because it spends the user's evening asking him
    things he has already answered.
 
-3. **Say where you are picking up from**, in one line, before the first question:
+3. **Say what the story is** (§0 of `references/rounds.md`) and **where you are picking up from**, in one line, before the first question:
 
    > K42 already has four rounds and six decisions from 3 September. Round 5 of about 7.
 

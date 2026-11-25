@@ -22,8 +22,8 @@ curl -sS --max-time 30 "http://127.0.0.1:$PORT/api/backlog/story/$STORY_ID" -o "
   shape of a decision and the collision rule live. In `autonomous` only the questions that would
   change the work get asked; the rest you settle yourself and write down as assumptions (§4), never
   as decisions.
-- **No plan** → write one in the shape `/k0-plan` gives it: `## What you get`, then
-  `## Constraints — already decided` listing every standing decision verbatim **by `label`**, then
+- **No plan** → write one in the shape `/k0-plan` gives it: `## TLDR`, `## Goal` and `## Questions`,
+  then `## Constraints — already decided` listing every standing decision verbatim **by `label`**, then
   steps that each end with the labels they serve. Store it and move the story on:
 
   ```bash
