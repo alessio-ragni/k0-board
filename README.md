@@ -359,7 +359,8 @@ one of its buttons has the focus.
   name, and puts the prompt in it. You press Enter.
 
   **The first thing in it is what the story is about**: its `TLDR:` sentence — or, without one, the
-  prompt's first line, or the title — followed by a request to say, in two or three plain lines and
+  prompt's first line, or the title — with the rest of the story's body under it (the first 1500
+  characters), followed by a request to say, in two or three plain lines and
   in the story's language, what the work is, why it is needed and who asked for it when the story
   says so. It is there on every start, a button that runs a command included, where it stands under
   the command. The prompt stored on the story is not touched.
