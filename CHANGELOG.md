@@ -8,10 +8,6 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
-- **Every session says what its story is about before it does anything.** The story's sentence is in
-  the first message, and Claude adds in two or three plain lines why it is needed and who asked for
-  it. **Resume** says it again, with where you had got to, and waits for you. Resuming takes one
-  short turn.
 - **A page on the site about how a story lives**, from the discussion to Done.
 
 ### Changed
@@ -25,6 +21,11 @@ All notable changes to this project are documented here. The format follows
 - **An open post-it no longer shows the story's prompt.** Only the notes you wrote on it come out,
   with the epic and the buttons, so a note no longer grows three lines for text that is meant for
   the terminal. The prompt is still there and still goes into the session when it starts.
+
+### Fixed
+
+- **Starting a session no longer takes over your clipboard.** A story with no prompt pastes nothing
+  at all, and when there is a prompt to paste, what you had copied is back a moment later.
 
 ## [0.14.0]
 

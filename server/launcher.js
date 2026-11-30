@@ -214,7 +214,7 @@ export const resumeArgs = ({ sessionId }) => ['--dangerously-skip-permissions', 
  * `story` is the flat row `db.listStories()` hands over, session and all: `auto_send` lives on
  * the session now, and it is read from there through the same row rather than looked up again.
  */
-export async function launch({ story, sessionId, mode = 'start', permissionMode = 'plan', resumeWith = '' }) {
+export async function launch({ story, sessionId, mode = 'start', permissionMode = 'plan' }) {
   const name = sessionName(story)
   const bin = findClaude()
   const resume = mode === 'resume'
@@ -241,16 +241,14 @@ export async function launch({ story, sessionId, mode = 'start', permissionMode 
   // anything.
   const autoSend = mode === 'start' && story.auto_send && story.prompt?.trim()
   if (autoSend) args.push(story.prompt.trim())
-  // A reopened session says what it was about before anybody types: see `resumeMessage`.
-  if (resume && resumeWith) args.push(resumeWith)
 
   const command = terminal.buildCommand({ cwd: story.project_path, bin, args, env: SESSION_ENV })
   const winId = await terminal.open({ command, title: name, fontSize: await fontSize() })
   const up = await waitForSession(sessionId)
 
   if (autoSend) return { name, up, winId, pasted: true, autoSent: true }
-  // The story's prompt belongs to the beginning. Resuming picks up a conversation that answered it
-  // hours ago, and putting it back under the cursor is at best a stale instruction in the way — at
+  // The prompt belongs to the beginning. Resuming picks up a conversation that answered it hours
+  // ago, and putting it back under the cursor is at best a stale instruction in the way — at
   // worst it is sent, because where pasting is unavailable the fallback below types it. This
   // matters more now that k0 closes forgotten terminals by itself: a Resume is no longer rare.
   if (resume || !up || !story.prompt?.trim()) return { name, up, winId, pasted: false }
