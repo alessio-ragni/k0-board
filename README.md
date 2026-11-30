@@ -358,12 +358,10 @@ one of its buttons has the focus.
 - **Start** — opens a new terminal window, runs `claude` in the right repository under the story's
   name, and puts the prompt in it. You press Enter.
 
-  **The first thing in it is what the story is about**: its `TLDR:` sentence — or, without one, the
-  prompt's first line, or the title — with the rest of the story's body under it (the first 1500
-  characters), followed by a request to say, in two or three plain lines and
-  in the story's language, what the work is, why it is needed and who asked for it when the story
-  says so. It is there on every start, a button that runs a command included, where it stands under
-  the command. The prompt stored on the story is not touched.
+  What goes in is the story's own prompt and nothing else: k0 adds no preamble of its own. A story
+  with no prompt opens on an empty input, and k0 touches neither the window nor your clipboard. A
+  button that runs a command — **Plan**, **Work** — sends that command by itself. **Resume** sends
+  nothing: the conversation comes back as it was and waits for you.
 
   The session is **born in plan mode**, always. On the board the story turns **Planning** as soon
   as it gets to work, and amber **Needs approval** when the plan is ready. If you need something
@@ -2008,8 +2006,8 @@ Worth knowing:
 
 Two side effects of the Cmd+V k0 uses to write your prompt, worth knowing:
 
-- the story's prompt replaces whatever was on your clipboard (if the paste fails, the clipboard is
-  put back);
+- the story's prompt passes through your clipboard: what you had copied is put back a moment
+  later — unless you copied something else in the meantime, which stays;
 - to paste, the terminal is brought to the front for an instant: if you happen to be **dictating**
   at that moment, the dictation lands in there and sticks to the prompt.
 
@@ -2123,8 +2121,6 @@ server/
                  back. The only place k0 starts a model, and it never leaves the machine to do
                  it. Keyed by skill and by window, so the ChangeLog and the What is New page can
                  be writing at the same time without cancelling each other
-  opening.js     what a session is opened with: the story's sentence, and the request to say what the
-                 work is, why and for whom — on a start, and again on a resume. Pure text
   launcher.js    starts and resumes sessions, through the platform's terminal
   servers.js     the dev server of a repository: what starts it, whether it is up, and on what
                  port. The only thing k0 starts that is meant to outlive k0

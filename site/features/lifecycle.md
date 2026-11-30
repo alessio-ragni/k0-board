@@ -31,9 +31,8 @@ verified again. Nothing is rewritten, so you can see what was decided, what was 
 
 ## You always know what a window is for
 
-Every session opens with what its story is about: the sentence in its first message, then why it is
-needed and who asked for it. **Resume** says it again, with where you had got to. A plan begins the
-same way — a **TLDR**, a **goal**, and every question asked while making it, yours and Claude's.
+Every plan begins with a **TLDR**, a **goal**, and every question asked while making it, yours and
+Claude's — so a window you come back to hours later says what it is for without you scrolling up.
 
 ## How to use it
 

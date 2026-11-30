@@ -368,6 +368,14 @@ delay 0.2
 tell application "System Events" to keystroke "v" using command down`
   try {
     await run(OSASCRIPT(), ['-e', script])
+    // The clipboard was only borrowed: give back what was on it once the paste has landed — unless
+    // something else was copied in the meantime, which is newer and stays.
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    try {
+      if (execFileSync(PBPASTE(), { encoding: 'utf8' }) === text) execFileSync(PBCOPY(), { input: previous })
+    } catch {
+      /* better not to insist */
+    }
     return { pasted: true }
   } catch (err) {
     // No Accessibility permission: put back the clipboard we borrowed.
