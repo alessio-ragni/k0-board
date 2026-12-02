@@ -26,6 +26,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- **Resume no longer opens a terminal that dies with "No conversation found".** When the last session
+  on a story never sent a word, Claude Code never saved it; Resume now opens a new session on the
+  story, with its prompt, and tells you so.
 - **An arrow can be reached again.** Leaving an open note for one of its arrows no longer closes the
   note, so the arrow stays where you were reaching for it and Flip and Remove come up; the space
   just around an arrow counts as on it.

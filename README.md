@@ -396,6 +396,9 @@ one of its buttons has the focus.
   Claude account. The story's prompt is **not** put back in — that conversation answered it hours
   ago, and typing it in again would be at best something stale in the way. A close that was waiting
   for the session to finish is withdrawn.
+  A session in which nothing was ever sent — the prompt left waiting under the cursor, the window
+  closed later — has no conversation for Claude Code to reopen. Resume sees that, opens a new
+  session on the story instead, with its prompt, as on the first start, and says so.
 
 - **Done** — closes the work **and its terminal**, with no questions: undo it with **Reopen**, and
   pick the conversation up again with **Resume**. Resume on a finished story — on its card, or on
