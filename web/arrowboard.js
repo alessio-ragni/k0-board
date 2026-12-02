@@ -231,6 +231,35 @@ function onUp() {
   send({ story_id: from, depends_on: drop.to }, "Couldn't draw the arrow")
 }
 
+/**
+ * A double click on a note's arrow mark: every arrow touching that note goes, both ways, at once.
+ * No question first — an arrow is redrawn in one drag, and asking would make this slower than
+ * clicking each arrow and its Remove, which is the only reason it exists.
+ */
+export async function clearArrows(id) {
+  const gone = edges.filter((e) => e.from === id || e.to === id)
+  if (!gone.length) return
+  closeMenu()
+  pinned = null
+  hovered = null
+  paint()
+  let failed = null
+  for (const e of gone) {
+    try {
+      const body = { story_id: e.from, depends_on: e.to, remove: true }
+      await hooks.api('/api/backlog/dependency', { method: 'POST', body: JSON.stringify(body) })
+    } catch (err) {
+      failed = err
+    }
+  }
+  const n = gone.length
+  hooks.toast(
+    failed ? `Couldn't take every arrow away: ${failed.message}` : `Took away ${n} arrow${n === 1 ? '' : 's'}`,
+    failed ? 8000 : 4000,
+  )
+  hooks.redraw()
+}
+
 // ── The two words on an arrow ─────────────────────────────────────────
 function closeMenu() {
   $('#arrow-menu')?.remove()
