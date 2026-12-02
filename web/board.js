@@ -1404,6 +1404,13 @@ function launched(r) {
     return toast(`${r.name} is back on the board and still running, but ${why}`, 8000)
   }
   if (!r.up) return toast(`${r.name} was launched, but I didn't see it come up within 30s`)
+  // Resume found nothing to resume — the last session never sent a word, so Claude Code never saved
+  // it — and a new one was opened instead. Said first, because the line below would read as if the
+  // old conversation had come back.
+  if (r.restarted) {
+    const how = r.autoSent ? 'the prompt has gone in' : r.pasted ? 'the prompt is waiting: hit enter' : 'type your prompt'
+    return toast(`${r.name}: the last session was never saved, so a new one is open — ${how}`, 8000)
+  }
   // `autoSent` before `pasted`, and they are not exclusive: a prompt sent with the session goes on
   // the command line, which counts as pasted too. Asking somebody to hit enter on a session that
   // is already answering is telling them the opposite of what happened.

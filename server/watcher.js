@@ -321,6 +321,17 @@ export const resumeFindsItRunning = (story, live, resuming) =>
   !!resuming && !!story.completed_at && !!story.session_id && live.has(story.session_id)
 
 /**
+ * Whether there is a conversation on disk for a Resume to pick up.
+ *
+ * Claude Code writes a session's transcript only once its first message is sent. A session opened
+ * with the prompt sitting unsent under the cursor, and later closed for being idle, has an id and
+ * nothing behind it — and `claude --resume` on that id answers "No conversation found" and leaves
+ * the terminal at a shell prompt. Such a story is not resumed but started again.
+ */
+export const conversationSaved = (story) =>
+  !!story?.session_id && !!findTranscript(story.session_id, story.work_path, story.project_path)
+
+/**
  * Something is really running behind this status. It is the one question two different places
  * ask: whether a status that survives the death of a process would be a lie, and whether a
  * session may be closed from the board — a session that is grinding away is not.

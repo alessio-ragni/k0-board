@@ -15,6 +15,7 @@ import {
   renameSession,
   busy,
   resumeFindsItRunning,
+  conversationSaved,
 } from './watcher.js'
 import {
   launch,
@@ -892,7 +893,7 @@ async function startSession(res, id, body = {}, { resume = false, prompt = null,
   if (!story) return send(res, 404, { error: 'Story not found' })
   const asked = backlog.permissionMode(body.permission_mode)
   if (asked.error) return send(res, 400, { error: asked.error })
-  const resuming = resume && !!story.session_id
+  let resuming = resume && !!story.session_id
   const wasDone = !!story.completed_at
   // Resumed once already while it was Done: the terminal is still there, and a second
   // `claude --resume` on the same conversation would be one window too many. The story comes back
@@ -908,6 +909,10 @@ async function startSession(res, id, body = {}, { resume = false, prompt = null,
     const answer = { name: sessionName(story), up: true, focused: !!shown.ok, reopened: true }
     return wrote(res, { ...answer, story: db.getStory(id), session: db.currentSession(id) }, note)
   }
+  // Nothing was ever said in that session, so there is nothing to resume: it opens anew, prompt
+  // and all, exactly as the first time. See `conversationSaved`.
+  const restarted = resuming && !conversationSaved(story)
+  if (restarted) resuming = false
   const sessionId = resuming ? story.session_id : crypto.randomUUID()
   // Whether the prompt is sent by itself belongs to the session that is about to start, so it is
   // taken here, before there is a session, and lands on the row `attachSession` makes.
@@ -951,7 +956,7 @@ async function startSession(res, id, body = {}, { resume = false, prompt = null,
     // business touching a disk.
     tick()
     const note = mirrorStory(id)
-    return wrote(res, { ...out, reopened: wasDone, story: db.getStory(id), session: db.currentSession(id) }, note)
+    return wrote(res, { ...out, reopened: wasDone, restarted, story: db.getStory(id), session: db.currentSession(id) }, note)
   } catch (err) {
     // The terminal did not open: the story must not stay attached to a session that was never
     // born, or it would offer a "resume" that cannot work.

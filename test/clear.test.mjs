@@ -15,7 +15,9 @@ process.env.USERPROFILE = FAKE_HOME
 process.env.K0_DB = path.join(os.tmpdir(), `k0-clear-test-${process.pid}.db`)
 
 const store = await import('../server/db.js')
-const { followTerminal, resumeFindsItRunning } = await import('../server/watcher.js')
+const { followTerminal, resumeFindsItRunning, conversationSaved, projectSlug } = await import(
+  '../server/watcher.js'
+)
 
 const REPO = path.join(FAKE_HOME, 'repo')
 const START = 'Wed Nov 11 09:25:27 2026'
@@ -150,6 +152,25 @@ check(
   false
 )
 check('no session, nothing to find', resumeFindsItRunning({ ...finished, session_id: null }, running, true), false)
+
+// ── A Resume with nothing behind it ──────────────────────────────────────────
+// A session whose prompt was never sent has an id and no transcript: `claude --resume` on it dies
+// with "No conversation found", so the story is started again instead.
+section('resuming a conversation that was never saved')
+
+const projects = path.join(FAKE_HOME, '.claude', 'projects')
+const never = { session_id: 'never-spoke', project_path: REPO, work_path: null }
+check('no transcript anywhere: nothing to resume', conversationSaved(never), false)
+check('no session at all: nothing to resume', conversationSaved({ ...never, session_id: null }), false)
+
+fs.mkdirSync(path.join(projects, projectSlug(REPO)), { recursive: true })
+fs.writeFileSync(path.join(projects, projectSlug(REPO), 'spoke.jsonl'), '{}\n')
+check('a transcript under the repository: resumed', conversationSaved({ ...never, session_id: 'spoke' }), true)
+
+const elsewhere = path.join(projects, projectSlug(path.join(REPO, '.claude', 'worktrees', 'w')))
+fs.mkdirSync(elsewhere, { recursive: true })
+fs.writeFileSync(path.join(elsewhere, 'moved.jsonl'), '{}\n')
+check('a transcript under a worktree it moved into: still found', conversationSaved({ ...never, session_id: 'moved' }), true)
 
 after(() => {
   store.close()
