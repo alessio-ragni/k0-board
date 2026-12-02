@@ -915,10 +915,12 @@ body {
 /* One of its two stories is finished: the arrow is history, and looks it. */
 #arrows .arrow.faded { opacity: .28; }
 #arrows .arrow.draft { stroke-dasharray: 6 6; }
+/* Wide on purpose: "near the arrow" counts as on it, and the note it leaves stays open while the
+   pointer is anywhere in this band. */
 #arrows .hit {
   fill: none;
   stroke: transparent;
-  stroke-width: 16;
+  stroke-width: 24;
   pointer-events: stroke;
   cursor: pointer;
 }

@@ -9,6 +9,8 @@ All notable changes to this project are documented here. The format follows
 ### Added
 
 - **A page on the site about how a story lives**, from the discussion to Done.
+- **Double-click a note's arrow mark to take all its arrows away**, the ones leaving it and the ones
+  arriving, in one go. A line at the bottom says how many went.
 
 ### Changed
 
@@ -24,6 +26,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- **An arrow can be reached again.** Leaving an open note for one of its arrows no longer closes the
+  note, so the arrow stays where you were reaching for it and Flip and Remove come up; the space
+  just around an arrow counts as on it.
 - **Starting a session no longer takes over your clipboard.** A story with no prompt pastes nothing
   at all, and when there is a prompt to paste, what you had copied is back a moment later.
 

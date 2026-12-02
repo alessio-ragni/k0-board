@@ -34,8 +34,9 @@ whole chain at a glance, and you can act on the chain as one thing.
   dialog and nothing is left behind.
 - The board at rest shows **no arrows**. A note that has some keeps its mark lit, with the count.
   Put the pointer on it and its whole chain is drawn; click the mark and it stays until you click
-  elsewhere.
-- **Click an arrow** for two words: **Flip** turns it round, **Remove** takes it away.
+  elsewhere. **Double-click the mark** and every arrow of that note goes at once.
+- **Click an arrow** for two words: **Flip** turns it round, **Remove** takes it away. The note
+  stays open while the pointer travels to its arrow, so the arrow does not move away from you.
 - On the note the arrows leave, **Close** offers to close the sessions of the stories it waits
   on, and **Done** offers to mark them done too. *Only this one* is always the other answer.
 - In a terminal, `/k0-arrows` tells Claude what the story of that session is joined to — in any

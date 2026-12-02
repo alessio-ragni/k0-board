@@ -309,7 +309,9 @@ notes it used to.
 and its buttons come out, and the notes below move down to make room. It stays open for as long as
 the pointer is in that column — move down to the next note and the first one stays as it is, so
 the column does not bounce under you — and every note in the column closes when the pointer leaves
-it. Passing over a note in a hurry does not open it, and nothing opens while an arrow is being
+it. Leaving it for one of the note's arrows, or for the Flip and Remove on one, does not count: the
+note stays open, so the arrow stays where you are reaching for it, and closes once the pointer goes
+anywhere else. Passing over a note in a hurry does not open it, and nothing opens while an arrow is being
 drawn, so the note it is aimed at does not slide away from it. The keyboard opens a note too, when
 one of its buttons has the focus.
 
@@ -744,7 +746,10 @@ out, or folded into `Old` — has to be brought back before anything can be join
   count beside it. Put the pointer on such a note and the whole chain it belongs to is drawn —
   every arrow that can be reached from it, either way, with the notes outlined — and goes again
   when the pointer leaves. Click the mark and it stays until you click somewhere else.
+- **Double-click the mark** and every arrow of that note goes at once, the ones leaving it and the
+  ones arriving, with no question asked; a line at the bottom says how many.
 - **Click an arrow** and two words appear on it: **Flip**, which turns it round, and **Remove**.
+  Near the arrow counts as on it, and the note it leaves stays open while you get there.
 - **An arrow means "waits on"**, so it is the same fact as the warning in the foot of the note:
   while what a story waits on is not `Done` the note carries the chain mark, and starting it asks
   once. It is a note to yourself and not a lock.

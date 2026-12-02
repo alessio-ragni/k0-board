@@ -9,7 +9,7 @@ import { search as fuzzy } from '/fuzzy.js'
 import { whileVisible } from '/awake.js'
 import { rank, snippet } from '/finder.js'
 import { downstream, edgesFrom, ties } from '/arrows.js'
-import { drawArrows, initArrows, linking, repaintArrows } from '/arrowboard.js'
+import { clearArrows, drawArrows, initArrows, linking, repaintArrows } from '/arrowboard.js'
 
 // ── Statuses ───────────────────────────────────────────────────────
 // The order is the attention priority inside a column: first whoever is waiting for you,
@@ -335,7 +335,9 @@ const tieMark = (story) => {
     t.in.length ? `Waited on by ${t.in.map(name).join(', ')}` : '',
   ].filter(Boolean)
   const how = 'Drag onto another note to draw an arrow: this one waits on that one'
-  const why = n ? `${said.join(' · ')}. Click to keep the arrows showing. ${how}` : how
+  const why = n
+    ? `${said.join(' · ')}. Click to keep the arrows showing, double-click to take them all away. ${how}`
+    : how
   // Which way the little arrow points says which end of an arrow this note is: up and away when
   // arrows leave it, down and in when they only arrive, both heads when it is in the middle.
   const icon = t.in.length && t.out.length ? ICON.tieBoth : t.in.length ? ICON.tieIn : ICON.tie
@@ -431,6 +433,22 @@ function closeNote(el) {
 function closeColumn(column) {
   clearTimeout(openTimer)
   const open = column.querySelectorAll('.postit.open')
+  if (!open.length) return
+  for (const el of open) closeNote(el)
+  repaintArrows()
+}
+
+// The pointer can leave a column for an arrow of the note it opened there — it has to, to click
+// it. Closing the note then would shrink it and drag the arrow away from under the pointer.
+const ON_ARROW = '#arrows path.hit, #arrow-menu'
+let heldOpen = false
+
+function releaseHeld(e) {
+  if (!heldOpen || e.target.closest?.(ON_ARROW) || $('#arrow-menu')) return
+  heldOpen = false
+  const column = e.target.closest?.('.column')
+  if (column?.querySelector('.postit.open')) return // back on the column the note is in
+  const open = $('#board')?.querySelectorAll('.postit.open') ?? []
   if (!open.length) return
   for (const el of open) closeNote(el)
   repaintArrows()
@@ -590,9 +608,12 @@ function postit(story, now) {
     setKeepAlive(story)
   }
   keep.addEventListener('dblclick', (e) => e.stopPropagation())
-  // The arrow's handle answers the pointer, in arrowboard.js; all it needs here is for a double
-  // click on it not to be taken for one on the note.
-  el.querySelector('.tie')?.addEventListener('dblclick', (e) => e.stopPropagation())
+  // The arrow's handle answers the pointer, in arrowboard.js. A double click on it is not one on
+  // the note: it takes every arrow of this note away.
+  el.querySelector('.tie')?.addEventListener('dblclick', (e) => {
+    e.stopPropagation()
+    clearArrows(story.id)
+  })
 
   // The git mark is a link: a double click on it would open two tabs and bring the terminal to
   // the front into the bargain. Double clicks do not reach it.
@@ -982,7 +1003,12 @@ function render(data) {
     const globe = wrap.querySelector('.globe')
     if (globe) wireGlobe(globe, col.path, col.server)
     for (const c of stories) wrap.append(postit(c, data.now))
-    wrap.addEventListener('pointerleave', () => closeColumn(wrap))
+    wrap.addEventListener('pointerleave', (e) => {
+      // Out onto one of the arrows, or the two words on one: the note stays open, so the arrow
+      // stays where the pointer is going. It closes once the pointer goes anywhere else.
+      if (e.relatedTarget?.closest?.(ON_ARROW)) heldOpen = true
+      else closeColumn(wrap)
+    })
     board.append(wrap)
   }
   paintKnives()
@@ -2388,6 +2414,7 @@ async function loadProjects() {
 
 async function boot() {
   initView() // before anything else: render() assumes the view is already there
+  document.addEventListener('pointerover', releaseHeld)
   initArrows({
     api,
     toast,
