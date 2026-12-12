@@ -658,7 +658,15 @@ mod tests {
         assert!(none.is_none());
         handle.stop();
         assert!(!handle.running());
-        assert_eq!(probe(port), Listener::Nobody, "stopped: the port is free again");
+        // A socket being closed can still take a connection and drop it for a moment — slower
+        // machines (the release runner) see that as a stranger. Free means free within a while.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut seen = probe(port);
+        while seen != Listener::Nobody && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(100));
+            seen = probe(port);
+        }
+        assert_eq!(seen, Listener::Nobody, "stopped: the port is free again");
         handle.stop();
         let _ = std::fs::remove_dir_all(home);
     }
