@@ -1,0 +1,82 @@
+//! The system clipboard for [`crate::clipboard::ImagePaste`], and whether Terminal is in front.
+//! Main thread only.
+//!
+//! ```ignore
+//! let mut paste = ImagePaste::new(clipboard::folder(&k0_home), launch_secs);
+//! let mut pb = SystemPasteboard::new();
+//! // every 0.3 s, while the setting is on:
+//! paste.tick(&mut pb, terminal_in_front(), clipboard::write_file);
+//! // every ten minutes:
+//! clipboard::sweep(&clipboard::folder(&k0_home));
+//! ```
+
+use objc2::rc::Retained;
+use objc2_app_kit::{
+    NSBitmapImageFileType, NSBitmapImageRep, NSPasteboard, NSPasteboardTypePNG, NSPasteboardTypeString,
+    NSPasteboardTypeTIFF, NSWorkspace,
+};
+use objc2_foundation::{NSData, NSDictionary, NSString};
+
+use crate::clipboard::Pasteboard;
+
+pub const TERMINAL: &str = "com.apple.Terminal";
+
+/// True when Terminal.app is the front application.
+pub fn terminal_in_front() -> bool {
+    NSWorkspace::sharedWorkspace()
+        .frontmostApplication()
+        .and_then(|app| app.bundleIdentifier())
+        .is_some_and(|id| id.to_string() == TERMINAL)
+}
+
+pub struct SystemPasteboard {
+    pb: Retained<NSPasteboard>,
+}
+
+impl SystemPasteboard {
+    pub fn new() -> SystemPasteboard {
+        SystemPasteboard { pb: NSPasteboard::generalPasteboard() }
+    }
+}
+
+impl Default for SystemPasteboard {
+    fn default() -> Self {
+        SystemPasteboard::new()
+    }
+}
+
+impl Pasteboard for SystemPasteboard {
+    fn change_count(&self) -> i64 {
+        self.pb.changeCount() as i64
+    }
+
+    fn image_png(&self) -> Option<Vec<u8>> {
+        // SAFETY: the pasteboard type statics are valid NSStrings.
+        let (string, png, tiff) = unsafe { (NSPasteboardTypeString, NSPasteboardTypePNG, NSPasteboardTypeTIFF) };
+        if self.pb.stringForType(string).is_some() {
+            return None;
+        }
+        if let Some(data) = self.pb.dataForType(png) {
+            return Some(data.to_vec());
+        }
+        let tiff = self.pb.dataForType(tiff)?;
+        let rep = NSBitmapImageRep::imageRepWithData(&tiff)?;
+        // SAFETY: an empty properties dictionary is valid.
+        let png = unsafe { rep.representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new()) }?;
+        Some(png.to_vec())
+    }
+
+    fn set_string(&mut self, s: &str) -> i64 {
+        self.pb.clearContents();
+        // SAFETY: valid pasteboard type static.
+        self.pb.setString_forType(&NSString::from_str(s), unsafe { NSPasteboardTypeString });
+        self.change_count()
+    }
+
+    fn set_png(&mut self, png: &[u8]) -> i64 {
+        self.pb.clearContents();
+        // SAFETY: valid pasteboard type static.
+        self.pb.setData_forType(Some(&NSData::with_bytes(png)), unsafe { NSPasteboardTypePNG });
+        self.change_count()
+    }
+}

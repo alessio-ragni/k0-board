@@ -1,0 +1,285 @@
+//! A conversation and the process behind it, which may not be there.
+//!
+//! The process comes and goes; the conversation stays. Everything a window can do is a method
+//! here, and none of them waits: what happens next arrives through `handle`.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use serde_json::Value;
+
+use crate::conversation::{Change, Conversation, Phase};
+use crate::launch::{Launch, open_elsewhere};
+use crate::parking;
+use crate::process::{Claude, Incoming};
+use crate::wire::{self, Mode, Picture};
+
+/// Called from another thread with what came out and the number of the process it came out of.
+pub type Sink = Arc<dyn Fn(u64, Incoming) + Send + Sync>;
+
+pub struct Session {
+    pub talk: Conversation,
+    pub launch: Launch,
+    claude: Option<Claude>,
+    binary: PathBuf,
+    sink: Sink,
+    /// Which process we are on. The last words of one already left behind are not this one's.
+    run: u64,
+    requests: u64,
+    /// Told to go, and not gone yet. Until it is, nothing else may open the conversation.
+    leaving: bool,
+    /// Written in the meantime, for the process that comes after.
+    held: Vec<Value>,
+    /// A mode picked while there was no process to tell: the next one is held to it, whatever
+    /// the conversation it resumes was last left in.
+    picked_mode: Option<Mode>,
+    quiet_since: Instant,
+}
+
+impl Session {
+    pub fn new(binary: PathBuf, launch: Launch, sink: Sink) -> Self {
+        Session {
+            talk: Conversation::new(launch.mode),
+            launch,
+            claude: None,
+            binary,
+            sink,
+            run: 0,
+            requests: 0,
+            leaving: false,
+            held: Vec::new(),
+            picked_mode: None,
+            quiet_since: Instant::now(),
+        }
+    }
+
+    pub fn is_running(&self) -> bool {
+        self.claude.is_some()
+    }
+
+    pub fn pid(&self) -> Option<u32> {
+        self.claude.as_ref().map(Claude::pid)
+    }
+
+    fn request_id(&mut self) -> String {
+        self.requests += 1;
+        format!("desk-{}", self.requests)
+    }
+
+    /// Makes sure there is a process. Called when the person starts typing, so that by the time
+    /// they press Enter it has been ready for a while.
+    pub fn wake(&mut self) -> Vec<Change> {
+        self.quiet_since = Instant::now();
+        if self.leaving && self.talk.phase == Phase::Off {
+            self.talk.phase = Phase::Starting;
+            return vec![Change::Around];
+        }
+        if self.claude.is_some() {
+            return Vec::new();
+        }
+        if self.launch.resume && open_elsewhere(&self.launch.session_id, None).is_some() {
+            let said =
+                "This conversation is open somewhere else, in a terminal most likely. Close it there and write again.";
+            return vec![self.talk.note(said, true)];
+        }
+        self.run += 1;
+        self.launch.mode = self.talk.mode;
+        let (run, sink) = (self.run, self.sink.clone());
+        match Claude::start(&self.binary, &self.launch, move |what| sink(run, what)) {
+            Ok(claude) => {
+                self.claude = Some(claude);
+                self.talk.phase = if self.held.is_empty() { Phase::Starting } else { Phase::Working };
+                let id = self.request_id();
+                self.write(&wire::initialize(&id));
+                // A resumed conversation may start in the mode it was last left in: the pick made
+                // while it slept is the one that counts, and it is said before anything else.
+                if let Some(mode) = self.picked_mode.take() {
+                    let id = self.request_id();
+                    self.write(&wire::set_mode(&id, mode));
+                }
+                self.ask_settings();
+                for message in std::mem::take(&mut self.held) {
+                    self.write(&message);
+                }
+                vec![Change::Around]
+            }
+            Err(e) => vec![self.talk.note(format!("Claude Code could not be started: {e}"), true)],
+        }
+    }
+
+    fn write(&mut self, message: &Value) {
+        if self.leaving {
+            self.held.push(message.clone());
+        } else if let Some(claude) = &self.claude {
+            claude.send(message);
+        }
+    }
+
+    /// A message to Claude. Written while a card is open, it still goes as a message: what
+    /// answers a card is a press on the card, never what is typed in the box (the window holds
+    /// such a message back until the card is answered).
+    pub fn say(&mut self, text: &str, pictures: &[Picture]) -> Vec<Change> {
+        let mut out = self.wake();
+        if self.claude.is_none() {
+            return out;
+        }
+        self.write(&wire::user_message(text, pictures));
+        self.launch.resume = true;
+        out.extend([self.talk.say(text, pictures.len()), Change::Around]);
+        out
+    }
+
+    pub fn stop(&mut self) {
+        let id = self.request_id();
+        self.write(&wire::interrupt(&id));
+    }
+
+    /// Another mode, the same way as the model and the effort: running, Claude Code is told at
+    /// once; asleep, the next start takes it and is held to it.
+    pub fn set_mode(&mut self, mode: Mode) -> Vec<Change> {
+        self.talk.mode = mode;
+        self.launch.mode = mode;
+        if self.claude.is_some() && !self.leaving {
+            let id = self.request_id();
+            self.write(&wire::set_mode(&id, mode));
+        } else {
+            self.picked_mode = Some(mode);
+        }
+        vec![Change::Around]
+    }
+
+    /// Another model. Running, Claude Code is told at once and asked what it settled on;
+    /// asleep, the next start takes it.
+    pub fn set_model(&mut self, model: &str) -> Vec<Change> {
+        self.launch.model = Some(model.to_string());
+        self.talk.model = model.to_string();
+        if self.claude.is_some() {
+            let id = self.request_id();
+            self.write(&wire::set_model(&id, model));
+            self.ask_settings();
+        }
+        vec![Change::Around]
+    }
+
+    /// Another effort, the same way.
+    pub fn set_effort(&mut self, effort: &str) -> Vec<Change> {
+        self.launch.effort = Some(effort.to_string());
+        self.talk.effort = effort.to_string();
+        if self.claude.is_some() {
+            let id = self.request_id();
+            self.write(&wire::set_effort(&id, effort));
+            self.ask_settings();
+        }
+        vec![Change::Around]
+    }
+
+    /// What the model and the effort really are: the answer lands in `talk`.
+    fn ask_settings(&mut self) {
+        let id = self.request_id();
+        self.write(&wire::get_settings(&id));
+    }
+
+    pub fn answer(&mut self, request_id: &str, answers: &[(String, String)]) -> Vec<Change> {
+        let done = self.talk.answer(request_id, answers);
+        self.settle(done)
+    }
+
+    pub fn approve(&mut self, request_id: &str, remember: bool) -> Vec<Change> {
+        let done = self.talk.approve(request_id, remember);
+        self.settle(done)
+    }
+
+    pub fn reject(&mut self, request_id: &str, why: &str) -> Vec<Change> {
+        let done = self.talk.reject(request_id, why);
+        self.settle(done)
+    }
+
+    /// Yes to a plan, and how much to ask while carrying it out.
+    pub fn approve_plan(&mut self, request_id: &str, then: Mode) -> Vec<Change> {
+        let mut out = self.approve(request_id, false);
+        // After the answer: approving is itself what takes Claude Code out of plan mode, into
+        // whatever it thinks best, and the last word has to be the person's.
+        if !out.is_empty() {
+            out.extend(self.set_mode(then));
+        }
+        out
+    }
+
+    fn settle(&mut self, done: Option<(Value, Vec<Change>)>) -> Vec<Change> {
+        self.quiet_since = Instant::now();
+        let Some((message, changes)) = done else { return Vec::new() };
+        self.write(&message);
+        changes
+    }
+
+    pub fn handle(&mut self, run: u64, what: Incoming) -> Vec<Change> {
+        if run != self.run {
+            return Vec::new();
+        }
+        match what {
+            Incoming::Line(line) => {
+                if let Some(refusal) = unknown_request(&line) {
+                    self.write(&refusal);
+                    return Vec::new();
+                }
+                let mut out = self.talk.apply(&line);
+                // `/clear`: the same process, another conversation. The next start has to open
+                // this one, and it exists on disk only once something has been said in it.
+                if !self.talk.session_id.is_empty() && self.talk.session_id != self.launch.session_id {
+                    self.launch.session_id = self.talk.session_id.clone();
+                    self.launch.resume = false;
+                }
+                if line["type"] == "control_response" && self.talk.phase == Phase::Starting {
+                    self.talk.phase = Phase::Idle;
+                    out.push(Change::Around);
+                }
+                if !out.is_empty() {
+                    self.quiet_since = Instant::now();
+                }
+                out
+            }
+            Incoming::Closed { code, complaint } => {
+                self.claude = None;
+                // The two ways of being wrong about whether the conversation had been saved yet.
+                if complaint.contains("No conversation found") {
+                    self.launch.resume = false;
+                } else if complaint.contains("already in use") {
+                    self.launch.resume = true;
+                }
+                if !std::mem::take(&mut self.leaving) {
+                    return self.talk.closed(code, &complaint, false);
+                }
+                // Somebody wrote while it was on its way out: the next one starts now.
+                if self.talk.phase == Phase::Off { vec![Change::Around] } else { self.wake() }
+            }
+        }
+    }
+
+    /// Lets the process go and keeps the conversation. The process takes half a second to finish
+    /// writing; `is_running` says when it is safe for something else to open the conversation.
+    pub fn park(&mut self) -> Vec<Change> {
+        let Some(claude) = &mut self.claude else { return Vec::new() };
+        claude.finish();
+        self.leaving = true;
+        self.talk.closed(Some(0), "", true)
+    }
+
+    /// Called now and then. Parks a session that has been quiet long enough.
+    pub fn tick(&mut self, after: Duration) -> Vec<Change> {
+        let quiet = self.quiet_since.elapsed();
+        if !self.leaving && self.claude.is_some() && quiet >= after && parking::may_park(&self.talk) {
+            self.park()
+        } else {
+            Vec::new()
+        }
+    }
+}
+
+fn unknown_request(line: &Value) -> Option<Value> {
+    let subtype = line["request"]["subtype"].as_str()?;
+    if line["type"] != "control_request" || subtype == "can_use_tool" {
+        return None;
+    }
+    Some(wire::refuse(line["request_id"].as_str()?, subtype))
+}

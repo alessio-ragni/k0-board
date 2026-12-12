@@ -5,7 +5,7 @@ summary: /k0-ultracode turns one Claude Code session into a conductor: a window 
 kicker: one window conducts
 order: 135
 since: 0.13.0
-updated: 2026-11-18
+updated: 2026-12-10
 related: worktree, arrows, backlog
 ---
 
@@ -36,7 +36,8 @@ decision. The story goes to Review, and whatever was waiting on it starts.
 
 ## How to use it
 
-1. Open the epic's panel and press **Ultracode**, or type `/k0-ultracode K7` in a new terminal.
+1. Open the epic — find it with [⌘K](/features/quick-find/), or click `7 epics` at the top of its
+   column — and press **Ultracode**. Or type `/k0-ultracode K7` in a new terminal.
 2. Answer once: **how much rope** (*interactive*, *checkpoint* or *autonomous*), **how hard** (two,
    three or five sessions at once) and **when the plans are made** (*as they come*, or *all first*
    so every question is asked in one sitting).

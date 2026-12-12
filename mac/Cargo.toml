@@ -1,0 +1,20 @@
+[package]
+name = "k0-mac"
+version.workspace = true
+edition = "2024"
+publish = false
+
+# What only a Mac does: the icon in the menu bar, notifications, the power modes,
+# driving Terminal.app, and the Dictate helper that types into any application.
+#
+# Everything that decides something (what the icon says, when to notify, what the launch agent
+# looks like) is plain Rust and tested on any machine; only the drawing lives behind cfg(macos).
+[dependencies]
+serde_json = "1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+objc2 = "0.6"
+objc2-app-kit = "0.3"
+objc2-foundation = "0.3"
+objc2-user-notifications = "0.3"

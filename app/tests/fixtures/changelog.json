@@ -1,0 +1,88 @@
+{
+ "period": "last",
+ "from": 1796947200000,
+ "to": 1797033600000,
+ "totals": {
+  "repositories": 2,
+  "commits": 3,
+  "online": 2,
+  "local": 1,
+  "dirty": 2,
+  "storiesOpen": 1,
+  "storiesDone": 1
+ },
+ "repos": [
+  {
+   "name": "k0-desk",
+   "path": "/tmp/k0-desk",
+   "remote": "origin",
+   "unpushedTotal": 1,
+   "commits": [
+    {
+     "sha": "9683b3a",
+     "at": 1796981400000,
+     "subject": "feat: the board drawn natively",
+     "body": "",
+     "online": true
+    },
+    {
+     "sha": "5a453d7",
+     "at": 1797005100000,
+     "subject": "test: the board drawn headless against a stand-in k0",
+     "body": "",
+     "online": false
+    }
+   ],
+   "dirty": [
+    {
+     "path": "app/src/desk.rs"
+    },
+    {
+     "path": "README.md"
+    }
+   ],
+   "dirtyTotal": 2,
+   "unreleased": null,
+   "stories": [
+    {
+     "title": "Board In Rust",
+     "description": "",
+     "status": "COMPLETED",
+     "touched": 1797008400000,
+     "done": true
+    }
+   ]
+  },
+  {
+   "name": "my-site.example",
+   "path": "/tmp/site",
+   "remote": "origin",
+   "unpushedTotal": 0,
+   "commits": [
+    {
+     "sha": "1f28ca1",
+     "at": 1796987520000,
+     "subject": "fix: the cost bulletin reads the new provider",
+     "body": "",
+     "online": true
+    }
+   ],
+   "dirty": [],
+   "dirtyTotal": 0,
+   "unreleased": null,
+   "stories": [
+    {
+     "title": "Cost Bulletin",
+     "description": "",
+     "status": "WORKING",
+     "touched": 1796990400000,
+     "done": false
+    }
+   ]
+  }
+ ],
+ "writer": {
+  "can": true,
+  "why": null
+ }
+}

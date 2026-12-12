@@ -1,0 +1,2359 @@
+//! One conversation, in its window.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use futures_channel::mpsc;
+use futures_util::StreamExt as _;
+use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
+use gpui_kit::component::input::{InlineToken, InputEvent, Textarea, TextareaState};
+use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
+use gpui_kit::component::text::{TextView, TextViewState};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+use k0_engine::board::Held;
+use k0_engine::commands::{self, Typing};
+use k0_engine::conversation::{AskKind, Change, Item, Phase, ToolState};
+use k0_engine::links::{self, Destination};
+use k0_engine::parking;
+use k0_engine::session::Session;
+use k0_engine::wire::{self, Mode, Picture};
+
+use crate::asks::{self, Draft};
+use crate::desk::{self, Opening};
+use crate::memory::{self, Remembered};
+use crate::viewer::Viewer;
+use crate::{lists, look, terminal};
+
+/// What a conversation tells the window it is in.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SessionEvent {
+    /// It is over here: k0 closed it, it went to a terminal, or `/exit`.
+    Close,
+    /// Its state or its name changed: the tabs may have to be put in another order.
+    Changed,
+}
+
+/// The little list under a button of the header.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Menu {
+    Effort,
+    Model,
+    Mode,
+}
+
+/// The files panel: as wide as it was left, within these.
+pub const FILES_WIDTH: f32 = 280.;
+const FILES_NARROWEST: f32 = 200.;
+const FILES_WIDEST: f32 = 720.;
+
+/// How wide one of your messages, folded, may grow before it is cut.
+const MESSAGE_WIDEST: f32 = 560.;
+
+/// How long without a word from Claude before the window says so.
+const PATIENCE: Duration = Duration::from_secs(45);
+
+/// What each message needs on screen beyond what it says.
+#[derive(Default)]
+struct Row {
+    text: Option<Entity<TextViewState>>,
+    /// A step's output, or one of your messages in full.
+    unfolded: bool,
+    /// The last step of a run of them: the whole run listed.
+    steps_open: bool,
+}
+
+pub struct SessionView {
+    session: Session,
+    rows: Vec<Row>,
+    drafts: HashMap<String, Draft>,
+    scroll: Entity<MessageScrollerState>,
+    input: Entity<TextareaState>,
+    /// The pictures pasted in the box, each with the number of its `[Image n]` in the text.
+    pictures: Vec<(usize, Arc<Image>)>,
+    next_picture: usize,
+    files_shown: bool,
+    cut: bool,
+    story: Option<i64>,
+    /// What the session was opened to do (`k0-plan`), told to k0 when it is attached.
+    command: Option<String>,
+    /// k0 has been told which session this story is in.
+    attached: bool,
+    /// Waiting for the process to be gone before a terminal takes over.
+    handing_over: bool,
+    park_after: Duration,
+    /// When the window last changed state, for k0.
+    since: i64,
+    last_phase: Phase,
+    /// The line picked in the list under `/` or `@`.
+    chosen: usize,
+    /// What was in the box when Esc put the list away: it stays away until the text changes.
+    put_away: Option<String>,
+    /// The folder's files, once somebody types `@`.
+    names: Option<Arc<Vec<String>>>,
+    looking_for_names: bool,
+    commands_kept: usize,
+    /// The id the tab was opened with: k0 knows it by that one even after a `/clear`.
+    opened_as: String,
+    /// The skills used in this project, the most recent first: a button each.
+    recent: Vec<String>,
+    /// How many of Claude's own skill calls have been counted.
+    skills_seen: usize,
+    menu: Option<Menu>,
+    /// A file being read beside the conversation, and whether it takes the whole width.
+    viewer: Option<Entity<Viewer>>,
+    viewer_wide: bool,
+    /// When Claude started on the present turn, and when it last said anything at all.
+    turn_started: Option<Instant>,
+    last_news: Instant,
+    patience: Duration,
+    /// Written while a card waited for an answer: they go, in order, once it has one.
+    queued: Vec<(String, Vec<Picture>)>,
+    /// How wide the files panel is, and — while its edge is being dragged — where the drag began.
+    files_width: f32,
+    resizing: Option<(f32, f32)>,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl EventEmitter<SessionEvent> for SessionView {}
+
+/// A line in the list under `/` or `@`.
+#[derive(Clone)]
+struct Suggestion {
+    label: String,
+    about: String,
+    /// What the box holds once it is picked.
+    becomes: String,
+    /// Picked with Enter, it is sent there and then: a command that takes nothing after it.
+    sends: bool,
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
+}
+
+type LinkHandler = dyn Fn(&SharedString, &ClickEvent, &mut Window, &mut App) + Send + Sync;
+
+/// What a click on a link in an answer does.
+pub fn follow(cwd: PathBuf) -> Box<LinkHandler> {
+    Box::new(move |url, _, _, cx| go(links::destination(url, &cwd), cx))
+}
+
+fn go(to: Destination, cx: &mut App) {
+    match to {
+        Destination::Web(url) => cx.open_url(&url),
+        Destination::Open(path) => cx.open_with_system(&path),
+        Destination::Reveal(path) => cx.reveal_path(&path),
+        Destination::Nowhere => {}
+    }
+}
+
+impl SessionView {
+    pub fn new(opening: Opening, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let (lines, incoming) = mpsc::unbounded();
+        let sink = Arc::new(move |run, what| drop(lines.unbounded_send((run, what))));
+        let resume = opening.launch.resume;
+        // A conversation moved or reopened while Claude is at it: the clock runs from now.
+        let at_work = matches!(opening.past.phase, Phase::Working | Phase::Starting);
+        let missing = opening.claude.is_none();
+        let mut session = Session::new(opening.claude.unwrap_or_else(|| "claude".into()), opening.launch, sink);
+        session.talk = opening.past;
+        // The list under `/` as the last Claude in this folder gave it, until this one starts.
+        if let Some((known, models)) = memory::commands_for(&session.launch.cwd) {
+            session.talk.commands = known;
+            session.talk.models = models;
+        }
+        let commands_kept = session.talk.commands.len();
+        if missing {
+            session.talk.note("Claude Code is not on this computer. Install it from claude.com/claude-code, sign in, and open this window again.", true);
+        }
+        let input = cx.new(|cx| {
+            let mut input = TextareaState::new(window, cx).auto_grow(2, 14).placeholder("Write to Claude");
+            input.set_submit_on_enter(true, cx);
+            if !opening.draft.is_empty() {
+                input.set_value(opening.draft.clone(), window, cx);
+            }
+            input
+        });
+        let subscriptions = vec![cx.subscribe_in(&input, window, Self::typed), Self::intercept(window, cx)];
+        let recent = memory::recent_skills(&session.launch.cwd);
+        let skills_seen = session.talk.skills.len();
+        let items = session.talk.items.len();
+        let mut this = SessionView {
+            rows: (0..items).map(|_| Row::default()).collect(),
+            drafts: HashMap::new(),
+            scroll: cx.new(|cx| MessageScrollerState::new(items, cx)),
+            input: input.clone(),
+            pictures: Vec::new(),
+            next_picture: 1,
+            files_shown: true,
+            cut: opening.cut,
+            story: opening.story,
+            command: opening.command.clone(),
+            attached: opening.attached,
+            handing_over: false,
+            park_after: std::env::var("K0_DESK_PARK_SECONDS")
+                .ok()
+                .and_then(|s| s.parse().ok())
+                .map_or(parking::AFTER, Duration::from_secs),
+            since: now_ms(),
+            last_phase: Phase::Off,
+            chosen: 0,
+            put_away: None,
+            names: None,
+            looking_for_names: false,
+            commands_kept,
+            opened_as: session.launch.session_id.clone(),
+            recent,
+            skills_seen,
+            menu: None,
+            viewer: None,
+            viewer_wide: false,
+            turn_started: at_work.then(Instant::now),
+            last_news: Instant::now(),
+            patience: std::env::var("K0_DESK_NEWS_SECONDS")
+                .ok()
+                .and_then(|s| s.parse().ok())
+                .map_or(PATIENCE, Duration::from_secs),
+            queued: Vec::new(),
+            files_width: memory::files_width().unwrap_or(FILES_WIDTH),
+            resizing: None,
+            session,
+            _subscriptions: subscriptions,
+        };
+        input.update(cx, |input, cx| input.focus(window, cx));
+        this.listen(incoming, window, cx);
+        this.park_when_quiet(window, cx);
+        this.keep_time(window, cx);
+        // A new conversation has Claude ready before the first word is finished. One reopened to
+        // be read costs nothing until somebody writes in it.
+        if !resume && !missing {
+            this.wake(window, cx);
+        }
+        if !opening.send.is_empty() {
+            this.say(&opening.send, &[], window, cx);
+        }
+        this
+    }
+
+    /// The keys the box would take for itself — Tab, the arrows, Esc — looked at first, while the
+    /// box has the keyboard. Key bindings come before an element's own listeners in GPUI, so this
+    /// is the only place to see them first.
+    fn intercept(window: &mut Window, cx: &mut Context<Self>) -> Subscription {
+        let (this, mine) = (cx.weak_entity(), window.window_handle());
+        cx.intercept_keystrokes(move |event, window, cx| {
+            if window.window_handle() != mine {
+                return;
+            }
+            let _ = this.update(cx, |this, cx| {
+                if this.input.read(cx).focus_handle(cx).is_focused(window) {
+                    this.keys(&event.keystroke, window, cx);
+                } else if let Some(words) = this.focused_words(window, cx)
+                    && lists::key(&words, &event.keystroke, window, cx)
+                {
+                    // A list in one's own words on a card goes on as it does in the message box.
+                    cx.stop_propagation();
+                    cx.notify();
+                } else if this.in_empty_own_words(window, cx) && !event.keystroke.modifiers.modified() {
+                    // The box for one's own words on a question, still empty: the arrows and Enter
+                    // are for the choices above it until something is written in it.
+                    if this.question_keys(event.keystroke.key.as_str(), window, cx) {
+                        cx.stop_propagation();
+                        cx.notify();
+                    }
+                }
+            });
+        })
+    }
+
+    /// How k0 is told about this window.
+    pub fn held(&self) -> Held {
+        let launch = &self.session.launch;
+        Held {
+            session: launch.session_id.clone(),
+            state: if self.session.is_running() { "awake" } else { "asleep" },
+            name: launch.name.clone(),
+            cwd: launch.cwd.display().to_string(),
+            updated_at: self.since,
+        }
+    }
+
+    /// What k0 asked for, in a window already open: a prompt to leave in the box, or one to send.
+    pub fn ordered(&mut self, draft: &str, send: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if !draft.trim().is_empty() && self.input.read(cx).value().trim().is_empty() {
+            put(&self.input, draft, window, cx);
+        }
+        if !send.trim().is_empty() {
+            self.say(send, &[], window, cx);
+        }
+    }
+
+    /// The story's name changed on the board. A Claude sitting idle is put to sleep, so that the
+    /// next message starts it under the new name; one at work takes it at its next start.
+    pub fn rename(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if name.is_empty() || self.session.launch.name == name {
+            return;
+        }
+        self.session.launch.name = name.to_string();
+        cx.emit(SessionEvent::Changed);
+        if self.session.is_running() && self.session.talk.phase == Phase::Idle {
+            let changes = self.session.park();
+            self.show(changes, window, cx);
+        }
+        self.keep();
+    }
+
+    /// Closed by k0 — Done, Close, or the terminal taking over. No question asked: k0 asked
+    /// already, and refuses itself while Claude is working. `done` is called once Claude has let
+    /// go of the conversation, which is when something else may open it.
+    pub fn close_quietly(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        done: impl FnOnce(Result<(), String>) + 'static,
+    ) {
+        let changes = self.session.park();
+        self.show(changes, window, cx);
+        cx.spawn_in(window, async move |this, cx| {
+            for _ in 0..70 {
+                let running = this.update(cx, |this, _| this.session.is_running()).unwrap_or(false);
+                if !running {
+                    break;
+                }
+                cx.background_executor().timer(Duration::from_millis(100)).await;
+            }
+            let _ = this.update(cx, |_, cx| cx.emit(SessionEvent::Close));
+            done(Ok(()));
+        })
+        .detach();
+    }
+
+    /// Signed in again: whatever is resting here wakes with the new sign-in.
+    pub fn signed_in(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.session.talk.needs_login = false;
+        if self.session.is_running() && self.session.talk.phase == Phase::Idle {
+            let changes = self.session.park();
+            self.show(changes, window, cx);
+        }
+        let change = self.session.talk.note("Signed in. Write again to go on.", false);
+        self.show(vec![change], window, cx);
+    }
+
+    /// The story on the board this session is for, if any.
+    pub fn story(&self) -> Option<i64> {
+        self.story
+    }
+
+    pub fn opened_as(&self) -> &str {
+        &self.opened_as
+    }
+
+    /// What its tab says: the session's name, or its folder's.
+    pub fn title(&self) -> String {
+        let launch = &self.session.launch;
+        if launch.name.is_empty() {
+            launch.cwd.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+        } else {
+            launch.name.clone()
+        }
+    }
+
+    pub fn cwd(&self) -> &PathBuf {
+        &self.session.launch.cwd
+    }
+
+    pub fn session(&self) -> &Session {
+        &self.session
+    }
+
+    /// What is in the box.
+    pub fn input_text(&self, cx: &App) -> String {
+        self.input.read(cx).value().to_string()
+    }
+
+    /// The keyboard to the message box.
+    pub fn focus_input(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.input.update(cx, |input, cx| input.focus(window, cx));
+    }
+
+    pub fn clear_input(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.input.update(cx, |input, cx| input.set_value("", window, cx));
+    }
+
+    pub fn is_busy(&self) -> bool {
+        self.session.is_running() && matches!(self.session.talk.phase, Phase::Working | Phase::Waiting)
+    }
+
+    /// Takes what Claude prints in handfuls: however fast it comes, the screen is redrawn once.
+    fn listen(
+        &mut self,
+        incoming: mpsc::UnboundedReceiver<(u64, k0_engine::process::Incoming)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        cx.spawn_in(window, async move |this, cx| {
+            let mut incoming = incoming.ready_chunks(512);
+            while let Some(some) = incoming.next().await {
+                let alive = this.update_in(cx, |this, window, cx| {
+                    this.last_news = Instant::now();
+                    for (run, what) in some {
+                        let changes = this.session.handle(run, what);
+                        this.show(changes, window, cx);
+                    }
+                    this.after_news(window, cx);
+                });
+                if alive.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn park_when_quiet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let every = (self.park_after / 4).clamp(Duration::from_millis(250), Duration::from_secs(15));
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor().timer(every).await;
+                let alive = this.update_in(cx, |this, window, cx| {
+                    // Half a sentence in the box means somebody is about to need it.
+                    if this.input.read(cx).value().is_empty() {
+                        let changes = this.session.tick(this.park_after);
+                        this.show(changes, window, cx);
+                    }
+                });
+                if alive.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// While Claude works the clock on screen moves, once a second.
+    fn keep_time(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_secs(1)).await;
+                let alive = this.update(cx, |this, cx| {
+                    if this.turn_started.is_some() {
+                        cx.notify();
+                    }
+                });
+                if alive.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// What the window says while Claude works: what it is doing, for how long, and — when it
+    /// has been quiet for a long while — that nothing has come.
+    pub fn liveness(&self) -> Option<String> {
+        let started = self.turn_started?;
+        let doing = match self.session.talk.phase {
+            Phase::Starting => "Waking up".to_string(),
+            Phase::Working => self.session.talk.activity.said(),
+            _ => return None,
+        };
+        Some(liveness(&doing, started.elapsed(), self.last_news.elapsed(), self.patience))
+    }
+
+    /// Puts changes on the screen. The only place where `rows` follows `items`.
+    fn show(&mut self, changes: Vec<Change>, window: &mut Window, cx: &mut Context<Self>) {
+        if changes.is_empty() {
+            return;
+        }
+        self.follow_the_clock();
+        for change in changes {
+            match change {
+                Change::Grew(ix, more) => {
+                    if let Some(text) = self.rows.get(ix).and_then(|r| r.text.clone()) {
+                        text.update(cx, |text, cx| text.push_str(&more, cx));
+                    }
+                }
+                Change::Changed(ix) if ix < self.rows.len() => {
+                    if let (Item::Claude { text, live: false }, Some(view)) =
+                        (&self.session.talk.items[ix], self.rows[ix].text.clone())
+                    {
+                        let finished = links::linkify(text, self.cwd());
+                        view.update(cx, |view, cx| view.set_text(&finished, cx));
+                    }
+                    // A step changed: the line that stands for its run may say something else.
+                    let end = self.run_end(ix).min(self.rows.len() - 1);
+                    self.scroll.update(cx, |s, cx| s.remeasure_items(ix..end + 1, cx));
+                }
+                Change::Changed(_) | Change::Added | Change::Around => {}
+            }
+        }
+        let fresh = self.session.talk.items.len() - self.rows.len();
+        let first_fresh = self.rows.len();
+        for ix in self.rows.len()..self.session.talk.items.len() {
+            if let Item::Ask(ask) = &self.session.talk.items[ix] {
+                let mut draft = Draft::new(ask, window, cx);
+                let questions = matches!(ask.kind, AskKind::Questions(_));
+                for q in 0..draft.count_words() {
+                    let id = ask.request_id.clone();
+                    let Some(own) = draft.words(q).cloned() else { continue };
+                    draft._subscriptions.push(cx.subscribe_in(&own, window, move |this, own, event, window, cx| {
+                        match event {
+                            InputEvent::PressEnter { shift: false, .. } if questions => this.own_words_done(&id, window, cx),
+                            InputEvent::Change => lists::typed(own, window, cx),
+                            _ => {}
+                        }
+                    }));
+                }
+                self.drafts.insert(ask.request_id.clone(), draft);
+            }
+            // A step after a step joins its run: the run stays as open as it was.
+            let joins = ix > 0
+                && matches!(self.session.talk.items[ix], Item::Tool { .. })
+                && matches!(self.session.talk.items[ix - 1], Item::Tool { .. });
+            let steps_open = joins && self.rows.get(ix - 1).is_some_and(|r| r.steps_open);
+            self.rows.push(Row { steps_open, ..Row::default() });
+        }
+        if fresh > 0 {
+            // The step that stood for its run until now gives its place up.
+            if first_fresh > 0 && matches!(self.session.talk.items[first_fresh - 1], Item::Tool { .. }) {
+                self.scroll.update(cx, |s, cx| s.remeasure_items(first_fresh - 1..first_fresh, cx));
+            }
+            self.scroll.update(cx, |s, cx| s.append(fresh, cx));
+            if self.session.talk.items[self.rows.len() - fresh..].iter().any(|i| matches!(i, Item::You { .. })) {
+                self.scroll.update(cx, |s, cx| s.scroll_to_end(cx));
+            }
+            // A plan is read from its first line, not from its last.
+            let last = self.rows.len() - 1;
+            if matches!(&self.session.talk.items[last], Item::Ask(ask) if matches!(ask.kind, AskKind::Plan(_))) {
+                self.scroll.update(cx, |s, cx| s.scroll_to_item(last, cx));
+            }
+        }
+        cx.notify();
+    }
+
+    fn after_news(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.session.talk.phase != self.last_phase {
+            self.last_phase = self.session.talk.phase;
+            self.since = now_ms();
+            cx.emit(SessionEvent::Changed);
+        }
+        self.follow_the_clock();
+        // A card answered, or taken back by Claude: what was written meanwhile goes now.
+        if self.session.talk.open_ask().is_none() && !self.queued.is_empty() {
+            self.send_queued(window, cx);
+        }
+        // The skills Claude reached for by itself become buttons too.
+        while self.skills_seen < self.session.talk.skills.len() {
+            let name = self.session.talk.skills[self.skills_seen].clone();
+            self.skills_seen += 1;
+            self.used_skill(&name);
+        }
+        // A fresh list under `/`: kept for the next window in this folder, and for this one asleep.
+        if self.session.talk.commands.len() != self.commands_kept {
+            self.commands_kept = self.session.talk.commands.len();
+            let (cwd, known, models) =
+                (self.cwd().clone(), self.session.talk.commands.clone(), self.session.talk.models.clone());
+            std::thread::spawn(move || drop(memory::keep_commands(&cwd, &known, &models)));
+        }
+        if self.handing_over && !self.session.is_running() {
+            self.handing_over = false;
+            self.open_terminal(window, cx);
+        }
+        let ready = self.session.is_running() && self.session.talk.phase != Phase::Starting;
+        if let Some(story) = self.story.filter(|_| ready && !self.attached) {
+            self.attached = true;
+            let id = self.session.launch.session_id.clone();
+            let command = self.command.clone();
+            let telling = cx.background_executor().spawn(async move {
+                match command {
+                    Some(command) => crate::serving::attach(story, &id, &command),
+                    None => desk::board().attach(story, &id),
+                }
+            });
+            cx.spawn_in(window, async move |this, cx| {
+                if let Err(why) = telling.await {
+                    let _ = this.update_in(cx, |this, window, cx| {
+                        let said = format!("The note on the k0 board does not follow this window: {why}");
+                        let change = this.session.talk.note(said, true);
+                        this.show(vec![change], window, cx);
+                    });
+                }
+            })
+            .detach();
+        }
+    }
+
+    /// One clock for the turn, started by whatever shows first that Claude is at it — the message
+    /// sent, the process waking, the first news — and held, not restarted, by a question in the
+    /// middle of it.
+    fn follow_the_clock(&mut self) {
+        let working = matches!(self.session.talk.phase, Phase::Working | Phase::Starting);
+        match (working, self.turn_started) {
+            (true, None) => self.turn_started = Some(Instant::now()),
+            (false, Some(_)) if self.session.talk.phase != Phase::Waiting || !self.session.is_running() => {
+                self.turn_started = None
+            }
+            _ => {}
+        }
+    }
+
+    /// What was held back while a card was open, sent in the order it was written.
+    fn send_queued(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        for (text, pictures) in std::mem::take(&mut self.queued) {
+            self.say(&text, &pictures, window, cx);
+        }
+    }
+
+    /// The messages waiting for a card to be answered.
+    pub fn queued(&self) -> Vec<String> {
+        self.queued.iter().map(|(t, _)| t.clone()).collect()
+    }
+
+    /// A message held back is taken back: it goes back in the box, if the box is empty.
+    pub fn unqueue(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if ix >= self.queued.len() {
+            return;
+        }
+        let (text, _) = self.queued.remove(ix);
+        if self.input.read(cx).value().trim().is_empty() {
+            put(&self.input, &text, window, cx);
+        }
+        cx.notify();
+    }
+
+    pub fn wake(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let changes = self.session.wake();
+        self.show(changes, window, cx);
+    }
+
+    fn typed(&mut self, _: &Entity<TextareaState>, event: &InputEvent, window: &mut Window, cx: &mut Context<Self>) {
+        match event {
+            InputEvent::PressEnter { shift: false, .. } => {
+                // With the list open, Enter takes the line picked in it.
+                let list = self.suggestions(cx);
+                match list.get(self.chosen).cloned() {
+                    Some(picked) => self.take(picked, true, window, cx),
+                    None => self.send(window, cx),
+                }
+            }
+            InputEvent::Change => {
+                self.chosen = 0;
+                lists::typed(&self.input, window, cx);
+                self.forget_unnamed_pictures(cx);
+                // By the time the sentence is finished, Claude has been awake for a while.
+                let asleep = self.session.talk.phase == Phase::Off && self.session.launch.resume;
+                if asleep && !self.handing_over && !self.input.read(cx).value().is_empty() {
+                    self.wake(window, cx);
+                }
+                cx.notify();
+            }
+            _ => {}
+        }
+    }
+
+    fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let text = self.input.read(cx).value().trim().to_string();
+        if (text.is_empty() && self.pictures.is_empty()) || self.handing_over {
+            return;
+        }
+        if self.own_command(&text, window, cx) {
+            self.input.update(cx, |input, cx| input.set_value("", window, cx));
+            return;
+        }
+        if text.starts_with('/')
+            && let Some(name) = memory::skill_name(&text)
+        {
+            self.used_skill(&name);
+        }
+        let (text, pictures) = self.text_and_pictures(cx);
+        self.input.update(cx, |input, cx| input.set_value("", window, cx));
+        self.next_picture = 1;
+        self.say(&text, &pictures, window, cx);
+    }
+
+    /// The commands K0 Desk does itself. True when this was one of them.
+    fn own_command(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(rest) = text.strip_prefix('/') else { return false };
+        match rest.split_whitespace().next().unwrap_or_default() {
+            "login" => crate::login::start(cx),
+            "resume" => crate::launcher::open(cx),
+            "exit" | "quit" => {
+                if self.is_busy() {
+                    let change = self.session.talk.note("Claude is working: Stop first, or close the tab.", true);
+                    self.show(vec![change], window, cx);
+                } else {
+                    let changes = self.session.park();
+                    self.show(changes, window, cx);
+                    cx.emit(SessionEvent::Close);
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    /// The lines offered under the box: commands after `/`, models after `/model `, files after `@`.
+    fn suggestions(&mut self, cx: &mut Context<Self>) -> Vec<Suggestion> {
+        let text = self.input.read(cx).value().to_string();
+        if self.put_away.as_deref() == Some(text.as_str()) {
+            return Vec::new();
+        }
+        let talk = &self.session.talk;
+        match commands::typing(&text) {
+            Some(Typing::Command(typed)) => {
+                let mut all = commands::own();
+                all.extend(talk.commands.iter().cloned());
+                commands::matching(&all, &typed)
+                    .into_iter()
+                    .take(40)
+                    .map(|c| {
+                        let takes = !c.hint.is_empty() || c.name == "model";
+                        Suggestion {
+                            label: format!("/{}", c.name),
+                            about: if c.hint.is_empty() {
+                                c.description.clone()
+                            } else {
+                                format!("{} — {}", c.hint, c.description)
+                            },
+                            becomes: if takes { format!("/{} ", c.name) } else { format!("/{}", c.name) },
+                            sends: !takes,
+                        }
+                    })
+                    .collect()
+            }
+            Some(Typing::Model(typed)) => talk
+                .models
+                .iter()
+                .filter(|(value, _)| value.to_lowercase().contains(&typed.to_lowercase()))
+                .map(|(value, about)| Suggestion {
+                    label: value.clone(),
+                    about: about.clone(),
+                    becomes: format!("/model {value}"),
+                    sends: true,
+                })
+                .collect(),
+            Some(Typing::File { start, typed }) => {
+                let Some(names) = self.names.clone() else {
+                    self.look_for_names(cx);
+                    return Vec::new();
+                };
+                commands::matching_files(&names, &typed)
+                    .into_iter()
+                    .map(|f| Suggestion {
+                        label: f.clone(),
+                        about: String::new(),
+                        becomes: format!("{}@{f} ", &text[..start]),
+                        sends: false,
+                    })
+                    .collect()
+            }
+            None => Vec::new(),
+        }
+    }
+
+    fn look_for_names(&mut self, cx: &mut Context<Self>) {
+        if std::mem::replace(&mut self.looking_for_names, true) {
+            return;
+        }
+        let cwd = self.cwd().clone();
+        let looking = cx.background_executor().spawn(async move { commands::files(&cwd) });
+        cx.spawn(async move |this, cx| {
+            let names = looking.await;
+            let _ = this.update(cx, |this, cx| {
+                this.names = Some(Arc::new(names));
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// A line picked from the list. With Enter, a command that needs nothing more is sent.
+    fn take(&mut self, picked: Suggestion, enter: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.chosen = 0;
+        put(&self.input, &picked.becomes, window, cx);
+        if enter && picked.sends {
+            self.send(window, cx);
+        }
+        cx.notify();
+    }
+
+    /// The keys the list and the box answer before the box does: the arrows and Tab in the list,
+    /// Esc to put it away — or, with no list, to stop Claude — and ↑ in an empty box for the last
+    /// message, as in a terminal.
+    fn keys(&mut self, stroke: &Keystroke, window: &mut Window, cx: &mut Context<Self>) {
+        let list = self.suggestions(cx);
+        // Enter and Tab on a line of a list are for the list, unless the list under `/` is open.
+        if list.is_empty() && lists::key(&self.input, stroke, window, cx) {
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
+        if stroke.modifiers.modified() {
+            return;
+        }
+        let key = stroke.key.as_str();
+        if !list.is_empty() {
+            match key {
+                "down" => self.chosen = (self.chosen + 1) % list.len(),
+                "up" => self.chosen = (self.chosen + list.len() - 1) % list.len(),
+                "tab" => {
+                    let picked = list[self.chosen.min(list.len() - 1)].clone();
+                    self.take(picked, false, window, cx);
+                }
+                "escape" => self.put_away = Some(self.input.read(cx).value().to_string()),
+                _ => return,
+            }
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
+        if self.input.read(cx).value().is_empty() && self.question_keys(key, window, cx) {
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
+        match key {
+            "up" if self.input.read(cx).value().is_empty() => {
+                let last = self.session.talk.items.iter().rev().find_map(|i| match i {
+                    Item::You { text, .. } if !text.is_empty() => Some(text.clone()),
+                    _ => None,
+                });
+                if let Some(last) = last {
+                    put(&self.input, &last, window, cx);
+                    cx.stop_propagation();
+                }
+            }
+            "escape" if self.is_busy() => {
+                self.session.stop();
+                cx.stop_propagation();
+            }
+            _ => {}
+        }
+    }
+
+    fn list(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let list = self.suggestions(cx);
+        if list.is_empty() {
+            return None;
+        }
+        let chosen = self.chosen.min(list.len() - 1);
+        let muted = cx.theme().muted_foreground;
+        let shown: Vec<(usize, Suggestion)> =
+            list.into_iter().enumerate().skip(chosen.saturating_sub(7)).take(8).collect();
+        Some(
+            div()
+                .id("suggestions")
+                .flex()
+                .flex_col()
+                .rounded_md()
+                .border_1()
+                .border_color(cx.theme().border)
+                .bg(cx.theme().popover)
+                .py_1()
+                .children(shown.into_iter().map(|(ix, s)| {
+                    let picked = s.clone();
+                    div()
+                        .id(("suggestion", ix))
+                        .role(Role::Button)
+                        .aria_label(s.label.clone())
+                        .test_support()
+                        .flex()
+                        .gap_3()
+                        .px_3()
+                        .py_1()
+                        .cursor_pointer()
+                        .when(ix == chosen, |d| d.bg(cx.theme().accent))
+                        .child(div().flex_none().font_weight(FontWeight::MEDIUM).child(s.label))
+                        .child(div().min_w_0().truncate().text_sm().text_color(muted).child(s.about))
+                        .on_click(cx.listener(move |this, _, window, cx| this.take(picked.clone(), true, window, cx)))
+                }))
+                .into_any_element(),
+        )
+    }
+
+    /// A skill used here, by the person or by Claude: it goes to the front of the buttons.
+    fn used_skill(&mut self, name: &str) {
+        self.recent.retain(|s| s != name);
+        self.recent.insert(0, name.to_string());
+        self.recent.truncate(memory::RECENT_SKILLS);
+        let (cwd, name) = (self.cwd().clone(), name.to_string());
+        std::thread::spawn(move || drop(memory::used_skill(&cwd, &name)));
+    }
+
+    /// The skills that have a button here, the most recent first.
+    pub fn recent_skills(&self) -> &[String] {
+        &self.recent
+    }
+
+    pub fn say(&mut self, text: &str, pictures: &[Picture], window: &mut Window, cx: &mut Context<Self>) {
+        // A card is waiting: what is written now is not its answer. It waits, in sight, and goes
+        // once the card has one.
+        if self.session.talk.open_ask().is_some() && self.session.is_running() {
+            self.queued.push((text.to_string(), pictures.to_vec()));
+            cx.notify();
+            return;
+        }
+        self.turn_started.get_or_insert_with(Instant::now);
+        self.last_news = Instant::now();
+        let changes = self.session.say(text, pictures);
+        self.show(changes, window, cx);
+        self.scroll.update(cx, |s, cx| s.scroll_to_end(cx));
+        self.keep();
+    }
+
+    /// What this tab is, written down: enough to open it again on the same conversation.
+    pub fn remembered(&self) -> Remembered {
+        let launch = &self.session.launch;
+        Remembered {
+            session_id: launch.session_id.clone(),
+            cwd: launch.cwd.clone(),
+            name: launch.name.clone(),
+            mode: self.session.talk.mode.flag().to_string(),
+            story: self.story,
+        }
+    }
+
+    fn keep(&self) {
+        let one = self.remembered();
+        std::thread::spawn(move || drop(memory::keep(one)));
+    }
+
+    pub fn set_effort(&mut self, effort: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.menu = None;
+        let changes = self.session.set_effort(effort);
+        self.show(changes, window, cx);
+    }
+
+    pub fn set_model(&mut self, model: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.menu = None;
+        let changes = self.session.set_model(model);
+        self.show(changes, window, cx);
+    }
+
+    pub fn menu(&self) -> Option<Menu> {
+        self.menu
+    }
+
+    pub fn toggle_menu(&mut self, menu: Menu, cx: &mut Context<Self>) {
+        self.menu = if self.menu == Some(menu) { None } else { Some(menu) };
+        cx.notify();
+    }
+
+    /// Shows a file beside the conversation, half the width.
+    pub fn open_file(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        let cwd = self.cwd().clone();
+        self.viewer = Some(cx.new(|cx| Viewer::new(path, cwd, cx)));
+        self.viewer_wide = false;
+        cx.notify();
+    }
+
+    pub fn viewer(&self) -> Option<(&Entity<Viewer>, bool)> {
+        self.viewer.as_ref().map(|v| (v, self.viewer_wide))
+    }
+
+    pub fn set_mode(&mut self, mode: Mode, window: &mut Window, cx: &mut Context<Self>) {
+        self.menu = None;
+        let changes = self.session.set_mode(mode);
+        self.show(changes, window, cx);
+        if self.session.launch.resume {
+            self.keep();
+        }
+    }
+
+    /// A choice clicked. With one answer to give, the card moves on to its next question.
+    pub fn pick(&mut self, id: &str, question: usize, choice: usize, many: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let count = self.questions(id).map_or(0, |q| q.len());
+        let Some(draft) = self.drafts.get_mut(id) else { return };
+        draft.pick(question, choice, many);
+        // The arrows go where the click was.
+        draft.at = (question, choice);
+        if !many && question + 1 < count && draft.answered(question) {
+            self.go_to_question(id, question + 1, window, cx);
+        }
+        cx.notify();
+    }
+
+    /// Brings a question of a card forward, ready for an answer or for words of one's own.
+    pub fn go_to_question(&mut self, id: &str, question: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(draft) = self.drafts.get_mut(id) else { return };
+        draft.at = (question, 0);
+        if let Some(words) = draft.words(question).cloned() {
+            words.update(cx, |w, cx| w.focus(window, cx));
+        }
+        if let Some(row) = self.session.talk.items.iter().position(|i| matches!(i, Item::Ask(a) if a.request_id == id)) {
+            self.scroll.update(cx, |s, cx| {
+                s.remeasure_items(row..row + 1, cx);
+                s.scroll_to_item(row, cx);
+            });
+        }
+        cx.notify();
+    }
+
+    /// What is written in a card's box for one's own words.
+    pub fn words_text(&self, id: &str, q: usize, cx: &App) -> Option<String> {
+        self.drafts.get(id)?.words(q).map(|w| w.read(cx).value().to_string())
+    }
+
+    /// The question a card is showing.
+    pub fn question_at(&self, id: &str) -> Option<usize> {
+        self.drafts.get(id).map(|d| d.question())
+    }
+
+    /// The card has the person's own words on it, and wears the yellow of them.
+    pub fn outlined(&self, id: &str, cx: &App) -> bool {
+        self.session.talk.items.iter().any(|i| {
+            matches!(i, Item::Ask(ask) if ask.request_id == id && ask.answered.is_none()
+                && asks::outlined(ask, self.drafts.get(id), cx))
+        })
+    }
+
+    fn questions(&self, id: &str) -> Option<Vec<k0_engine::conversation::Question>> {
+        self.session.talk.items.iter().find_map(|i| match i {
+            Item::Ask(ask) if ask.request_id == id => match &ask.kind {
+                AskKind::Questions(questions) => Some(questions.clone()),
+                _ => None,
+            },
+            _ => None,
+        })
+    }
+
+    pub fn answer(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let questions = self.session.talk.items.iter().find_map(|i| match i {
+            Item::Ask(ask) if ask.request_id == id => match &ask.kind {
+                AskKind::Questions(questions) => Some(questions.clone()),
+                _ => None,
+            },
+            _ => None,
+        });
+        let answers = questions.zip(self.drafts.get(id)).and_then(|(q, draft)| draft.answers(&q, cx));
+        if let Some(answers) = answers {
+            let changes = self.session.answer(id, &answers);
+            self.answered(id, changes, window, cx);
+        }
+    }
+
+    pub fn approve(&mut self, id: &str, remember: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let changes = self.session.approve(id, remember);
+        self.answered(id, changes, window, cx);
+    }
+
+    pub fn approve_plan(&mut self, id: &str, then: Mode, window: &mut Window, cx: &mut Context<Self>) {
+        let changes = self.session.approve_plan(id, then);
+        self.answered(id, changes, window, cx);
+        self.keep();
+    }
+
+    pub fn reject(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let why = self.drafts.get(id).map(|d| d.written(0, cx)).unwrap_or_default();
+        let changes = self.session.reject(id, &why);
+        self.answered(id, changes, window, cx);
+    }
+
+    fn answered(&mut self, id: &str, changes: Vec<Change>, window: &mut Window, cx: &mut Context<Self>) {
+        self.drafts.remove(id);
+        self.show(changes, window, cx);
+        if self.session.talk.open_ask().is_none() && !self.queued.is_empty() {
+            self.send_queued(window, cx);
+        }
+        self.scroll.update(cx, |s, cx| s.scroll_to_end(cx));
+        self.input.update(cx, |input, cx| input.focus(window, cx));
+    }
+
+    /// The way back. Nothing opens the conversation until this side has let go of it.
+    fn hand_over(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.session.is_running() {
+            return self.open_terminal(window, cx);
+        }
+        self.handing_over = true;
+        let changes = self.session.park();
+        self.show(changes, window, cx);
+    }
+
+    fn open_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let launch = self.session.launch.clone();
+        let (story, said_something) = (self.story, launch.resume);
+        let opening = cx.background_executor().spawn(async move {
+            match story {
+                Some(story) => desk::board().terminal(story, said_something),
+                None => {
+                    let claude = k0_engine::launch::find_claude().ok_or("Claude Code is not on this computer")?;
+                    terminal::resume(&claude, &launch.cwd, &launch.session_id).map_err(|e| e.to_string())
+                }
+            }
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let opened = opening.await;
+            let _ = this.update_in(cx, |this, window, cx| match opened {
+                Ok(()) => cx.emit(SessionEvent::Close),
+                Err(why) => {
+                    let change = this.session.talk.note(format!("No terminal opened: {why}"), true);
+                    this.show(vec![change], window, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// A picture pasted goes in the text where the cursor is, as `[Image n]`, and stays beside
+    /// the box as a thumbnail with the same number.
+    fn paste(&mut self, item: &ClipboardItem, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let fresh = pictures_in(item);
+        if fresh.is_empty() {
+            return false;
+        }
+        let numbers: Vec<usize> = fresh
+            .into_iter()
+            .map(|picture| {
+                let n = self.next_picture;
+                self.next_picture += 1;
+                self.pictures.push((n, picture));
+                n
+            })
+            .collect();
+        // The box may be the one handing the paste over: it is written in once it is done.
+        cx.defer_in(window, move |this, window, cx| {
+            this.input.update(cx, |input, cx| {
+                for n in numbers {
+                    let token = InlineToken::new(picture_id(n), wire::picture_mark(n));
+                    if input.replace_with_token(token, window, cx).is_ok() {
+                        input.insert(" ", window, cx);
+                    }
+                }
+            });
+            cx.notify();
+        });
+        cx.notify();
+        true
+    }
+
+    /// A picture pasted in one's own words on a card. An answer to a card is words only, so the
+    /// picture is kept as a file and the words say where it is, for Claude to look at; the box
+    /// shows it as `[Image n]`, like the message box.
+    pub fn paste_in_words(&mut self, words: Entity<TextareaState>, item: &ClipboardItem, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let fresh = pictures_in(item);
+        if fresh.is_empty() {
+            return false;
+        }
+        let dir = memory::folder().join("pictures");
+        let mut marks = Vec::new();
+        for picture in fresh {
+            let n = self.next_picture;
+            self.next_picture += 1;
+            let ext = match picture.format {
+                ImageFormat::Jpeg => "jpg",
+                ImageFormat::Gif => "gif",
+                ImageFormat::Webp => "webp",
+                _ => "png",
+            };
+            let file = dir.join(format!("{}.{ext}", uuid::Uuid::new_v4()));
+            if std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&file, &picture.bytes)).is_ok() {
+                marks.push((n, format!("[Image: {}]", file.display())));
+            }
+        }
+        cx.defer_in(window, move |_, window, cx| {
+            words.update(cx, |input, cx| {
+                for (n, mark) in marks {
+                    let token = InlineToken::new(picture_id(n), mark).with_label(wire::picture_mark(n));
+                    if input.replace_with_token(token, window, cx).is_ok() {
+                        input.insert(" ", window, cx);
+                    }
+                }
+            });
+            cx.notify();
+        });
+        true
+    }
+
+    /// The pictures whose `[Image n]` is still in the text, in the order the text names them.
+    fn named_pictures(&self, cx: &App) -> Vec<(std::ops::Range<usize>, usize)> {
+        let input = self.input.read(cx);
+        let mut named: Vec<(std::ops::Range<usize>, usize)> = input
+            .tokens()
+            .iter()
+            .filter_map(|span| {
+                let n = span.token().id().strip_prefix("picture-")?.parse().ok()?;
+                self.pictures.iter().any(|(p, _)| *p == n).then(|| (span.range(), n))
+            })
+            .collect();
+        named.sort_by_key(|(range, _)| range.start);
+        named
+    }
+
+    /// A picture whose `[Image n]` was deleted from the text is gone too.
+    fn forget_unnamed_pictures(&mut self, cx: &mut Context<Self>) {
+        if self.pictures.is_empty() {
+            return;
+        }
+        let named: Vec<usize> = self.named_pictures(cx).into_iter().map(|(_, n)| n).collect();
+        self.pictures.retain(|(n, _)| named.contains(n));
+    }
+
+    /// A thumbnail clicked away takes its `[Image n]` out of the text with it.
+    fn drop_picture(&mut self, n: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let range = self.named_pictures(cx).into_iter().find(|(_, p)| *p == n).map(|(r, _)| r);
+        self.pictures.retain(|(p, _)| *p != n);
+        if let Some(range) = range {
+            self.input.update(cx, |input, cx| {
+                // The space that came with it goes as well.
+                let end = if input.value()[range.end..].starts_with(' ') { range.end + 1 } else { range.end };
+                input.set_selected_range(range.start..end, cx);
+                input.replace("", window, cx);
+            });
+        }
+        cx.notify();
+    }
+
+    /// What goes to Claude: the text, its pictures numbered 1, 2… in the order it names them.
+    fn text_and_pictures(&mut self, cx: &mut Context<Self>) -> (String, Vec<Picture>) {
+        let raw = self.input.read(cx).value().to_string();
+        let named = self.named_pictures(cx);
+        let mut text = String::with_capacity(raw.len());
+        let mut pictures = Vec::new();
+        let mut from = 0;
+        for (range, n) in named {
+            let Some((_, image)) = self.pictures.iter().find(|(p, _)| *p == n) else { continue };
+            pictures.push(Picture { media_type: image.format.mime_type().to_string(), bytes: image.bytes.clone() });
+            text.push_str(&raw[from..range.start]);
+            text.push_str(&wire::picture_mark(pictures.len()));
+            from = range.end;
+        }
+        text.push_str(&raw[from..]);
+        self.pictures.clear();
+        (text.trim().to_string(), pictures)
+    }
+
+    /// The arrows, Enter and the space bar on the question Claude is waiting on, while the box
+    /// is empty. True when they were for the question.
+    fn question_keys(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some((id, questions)) = self.open_questions() else { return false };
+        let Some(draft) = self.drafts.get_mut(&id) else { return false };
+        match key {
+            "down" | "up" => {
+                let before = draft.question();
+                draft.step(&questions, key == "down");
+                let after = draft.question();
+                // Another question came up: if the keyboard was in the words of the one that
+                // folded, it goes to the words of this one.
+                let words = |q: usize| self.drafts.get(&id).and_then(|d| d.words(q).cloned());
+                if after != before
+                    && words(before).is_some_and(|w| w.read(cx).focus_handle(cx).is_focused(window))
+                    && let Some(w) = words(after)
+                {
+                    w.update(cx, |w, cx| w.focus(window, cx));
+                }
+                if let Some(row) = self.ask_row(&id) {
+                    self.scroll.update(cx, |s, cx| s.remeasure_items(row..row + 1, cx));
+                }
+            }
+            "enter" | "space" => {
+                let (q, c) = draft.at;
+                let Some(question) = questions.get(q) else {
+                    if key == "enter" {
+                        self.answer(&id, window, cx);
+                    }
+                    return true;
+                };
+                if c == question.choices.len() {
+                    // The box for one's own words.
+                    let Some(own) = draft.words(q).cloned() else { return true };
+                    if own.read(cx).focus_handle(cx).is_focused(window) {
+                        // Enter in it, empty: on to the next question.
+                        if key == "enter" {
+                            self.question_done(&id, &questions, window, cx);
+                        }
+                    } else {
+                        own.update(cx, |input, cx| input.focus(window, cx));
+                    }
+                } else if question.many {
+                    draft.choose(q, c, true);
+                } else if key == "enter" {
+                    draft.choose(q, c, false);
+                    self.question_done(&id, &questions, window, cx);
+                } else {
+                    return false;
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    /// On to the next question, brought forward as a click would; after the last, the answers
+    /// go, if every question has one.
+    fn question_done(&mut self, id: &str, questions: &[k0_engine::conversation::Question], window: &mut Window, cx: &mut Context<Self>) {
+        let Some(draft) = self.drafts.get_mut(id) else { return };
+        draft.next_question(questions);
+        let next = draft.at.0;
+        if next < questions.len() {
+            // The keyboard goes with the question only from the words of the one before.
+            let in_words = draft.words(next - 1).is_some_and(|w| w.read(cx).focus_handle(cx).is_focused(window));
+            self.go_to_question(id, next, window, cx);
+            if !in_words {
+                self.input.update(cx, |input, cx| input.focus(window, cx));
+            }
+        } else if draft.answers(questions, cx).is_some() {
+            self.answer(id, window, cx);
+        } else if let Some(row) = self.ask_row(id) {
+            self.scroll.update(cx, |s, cx| s.remeasure_items(row..row + 1, cx));
+        }
+        cx.notify();
+    }
+
+    /// Enter in the box for one's own words: on to the next question, whose own words come next.
+    fn own_words_done(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((open, questions)) = self.open_questions() else { return };
+        if open != id {
+            return;
+        }
+        self.question_done(id, &questions, window, cx);
+    }
+
+    /// The keyboard is in the still empty box for the own words of the question being answered.
+    fn in_empty_own_words(&self, window: &Window, cx: &App) -> bool {
+        let Some((id, _)) = self.open_questions() else { return false };
+        let Some(draft) = self.drafts.get(&id) else { return false };
+        draft.words(draft.question()).is_some_and(|w| {
+            let w = w.read(cx);
+            w.focus_handle(cx).is_focused(window) && w.value().is_empty()
+        })
+    }
+
+    /// The box for one's own words on a card, when it has the keyboard.
+    fn focused_words(&self, window: &Window, cx: &App) -> Option<Entity<TextareaState>> {
+        self.drafts.values().flat_map(|d| (0..d.count_words()).filter_map(|q| d.words(q))).find(|w| w.read(cx).focus_handle(cx).is_focused(window)).cloned()
+    }
+
+    /// Where the card of a question sits among the messages.
+    fn ask_row(&self, id: &str) -> Option<usize> {
+        self.session.talk.items.iter().position(|i| matches!(i, Item::Ask(a) if a.request_id == id))
+    }
+
+    fn open_questions(&self) -> Option<(String, Vec<k0_engine::conversation::Question>)> {
+        let ix = self.session.talk.open_ask()?;
+        match &self.session.talk.items[ix] {
+            Item::Ask(ask) => match &ask.kind {
+                AskKind::Questions(questions) => Some((ask.request_id.clone(), questions.clone())),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// The last step of the run of steps `ix` is in: the one that stands for all of them.
+    fn run_end(&self, ix: usize) -> usize {
+        let items = &self.session.talk.items;
+        let mut end = ix;
+        while matches!(items.get(end), Some(Item::Tool { .. })) && matches!(items.get(end + 1), Some(Item::Tool { .. })) {
+            end += 1;
+        }
+        end
+    }
+
+    /// One step, as a line, with what it gave back underneath when it is unfolded.
+    fn step_line(&mut self, k: usize, owner: usize, cx: &mut Context<Self>) -> AnyElement {
+        let Some(Item::Tool { name, about, output, state, steps, .. }) = self.session.talk.items.get(k).cloned() else {
+            return div().into_any_element();
+        };
+        let muted = cx.theme().muted_foreground;
+        let unfolded = self.rows[k].unfolded;
+        let mark = step_mark(state, cx);
+        let about = self.in_project(about);
+        let steps = if steps > 0 { format!(" · {steps} steps") } else { String::new() };
+        div()
+            .child(
+                div()
+                    .id(("step", k))
+                    .role(Role::Button)
+                    .aria_label(format!("{name} {about}"))
+                    .test_support()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .cursor_pointer()
+                    .text_sm()
+                    .text_color(muted)
+                    .hover(|s| s.bg(cx.theme().accent))
+                    .rounded_md()
+                    .child(div().text_color(mark.1).child(mark.0))
+                    .child(div().font_weight(FontWeight::MEDIUM).child(name))
+                    .child(div().min_w_0().truncate().child(format!("{about}{steps}")))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.rows[k].unfolded = !this.rows[k].unfolded;
+                        this.scroll.update(cx, |s, cx| s.remeasure_items(owner..owner + 1, cx));
+                        cx.notify();
+                    })),
+            )
+            .when(unfolded, |d| {
+                d.child(
+                    div()
+                        .id(("output", k))
+                        .mt_1()
+                        .max_h(px(360.))
+                        .overflow_y_scroll()
+                        .p_3()
+                        .rounded_md()
+                        .bg(cx.theme().muted)
+                        .font_family(cx.theme().mono_font_family.clone())
+                        .text_sm()
+                        .child(if output.is_empty() { "Nothing to show.".to_string() } else { output }),
+                )
+            })
+            .into_any_element()
+    }
+
+    /// A path inside the project is read from the project.
+    fn in_project(&self, about: String) -> String {
+        about.strip_prefix(&format!("{}/", self.cwd().display())).map(str::to_string).unwrap_or(about)
+    }
+
+    /// A run of steps, one after the other, as one line that changes where it is: the step under
+    /// way and how many there have been. A click lists them all.
+    fn steps_row(&mut self, end: usize, cx: &mut Context<Self>) -> AnyElement {
+        let items = &self.session.talk.items;
+        let mut start = end;
+        while start > 0 && matches!(items[start - 1], Item::Tool { .. }) {
+            start -= 1;
+        }
+        let failed =
+            items[start..=end].iter().filter(|i| matches!(i, Item::Tool { state: ToolState::Failed, .. })).count();
+        let Item::Tool { name, about, state, .. } = items[end].clone() else { return div().into_any_element() };
+        let count = end - start + 1;
+        let open = self.rows[end].steps_open;
+        let muted = cx.theme().muted_foreground;
+        let mark = step_mark(state, cx);
+        let about = self.in_project(about);
+        let mut tail = Vec::new();
+        if count > 1 {
+            tail.push(format!("{count} steps"));
+        }
+        if failed > 0 {
+            tail.push(format!("{failed} failed"));
+        }
+        let summary = div()
+            .id(("tool", end))
+            .role(Role::Button)
+            .aria_label(format!("{name} {about}"))
+            .test_support()
+            .flex()
+            .items_center()
+            .gap_2()
+            .cursor_pointer()
+            .text_sm()
+            .text_color(muted)
+            .hover(|s| s.bg(cx.theme().accent))
+            .rounded_md()
+            .child(div().flex_none().child(if open { "▾" } else { "▸" }))
+            .child(div().text_color(mark.1).child(mark.0))
+            .child(div().font_weight(FontWeight::MEDIUM).child(name))
+            .child(div().min_w_0().truncate().child(about))
+            .when(!tail.is_empty(), |d| d.child(div().flex_none().child(format!("· {}", tail.join(" · ")))))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.rows[end].steps_open = !this.rows[end].steps_open;
+                this.scroll.update(cx, |s, cx| s.remeasure_items(end..end + 1, cx));
+                cx.notify();
+            }));
+        let lines: Vec<AnyElement> = if open { (start..=end).map(|k| self.step_line(k, end, cx)).collect() } else { Vec::new() };
+        div()
+            .child(summary)
+            .when(open, |d| d.child(div().mt_1().ml_4().pl_2().border_l_1().border_color(cx.theme().border).children(lines)))
+            .into_any_element()
+    }
+
+    fn row(&mut self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
+        let Some(item) = self.session.talk.items.get(ix).cloned() else { return div().into_any_element() };
+        // A step with another after it is shown by the last of its run.
+        if matches!(item, Item::Tool { .. }) && matches!(self.session.talk.items.get(ix + 1), Some(Item::Tool { .. })) {
+            return div().into_any_element();
+        }
+        let muted = cx.theme().muted_foreground;
+        let body = match item {
+            // What you wrote, you know: one line, opened with a click when it is wanted again.
+            Item::You { text, pictures } if !self.rows[ix].unfolded => {
+                let first = text.lines().find(|l| !l.trim().is_empty()).unwrap_or_default().trim().to_string();
+                let more = text.trim().lines().count() > 1;
+                let count = match pictures {
+                    0 => String::new(),
+                    1 => "1 picture".into(),
+                    n => format!("{n} pictures"),
+                };
+                let line = match (first.is_empty(), count.is_empty()) {
+                    (true, _) => count,
+                    (false, true) => format!("{first}{}", if more { " …" } else { "" }),
+                    (false, false) => format!("{first}{} · {count}", if more { " …" } else { "" }),
+                };
+                // Yours, on the right, as in a chat: as wide as it needs, up to a point.
+                div()
+                    .flex()
+                    .justify_end()
+                    .child(
+                        div()
+                            .id(("you", ix))
+                            .role(Role::Button)
+                            .aria_label("Your message")
+                            .test_support()
+                            .max_w(px(MESSAGE_WIDEST))
+                            .min_w_0()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .px_3()
+                            .py_1()
+                            .rounded_lg()
+                            .cursor_pointer()
+                            .text_sm()
+                            .bg(look::note(cx))
+                            .hover(|s| s.bg(look::note_edge(cx).opacity(0.35)))
+                            .child(div().min_w_0().truncate().child(line))
+                            .child(div().flex_none().child("💬"))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.rows[ix].unfolded = true;
+                                this.scroll.update(cx, |s, cx| s.remeasure_items(ix..ix + 1, cx));
+                                cx.notify();
+                            })),
+                    )
+                    .into_any_element()
+            }
+            Item::You { text, pictures } => {
+                let mut said = text;
+                if pictures > 0 {
+                    let count = if pictures == 1 { "1 picture".into() } else { format!("{pictures} pictures") };
+                    said = if said.is_empty() { format!("*{count}*") } else { format!("{said}\n\n*{count}*") };
+                }
+                div()
+                    .flex()
+                    .justify_end()
+                    .child(
+                        div()
+                            .id(("you", ix))
+                            .test_support()
+                            .max_w(relative(0.8))
+                            .min_w_0()
+                            .p_3()
+                            .rounded_lg()
+                            .bg(look::note(cx))
+                            .flex()
+                            .items_start()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .id(("fold", ix))
+                                    .flex_none()
+                                    .cursor_pointer()
+                                    .text_sm()
+                                    .text_color(muted)
+                                    .child("▴")
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.rows[ix].unfolded = false;
+                                        this.scroll.update(cx, |s, cx| s.remeasure_items(ix..ix + 1, cx));
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(div().min_w_0().child(TextView::new(&self.text(ix, &said, cx)).selectable(true)))
+                            .child(div().flex_none().child("💬")),
+                    )
+                    .into_any_element()
+            }
+            Item::Claude { text, live } => {
+                let text = if live { text } else { links::linkify(&text, self.cwd()) };
+                TextView::new(&self.text(ix, &text, cx))
+                    .selectable(true)
+                    .on_link_click(follow(self.cwd().clone()))
+                    .into_any_element()
+            }
+            Item::Tool { .. } => self.steps_row(ix, cx),
+            Item::Ask(ask) => asks::card(ix, &ask, self.drafts.get(&ask.request_id), self.cwd(), cx),
+            Item::Notice { text, bad } => {
+                div().text_sm().text_color(if bad { cx.theme().danger } else { muted }).child(text).into_any_element()
+            }
+        };
+        // Steps sit close together, like the list they are; everything else has room around it.
+        let step = matches!(self.session.talk.items[ix], Item::Tool { .. } | Item::You { .. }) && !self.rows[ix].unfolded;
+        div().w_full().px_6().map(|d| if step { d.py_0p5() } else { d.py_3() }).child(body).into_any_element()
+    }
+
+    fn text(&mut self, ix: usize, text: &str, cx: &mut Context<Self>) -> Entity<TextViewState> {
+        self.rows[ix].text.get_or_insert_with(|| cx.new(|cx| TextViewState::markdown(text, cx))).clone()
+    }
+
+    /// The worktree Claude went into, if it is not working in the folder it was opened in.
+    fn worktree(&self) -> Option<String> {
+        let now = &self.session.talk.cwd;
+        let launched = self.cwd().display().to_string();
+        (!now.is_empty() && *now != launched).then(|| {
+            std::path::Path::new(now).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+        })
+    }
+
+    /// The bar on top, all of it in the colour of the state the session is in. Verify and Done
+    /// stand on its right, where the story is closed; the mode, the effort and the model are by
+    /// the message box, where the next message is written.
+    fn header(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let talk = &self.session.talk;
+        let resting = !self.is_busy();
+        let off = talk.phase == Phase::Waiting || self.handing_over;
+        let project = self.cwd().file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let ink = look::ink();
+        let faint = ink.opacity(0.68);
+        div()
+            .id("session-header")
+            .test_support()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_x_3()
+            .gap_y_1()
+            .px_6()
+            .py_2()
+            .bg(look::state(talk.phase))
+            .text_color(ink)
+            .child(div().id("state-name").font_weight(FontWeight::SEMIBOLD).child(match self.turn_started {
+                // How long Claude has been at it, next to what it is doing.
+                Some(since) if matches!(talk.phase, Phase::Working | Phase::Starting) => {
+                    format!("{} · {}", look::state_name(talk.phase), clock(since.elapsed()))
+                }
+                _ => look::state_name(talk.phase).to_string(),
+            }))
+            .child(div().text_sm().child(project))
+            .when_some(self.worktree(), |d, name| {
+                d.child(
+                    div()
+                        .px_2()
+                        .rounded_md()
+                        .text_sm()
+                        .text_color(rgb(0xffffff))
+                        .bg(cx.theme().danger)
+                        .child(format!("worktree: {name}")),
+                )
+            })
+            .when_some(talk.used, |d, used| {
+                d.child(div().text_sm().text_color(faint).child(format!("{:.0}% of the week used", used * 100.)))
+            })
+            .when(talk.background > 0, |d| {
+                d.child(div().text_sm().text_color(faint).child(format!("{} in the background", talk.background)))
+            })
+            .child(div().flex_1())
+            .child(
+                bar_button("terminal", "Open in a terminal".into(), false, cx)
+                    .disabled(!resting || self.handing_over)
+                    .tooltip("Closes this tab and goes on in a terminal, in the same conversation")
+                    .on_click(cx.listener(|this, _, window, cx| this.hand_over(window, cx))),
+            )
+            .child(
+                bar_button("files", if self.files_shown { "Hide files" } else { "Files" }.into(), false, cx).on_click(
+                    cx.listener(|this, _, _, cx| {
+                        this.files_shown = !this.files_shown;
+                        cx.notify();
+                    }),
+                ),
+            )
+            .when(self.story.is_some(), |d| {
+                let sends = |id: &'static str, label: &str, text: &'static str, cx: &mut Context<Self>| {
+                    bar_button(id, label.into(), false, cx)
+                        .disabled(off)
+                        .tooltip(format!("Sends “{text}”"))
+                        .on_click(cx.listener(move |this, _, window, cx| this.say(text, &[], window, cx)))
+                };
+                d.child(sends("verify", "Verify", "/k0-verify", cx)).child(sends("done", "Done", "/k0-done", cx))
+            })
+    }
+
+    /// The list over Mode, Effort or Model, opened from the bottom of the window.
+    fn menu_panel(&self, menu: Menu, cx: &mut Context<Self>) -> AnyElement {
+        let talk = &self.session.talk;
+        let (key, options): (&'static str, Vec<(String, String, bool)>) = match menu {
+            Menu::Mode => (
+                "mode-option",
+                Mode::ALL.iter().map(|m| (m.label().to_string(), m.about().to_string(), talk.mode == *m)).collect(),
+            ),
+            Menu::Effort => (
+                "effort-option",
+                wire::EFFORTS.iter().map(|e| (e.to_string(), effort_about(e).to_string(), talk.effort == *e)).collect(),
+            ),
+            Menu::Model => {
+                let mut models = talk.models.clone();
+                if models.is_empty() {
+                    models = ["opus", "sonnet", "haiku"].iter().map(|m| (m.to_string(), String::new())).collect();
+                }
+                let now = model_name(&talk.model).to_lowercase();
+                (
+                    "model-option",
+                    models
+                        .into_iter()
+                        .map(|(value, about)| {
+                            let picked = !now.is_empty()
+                                && (talk.model == value || about.to_lowercase().starts_with(&now));
+                            (value, about, picked)
+                        })
+                        .collect(),
+                )
+            }
+        };
+        div()
+            .id("composer-menu")
+            .absolute()
+            .bottom(px(56.))
+            .map(|d| match menu {
+                Menu::Mode => d.left(px(24.)),
+                _ => d.right(px(24. + if self.files_shown { self.files_width } else { 0. })),
+            })
+            .w(px(if menu == Menu::Mode { 460. } else { 360. }))
+            .max_h(px(420.))
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .py_1()
+            .rounded_lg()
+            .border_1()
+            .border_color(cx.theme().border)
+            .bg(cx.theme().popover)
+            .shadow_lg()
+            .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                this.menu = None;
+                cx.notify();
+            }))
+            .children(options.into_iter().enumerate().map(|(ix, (value, about, picked))| {
+                let chosen = value.clone();
+                div()
+                    .id((key, ix))
+                    .role(Role::Button)
+                    .aria_label(value.clone())
+                    .test_support()
+                    .flex()
+                    .gap_3()
+                    .px_3()
+                    .py_1p5()
+                    .cursor_pointer()
+                    .hover(|s| s.bg(cx.theme().accent))
+                    .when(picked, |d| d.bg(cx.theme().accent))
+                    .child(div().w(px(14.)).flex_none().child(if picked { "✓" } else { "" }))
+                    .child(div().flex_none().font_weight(FontWeight::MEDIUM).child(value))
+                    .child(div().min_w_0().truncate().text_sm().text_color(cx.theme().muted_foreground).child(about))
+                    .on_click(cx.listener(move |this, _, window, cx| match menu {
+                        Menu::Effort => this.set_effort(&chosen, window, cx),
+                        Menu::Model => this.set_model(&chosen, window, cx),
+                        Menu::Mode => {
+                            if let Some(mode) = Mode::ALL.into_iter().find(|m| m.label() == chosen) {
+                                this.set_mode(mode, window, cx)
+                            }
+                        }
+                    }))
+            }))
+            .into_any_element()
+    }
+
+    fn files(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let muted = cx.theme().muted_foreground;
+        let cwd = self.cwd().clone();
+        let files = &self.session.talk.files;
+        let open = self.viewer.as_ref().map(|v| v.read(cx).path.clone());
+        let dragging = self.resizing.is_some();
+        let edge = div()
+            .id("files-edge")
+            .test_support()
+            .absolute()
+            .top_0()
+            .left(px(-3.))
+            .w(px(6.))
+            .h_full()
+            .cursor_col_resize()
+            .when(dragging, |d| d.bg(cx.theme().border))
+            .hover(|d| d.bg(cx.theme().border))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, e: &MouseDownEvent, _, cx| {
+                    this.resizing = Some((f32::from(e.position.x), this.files_width));
+                    cx.stop_propagation();
+                    cx.notify();
+                }),
+            );
+        div().relative().h_full().flex_none().child(edge).child(div()
+            .id("files-panel")
+            .w(px(self.files_width))
+            .h_full()
+            .overflow_y_scroll()
+            .border_l_1()
+            .border_color(cx.theme().border)
+            .p_4()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(div().pb_2().font_weight(FontWeight::SEMIBOLD).child("Files"))
+            .when(files.is_empty(), |d| {
+                d.child(div().text_sm().text_color(muted).child("What Claude changes in this conversation shows up here."))
+            })
+            .children(files.iter().rev().enumerate().map(|(ix, file)| {
+                let (name, place) = if file.is_link {
+                    ("Artifact".to_string(), file.target.clone())
+                } else {
+                    let path = PathBuf::from(&file.target);
+                    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    let folder = path.parent().map(|p| p.strip_prefix(&cwd).unwrap_or(p).display().to_string());
+                    (name, folder.unwrap_or_default())
+                };
+                let (target, cwd, is_link) = (file.target.clone(), cwd.clone(), file.is_link);
+                let shown = !is_link && open.as_ref().is_some_and(|p| p == &cwd.join(&target));
+                div()
+                    .id(("file", ix))
+                    .role(Role::Button)
+                    .aria_label(name.clone())
+                    .test_support()
+                    .p_2()
+                    .rounded_md()
+                    .cursor_pointer()
+                    .hover(|s| s.bg(cx.theme().accent))
+                    .when(shown, |d| d.bg(cx.theme().accent))
+                    .child(
+                        div().flex().gap_2().child(div().min_w_0().truncate().child(name)).when(file.created, |d| {
+                            d.child(div().text_sm().text_color(cx.theme().success).child("new"))
+                        }),
+                    )
+                    .when(!place.is_empty(), |d| d.child(div().text_sm().text_color(muted).truncate().child(place)))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if is_link {
+                            go(links::destination(&target, &cwd), cx);
+                        } else {
+                            this.open_file(cwd.join(&target), cx);
+                        }
+                    }))
+            })))
+    }
+
+    /// The file being read, with what to do with it on top.
+    fn viewer_panel(&self, viewer: &Entity<Viewer>, cx: &mut Context<Self>) -> impl IntoElement {
+        let (name, path) = {
+            let v = viewer.read(cx);
+            (v.name(), v.path.clone())
+        };
+        let place = path.parent().map(|p| p.strip_prefix(self.cwd()).unwrap_or(p).display().to_string()).unwrap_or_default();
+        div()
+            .id("viewer")
+            .h_full()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .when(!self.viewer_wide, |d| d.flex_1().border_l_1().border_color(cx.theme().border))
+            .when(self.viewer_wide, |d| d.flex_1())
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .px_6()
+                    .py_2()
+                    .border_b_1()
+                    .border_color(cx.theme().border)
+                    .child(div().font_weight(FontWeight::SEMIBOLD).child(name))
+                    .child(div().min_w_0().flex_1().truncate().text_sm().text_color(cx.theme().muted_foreground).child(place))
+                    .children(crate::viewer::export_button(viewer, "viewer-export", cx))
+                    .child(
+                        Button::new("viewer-wide")
+                            .label(if self.viewer_wide { "Half width" } else { "Full width" })
+                            .small()
+                            .ghost()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.viewer_wide = !this.viewer_wide;
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Button::new("viewer-system")
+                            .label("Open")
+                            .small()
+                            .ghost()
+                            .tooltip("Opens it with the program this computer uses for it")
+                            .on_click(cx.listener(move |this, _, _, cx| go(links::destination(&path.display().to_string(), this.cwd()), cx))),
+                    )
+                    .child(Button::new("viewer-close").label("Close").small().ghost().on_click(cx.listener(|this, _, _, cx| {
+                        this.viewer = None;
+                        this.viewer_wide = false;
+                        cx.notify();
+                    }))),
+            )
+            .child(div().flex_1().min_h_0().child(viewer.clone()))
+    }
+
+    /// The line that says Claude is alive while it works.
+    fn alive(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let said = self.liveness()?;
+        let quiet = self.last_news.elapsed() >= self.patience;
+        let colour = if quiet { cx.theme().warning } else { look::state(Phase::Working) };
+        Some(
+            div()
+                .id("liveness")
+                .test_support()
+                .flex()
+                .items_center()
+                .gap_2()
+                .text_sm()
+                .text_color(cx.theme().muted_foreground)
+                .child(
+                    div()
+                        .size(px(9.))
+                        .flex_none()
+                        .rounded_full()
+                        .bg(colour)
+                        .with_animation(
+                            "breathing",
+                            Animation::new(Duration::from_millis(1200)).repeat().with_easing(pulsating_between(0.25, 1.)),
+                            |d, delta| d.opacity(delta),
+                        ),
+                )
+                .child(div().min_w_0().truncate().child(said))
+                .into_any_element(),
+        )
+    }
+
+    /// The button that opens the list of modes: one click, coloured by the mode as Claude Code
+    /// colours it.
+    fn mode_button(&self, cx: &mut Context<Self>) -> AnyElement {
+        let mode = self.session.talk.mode;
+        let open = self.menu == Some(Menu::Mode);
+        let colour = look::mode(mode);
+        let (bg, fg) = match colour {
+            Some(c) => (c, Hsla::white()),
+            None => (cx.theme().background, cx.theme().foreground),
+        };
+        div()
+            .id("mode")
+            .role(Role::Button)
+            .aria_label(format!("Mode: {}", mode.label()))
+            .test_support()
+            .flex_none()
+            .px_2p5()
+            .py_0p5()
+            .rounded_md()
+            .text_sm()
+            .font_weight(FontWeight::MEDIUM)
+            .cursor_pointer()
+            .bg(bg)
+            .text_color(fg)
+            .border_1()
+            .border_color(colour.unwrap_or(cx.theme().border))
+            .when(open, |d| d.border_color(cx.theme().foreground))
+            .hover(move |d| d.bg(Hsla { l: bg.l * 0.92, ..bg }))
+            .tooltip(tip(mode.about()))
+            .child(format!("Mode: {}", mode.label()))
+            .on_click(cx.listener(|this, _, _, cx| this.toggle_menu(Menu::Mode, cx)))
+            .into_any_element()
+    }
+
+    /// The card Claude waits on, kept in sight over the box: a plan's answers, or the question
+    /// with its Answer. It stays until the card has its answer or Claude takes it back.
+    fn pinned(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let ix = self.session.talk.open_ask()?;
+        let Item::Ask(ask) = &self.session.talk.items[ix] else { return None };
+        asks::pinned(ix, ask, self.drafts.get(&ask.request_id)?, cx)
+    }
+
+    /// The messages written while a card waits, each with a way to take it back.
+    fn queued_rows(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.queued.is_empty() {
+            return None;
+        }
+        let muted = cx.theme().muted_foreground;
+        Some(
+            div()
+                .id("queued")
+                .flex()
+                .flex_col()
+                .gap_1()
+                .children(self.queued.iter().enumerate().map(|(ix, (text, pictures))| {
+                    let first = text.lines().find(|l| !l.trim().is_empty()).unwrap_or_default().trim().to_string();
+                    let first = if pictures.is_empty() { first } else { format!("{first} · {} picture(s)", pictures.len()) };
+                    div()
+                        .id(("queued-row", ix))
+                        .test_support()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .px_3()
+                        .py_1()
+                        .rounded_md()
+                        .bg(look::note(cx))
+                        .child(div().flex_none().font_weight(FontWeight::SEMIBOLD).child("Queued — goes after you answer"))
+                        .child(div().min_w_0().flex_1().truncate().text_color(muted).child(first))
+                        .child(
+                            Button::new(("unqueue", ix))
+                                .label("Cancel")
+                                .small()
+                                .ghost()
+                                .tooltip("Does not send it, and puts it back in the box")
+                                .on_click(cx.listener(move |this, _, window, cx| this.unqueue(ix, window, cx))),
+                        )
+                }))
+                .into_any_element(),
+        )
+    }
+
+    fn composer(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let list = self.list(cx);
+        let signed_out = self.session.talk.needs_login;
+        let talk = &self.session.talk;
+        let phase = talk.phase;
+        let off = phase == Phase::Waiting || self.handing_over;
+        let effort = if talk.effort.is_empty() { "Effort".to_string() } else { format!("Effort: {}", talk.effort) };
+        let model = if talk.model.is_empty() { "Model".to_string() } else { model_name(&talk.model) };
+        let ready_made_at = |key: (&'static str, usize), label: SharedString, text: SharedString, cx: &mut Context<Self>| {
+            Button::new(key)
+                .label(label)
+                .small()
+                .ghost()
+                .disabled(off)
+                .tooltip(format!("Sends “{text}”"))
+                .on_click(cx.listener(move |this, _, window, cx| this.say(&text, &[], window, cx)))
+        };
+        let alive = self.alive(cx);
+        let view = cx.weak_entity();
+        let plan = self.pinned(cx);
+        let queued = self.queued_rows(cx);
+        let (family, size) = look::body(cx);
+        div()
+            .when_some(plan, |d, plan| {
+                d.border_t_1().border_color(look::state(Phase::Waiting)).child(div().id("pinned").test_support().pt_2().pb_2().child(plan))
+            })
+            .px_6()
+            .pt_2()
+            .pb_4()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .when_some(queued, |d, q| d.child(q))
+            .when(!self.pictures.is_empty(), |d| {
+                d.child(div().flex().gap_2().children(self.pictures.iter().map(|(n, picture)| {
+                    let n = *n;
+                    div()
+                        .id(("picture", n))
+                        .relative()
+                        .size(px(64.))
+                        .rounded_md()
+                        .overflow_hidden()
+                        .border_1()
+                        .border_color(cx.theme().border)
+                        .cursor_pointer()
+                        .child(img(picture.clone()).size_full().object_fit(ObjectFit::Cover))
+                        .child(
+                            div()
+                                .absolute()
+                                .top_0()
+                                .left_0()
+                                .px_1()
+                                .rounded_br_md()
+                                .text_xs()
+                                .bg(cx.theme().background)
+                                .child(format!("({n})")),
+                        )
+                        .on_click(cx.listener(move |this, _, window, cx| this.drop_picture(n, window, cx)))
+                })))
+            })
+            .when(signed_out, |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_3()
+                        .p_3()
+                        .rounded_md()
+                        .bg(look::state(Phase::Waiting))
+                        .text_color(rgb(0x2b2b2b))
+                        .child(div().flex_1().child("Claude needs you to sign in again."))
+                        .child(
+                            Button::new("sign-in")
+                                .label("Sign in")
+                                .small()
+                                .on_click(cx.listener(|_, _, _, cx| crate::login::start(cx))),
+                        ),
+                )
+            })
+            .when_some(list, |d, list| d.child(list))
+            .child(
+                // The box wears the colour of the state, as the bar on top does: a look down to the
+                // left says where things stand.
+                div().id("composer-box").test_support().rounded_lg().border_2().border_color(look::state(phase)).child(
+                    Textarea::new(&self.input)
+                        .bordered(false)
+                        .font_family(family)
+                        .text_size(size)
+                        .on_paste(move |item, window, cx| {
+                            view.update(cx, |this, cx| this.paste(item, window, cx)).unwrap_or(false)
+                        }),
+                ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        Button::new("send")
+                            .label("Send")
+                            .small()
+                            .primary()
+                            .on_click(cx.listener(|this, _, window, cx| this.send(window, cx))),
+                    )
+                    .when(matches!(phase, Phase::Working | Phase::Waiting), |d| {
+                        d.child(
+                            Button::new("stop")
+                                .label("Stop")
+                                .small()
+                                .danger()
+                                .on_click(cx.listener(|this, _, _, _| this.session.stop())),
+                        )
+                    })
+                    .child(self.mode_button(cx))
+                    .children(self.recent.clone().into_iter().enumerate().map(|(ix, skill)| {
+                        let label: SharedString = format!("/{skill}").into();
+                        ready_made_at(("skill", ix), label.clone(), label, cx)
+                    }))
+                    .child(div().flex_1().min_w_0().pl_2().children(alive))
+                    .child(
+                        Button::new("effort")
+                            .label(effort)
+                            .small()
+                            .ghost()
+                            .selected(self.menu == Some(Menu::Effort))
+                            .tooltip("How hard Claude thinks before it answers")
+                            .on_click(cx.listener(|this, _, _, cx| this.toggle_menu(Menu::Effort, cx))),
+                    )
+                    .child(
+                        Button::new("model")
+                            .label(model)
+                            .small()
+                            .ghost()
+                            .selected(self.menu == Some(Menu::Model))
+                            .tooltip("The model that answers")
+                            .on_click(cx.listener(|this, _, _, cx| this.toggle_menu(Menu::Model, cx))),
+                    ),
+            )
+    }
+
+    /// The face and size of what is typed in the box and of what is said in the conversation:
+    /// one and the same, the settings'.
+    pub fn text_faces(&self, cx: &App) -> ((SharedString, Pixels), (SharedString, Pixels)) {
+        (look::body(cx), look::body(cx))
+    }
+
+    /// How wide the files panel is.
+    pub fn files_width(&self) -> f32 {
+        self.files_width
+    }
+
+    /// The files panel's edge dragged: it is as wide as the drag says, within reason.
+    fn drag_files_edge(&mut self, x: f32, cx: &mut Context<Self>) {
+        let Some((from, width)) = self.resizing else { return };
+        self.files_width = (width + from - x).clamp(FILES_NARROWEST, FILES_WIDEST);
+        cx.notify();
+    }
+
+    fn end_files_drag(&mut self) {
+        if self.resizing.take().is_some() {
+            let width = self.files_width;
+            std::thread::spawn(move || drop(memory::keep_files_width(width)));
+        }
+    }
+}
+
+impl Render for SessionView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let this = cx.weak_entity();
+        let empty = self.rows.is_empty();
+        let muted = cx.theme().muted_foreground;
+        let viewer = self.viewer.clone();
+        let wide = viewer.is_some() && self.viewer_wide;
+        let menu = self.menu.map(|m| self.menu_panel(m, cx));
+        let (family, size) = look::body(cx);
+        let talk = div()
+            .font_family(family)
+            .text_size(size)
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .when(self.cut, |d| {
+                d.child(div().px_6().py_1().text_sm().text_color(muted).child("This conversation is long: only its last part is shown. Claude remembers it as always."))
+            })
+            .child(if empty {
+                div().flex_1().px_6().py_4().text_color(muted).child("Say what you want done.").into_any_element()
+            } else {
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .child(
+                        MessageScroller::new("talk", self.scroll.clone(), move |ix, _, cx| {
+                            this.update(cx, |this, cx| this.row(ix, cx)).unwrap_or_else(|_| div().into_any_element())
+                        })
+                        .with_row_style(StyleRefinement::default().p_0())
+                        .with_jump_button_label("Back to the end")
+                        .size_full(),
+                    )
+                    .into_any_element()
+            })
+            .child(self.composer(cx));
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(cx.theme().background)
+            .text_color(cx.theme().foreground)
+            .child(self.header(cx))
+            .child(
+                div()
+                    .id("session-body")
+                    .test_support()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .when(self.resizing.is_some(), |d| d.cursor_col_resize())
+                    .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
+                        if this.resizing.is_some() {
+                            if e.pressed_button == Some(MouseButton::Left) {
+                                this.drag_files_edge(f32::from(e.position.x), cx);
+                            } else {
+                                this.end_files_drag();
+                            }
+                        }
+                    }))
+                    .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, _| this.end_files_drag()))
+                    .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _, _, _| this.end_files_drag()))
+                    .when(!wide, |d| d.child(talk))
+                    .when_some(viewer, |d, viewer| d.child(self.viewer_panel(&viewer, cx)))
+                    .when(self.files_shown, |d| d.child(self.files(cx)))
+                    .when_some(menu, |d, menu| d.child(menu)),
+            )
+    }
+}
+
+/// A button on the coloured bar: dark ink whatever the theme, the picked one shaded.
+fn bar_button(id: &'static str, label: String, picked: bool, cx: &App) -> Button {
+    let ink = look::ink();
+    let style = ButtonCustomVariant::new(cx)
+        .foreground(ink)
+        .color(if picked { ink } else { gpui_kit::transparent_black() })
+        .hover(ink.opacity(0.12))
+        .active(ink.opacity(0.2));
+    Button::new(id).label(label).small().custom(style).when(picked, |b| b.font_weight(FontWeight::SEMIBOLD))
+}
+
+/// What each effort means, in a few words.
+fn effort_about(effort: &str) -> &'static str {
+    match effort {
+        "low" => "Quick answers, little thinking",
+        "medium" => "Thinks when it helps",
+        "high" => "Thinks things through",
+        "xhigh" => "Thinks harder, takes longer",
+        "max" => "As much thinking as it takes",
+        _ => "",
+    }
+}
+
+/// `1m 05s`, `45s`, `1h 02m`.
+pub fn clock(d: Duration) -> String {
+    let s = d.as_secs();
+    match s {
+        0..60 => format!("{s}s"),
+        60..3600 => format!("{}m {:02}s", s / 60, s % 60),
+        _ => format!("{}h {:02}m", s / 3600, (s % 3600) / 60),
+    }
+}
+
+/// The line under the conversation while Claude works.
+pub fn liveness(doing: &str, elapsed: Duration, silent: Duration, patience: Duration) -> String {
+    if silent >= patience {
+        format!("No news for {} · {doing} · {}", clock(silent), clock(elapsed))
+    } else {
+        format!("{doing} · {}", clock(elapsed))
+    }
+}
+
+/// Fills the box and leaves the cursor at the end, where the next word goes.
+fn put(input: &Entity<TextareaState>, text: &str, window: &mut Window, cx: &mut App) {
+    let line = text.matches('\n').count() as u32;
+    let character = text.rsplit('\n').next().unwrap_or_default().encode_utf16().count() as u32;
+    input.update(cx, |input, cx| {
+        input.set_value(text.to_string(), window, cx);
+        input.set_cursor_position(gpui_kit::component::input::Position { line, character }, window, cx);
+    });
+}
+
+/// The pictures on the clipboard: copied as pictures, or as picture files.
+fn pictures_in(item: &ClipboardItem) -> Vec<Arc<Image>> {
+    let mut fresh = Vec::new();
+    for entry in &item.entries {
+        match entry {
+            ClipboardEntry::Image(image) => fresh.push(Arc::new(image.clone())),
+            ClipboardEntry::ExternalPaths(paths) => {
+                for path in paths.paths() {
+                    let format = match path.extension().and_then(|e| e.to_str()).map(str::to_lowercase).as_deref() {
+                        Some("png") => ImageFormat::Png,
+                        Some("jpg" | "jpeg") => ImageFormat::Jpeg,
+                        Some("gif") => ImageFormat::Gif,
+                        Some("webp") => ImageFormat::Webp,
+                        _ => continue,
+                    };
+                    if let Ok(bytes) = std::fs::read(path) {
+                        fresh.push(Arc::new(Image::from_bytes(format, bytes)));
+                    }
+                }
+            }
+            ClipboardEntry::String(_) => {}
+        }
+    }
+    fresh
+}
+
+fn picture_id(n: usize) -> String {
+    format!("picture-{n}")
+}
+
+/// A tooltip of one line.
+fn tip(text: &'static str) -> impl Fn(&mut Window, &mut App) -> AnyView {
+    move |window, cx| gpui_kit::component::tooltip::Tooltip::new(text).build(window, cx)
+}
+
+fn step_mark(state: ToolState, cx: &App) -> (&'static str, Hsla) {
+    match state {
+        ToolState::Running => ("●", look::state(Phase::Working)),
+        ToolState::Done => ("✓", cx.theme().success),
+        ToolState::Failed => ("✕", cx.theme().danger),
+    }
+}
+
+/// `claude-opus-5-5` as people say it: Opus 5.5.
+fn model_name(id: &str) -> String {
+    let mut parts = id.strip_prefix("claude-").unwrap_or(id).split('-');
+    let name = parts.next().unwrap_or_default();
+    let version: Vec<&str> = parts.take_while(|p| p.len() < 3).collect();
+    let name = name.chars().next().map(|c| c.to_uppercase().collect::<String>() + &name[c.len_utf8()..]);
+    format!("{} {}", name.unwrap_or_default(), version.join(".")).trim().to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn alive_and_saying_so() {
+        use std::time::Duration;
+        let s = |n| Duration::from_secs(n);
+        assert_eq!(super::liveness("Reading a.rs", s(65), s(2), s(45)), "Reading a.rs · 1m 05s");
+        assert_eq!(super::liveness("Thinking", s(90), s(45), s(45)), "No news for 45s · Thinking · 1m 30s");
+        assert_eq!(super::clock(s(3720)), "1h 02m");
+    }
+
+    #[test]
+    fn time_is_said_shortly() {
+        use std::time::Duration;
+        // One clock for the header and the line under the conversation.
+        assert_eq!(super::clock(Duration::from_secs(34)), "34s");
+        assert_eq!(super::clock(Duration::from_secs(72)), "1m 12s");
+        assert_eq!(super::clock(Duration::from_secs(3780)), "1h 03m");
+    }
+
+    #[test]
+    fn models_are_called_by_name() {
+        assert_eq!(super::model_name("claude-opus-5-5"), "Opus 5.5");
+        assert_eq!(super::model_name("claude-haiku-5-5-20260901"), "Haiku 5.5");
+        assert_eq!(super::model_name(""), "");
+    }
+}

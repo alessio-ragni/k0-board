@@ -1,0 +1,454 @@
+//! The cards Claude waits on: a question, a plan, a permission.
+
+use std::collections::BTreeSet;
+use std::path::Path;
+
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::input::{Textarea, TextareaState};
+use gpui_kit::component::text::TextView;
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+use k0_engine::conversation::{Ask, AskKind, Question};
+use k0_engine::wire::Mode;
+
+use crate::look;
+use crate::session_view::SessionView;
+
+/// What has been picked and typed on a card that is still open.
+pub struct Draft {
+    picked: Vec<BTreeSet<usize>>,
+    written: Vec<Entity<TextareaState>>,
+    /// Where the arrows are on a card of questions: the question, and the line in it — a choice, or,
+    /// after the last one, the box for one's own words. One past the last question is Answer.
+    /// The question the arrows are on is the one being answered: one at a time, the next one
+    /// coming up by itself once this one has its answer.
+    pub at: (usize, usize),
+    /// How many questions the card asks.
+    count: usize,
+    pub _subscriptions: Vec<Subscription>,
+}
+
+impl Draft {
+    pub fn new(ask: &Ask, window: &mut Window, cx: &mut App) -> Self {
+        let hints: Vec<&'static str> = match &ask.kind {
+            AskKind::Questions(questions) => questions.iter().map(|_| "Or answer in your own words").collect(),
+            // What should change in a plan is written in the message box, which is right there.
+            AskKind::Plan(_) => vec![],
+            AskKind::Permission { .. } => vec!["Why not, or what to do instead"],
+        };
+        let questions = matches!(ask.kind, AskKind::Questions(_));
+        Draft {
+            picked: vec![BTreeSet::new(); hints.len()],
+            written: hints
+                .into_iter()
+                .map(|hint| {
+                    cx.new(|cx| {
+                        let mut input = TextareaState::new(window, cx).auto_grow(1, 8).placeholder(hint);
+                        // Own words end with Enter, as a choice does; Shift and Enter starts a line.
+                        input.set_submit_on_enter(questions, cx);
+                        input
+                    })
+                })
+                .collect(),
+            at: (0, 0),
+            count: match &ask.kind {
+                AskKind::Questions(questions) => questions.len(),
+                _ => 0,
+            },
+            _subscriptions: Vec::new(),
+        }
+    }
+
+    /// The question open on the card: the one the arrows are on, or the last one while they are
+    /// on Answer.
+    pub fn question(&self) -> usize {
+        self.at.0.min(self.count.saturating_sub(1))
+    }
+
+    /// Up or down one line, across the questions and on to Answer.
+    pub fn step(&mut self, questions: &[Question], down: bool) {
+        let lines: Vec<(usize, usize)> = questions
+            .iter()
+            .enumerate()
+            .flat_map(|(q, question)| (0..=question.choices.len()).map(move |c| (q, c)))
+            .chain([(questions.len(), 0)])
+            .collect();
+        let now = lines.iter().position(|l| *l == self.at).unwrap_or(0);
+        let next = if down { (now + 1).min(lines.len() - 1) } else { now.saturating_sub(1) };
+        self.at = lines[next];
+    }
+
+    /// On to the first line of the next question, or to Answer after the last.
+    pub fn next_question(&mut self, questions: &[Question]) {
+        self.at = ((self.at.0 + 1).min(questions.len()), 0);
+    }
+
+    /// Picked with Enter: a single choice is set, never taken back; one of many is turned over.
+    pub fn choose(&mut self, question: usize, choice: usize, many: bool) {
+        if many || !self.picked[question].contains(&choice) {
+            self.pick(question, choice, many);
+        }
+    }
+
+    /// Something of the person's own is written on the card.
+    pub fn own_words(&self, cx: &App) -> bool {
+        self.written.iter().any(|w| !w.read(cx).value().trim().is_empty())
+    }
+
+    /// How many boxes for one's own words the card has.
+    pub fn count_words(&self) -> usize {
+        self.written.len()
+    }
+
+    /// Where the person's own words for a question go.
+    pub fn words(&self, ix: usize) -> Option<&Entity<TextareaState>> {
+        self.written.get(ix)
+    }
+
+    pub fn written(&self, ix: usize, cx: &App) -> String {
+        self.written[ix].read(cx).value().trim().to_string()
+    }
+
+    /// The question has a choice picked.
+    pub fn answered(&self, question: usize) -> bool {
+        self.picked.get(question).is_some_and(|p| !p.is_empty())
+    }
+
+    pub fn pick(&mut self, question: usize, choice: usize, many: bool) {
+        let picked = &mut self.picked[question];
+        if picked.remove(&choice) {
+            return;
+        }
+        if !many {
+            picked.clear();
+        }
+        picked.insert(choice);
+    }
+
+    /// One answer per question, or nothing while one of them still has none.
+    pub fn answers(&self, questions: &[Question], cx: &App) -> Option<Vec<(String, String)>> {
+        questions
+            .iter()
+            .enumerate()
+            .map(|(ix, q)| {
+                let said: Vec<&str> = self.picked[ix].iter().map(|c| q.choices[*c].label.as_str()).collect();
+                let own = self.written(ix, cx);
+                let mut answer = said.join(", ");
+                if !own.is_empty() {
+                    answer = if answer.is_empty() { own } else { format!("{answer} — {own}") };
+                }
+                (!answer.is_empty()).then(|| (q.text.clone(), answer))
+            })
+            .collect()
+    }
+}
+
+pub fn card(ix: usize, ask: &Ask, draft: Option<&Draft>, cwd: &Path, cx: &mut Context<SessionView>) -> AnyElement {
+    let open = ask.answered.is_none();
+    let id = ask.request_id.clone();
+    let mut card = div()
+        .flex()
+        .flex_col()
+        .gap_3()
+        .p_4()
+        .rounded_lg()
+        .border_1()
+        .border_color(if open { look::state(k0_engine::conversation::Phase::Waiting) } else { cx.theme().border })
+        .when(open && outlined(ask, draft, cx), |d| d.border_2().border_color(look::note_edge(cx)))
+        .bg(cx.theme().background);
+    card = match &ask.kind {
+        AskKind::Questions(questions) => card
+            .children(questions.iter().enumerate().map(|(q, question)| {
+                let draft = open.then_some(draft).flatten();
+                match draft {
+                    // Several questions: the one being answered is open, the others are a line each.
+                    Some(d) if questions.len() > 1 && d.question() != q => {
+                        summary(ix, q, question, questions.len(), &id, d, cx)
+                    }
+                    _ => question_block(ix, q, question, questions.len(), &id, draft, cx),
+                }
+            }))
+            .when(open && draft.is_some(), |d| {
+                d.child(
+                    div()
+                        .text_sm()
+                        .text_color(cx.theme().muted_foreground)
+                        .child("↑↓ to move, Enter to choose — or click"),
+                )
+            }),
+        AskKind::Plan(plan) => card.child(
+            TextView::markdown(("plan", ix), k0_engine::links::linkify(plan, cwd))
+                .selectable(true)
+                .on_link_click(crate::session_view::follow(cwd.to_path_buf())),
+        ),
+        AskKind::Permission { tool, about, detail } => card
+            .child(div().font_weight(FontWeight::SEMIBOLD).child(format!("Claude wants to use {tool}")))
+            .when(!about.is_empty(), |d| d.child(div().child(about.clone())))
+            .child(
+                div()
+                    .id(("detail", ix))
+                    .max_h(px(320.))
+                    .overflow_y_scroll()
+                    .p_3()
+                    .rounded_md()
+                    .bg(cx.theme().muted)
+                    .font_family(cx.theme().mono_font_family.clone())
+                    .text_sm()
+                    .child(detail.clone()),
+            ),
+    };
+    let Some(draft) = draft.filter(|_| open) else {
+        let said = ask.answered.clone().unwrap_or_default();
+        return card.child(div().text_color(cx.theme().muted_foreground).child(format!("→ {said}"))).into_any_element();
+    };
+    // A plan is long: its buttons stay in sight, over the message box. See `pinned`.
+    if matches!(ask.kind, AskKind::Plan(_)) {
+        return card.into_any_element();
+    }
+    card.child(actions(ix, ask, draft, &id, cx)).into_any_element()
+}
+
+/// What stays in sight over the message box while a card waits: a plan's answers, or the question
+/// with its Answer on the left and a way back to the card. It stays whatever else is written,
+/// until the card has its answer or Claude takes it back.
+pub fn pinned(ix: usize, ask: &Ask, draft: &Draft, cx: &mut Context<SessionView>) -> Option<AnyElement> {
+    if ask.answered.is_some() {
+        return None;
+    }
+    match &ask.kind {
+        AskKind::Plan(_) => Some(actions(ix, ask, draft, &ask.request_id, cx)),
+        AskKind::Questions(questions) => {
+            let q = draft.question();
+            let text = questions.get(q).map(|q| q.text.clone()).unwrap_or_default();
+            let count = if questions.len() > 1 { format!("{}/{} ", q + 1, questions.len()) } else { String::new() };
+            let id = ask.request_id.clone();
+            let ready = draft.answers(questions, cx).is_some();
+            let answer = ask.request_id.clone();
+            Some(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        Button::new(("pinned-answer", ix))
+                            .label("Answer")
+                            .primary()
+                            .disabled(!ready)
+                            .on_click(cx.listener(move |this, _, window, cx| this.answer(&answer, window, cx))),
+                    )
+                    .child(div().min_w_0().flex_1().truncate().child(format!("Claude asks: {count}{text}")))
+                    .child(
+                        Button::new(("show-question", ix))
+                            .label("Show")
+                            .small()
+                            .ghost()
+                            .on_click(cx.listener(move |this, _, window, cx| this.go_to_question(&id, q, window, cx))),
+                    )
+                    .into_any_element(),
+            )
+        }
+        AskKind::Permission { .. } => None,
+    }
+}
+
+/// A card a person has written on: the yellow of what they write goes round it.
+pub fn outlined(ask: &Ask, draft: Option<&Draft>, cx: &App) -> bool {
+    matches!(ask.kind, AskKind::Questions(_)) && draft.is_some_and(|d| d.own_words(cx))
+}
+
+/// A question that is not the one being answered, in a line: what it asks and what it got.
+fn summary(ix: usize, q: usize, question: &Question, count: usize, id: &str, draft: &Draft, cx: &mut Context<SessionView>) -> Div {
+    let picked: Vec<&str> = draft.picked[q].iter().map(|c| question.choices[*c].label.as_str()).collect();
+    let own = draft.written(q, cx);
+    let mut said = picked.join(", ");
+    if !own.is_empty() {
+        said = if said.is_empty() { own } else { format!("{said} — {own}") };
+    }
+    let muted = cx.theme().muted_foreground;
+    let id = id.to_string();
+    div().child(
+        div()
+            .id(SharedString::from(format!("question-{ix}-{q}")))
+            .role(Role::Button)
+            .aria_label(question.text.clone())
+            .test_support()
+            .flex()
+            .gap_3()
+            .px_3()
+            .py_2()
+            .rounded_md()
+            .cursor_pointer()
+            .hover(|s| s.bg(cx.theme().accent))
+            .child(div().flex_none().text_sm().text_color(muted).child(format!("{}/{count}", q + 1)))
+            .child(div().flex_1().min_w_0().truncate().child(question.text.clone()))
+            .child(div().flex_none().text_color(if said.is_empty() { muted } else { cx.theme().foreground }).child(
+                if said.is_empty() { "—".to_string() } else { said },
+            ))
+            .on_click(cx.listener(move |this, _, window, cx| this.go_to_question(&id, q, window, cx))),
+    )
+}
+
+fn question_block(
+    ix: usize,
+    q: usize,
+    question: &Question,
+    count: usize,
+    id: &str,
+    draft: Option<&Draft>,
+    cx: &mut Context<SessionView>,
+) -> Div {
+    let muted = cx.theme().muted_foreground;
+    let title = if count > 1 { format!("{}/{count}  {}", q + 1, question.text) } else { question.text.clone() };
+    let mut block = div().flex().flex_col().gap_2().child(
+        div().flex().flex_wrap().items_center().gap_2().child(div().font_weight(FontWeight::SEMIBOLD).child(title)).child(
+            div().text_sm().text_color(muted).child(if question.many { "pick as many as you like" } else { "pick one" }),
+        ),
+    );
+    let Some(draft) = draft else { return block };
+    let here = |c: usize| draft.at == (q, c);
+    for (c, choice) in question.choices.iter().enumerate() {
+        let (id, many) = (id.to_string(), question.many);
+        let picked = draft.picked[q].contains(&c);
+        // A round mark for one of them, a square one for as many as you like.
+        let mark = match (question.many, picked) {
+            (false, false) => "○",
+            (false, true) => "●",
+            (true, false) => "☐",
+            (true, true) => "☑",
+        };
+        block = block.child(
+            div()
+                .id(SharedString::from(format!("choice-{ix}-{q}-{c}")))
+                .role(Role::Button)
+                .aria_label(choice.label.clone())
+                .test_support()
+                .flex()
+                .gap_3()
+                .p_3()
+                .rounded_md()
+                .border_1()
+                .cursor_pointer()
+                .border_color(if here(c) { cx.theme().link } else { cx.theme().border })
+                .when(picked, |d| d.bg(look::note(cx)))
+                .when(!picked && here(c), |d| d.bg(cx.theme().accent))
+                .when(!picked, |d| d.hover(|s| s.bg(cx.theme().accent)))
+                .child(div().flex_none().text_color(if picked { cx.theme().foreground } else { muted }).child(mark))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .min_w_0()
+                        .child(div().font_weight(FontWeight::MEDIUM).child(choice.label.clone()))
+                        .when(!choice.description.is_empty(), |d| {
+                            d.child(div().text_sm().text_color(muted).child(choice.description.clone()))
+                        }),
+                )
+                .on_click(cx.listener(move |this, _, window, cx| this.pick(&id, q, c, many, window, cx))),
+        );
+    }
+    let own = here(question.choices.len());
+    let block = block.child(
+        div()
+            .rounded_md()
+            .border_1()
+            .border_color(if own { cx.theme().link } else { gpui_kit::transparent_black() })
+            .child(words_box(&draft.written[q], cx)),
+    );
+    // With many answers allowed a click cannot mean "done": this does.
+    if question.many && q + 1 < count {
+        let id = id.to_string();
+        return block.child(
+            div().child(
+                Button::new(SharedString::from(format!("next-{ix}-{q}")))
+                    .label("Next question")
+                    .on_click(cx.listener(move |this, _, window, cx| this.go_to_question(&id, q + 1, window, cx))),
+            ),
+        );
+    }
+    block
+}
+
+fn actions(ix: usize, ask: &Ask, draft: &Draft, id: &str, cx: &mut Context<SessionView>) -> AnyElement {
+    let row = div().flex().flex_wrap().items_center().gap_2();
+    let own = |id: &str| id.to_string();
+    match &ask.kind {
+        AskKind::Questions(questions) => {
+            let ready = draft.answers(questions, cx).is_some();
+            let here = draft.at.0 >= questions.len();
+            let id = own(id);
+            row.child(
+                div()
+                    .rounded_md()
+                    .border_2()
+                    .border_color(if here { cx.theme().link } else { gpui_kit::transparent_black() })
+                    .child(
+                        Button::new(("answer", ix))
+                            .label("Answer")
+                            .primary()
+                            .disabled(!ready)
+                            .on_click(cx.listener(move |this, _, window, cx| this.answer(&id, window, cx))),
+                    ),
+            )
+            .into_any_element()
+        }
+        AskKind::Plan(_) => {
+            let go = |key: &'static str, label: &'static str, mode: Mode, cx: &mut Context<SessionView>| {
+                let id = own(id);
+                Button::new((key, ix))
+                    .label(label)
+                    .on_click(cx.listener(move |this, _, window, cx| this.approve_plan(&id, mode, window, cx)))
+            };
+            row.child(go("go-free", "Go, don't ask", Mode::Free, cx).primary())
+                .child(go("go-edits", "Go, edits allowed", Mode::Edits, cx))
+                .child(go("go-ask", "Go, ask me each time", Mode::Ask, cx))
+                .child(div().text_color(cx.theme().muted_foreground).child("or write below what should change"))
+                .into_any_element()
+        }
+        AskKind::Permission { .. } => {
+            let (once, always, no) = (own(id), own(id), own(id));
+            div()
+                .flex()
+                .flex_col()
+                .gap_3()
+                .child(
+                    row.child(
+                        Button::new(("allow", ix))
+                            .label("Allow")
+                            .primary()
+                            .on_click(cx.listener(move |this, _, window, cx| this.approve(&once, false, window, cx))),
+                    )
+                    .when(ask.remember.is_some(), |d| {
+                        d.child(
+                            Button::new(("always", ix)).label("Allow from now on").on_click(
+                                cx.listener(move |this, _, window, cx| this.approve(&always, true, window, cx)),
+                            ),
+                        )
+                    }),
+                )
+                .child(written_no(&draft.written[0], ("no", ix), "No", no, cx))
+                .into_any_element()
+        }
+    }
+}
+
+/// A box for one's own words on a card: pictures can be pasted in it, as in the message box.
+fn words_box(input: &Entity<TextareaState>, cx: &mut Context<SessionView>) -> Textarea {
+    let (view, words) = (cx.weak_entity(), input.clone());
+    let (family, size) = look::body(cx);
+    Textarea::new(input).font_family(family).text_size(size).on_paste(move |item, window, cx| {
+        view.update(cx, |this, cx| this.paste_in_words(words.clone(), item, window, cx)).unwrap_or(false)
+    })
+}
+
+fn written_no(
+    input: &Entity<TextareaState>,
+    key: (&'static str, usize),
+    label: &'static str,
+    id: String,
+    cx: &mut Context<SessionView>,
+) -> Div {
+    div().flex().items_end().gap_2().child(div().flex_1().child(words_box(input, cx))).child(
+        Button::new(key).label(label).on_click(cx.listener(move |this, _, window, cx| this.reject(&id, window, cx))),
+    )
+}

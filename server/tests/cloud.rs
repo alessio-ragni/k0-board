@@ -1,0 +1,502 @@
+//! k0 Cloud, played by a stand-in: `test/cloud.test.mjs` in Rust. Every request goes to a small
+//! Supabase written below, answering through the `Fake` runner's HTTP — no socket, never the real
+//! cloud. What is proved is the behaviour around the handful of endpoints k0 uses: signing in with a
+//! code, a story's number coming from the cloud, a story made offline getting a provisional key and
+//! then its real one, changes going up and other machines' changes coming down — and that none of
+//! it ever fails at the board.
+
+use k0_core::db::{NewEpic, NewStory};
+use k0_core::js::{self, Row};
+use k0_server::services::run::{Call, Fake, HttpReq, HttpResp};
+use k0_server::services::{cloud, sync};
+use k0_server::{App, Config};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::sync::{Arc, Mutex};
+
+/// A Supabase that fits in a test: one user, one workspace, the records table and the counter.
+struct Sb {
+    up: bool,
+    approved: bool,
+    next_key: i64,
+    seq: i64,
+    records: Vec<(String, Value)>,
+    calls: Vec<String>,
+    verifier: Option<String>,
+}
+
+impl Sb {
+    fn record(&self, key: &str) -> Option<&Value> {
+        self.records.iter().find(|(k, _)| k == key).map(|(_, v)| v)
+    }
+    fn set(&mut self, key: String, v: Value) {
+        match self.records.iter_mut().find(|(k, _)| *k == key) {
+            Some(slot) => slot.1 = v,
+            None => self.records.push((key, v)),
+        }
+    }
+    fn posts(&self) -> usize {
+        self.calls.iter().filter(|c| *c == "POST /rest/v1/records").count()
+    }
+}
+
+fn reply(status: u16, body: Option<Value>) -> Option<Result<HttpResp, String>> {
+    Some(Ok(HttpResp { status, headers: vec![], body: body.map(|b| js::stringify(&b).into_bytes()).unwrap_or_default() }))
+}
+
+fn header<'a>(r: &'a HttpReq, name: &str) -> Option<&'a str> {
+    r.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str())
+}
+
+fn answer(sb: &Mutex<Sb>, r: &HttpReq) -> Option<Result<HttpResp, String>> {
+    let rest = r.url.strip_prefix("https://cloud.test")?;
+    let mut s = sb.lock().unwrap();
+    if !s.up {
+        return Some(Err("fetch failed".into()));
+    }
+    let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
+    let q = k0_server::http::parse_query(query);
+    let param = |k: &str| q.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone()).unwrap_or_default();
+    let body: Value = r.body.as_ref().map(|b| serde_json::from_slice(b).unwrap()).unwrap_or(Value::Null);
+    s.calls.push(format!("{} {path}", r.method));
+    if header(r, "apikey") != Some("sb_publishable_test") {
+        return reply(401, Some(json!({"message": "no key"})));
+    }
+    let authed = matches!(header(r, "authorization"), Some("Bearer access-1") | Some("Bearer access-2"));
+    match path {
+        "/auth/v1/settings" => return reply(200, Some(json!({"external": {"github": true, "google": false}}))),
+        "/auth/v1/token" if param("grant_type") == "pkce" => {
+            if body["auth_code"] != "good-code" || !body["code_verifier"].is_string() {
+                return reply(400, Some(json!({"error_description": "bad code"})));
+            }
+            s.verifier = body["code_verifier"].as_str().map(String::from);
+            return reply(200, Some(json!({"access_token": "access-1", "refresh_token": "refresh-1", "expires_in": 3600})));
+        }
+        "/auth/v1/token" if param("grant_type") == "refresh_token" => {
+            return if body["refresh_token"] == "refresh-1" {
+                reply(200, Some(json!({"access_token": "access-2", "refresh_token": "refresh-1", "expires_in": 3600})))
+            } else {
+                reply(400, Some(json!({"error_description": "revoked"})))
+            };
+        }
+        "/auth/v1/logout" => return reply(204, None),
+        _ => {}
+    }
+    if !authed {
+        return reply(401, Some(json!({"message": "no token"})));
+    }
+    match (r.method.as_str(), path) {
+        (_, "/rest/v1/rpc/k0_me") => reply(
+            200,
+            Some(json!({"id": "u1", "email": "someone@example.com", "name": "Someone", "approved": s.approved, "is_admin": false, "workspace": "ws1"})),
+        ),
+        (_, "/rest/v1/rpc/k0_next_key") => {
+            if !s.approved {
+                return reply(403, Some(json!({"message": "not a member of this workspace"})));
+            }
+            s.next_key += 1;
+            reply(200, Some(json!(s.next_key - 1)))
+        }
+        (_, "/rest/v1/rpc/k0_reserve_keys") => {
+            s.next_key = s.next_key.max(body["upto"].as_i64().unwrap() + 1);
+            reply(200, Some(json!(s.next_key)))
+        }
+        ("POST", "/rest/v1/records") => {
+            for r in body.as_array().unwrap() {
+                s.seq += 1;
+                let mut doc = r.as_object().unwrap().clone();
+                doc.insert("seq".into(), json!(s.seq));
+                s.set(format!("{}:{}", r["kind"].as_str().unwrap(), r["uid"].as_str().unwrap()), Value::Object(doc));
+            }
+            reply(201, None)
+        }
+        ("GET", "/rest/v1/records") => {
+            let since: i64 = param("seq")[3..].parse().unwrap();
+            let not_me = param("machine")[4..].to_string();
+            let mut rows: Vec<Value> = s
+                .records
+                .iter()
+                .map(|(_, v)| v.clone())
+                .filter(|v| v["seq"].as_i64().unwrap() > since && v["machine"] != not_me.as_str())
+                .collect();
+            rows.sort_by_key(|v| v["seq"].as_i64().unwrap());
+            reply(200, Some(Value::Array(rows)))
+        }
+        _ => reply(404, Some(json!({"message": format!("nothing at {path}")}))),
+    }
+}
+
+struct World {
+    dir: std::path::PathBuf,
+    app: Arc<App>,
+    fake: Arc<Fake>,
+    sb: Arc<Mutex<Sb>>,
+    repo: String,
+}
+
+impl Drop for World {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn world(name: &str) -> World {
+    let dir = k0_server::testing::temp_dir(name);
+    let fake = Fake::new();
+    let app = App::open_with(Config { cloud: true, ..Config::scratch(&dir) }, fake.clone()).unwrap();
+    app.settings.ensure();
+    cloud::use_endpoint(&app, "https://cloud.test", "sb_publishable_test");
+    let sb = Arc::new(Mutex::new(Sb {
+        up: true,
+        approved: true,
+        next_key: 1,
+        seq: 0,
+        records: vec![],
+        calls: vec![],
+        verifier: None,
+    }));
+    let s2 = sb.clone();
+    fake.on_http(move |r| answer(&s2, r));
+    let repo = dir.join("home/repo");
+    std::fs::create_dir_all(repo.join(".git")).unwrap();
+    World { repo: repo.to_string_lossy().into_owned(), dir, app, fake, sb }
+}
+
+impl World {
+    fn story(&self, title: &str, cloud_key: Option<i64>) -> Row {
+        self.app
+            .db
+            .lock()
+            .unwrap()
+            .create_story(NewStory {
+                title: title.into(),
+                project_path: self.repo.clone(),
+                cloud_key,
+                ..Default::default()
+            })
+            .unwrap()
+    }
+    fn get(&self, id: i64) -> Row {
+        self.app.db.lock().unwrap().get_story(id).unwrap().unwrap()
+    }
+    fn outbox(&self) -> i64 {
+        self.app.db.lock().unwrap().outbox_size().unwrap()
+    }
+    fn sign_in(&self) -> Value {
+        cloud::login_url(&self.app, "github", "http://k0.localhost:4319/auth/callback").unwrap();
+        cloud::finish_login(&self.app, "good-code").unwrap()
+    }
+}
+
+fn id(r: &Row) -> i64 {
+    js::i(r, "id").unwrap()
+}
+
+fn key(r: &Row) -> String {
+    js::s(r, "key").unwrap().to_string()
+}
+
+#[test]
+fn the_cloud_played_by_a_stand_in() {
+    let w = world("cloud");
+    let app = &w.app;
+
+    // ── Before anybody signs in ──
+    assert!(!cloud::status(app)["linked"].as_bool().unwrap(), "nobody is linked");
+    assert_eq!(cloud::next_key(app), None, "so there is no number to ask the cloud for");
+    assert!(w.sb.lock().unwrap().calls.is_empty(), "and nothing was asked");
+    let first = w.story("Made before the cloud", None);
+    assert_eq!(key(&first), "K1", "a story still gets a real number, counted here");
+    assert_eq!(w.outbox(), 0, "and nothing is queued for a cloud nobody linked");
+    assert_eq!(cloud::providers(app), json!(["github"]), "the providers switched on are the ones the cloud says");
+
+    // ── Signing in ──
+    let refused = cloud::login_url(app, "linkedin", "http://k0.localhost:4319/auth/callback").unwrap_err();
+    assert!(refused.contains("github"), "only GitHub and Google are ways in");
+    let url = cloud::login_url(app, "github", "http://k0.localhost:4319/auth/callback").unwrap();
+    assert!(url.starts_with("https://cloud.test/auth/v1/authorize?"), "the browser is sent to the cloud's own sign-in");
+    let q = k0_server::http::parse_query(url.split_once('?').unwrap().1);
+    let p = |k: &str| q.iter().find(|(n, _)| n == k).unwrap().1.clone();
+    assert_eq!(p("provider"), "github", "for the provider that was picked");
+    assert_eq!(p("redirect_to"), "http://k0.localhost:4319/auth/callback", "coming back to this machine");
+    assert_eq!(p("code_challenge_method"), "s256", "with only the public half of the secret on the way out");
+    let bad = cloud::finish_login(app, "stolen-code").unwrap_err();
+    assert_eq!(bad.message, "bad code", "a code the cloud does not know signs nobody in");
+    assert!(!cloud::status(app)["linked"].as_bool().unwrap(), "and leaves nobody linked");
+
+    let after = w.sign_in();
+    assert_eq!(after["linked"], true, "the right code signs in");
+    assert_eq!(after["email"], "someone@example.com", "as the person the cloud says it is");
+    assert_eq!(after["approved"], true, "who has been let in");
+    let verifier = w.sb.lock().unwrap().verifier.clone().unwrap();
+    assert!(verifier.len() > 40, "the secret half went with the code, never before it");
+    let file = cloud::file(app);
+    let on_disk: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!(on_disk["session"]["refresh_token"], "refresh-1", "the sign-in is kept beside the database");
+    use std::os::unix::fs::PermissionsExt;
+    assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600, "readable by its owner only");
+    let reused = cloud::finish_login(app, "good-code").unwrap_err();
+    assert!(reused.message.contains("expired"), "a sign-in cannot be finished twice");
+
+    // ── Moving a board that was already here ──
+    w.story("A second old one", None);
+    w.sb.lock().unwrap().next_key = 1;
+    let before = sync::round(app);
+    assert_eq!(before["needs_move"], true, "a board made before signing in has to be moved first");
+    assert!(w.sb.lock().unwrap().records.is_empty(), "and until it is, nothing goes up");
+    assert_eq!(key(&w.story("meanwhile", None)), "K3", "new stories are still numbered here");
+    assert_eq!(w.sb.lock().unwrap().next_key, 1, "so the cloud has handed out nothing yet");
+
+    let plan = sync::move_plan(app).unwrap();
+    assert_eq!(plan["start"], 1, "the preview starts where the cloud is");
+    let rows = plan["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 3, "and lists every story on the board");
+    let pairs: Vec<String> = rows.iter().map(|r| format!("{}>{}", r["old"].as_str().unwrap(), r["new"].as_str().unwrap())).collect();
+    assert_eq!(pairs.join(" "), "K1>K1 K2>K2 K3>K3", "oldest first, old number beside new");
+    assert_eq!(key(&w.get(1)), "K1", "the preview changes nothing");
+
+    let done = sync::do_move(app).unwrap();
+    assert_eq!(done["moved"], 3, "the move says how many it moved");
+    assert!(std::path::Path::new(done["backup"].as_str().unwrap()).exists(), "a copy of the database was kept first");
+    let map: Value = serde_json::from_str(&std::fs::read_to_string(done["map"].as_str().unwrap()).unwrap()).unwrap();
+    assert_eq!(map.as_array().unwrap().len(), 3, "and every old number beside its new one");
+    assert_eq!(w.sb.lock().unwrap().next_key, 4, "the cloud's counter is past the whole board");
+    assert!(!sync::needs_move(app, &app.db.lock().unwrap()), "after the move nothing is left to move");
+
+    // ── The first sync ──
+    sync::round(app);
+    let uid1 = js::s(&w.get(1), "uid").unwrap().to_string();
+    let doc = w.sb.lock().unwrap().record(&format!("story:{uid1}")).cloned();
+    let doc = doc.expect("the board that was already here goes up whole");
+    assert_eq!(w.outbox(), 0, "and nothing is left waiting");
+    assert_eq!(doc["data"]["title"], "Made before the cloud", "a story travels with its title");
+    assert_eq!(doc["data"]["project_name"], "repo", "and the project it is in, by name");
+    assert!(doc["data"].get("id").is_none(), "but not its id on this machine");
+    assert_eq!(doc["machine"], cloud::machine(app), "it is written down as coming from this machine");
+
+    // ── Numbers from the cloud ──
+    w.sb.lock().unwrap().next_key = 40;
+    let k = cloud::next_key(app);
+    assert_eq!(k, Some(40), "signed in and let in, the next number is the cloud's");
+    assert_eq!(key(&w.story("Numbered by the cloud", k)), "K40", "and the story carries it");
+    assert_eq!(key(&w.story("x", Some(41))), "K41", "this machine will not hand that number out again");
+
+    // ── Offline ──
+    w.sb.lock().unwrap().up = false;
+    assert_eq!(cloud::next_key(app), None, "with the cloud unreachable there is no number");
+    assert_eq!(cloud::status(app)["online"], false, "and that is said rather than thrown");
+    let train = w.story("Made on a train", None);
+    let tk = key(&train);
+    assert!(tk.starts_with("K~"), "the story is made anyway, with a provisional key: {tk}");
+    let s = sync::round(app);
+    assert!(s["sync_error"].is_string(), "a round with no cloud does not throw");
+    assert!(w.outbox() > 0, "and keeps the change for later");
+    assert_eq!(key(&w.get(id(&train))), tk, "the provisional key is still provisional");
+    {
+        let mut sb = w.sb.lock().unwrap();
+        sb.up = true;
+        sb.next_key = 50;
+    }
+    sync::round(app);
+    assert_eq!(key(&w.get(id(&train))), "K50", "back online, it gets its real number");
+    assert_eq!(w.outbox(), 0, "and the queue empties");
+    assert!(app.db.lock().unwrap().provisional_keys().unwrap().is_empty(), "nothing provisional is left");
+    let tuid = js::s(&w.get(id(&train)), "uid").unwrap().to_string();
+    assert_eq!(
+        w.sb.lock().unwrap().record(&format!("story:{tuid}")).unwrap()["data"]["key_num"],
+        50,
+        "the cloud has it under the real number"
+    );
+
+    // ── Changes made here ──
+    let mut patch = Row::new();
+    patch.insert("title".into(), "Renamed".into());
+    app.db.lock().unwrap().patch_story(1, &patch).unwrap();
+    assert!(w.outbox() >= 1, "an edit is queued");
+    sync::round(app);
+    assert_eq!(w.sb.lock().unwrap().record(&format!("story:{uid1}")).unwrap()["data"]["title"], "Renamed", "and arrives");
+    let epic = app
+        .db
+        .lock()
+        .unwrap()
+        .create_epic(NewEpic { title: "An epic".into(), project_path: w.repo.clone(), cloud_key: Some(60), ..Default::default() })
+        .unwrap();
+    let mut patch = Row::new();
+    patch.insert("epic_id".into(), json!(id(&epic)));
+    app.db.lock().unwrap().patch_story(1, &patch).unwrap();
+    sync::round(app);
+    let epic_uid = app.db.lock().unwrap().get_epic(id(&epic)).unwrap().unwrap()["uid"].clone();
+    assert_eq!(
+        w.sb.lock().unwrap().record(&format!("story:{uid1}")).unwrap()["data"]["epic_id_uid"],
+        epic_uid,
+        "a reference goes up as the uid of what it points at"
+    );
+    app.db.lock().unwrap().delete_story(1).unwrap();
+    sync::round(app);
+    assert_eq!(w.sb.lock().unwrap().record(&format!("story:{uid1}")).unwrap()["deleted"], true, "a delete goes up as a delete");
+
+    // ── Changes made elsewhere ──
+    let epic_uid = "11111111-1111-4111-8111-111111111111";
+    let story_uid = "22222222-2222-4222-8222-222222222222";
+    let add = |kind: &str, uid: &str, data: Value| {
+        let mut sb = w.sb.lock().unwrap();
+        sb.seq += 1;
+        let seq = sb.seq;
+        sb.set(
+            format!("{kind}:{uid}"),
+            json!({"kind": kind, "uid": uid, "data": data, "deleted": false, "machine": "other-laptop", "changed_at": js::now(), "seq": seq}),
+        );
+    };
+    // Out of order on purpose: the story arrives before the epic it is in.
+    add("story", story_uid, json!({"key_num": 70, "title": "From the other laptop", "project_path": "/somewhere/else", "epic_id_uid": epic_uid, "state": "Backlog", "created_at": 1, "updated_at": 1}));
+    add("epic", epic_uid, json!({"key_num": 69, "title": "Their epic", "project_path": "/somewhere/else", "created_at": 1, "updated_at": 1}));
+    sync::round(app);
+    let sid = sync::id_of_uid(&app.db.lock().unwrap(), "story", &json!(story_uid)).unwrap().expect("a story made on another machine comes down");
+    let got = w.get(sid);
+    assert_eq!(got["title"], "From the other laptop");
+    assert_eq!(key(&got), "K70", "with its number");
+    let eid = sync::id_of_uid(&app.db.lock().unwrap(), "epic", &json!(epic_uid)).unwrap();
+    assert_eq!(js::i(&got, "epic_id"), eid, "inside the epic it was in, whatever order they arrived in");
+    assert_eq!(w.outbox(), 0, "and is not sent straight back up");
+
+    add("story", story_uid, json!({"key_num": 70, "title": "Renamed over there", "project_path": "/somewhere/else", "state": "Working", "created_at": 1, "updated_at": 2}));
+    let mut patch = Row::new();
+    patch.insert("title".into(), "Renamed here, not sent yet".into());
+    app.db.lock().unwrap().patch_story(sid, &patch).unwrap();
+    w.sb.lock().unwrap().up = false;
+    sync::round(app);
+    w.sb.lock().unwrap().up = true;
+    let theirs = w.sb.lock().unwrap().record(&format!("story:{story_uid}")).unwrap().clone();
+    let (_, skipped) = sync::apply(app, &app.db.lock().unwrap(), &[theirs]).unwrap();
+    assert_eq!(skipped, 1, "a change made here and not yet sent wins over one coming down");
+    assert_eq!(w.get(sid)["title"], "Renamed here, not sent yet", "so the title is still this machine's");
+
+    // ── Waiting to be let in ──
+    w.sb.lock().unwrap().approved = false;
+    cloud::refresh_me(app).unwrap();
+    assert_eq!(cloud::status(app)["approved"], false, "somebody signed in but not let in is told so");
+    assert_eq!(cloud::next_key(app), None, "and gets no numbers from the cloud");
+    let before = w.sb.lock().unwrap().posts();
+    w.story("while waiting", None);
+    sync::round(app);
+    assert_eq!(w.sb.lock().unwrap().posts(), before, "and sends nothing up");
+    w.sb.lock().unwrap().approved = true;
+
+    // ── Signing out ──
+    sync::detach(app);
+    let out = cloud::logout(app);
+    assert_eq!(out["linked"], false, "signing out unlinks the board");
+    let on_disk: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    assert!(on_disk.get("session").is_none(), "the sign-in is gone from disk");
+    assert!(!app.db.lock().unwrap().sync_recording().unwrap(), "nothing more is queued");
+    let k = key(&w.story("after", None));
+    assert!(!k.contains('~'), "and the next story is numbered here again: {k}");
+
+    // Nothing but the stand-in was ever asked.
+    assert!(w.fake.calls().iter().all(|c| match c {
+        Call::Http(r) => r.url.starts_with("https://cloud.test/"),
+        _ => true,
+    }));
+}
+
+#[test]
+fn an_old_board_numbered_per_repository() {
+    let w = world("cloud-old");
+    let db = w.app.db.lock().unwrap();
+    let mk = |p: &str, title: &str, k: i64, body: Option<&str>| {
+        db.create_story(NewStory {
+            title: title.into(),
+            project_path: p.into(),
+            key_num: Some(k),
+            body: body.map(|b| b.into()),
+            ..Default::default()
+        })
+        .unwrap()
+    };
+    let (a, b) = ("/tmp/k0-old-a", "/tmp/k0-old-b");
+    let a1 = mk(a, "First in A", 9001, None);
+    let a2 = mk(a, "Second in A", 9002, Some("Needs K9001 done first, see also K9001·D3."));
+    let b1 = mk(b, "First in B", 9001, Some("Nothing to do with K9002 over there? K9001 here."));
+    let (plan, _) = sync::renumber_all(&db, 500, false).unwrap();
+    let mine: std::collections::HashSet<String> =
+        plan.iter().filter(|r| r.project_path == json!(a) || r.project_path == json!(b)).map(|r| r.new.clone()).collect();
+    assert_eq!(mine.len(), 3, "the same old key in two repositories gets two new ones");
+    sync::renumber_all(&db, 500, true).unwrap();
+    let get = |r: &Row| db.get_story(id(r)).unwrap().unwrap();
+    let new_a1 = key(&get(&a1));
+    assert_eq!(get(&a2)["body"], format!("Needs {new_a1} done first, see also {new_a1}·D3."), "a key in the text follows its story");
+    assert_eq!(
+        get(&b1)["body"],
+        format!("Nothing to do with K9002 over there? {} here.", key(&get(&b1))),
+        "but only inside its own repository"
+    );
+}
+
+#[test]
+fn signing_in_through_the_browser_then_a_round() {
+    let w = world("cloud-callback");
+    let app = &w.app;
+    w.story("Already here", None);
+    // A board with stories on it has to be moved before anything is recorded: say it was.
+    app.db.lock().unwrap().set_pref("cloud.moved", "u1").unwrap();
+
+    let (code, body) = k0_server::testing::call(app, "POST", "/api/cloud/login", Some(json!({"provider": "github"})));
+    assert_eq!(code, 200);
+    let url = body["url"].as_str().unwrap().to_string();
+    let q = k0_server::http::parse_query(url.split_once('?').unwrap().1);
+    let p = |k: &str| q.iter().find(|(n, _)| n == k).unwrap().1.clone();
+    assert_eq!(p("redirect_to"), format!("http://127.0.0.1:{}/auth/callback", app.cfg.port), "back to the name it came from");
+
+    let (code, page) = k0_server::testing::call(app, "GET", "/auth/callback?error=access_denied&error_description=<nope>", None);
+    assert_eq!((code, page.as_str().unwrap().contains("<h1>Not signed in</h1><p>&lt;nope&gt;</p>")), (200, true));
+    let (_, page) = k0_server::testing::call(app, "GET", "/auth/callback", None);
+    assert!(page.as_str().unwrap().contains("came back without anything to sign in with"));
+
+    let (code, _) = k0_server::testing::call(app, "GET", "/auth/callback?code=good-code", None);
+    assert_eq!(code, 302, "the code is traded and the browser goes to the board");
+    let verifier = w.sb.lock().unwrap().verifier.clone().unwrap();
+    let challenge = base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, Sha256::digest(verifier.as_bytes()));
+    assert_eq!(challenge, p("code_challenge"), "the verifier sent with the code is the one behind the challenge");
+
+    // The round the page started without waiting for it: the board goes up.
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while w.sb.lock().unwrap().records.is_empty() && std::time::Instant::now() < until {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!(w.sb.lock().unwrap().records.len(), 1, "the outbox went up");
+    while sync::running(app) && std::time::Instant::now() < until {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+
+    // Another machine writes; the next round brings it down.
+    {
+        let mut sb = w.sb.lock().unwrap();
+        sb.seq += 1;
+        let seq = sb.seq;
+        sb.set(
+            "epic:33333333-3333-4333-8333-333333333333".into(),
+            json!({"kind": "epic", "uid": "33333333-3333-4333-8333-333333333333", "data": {"key_num": 90, "title": "From afar", "project_path": "/elsewhere", "created_at": 1, "updated_at": 1}, "deleted": false, "machine": "other", "seq": seq}),
+        );
+    }
+    let (code, st) = k0_server::testing::call(app, "POST", "/api/cloud/sync", None);
+    assert_eq!(code, 200);
+    assert_eq!((st["linked"].clone(), st["pending"].clone(), st["sync_error"].clone()), (json!(true), json!(0), Value::Null));
+    assert!(sync::id_of_uid(&app.db.lock().unwrap(), "epic", &json!("33333333-3333-4333-8333-333333333333")).unwrap().is_some(), "the pull was applied");
+    let (_, st) = k0_server::testing::call(app, "GET", "/api/cloud", None);
+    assert_eq!(st["providers"], json!(["github"]));
+    assert_eq!(st["email"], "someone@example.com");
+
+    let (code, st) = k0_server::testing::call(app, "POST", "/api/cloud/logout", None);
+    assert_eq!((code, st["linked"].clone()), (200, json!(false)));
+    assert_eq!(k0_server::testing::call(app, "POST", "/api/cloud/nope", None).0, 404);
+}
+
+#[test]
+fn with_the_cloud_off_nothing_is_asked() {
+    let s = k0_server::testing::scratch("cloud-off");
+    let (code, body) = s.call("POST", "/api/cloud/login", Some(json!({"provider": "github"})));
+    assert_eq!((code, body["error"].as_str().unwrap()), (400, "k0 Cloud is switched off on this machine."));
+    let (code, body) = s.call("GET", "/api/cloud", None);
+    assert_eq!((code, body["enabled"].clone(), body["providers"].clone()), (200, json!(false), json!([])));
+    assert!(s.fake.calls().is_empty(), "no request at all");
+}

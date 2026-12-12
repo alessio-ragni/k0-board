@@ -1,15 +1,4 @@
-k0.db
-k0.db-wal
-k0.db-shm
-menubar/k0.app/
-dictate/k0 Dictate.app/
-dictate/signing.*
-node_modules/
+target/
+probe/out/
+dist/
 .DS_Store
-
-# Worktrees live inside the repository, but they are working copies: they are not committed.
-.claude/worktrees/
-
-# What firebase-tools leaves behind after a deploy of the site.
-.firebase/
-firebase-debug.log

@@ -1,0 +1,1815 @@
+//! The real window, driven by clicks and keys, with nothing on the screen.
+//!
+//! Against the stand-in by default. `K0_DESK_REAL=<folder>` runs a tour with the Claude Code
+//! installed here instead, which costs a few messages of the plan; `K0_DESK_SHOTS=<folder>` keeps
+//! a picture of every step.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use gpui_kit::component::Theme;
+use gpui_kit::component::ThemeMode;
+use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::*;
+use k0_desk::desk::{self, DeskView, Opening, Page};
+use k0_desk::session_view::SessionView;
+use k0_engine::conversation::{Conversation, Item, Phase, ToolState, Touched};
+use k0_engine::launch::{Launch, find_claude};
+use k0_engine::wire::Mode;
+
+struct Rig {
+    cx: HeadlessAppContext,
+    window: AnyWindowHandle,
+    view: Entity<SessionView>,
+    shots: usize,
+}
+
+fn app() -> HeadlessAppContext {
+    let mut cx = HeadlessAppContext::with_platform(
+        platform::current_platform(true).text_system(),
+        Arc::new(assets::Assets),
+        platform::current_headless_renderer,
+    );
+    cx.allow_parking();
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        desk::init(cx);
+        let mode = if std::env::var_os("K0_DESK_DARK").is_some() { ThemeMode::Dark } else { ThemeMode::Light };
+        Theme::change(mode, None, cx);
+        k0_desk::look::paint(cx);
+    });
+    cx
+}
+
+fn opening(cwd: PathBuf, claude: Option<PathBuf>, past: Conversation, resume: bool, name: &str) -> Opening {
+    let launch = Launch {
+        cwd,
+        session_id: uuid::Uuid::new_v4().to_string(),
+        name: name.into(),
+        resume,
+        mode: Mode::Plan,
+        model: None,
+        effort: None,
+    };
+    Opening {
+        launch,
+        claude,
+        past,
+        cut: false,
+        story: None,
+        draft: String::new(),
+        send: String::new(),
+        attached: false,
+        command: None,
+    }
+}
+
+fn rig(cwd: PathBuf, claude: Option<PathBuf>, past: Conversation, resume: bool) -> Rig {
+    let mut cx = app();
+    let opening = opening(cwd, claude, past, resume, "K42-Trial");
+    let mut made = None;
+    let window = cx
+        .open_window(size(px(1440.), px(900.)), |window, cx| {
+            let view = cx.new(|cx| SessionView::new(opening, window, cx));
+            made = Some(view.clone());
+            cx.new(|cx| base::Root::new(view, window, cx))
+        })
+        .unwrap();
+    let mut rig = Rig { cx, window: window.into(), view: made.unwrap(), shots: 0 };
+    rig.cx.simulate_window_scale_factor_change(rig.window, 2.);
+    rig
+}
+
+/// The one window, as the program opens it, with the conversations given in tabs.
+fn desk_rig(openings: Vec<Opening>) -> Rig {
+    let mut cx = app();
+    cx.update(|cx| {
+        k0_desk::settings::init(cx);
+        let dark = std::env::var_os("K0_DESK_DARK").is_some();
+        k0_desk::settings::change(cx, |s| {
+            *s = k0_desk::settings::Settings::default();
+            s.theme = if dark { k0_desk::settings::ThemeChoice::Dark } else { k0_desk::settings::ThemeChoice::Light };
+        });
+    });
+    let count = openings.len();
+    for one in openings {
+        cx.update(|cx| desk::open_gathered(one, cx));
+    }
+    cx.update(desk::open_window);
+    let end = Instant::now() + Duration::from_secs(30);
+    let (window, view) = loop {
+        cx.run_until_parked();
+        let there = cx.update(|cx| desk::desk(cx).filter(|(_, d)| d.read(cx).sessions().len() == count));
+        if let Some((window, desk)) = there {
+            let first = cx.update(|cx| desk.read(cx).sessions().first().cloned());
+            break (window, first);
+        }
+        assert!(Instant::now() < end, "the window never opened");
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    cx.simulate_window_scale_factor_change(window, 2.);
+    Rig { cx, window, view: view.expect("at least one conversation"), shots: 0 }
+}
+
+fn stand_in() -> Option<PathBuf> {
+    let name = if cfg!(windows) { "fake-claude.exe" } else { "fake-claude" };
+    let target = std::env::var_os("CARGO_TARGET_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target"));
+    let path = target.join("debug").join(name);
+    assert!(path.is_file(), "first: cargo build -p k0-engine --bin fake-claude");
+    Some(path)
+}
+
+impl Rig {
+    fn until(&mut self, what: &str, done: impl Fn(&SessionView) -> bool) {
+        let end = Instant::now() + Duration::from_secs(240);
+        loop {
+            self.settle();
+            let view = self.view.clone();
+            if self.cx.update(|cx| done(view.read(cx))) {
+                return;
+            }
+            assert!(Instant::now() < end, "never: {what}");
+            std::thread::sleep(Duration::from_millis(15));
+        }
+    }
+
+    fn settle(&mut self) {
+        self.cx.run_until_parked();
+        self.cx.advance_clock(Duration::from_millis(50));
+        self.cx.run_until_parked();
+    }
+
+    fn on<R>(&mut self, f: impl FnOnce(&mut Window, &mut App) -> R) -> R {
+        let out = self.cx.update_window(self.window, |_, window, cx| f(window, cx)).unwrap();
+        self.settle();
+        out
+    }
+
+    fn click(&mut self, id: impl Into<ElementId>) {
+        let id = id.into();
+        self.on(|w, cx| {
+            w.render_frame(cx);
+            w.click(id, cx);
+        });
+    }
+
+    fn write(&mut self, text: &str) {
+        self.on(|w, cx| {
+            w.render_frame(cx);
+            w.input(text, cx);
+        });
+    }
+
+    fn press(&mut self, key: &str) {
+        self.on(|w, cx| w.press(key, cx));
+    }
+
+    fn phase(&mut self) -> Phase {
+        let view = self.view.clone();
+        self.cx.update(|cx| view.read(cx).session().talk.phase)
+    }
+
+    fn items(&mut self) -> Vec<Item> {
+        let view = self.view.clone();
+        self.cx.update(|cx| view.read(cx).session().talk.items.clone())
+    }
+
+    fn turn(&mut self, text: &str) {
+        self.write(text);
+        self.press("enter");
+        self.until(text, |v| !matches!(v.session().talk.phase, Phase::Working | Phase::Starting));
+    }
+
+    fn shot(&mut self, name: &str) {
+        let Some(dir) = std::env::var_os("K0_DESK_SHOTS") else { return };
+        for _ in 0..6 {
+            self.settle();
+            self.on(|w, cx| w.render_frame(cx));
+            std::thread::sleep(Duration::from_millis(80));
+        }
+        self.shots += 1;
+        let file = PathBuf::from(dir).join(format!("{:02}-{name}.png", self.shots));
+        match self.cx.capture_screenshot(self.window) {
+            Ok(picture) => picture.save(&file).unwrap(),
+            Err(e) => println!("no picture of {name}: {e}"),
+        }
+    }
+}
+
+fn last_ask(items: &[Item]) -> usize {
+    items.iter().rposition(|i| matches!(i, Item::Ask(_))).expect("a card")
+}
+
+fn said(items: &[Item]) -> String {
+    items
+        .iter()
+        .rev()
+        .find_map(|i| match i {
+            Item::Claude { text, .. } => Some(text.clone()),
+            _ => None,
+        })
+        .unwrap_or_default()
+}
+
+fn writing_and_sending() {
+    let mut r = rig(std::env::temp_dir(), stand_in(), Conversation::new(Mode::Plan), false);
+    r.until("ready", |v| v.session().talk.phase == Phase::Idle);
+    r.turn("perché così è più veloce");
+    assert_eq!(said(&r.items()), "new 1: perché così è più veloce");
+    // Shift and Enter starts a line and sends nothing.
+    r.write("one");
+    r.press("shift-enter");
+    r.write("two");
+    assert_eq!(r.items().len(), 2);
+    r.press("enter");
+    r.until("second turn", |v| v.session().talk.phase == Phase::Idle && v.session().talk.items.len() == 4);
+    assert_eq!(said(&r.items()), "new 2: one\ntwo");
+    // No Commit, no Push: a skill sent once is a button from then on, in this project.
+    let shown = r.on(|w, cx| {
+        w.render_frame(cx);
+        (w.try_find("commit").is_some(), w.try_find("push").is_some())
+    });
+    assert_eq!(shown, (false, false));
+    r.turn("/release now");
+    r.click(("skill", 0usize));
+    r.until("again", |v| v.session().talk.phase == Phase::Idle && v.session().talk.items.len() == 8);
+    assert_eq!(said(&r.items()), "new 4: /release");
+    r.turn("skill");
+    let view = r.view.clone();
+    let recent = r.cx.update(|cx| view.read(cx).recent_skills().to_vec());
+    assert_eq!(recent.first().map(String::as_str), Some("release"), "Claude's own skill counts too");
+    let kept = k0_desk::memory::recent_skills(&std::env::temp_dir());
+    assert_eq!(kept.first().map(String::as_str), Some("release"), "kept for the next session here");
+}
+
+fn answering_with_clicks() {
+    let mut r = rig(std::env::temp_dir(), stand_in(), Conversation::new(Mode::Plan), false);
+    r.turn("question");
+    let ix = last_ask(&r.items());
+    r.click(("answer", ix));
+    assert_eq!(r.phase(), Phase::Waiting, "nothing picked, nothing sent");
+    r.click(SharedString::from(format!("choice-{ix}-0-0")));
+    r.click(SharedString::from(format!("choice-{ix}-0-1")));
+    r.click(("answer", ix));
+    r.until("answer", |v| v.session().talk.phase == Phase::Idle);
+    assert_eq!(said(&r.items()), r#"yes {"Which colour?":"Blue"}"#, "one choice replaces the other");
+
+    r.turn("plan");
+    let ix = last_ask(&r.items());
+    r.click(("go-edits", ix));
+    r.until("plan", |v| v.session().talk.phase == Phase::Idle && v.session().talk.mode == Mode::Edits);
+
+    // Writing while the plan waits is not an answer to it: the message waits too, in sight,
+    // and goes once the plan has its answer.
+    r.turn("plan");
+    let ix = last_ask(&r.items());
+    r.write("and then the tests");
+    r.press("enter");
+    assert_eq!(r.view.read_with(&r.cx, |v, _| v.queued()), ["and then the tests"]);
+    assert_eq!(r.phase(), Phase::Waiting, "the plan is still open");
+    assert!(shown(&mut r, "pinned"), "and still in sight");
+    r.click(("go-edits", ix));
+    r.until("the plan, then the message", |v| v.session().talk.phase == Phase::Idle && v.queued().is_empty() && matches!(v.session().talk.items.last(), Some(Item::Claude { text, .. }) if text.contains("and then the tests")));
+
+    r.turn("permission");
+    let ix = last_ask(&r.items());
+    r.click(("no", ix));
+    r.until("no", |v| v.session().talk.phase == Phase::Idle);
+    assert!(said(&r.items()).starts_with("no The user said no"));
+
+    r.click("mode");
+    r.click(("mode-option", 0usize));
+    r.until("mode", |v| v.session().talk.mode == Mode::Plan);
+}
+
+fn answering_with_keys() {
+    let mut r = rig(std::env::temp_dir(), stand_in(), Conversation::new(Mode::Plan), false);
+    r.turn("question");
+    // Down to the second choice, Enter: one question, one choice, the answer goes.
+    r.press("down");
+    r.shot("a question, the arrows on its second choice");
+    r.press("enter");
+    r.until("answer", |v| v.session().talk.phase == Phase::Idle);
+    assert_eq!(said(&r.items()), r#"yes {"Which colour?":"Blue"}"#);
+}
+
+fn a_picture_is_pasted() {
+    let mut r = rig(std::env::temp_dir(), stand_in(), Conversation::new(Mode::Plan), false);
+    r.until("ready", |v| v.session().talk.phase == Phase::Idle);
+    let picture = Image::from_bytes(ImageFormat::Png, include_bytes!("../../assets/icon.ico").to_vec());
+    r.cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_image(&picture)));
+    let paste = if cfg!(target_os = "macos") { "cmd-v" } else { "ctrl-v" };
+    r.press(paste);
+    r.press("enter");
+    r.until("turn", |v| v.session().talk.phase == Phase::Idle && v.session().talk.items.len() == 2);
+    // The picture is named where it was pasted, and goes with its name.
+    assert!(matches!(&r.items()[0], Item::You { text, pictures: 1 } if text == "[Image 1]"), "{:?}", r.items()[0]);
+    assert_eq!(said(&r.items()), "new 1: pictures");
+}
+
+fn a_window_reopened_sleeps_until_somebody_writes() {
+    let mut past = Conversation::new(Mode::Ask);
+    past.say("before", 0);
+    past.phase = Phase::Off;
+    let mut r = rig(std::env::temp_dir(), stand_in(), past, true);
+    r.settle();
+    assert_eq!(r.phase(), Phase::Off);
+    r.write("h");
+    r.until("awake", |v| v.session().talk.phase == Phase::Idle);
+    r.write("ello");
+    r.press("enter");
+    r.until("turn", |v| v.session().talk.phase == Phase::Idle && v.session().talk.items.len() == 3);
+    assert_eq!(said(&r.items()), "resumed 1: hello");
+}
+
+fn lists_write_themselves() {
+    let mut r = rig(std::env::temp_dir(), stand_in(), Conversation::new(Mode::Plan), false);
+    r.until("ready", |v| v.session().talk.phase == Phase::Idle);
+    r.write("- ");
+    r.write("milk");
+    assert_eq!(input(&mut r), "• milk", "a dash at the start of a line is a bullet");
+    r.press("enter");
+    assert_eq!(input(&mut r), "• milk\n• ", "Enter goes on with the list");
+    r.write("eggs");
+    r.press("tab");
+    assert_eq!(input(&mut r), "• milk\n  • eggs", "Tab moves the line in");
+    r.press("shift-tab");
+    assert_eq!(input(&mut r), "• milk\n• eggs", "Shift-Tab moves it out");
+    r.press("enter");
+    r.press("enter");
+    assert_eq!(input(&mut r), "• milk\n• eggs\n", "Enter on an empty line of the list ends it");
+    r.write("1. one");
+    r.press("enter");
+    assert_eq!(input(&mut r), "• milk\n• eggs\n1. one\n2. ");
+    r.shot("a list being written");
+    r.press("enter");
+    r.write("plain");
+    r.press("shift-enter");
+    r.write("line");
+    assert_eq!(input(&mut r), "• milk\n• eggs\n1. one\nplain\nline", "Shift and Enter is a plain line");
+    assert_eq!(r.items().len(), 0, "nothing sent yet");
+    r.press("enter");
+    r.until("sent", |v| v.session().talk.phase == Phase::Idle && v.session().talk.items.len() == 2);
+
+    // The same in one's own words on a card.
+    r.turn("question");
+    let id = "q1".to_string();
+    let view = r.view.clone();
+    r.on(|w, cx| view.update(cx, |v, cx| v.go_to_question("q1", 0, w, cx)));
+    r.write("- ");
+    r.write("red");
+    r.press("enter");
+    r.write("dark");
+    let words = r.view.read_with(&r.cx, |v, cx| v.words_text(&id, 0, cx));
+    assert_eq!(words.as_deref(), Some("• red\n• dark"), "{:?} {:?}", r.items().last(), input(&mut r));
+}
+
+fn a_picture_in_own_words() {
+    let mut r = rig(std::env::temp_dir(), stand_in(), Conversation::new(Mode::Plan), false);
+    r.turn("question");
+    let ix = last_ask(&r.items());
+    let view = r.view.clone();
+    r.on(|w, cx| view.update(cx, |v, cx| v.go_to_question("q1", 0, w, cx)));
+    let picture = Image::from_bytes(ImageFormat::Png, include_bytes!("../../assets/icon.ico").to_vec());
+    r.cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_image(&picture)));
+    r.press(if cfg!(target_os = "macos") { "cmd-v" } else { "ctrl-v" });
+    r.write("this one");
+    let words = r.view.read_with(&r.cx, |v, cx| v.words_text("q1", 0, cx)).unwrap_or_default();
+    let path = words.strip_prefix("[Image: ").and_then(|w| w.split(']').next()).map(PathBuf::from);
+    assert!(path.as_ref().is_some_and(|p| p.is_file()), "the picture is kept as a file the words name: {words}");
+    r.shot("a picture in one's own words");
+    r.click(("answer", ix));
+    r.until("answered", |v| v.session().talk.phase == Phase::Idle);
+    assert!(said(&r.items()).contains("[Image: "), "{}", said(&r.items()));
+}
+
+fn a_message_waits_for_the_question() {
+    let mut r = rig(std::env::temp_dir(), stand_in(), Conversation::new(Mode::Plan), false);
+    r.turn("question");
+    let ix = last_ask(&r.items());
+    let view = r.view.clone();
+    r.on(|w, cx| view.update(cx, |v, cx| v.focus_input(w, cx)));
+    r.write("meanwhile");
+    r.press("enter");
+    assert_eq!(r.view.read_with(&r.cx, |v, _| v.queued()), ["meanwhile"], "held back, not a No");
+    assert_eq!(r.phase(), Phase::Waiting, "the question is still open");
+    assert!(shown(&mut r, ("queued-row", 0usize)) && shown(&mut r, "pinned"));
+    r.shot("a message queued under an open question");
+    // Taken back: it goes back in the box.
+    r.click(("unqueue", 0usize));
+    assert!(r.view.read_with(&r.cx, |v, _| v.queued()).is_empty());
+    assert_eq!(input(&mut r), "meanwhile");
+    r.on(|w, cx| view.update(cx, |v, cx| v.focus_input(w, cx)));
+    r.press("enter");
+    assert_eq!(r.view.read_with(&r.cx, |v, _| v.queued()), ["meanwhile"]);
+    r.click(SharedString::from(format!("choice-{ix}-0-0")));
+    r.click(("answer", ix));
+    r.until("the answer, then the message", |v| {
+        v.session().talk.phase == Phase::Idle && v.queued().is_empty() && said(&v.session().talk.items).ends_with("meanwhile")
+    });
+    let items = r.items();
+    assert!(items.iter().any(|i| matches!(i, Item::Ask(a) if a.answered.as_deref() == Some("Red"))), "the answer was the choice");
+}
+
+fn the_clock_runs_from_the_send() {
+    let mut past = Conversation::new(Mode::Plan);
+    past.say("before", 0);
+    past.phase = Phase::Off;
+    let mut r = rig(std::env::temp_dir(), stand_in(), past, true);
+    r.settle();
+    let view = r.view.clone();
+    // Sent to a sleeping session: the clock is there before Claude has said a word.
+    let alive = r.cx.update_window(r.window, |_, w, cx| {
+        view.update(cx, |v, cx| {
+            v.say("slow", &[], w, cx);
+            v.liveness()
+        })
+    });
+    assert!(alive.unwrap().is_some_and(|l| l.ends_with("0s")), "a clock from the send");
+    r.until("reading", |v| v.liveness().is_some_and(|l| l.starts_with("Reading")));
+    r.shot("working, the clock by Send");
+    r.until("done", |v| v.session().talk.phase == Phase::Idle);
+    // Moved here while Claude is at it: the clock is there from the start.
+    let mut past = Conversation::new(Mode::Plan);
+    past.say("at work elsewhere", 0);
+    let r = rig(std::env::temp_dir(), stand_in(), past, true);
+    assert!(r.view.read_with(&r.cx, |v, _| v.liveness()).is_some(), "a session moved here at work");
+}
+
+fn the_files_panel_is_dragged() {
+    let mut past = Conversation::new(Mode::Edits);
+    past.say("change it", 0);
+    past.files.push(Touched { target: "/tmp/a/src/main.rs".into(), is_link: false, created: false });
+    past.phase = Phase::Idle;
+    let mut r = rig(std::env::temp_dir(), stand_in(), { let mut c = Conversation::new(Mode::Edits); c.say("change it", 0); c.files = past.files.clone(); c.phase = Phase::Idle; c }, true);
+    let before = r.view.read_with(&r.cx, |v, _| v.files_width());
+    let edge = r.on(|w, cx| {
+        w.render_frame(cx);
+        w.find("files-edge").bounds()
+    });
+    let from = edge.center();
+    r.on(|w, cx| w.drag(from, point(from.x - px(140.), from.y), cx));
+    let after = r.view.read_with(&r.cx, |v, _| v.files_width());
+    assert!((after - before - 140.).abs() < 2., "{before} → {after}");
+    r.shot("the files panel, wider");
+    let end = Instant::now() + Duration::from_secs(5);
+    while k0_desk::memory::files_width().is_none_or(|w| (w - after).abs() > 1.) {
+        assert!(Instant::now() < end, "the width was never kept");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let again = rig(std::env::temp_dir(), stand_in(), past, true);
+    assert!((again.view.read_with(&again.cx, |v, _| v.files_width()) - after).abs() < 1., "and it stays");
+    let _ = std::fs::remove_file(k0_desk::memory::folder().join("layout.json"));
+}
+
+fn your_messages_on_the_right() {
+    let mut past = Conversation::new(Mode::Edits);
+    past.say("Short one", 0);
+    past.items.push(Item::Claude { live: false, text: "Claude's answer stays on the left, the way a chat reads.".into() });
+    past.say("A longer message of mine\nwith a second line", 2);
+    past.phase = Phase::Idle;
+    let mut r = rig(std::env::temp_dir(), stand_in(), past, true);
+    let (first, second, body) = r.on(|w, cx| {
+        w.render_frame(cx);
+        (w.find(("you", 0usize)).bounds(), w.find(("you", 2usize)).bounds(), w.find("session-body").bounds())
+    });
+    let talk_right = body.right() - px(k0_desk::session_view::FILES_WIDTH);
+    for b in [first, second] {
+        assert!(b.right() > talk_right - px(40.), "on the right: {b:?} in {body:?}");
+        assert!(b.size.width < px(600.), "as wide as it needs: {b:?}");
+    }
+    assert!(first.size.width < second.size.width, "the short one is narrower");
+    r.shot("your messages on the right");
+    r.click(("you", 2usize));
+    let open = r.on(|w, cx| {
+        w.render_frame(cx);
+        w.find(("you", 2usize)).bounds()
+    });
+    assert!(open.right() > talk_right - px(40.), "opened, still on the right");
+    r.shot("your message opened, on the right");
+}
+
+fn one_face_and_one_size() {
+    let mut r = rig(std::env::temp_dir(), None, Conversation::new(Mode::Plan), false);
+    let ((box_face, box_size), (talk_face, talk_size)) = r.cx.update(|cx| r.view.read(cx).text_faces(cx));
+    assert_eq!((&box_face, box_size), (&talk_face, talk_size), "the box and the conversation write alike");
+    let theme = r.cx.update(|cx| (Theme::global(cx).font_family.clone(), Theme::global(cx).font_size));
+    assert_eq!((box_face, box_size), theme, "and as the settings say");
+    r.settle();
+}
+
+fn the_tabs_are_tabs() {
+    use k0_desk::desk::TabLook;
+    let mut working = Conversation::new(Mode::Plan);
+    working.say("busy elsewhere", 0);
+    working.phase = Phase::Off;
+    let one = opening(std::env::temp_dir(), stand_in(), Conversation::new(Mode::Plan), false, "K1-Front");
+    let two = opening(std::env::temp_dir(), None, working, true, "K2-Behind");
+    let mut r = desk_rig(vec![one, two]);
+    let desk = desk_of(&mut r);
+    let looks = |r: &mut Rig| r.cx.update(|cx| desk.read(cx).tab_looks(cx));
+    let asleep = looks(&mut r);
+    assert!(asleep.contains(&("K2-Behind".to_string(), TabLook::Front(Some(k0_desk::look::state(Phase::Off))))), "{asleep:?}");
+    r.shot("tabs, a sleeping session in front");
+    r.view = session_named(&mut r, "K1-Front");
+    for ix in 1..=2usize {
+        r.click(("tab", ix));
+        if looks(&mut r).iter().any(|(n, l)| n == "K1-Front" && *l != TabLook::Plain) {
+            break;
+        }
+    }
+    r.until("ready", |v| v.session().talk.phase == Phase::Idle);
+    // A session in front: its tab is filled with its state, the yellow of Your turn here.
+    let front = looks(&mut r);
+    let fronts: Vec<_> = front.iter().filter(|(_, l)| *l != TabLook::Plain).collect();
+    assert_eq!(fronts.len(), 1, "{front:?}");
+    assert_eq!(fronts[0].1, TabLook::Front(Some(k0_desk::look::state(Phase::Idle))), "{front:?}");
+    // And it reaches down to the bar it belongs to.
+    let (tab, bar) = r.on(|w, cx| {
+        w.render_frame(cx);
+        let tab = w.find_all(("tab", 1usize)).into_iter().chain(w.find_all(("tab", 2usize))).map(|t| t.bounds()).max_by(|a, b| a.size.height.partial_cmp(&b.size.height).unwrap());
+        (tab, w.find("session-header").bounds())
+    });
+    let tab = tab.expect("a tab in front");
+    assert!((f32::from(tab.bottom()) - f32::from(bar.top())).abs() <= 2., "joined: {tab:?} over {bar:?}");
+    r.shot("tabs, a session in front");
+    // Working: the tab turns blue with its bar.
+    let view = r.view.clone();
+    r.on(|w, cx| view.update(cx, |v, cx| v.say("slow", &[], w, cx)));
+    r.until("working", |v| v.session().talk.phase == Phase::Working);
+    let now = looks(&mut r);
+    assert!(now.iter().any(|(_, l)| *l == TabLook::Front(Some(k0_desk::look::state(Phase::Working)))), "{now:?}");
+    r.shot("tabs, a working session in front");
+    r.until("done", |v| v.session().talk.phase == Phase::Idle);
+    // The board in front: the neutral tab, none of the others filled.
+    r.press("cmd-0");
+    let board = looks(&mut r);
+    assert_eq!(board[0].1, TabLook::Front(None), "{board:?}");
+    assert!(board[1..].iter().all(|(_, l)| *l == TabLook::Plain), "{board:?}");
+    r.shot("tabs, the board in front");
+}
+
+static QUITS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// The machine, for the updater: every bundle verifies, starting one is written down.
+struct FakeMachine(std::sync::Mutex<Vec<(PathBuf, Vec<String>)>>);
+impl k0_desk::update::Effects for FakeMachine {
+    fn get(&self, _: &str) -> k0_desk::update::Fetched {
+        k0_desk::update::Fetched::Failed("no network in the tests".into())
+    }
+    fn unzip(&self, _: &std::path::Path, _: &std::path::Path) -> Result<(), String> {
+        Ok(())
+    }
+    fn verify(&self, bundle: &std::path::Path) -> Result<(), String> {
+        if bundle.is_dir() { Ok(()) } else { Err("not there".into()) }
+    }
+    fn launch(&self, bundle: &std::path::Path, args: &[&str]) -> Result<(), String> {
+        self.0.lock().unwrap().push((bundle.to_path_buf(), args.iter().map(|a| a.to_string()).collect()));
+        Ok(())
+    }
+}
+
+fn fake_bundle(at: &std::path::Path, marker: &str) -> PathBuf {
+    let app = at.join("K0 Desk.app");
+    std::fs::create_dir_all(app.join("Contents")).unwrap();
+    std::fs::write(app.join("Contents/marker"), marker).unwrap();
+    app
+}
+
+fn updating_and_restarting() {
+    use k0_desk::update::{self, State};
+    let scratch = k0_desk::memory::folder().join("update-test");
+    let _ = std::fs::remove_dir_all(&scratch);
+    let installed = fake_bundle(&scratch.join("Applications"), "0.15.0");
+    let fresh = fake_bundle(&scratch.join("updates/99.0.0"), "99.0.0");
+    let one = opening(std::env::temp_dir(), stand_in(), Conversation::new(Mode::Plan), false, "K21-Asks");
+    let two = opening(std::env::temp_dir(), stand_in(), Conversation::new(Mode::Plan), false, "K22-Quiet");
+    let mut r = desk_rig(vec![one, two]);
+    let machine = Arc::new(FakeMachine(std::sync::Mutex::new(Vec::new())));
+    let fx: Arc<dyn update::Effects> = machine.clone();
+    r.cx.update(|cx| {
+        update::stand_in(fx, Some(installed.clone()), |_| {
+            QUITS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }, cx);
+        update::set(State::Ready { version: "99.0.0".into(), bundle: fresh.clone() }, cx);
+    });
+    assert!(shown(&mut r, "update-restart") && shown(&mut r, "update-force"), "Restart and Force restart");
+    r.view = session_named(&mut r, "K21-Asks");
+    let view = r.view.clone();
+    r.until("ready", |v| v.session().talk.phase == Phase::Idle);
+    r.shot("update ready");
+    // A session at work (a question waiting counts): Restart waits, and says for how many.
+    r.on(|w, cx| view.update(cx, |v, cx| v.say("question", &[], w, cx)));
+    r.until("asking", |v| v.session().talk.phase == Phase::Waiting);
+    r.click("update-restart");
+    assert_eq!(r.cx.update(|cx| update::state(cx)), State::Waiting { version: "99.0.0".into(), bundle: fresh.clone(), busy: 1 });
+    let said = r.on(|w, cx| {
+        w.render_frame(cx);
+        w.find("update-said").bounds()
+    });
+    assert!(said.size.width > px(10.));
+    r.shot("restart waiting for a session");
+    assert_eq!(QUITS.load(std::sync::atomic::Ordering::SeqCst), 0, "nothing restarted while Claude works");
+    // The question answered, the session at rest: the restart happens by itself.
+    r.on(|w, cx| {
+        view.update(cx, |v, cx| {
+            v.pick("q1", 0, 0, false, w, cx);
+            v.answer("q1", w, cx);
+        })
+    });
+    r.until("answered", |v| v.session().talk.phase == Phase::Idle);
+    let end = Instant::now() + Duration::from_secs(20);
+    while QUITS.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+        assert!(Instant::now() < end, "never restarted: {:?}", r.cx.update(|cx| update::state(cx)));
+        r.settle();
+        r.cx.advance_clock(Duration::from_millis(600));
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(std::fs::read_to_string(installed.join("Contents/marker")).unwrap(), "99.0.0", "the new one where the old one was");
+    assert_eq!(std::fs::read_to_string(update::previous().join("K0 Desk.app/Contents/marker")).unwrap(), "0.15.0", "and the old one kept");
+    assert_eq!(machine.0.lock().unwrap().last().cloned(), Some((installed.clone(), vec![update::RESTORE.to_string()])), "started again, to reopen the tabs");
+    let tabs = update::take_tabs();
+    let names: Vec<&str> = tabs.iter().map(|t| t.name.as_str()).collect();
+    assert!(names.contains(&"K21-Asks") && names.contains(&"K22-Quiet"), "{names:?}");
+
+    // Force restart does not wait.
+    let newer = fake_bundle(&scratch.join("updates/99.1.0"), "99.1.0");
+    r.cx.update(|cx| update::set(State::Ready { version: "99.1.0".into(), bundle: newer }, cx));
+    r.on(|w, cx| view.update(cx, |v, cx| v.say("question", &[], w, cx)));
+    r.until("asking", |v| v.session().talk.phase == Phase::Waiting);
+    r.click("update-force");
+    assert_eq!(QUITS.load(std::sync::atomic::Ordering::SeqCst), 2, "now, with a session at work");
+    assert_eq!(std::fs::read_to_string(installed.join("Contents/marker")).unwrap(), "99.1.0");
+    // The new instance: the tabs written down come back, each on its conversation.
+    update::keep_tabs(&update::take_tabs()).unwrap();
+    let written = update::take_tabs();
+    assert_eq!(written.len(), 2);
+    update::keep_tabs(&written).unwrap();
+    // Their conversations are on disk, where Claude Code keeps them (a scratch copy of its folder).
+    let claude_home = scratch.join("claude");
+    std::fs::create_dir_all(claude_home.join("projects/tmp")).unwrap();
+    for t in &written {
+        let line = r#"{"type":"user","message":{"role":"user","content":"before the restart"}}"#;
+        std::fs::write(claude_home.join(format!("projects/tmp/{}.jsonl", t.session_id)), format!("{line}\n")).unwrap();
+    }
+    unsafe { std::env::set_var("CLAUDE_CONFIG_DIR", &claude_home) };
+    let other = opening(std::env::temp_dir(), None, Conversation::new(Mode::Plan), false, "K23-Fresh");
+    let mut again = desk_rig(vec![other]);
+    let reopened = again.cx.update(update::reopen_tabs);
+    assert_eq!(reopened, 2);
+    wait_for(&mut again, "the tabs back", |r| tab_titles(r).len() >= 3);
+    let titles = tab_titles(&mut again);
+    assert!(titles.iter().any(|t| t == "K21-Asks") && titles.iter().any(|t| t == "K22-Quiet"), "{titles:?}");
+    let ids: Vec<String> = again.cx.update(|cx| desk::open_ids(cx));
+    for t in &written {
+        assert!(ids.contains(&t.session_id), "the same conversation: {}", t.session_id);
+    }
+    again.shot("the tabs back after a restart");
+    unsafe { std::env::remove_var("CLAUDE_CONFIG_DIR") };
+    let _ = std::fs::remove_dir_all(&scratch);
+    let _ = std::fs::remove_dir_all(update::previous());
+}
+
+fn input(r: &mut Rig) -> String {
+    let view = r.view.clone();
+    r.cx.update(|cx| view.read(cx).input_text(cx))
+}
+
+fn listed(r: &mut Rig) -> bool {
+    r.on(|w, cx| {
+        w.render_frame(cx);
+        w.try_find(("suggestion", 0usize)).is_some()
+    })
+}
+
+fn the_list_under_a_slash() {
+    let folder = std::env::temp_dir().join(format!("k0-desk-names-{}", std::process::id()));
+    std::fs::create_dir_all(folder.join("src")).unwrap();
+    std::fs::write(folder.join("src/totals.js"), "").unwrap();
+    let mut r = rig(folder.clone(), stand_in(), Conversation::new(Mode::Plan), false);
+    r.until("ready", |v| v.session().talk.phase == Phase::Idle && !v.session().talk.commands.is_empty());
+
+    r.write("/k0");
+    assert!(listed(&mut r), "a slash opens the list");
+    r.press("tab");
+    assert_eq!(input(&mut r), "/k0-work ", "Tab takes the line, and waits for what goes after it");
+    r.write("K42");
+    assert!(!listed(&mut r), "the list goes once the arguments start");
+    r.press("enter");
+    r.until("sent", |v| v.session().talk.phase == Phase::Idle && v.session().talk.items.len() == 2);
+    assert_eq!(said(&r.items()), "new 1: /k0-work K42");
+
+    r.press("up");
+    assert_eq!(input(&mut r), "/k0-work K42", "↑ in an empty box brings the last message back");
+    r.on(|w, cx| {
+        w.render_frame(cx);
+    });
+    let view = r.view.clone();
+    r.on(|w, cx| view.update(cx, |v, cx| v.clear_input(w, cx)));
+
+    r.write("/model ");
+    assert!(listed(&mut r), "after /model, the models");
+    r.press("down");
+    r.shot("the list under a slash, the arrows on its second line");
+    r.press("enter");
+    r.until("model", |v| v.session().talk.phase == Phase::Idle && v.session().talk.items.len() == 4);
+    assert_eq!(said(&r.items()), "new 2: /model haiku", "↓ then Enter sends the one picked");
+
+    r.write("/co");
+    r.press("escape");
+    assert!(!listed(&mut r), "Esc puts the list away");
+    let view = r.view.clone();
+    r.on(|w, cx| view.update(cx, |v, cx| v.clear_input(w, cx)));
+
+    r.write("look at @tot");
+    assert!(listed(&mut r), "@ offers the folder's files");
+    r.press("tab");
+    assert_eq!(input(&mut r), "look at @src/totals.js ");
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+fn signing_in_again() {
+    let mut r = rig(std::env::temp_dir(), stand_in(), Conversation::new(Mode::Plan), false);
+    r.turn("signed out");
+    let view = r.view.clone();
+    assert!(r.cx.update(|cx| view.read(cx).session().talk.needs_login));
+    let shown = r.on(|w, cx| {
+        w.render_frame(cx);
+        w.try_find("sign-in").is_some()
+    });
+    assert!(shown, "a Sign in button where the error was");
+}
+
+/// A process standing in for a Claude in a terminal: not a child of this one, so that once it is
+/// stopped it is gone, not left waiting to be reaped.
+fn somebody_in_a_terminal() -> u32 {
+    let out = std::process::Command::new("sh").args(["-c", "sleep 300 >/dev/null 2>&1 & echo $!"]).output().unwrap();
+    String::from_utf8_lossy(&out.stdout).trim().parse().unwrap()
+}
+
+fn running(pid: u32) -> bool {
+    std::process::Command::new("kill").args(["-0", &pid.to_string()]).status().is_ok_and(|s| s.success())
+}
+
+fn bringing_everything_here() {
+    if cfg!(windows) {
+        return;
+    }
+    let home = std::env::temp_dir().join(format!("k0-desk-claude-{}", std::process::id()));
+    let sessions = home.join("sessions");
+    std::fs::create_dir_all(&sessions).unwrap();
+    let file = |pid: u32, id: &str, name: &str, status: &str| {
+        let body = serde_json::json!({ "pid": pid, "sessionId": id, "cwd": std::env::temp_dir(), "name": name,
+            "status": status, "kind": "interactive", "entrypoint": "cli" });
+        std::fs::write(sessions.join(format!("{pid}.json")), body.to_string()).unwrap();
+    };
+    let (resting, working) = (somebody_in_a_terminal(), somebody_in_a_terminal());
+    file(resting, "loose-1", "Loose-One", "idle");
+    file(working, "loose-2", "Loose-Two", "busy");
+    unsafe { std::env::set_var("CLAUDE_CONFIG_DIR", &home) };
+
+    let mut r = rig(std::env::temp_dir(), None, Conversation::new(Mode::Plan), false);
+    r.cx.update(k0_desk::moving::bring_all);
+    let named = |r: &mut Rig, name: &str| {
+        r.cx.update(|cx| desk::windows(cx).iter().any(|(_, v)| v.read(cx).session().launch.name == name))
+    };
+    let end = Instant::now() + Duration::from_secs(30);
+    while !named(&mut r, "Loose-One") {
+        assert!(Instant::now() < end, "the idle one never moved");
+        r.settle();
+        std::thread::sleep(Duration::from_millis(30));
+    }
+    assert!(!running(resting), "its Claude was stopped in the terminal");
+    assert!(running(working), "the busy one is left alone");
+    assert!(!named(&mut r, "Loose-Two"));
+    let summary = r.cx.update(|cx| k0_desk::moving::summary(cx)).unwrap_or_default();
+    assert!(summary.contains("1 will follow"), "{summary}");
+
+    file(working, "loose-2", "Loose-Two", "idle");
+    let end = Instant::now() + Duration::from_secs(30);
+    while !named(&mut r, "Loose-Two") {
+        assert!(Instant::now() < end, "the busy one never followed once free");
+        r.settle();
+        std::thread::sleep(Duration::from_millis(30));
+    }
+    assert!(!running(working));
+    unsafe { std::env::remove_var("CLAUDE_CONFIG_DIR") };
+    let _ = std::fs::remove_dir_all(home);
+}
+
+fn no_claude_here() {
+    let mut r = rig(std::env::temp_dir(), None, Conversation::new(Mode::Plan), false);
+    r.settle();
+    assert!(matches!(&r.items()[..], [Item::Notice { bad: true, text }] if text.contains("not on this computer")));
+}
+
+
+fn desk_of(r: &mut Rig) -> Entity<DeskView> {
+    r.cx.update(|cx| desk::desk(cx).expect("the window").1)
+}
+
+fn page(r: &mut Rig) -> Page {
+    let d = desk_of(r);
+    r.cx.update(|cx| d.read(cx).page())
+}
+
+fn tab_titles(r: &mut Rig) -> Vec<String> {
+    let d = desk_of(r);
+    r.cx.update(|cx| d.read(cx).tabs(cx).iter().map(|s| s.read(cx).title()).collect())
+}
+
+fn session_named(r: &mut Rig, name: &str) -> Entity<SessionView> {
+    let d = desk_of(r);
+    r.cx.update(|cx| d.read(cx).sessions().iter().find(|s| s.read(cx).title() == name).cloned()).expect(name)
+}
+
+fn shown(r: &mut Rig, id: impl Into<ElementId>) -> bool {
+    let id = id.into();
+    r.on(|w, cx| {
+        w.render_frame(cx);
+        w.try_find(id).is_some()
+    })
+}
+
+fn tabs_and_keys() {
+    let dir = std::env::temp_dir();
+    let names = ["K1-First", "K2-Second", "K3-Third"];
+    let all = names.iter().map(|n| opening(dir.clone(), stand_in(), Conversation::new(Mode::Plan), false, n)).collect();
+    let mut r = desk_rig(all);
+    let d = desk_of(&mut r);
+    let end = Instant::now() + Duration::from_secs(60);
+    while !r.cx.update(|cx| d.read(cx).sessions().iter().all(|s| s.read(cx).session().talk.phase == Phase::Idle)) {
+        assert!(Instant::now() < end, "never all ready");
+        r.settle();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(tab_titles(&mut r).len(), 3);
+    assert!(shown(&mut r, "tab-board"));
+
+    r.press("cmd-0");
+    assert_eq!(page(&mut r), Page::Board, "⌘0 is the board");
+    r.shot("the board");
+    let second = r.cx.update(|cx| d.read(cx).tabs(cx)[1].entity_id());
+    r.press("cmd-2");
+    assert_eq!(page(&mut r), Page::Session(second), "⌘2 is the second tab");
+    let now = r.cx.update(|cx| d.read(cx).tabs(cx)[0].entity_id());
+    assert_eq!(now, second, "and, the last used, it is the first now");
+
+    // A session that asks something goes to the front, and takes ⌘1.
+    let asking = session_named(&mut r, "K3-Third");
+    r.on(|w, cx| asking.update(cx, |v, cx| v.say("question", &[], w, cx)));
+    r.view = asking.clone();
+    r.until("the question", |v| v.session().talk.phase == Phase::Waiting);
+    assert_eq!(tab_titles(&mut r)[0], "K3-Third", "{:?}", tab_titles(&mut r));
+    r.press("cmd-1");
+    assert_eq!(page(&mut r), Page::Session(asking.entity_id()));
+    r.shot("tabs, the one asking first");
+
+    r.press("cmd-k");
+    assert!(r.cx.update(|cx| d.read(cx).searching()), "⌘K opens the search in the window");
+    assert_eq!(r.cx.update(|cx| cx.windows().len()), 1, "and no other window");
+    r.shot("search");
+    r.press("escape");
+    assert!(!r.cx.update(|cx| d.read(cx).searching()), "Esc puts it away");
+
+    r.press("cmd-,");
+    assert_eq!(page(&mut r), Page::Settings, "⌘, is the settings");
+    r.shot("settings");
+    r.press("cmd-,");
+    assert_eq!(page(&mut r), Page::Session(asking.entity_id()), "and ⌘, again goes back");
+
+    let third = r.cx.update(|cx| d.read(cx).tabs(cx)[2].entity_id());
+    r.click(("tab", 3usize));
+    assert_eq!(page(&mut r), Page::Session(third));
+
+    // Six sessions: five numbers, and the rest one click away.
+    for n in ["K4-Four", "K5-Five", "K6-Six"] {
+        let one = opening(dir.clone(), stand_in(), Conversation::new(Mode::Plan), false, n);
+        r.cx.update(|cx| desk::open_gathered(one, cx));
+    }
+    let end = Instant::now() + Duration::from_secs(30);
+    while r.cx.update(|cx| d.read(cx).sessions().len()) < 6 {
+        assert!(Instant::now() < end, "never six");
+        r.settle();
+    }
+    assert_eq!(tab_titles(&mut r).len(), 5);
+    assert!(tab_titles(&mut r).contains(&"K6-Six".to_string()), "the one in front always has a tab");
+    assert!(shown(&mut r, "tab-more"));
+
+    // /exit closes the tab, not the window.
+    let six = session_named(&mut r, "K6-Six");
+    r.view = six.clone();
+    r.until("six ready", |v| v.session().talk.phase == Phase::Idle);
+    r.on(|w, cx| six.update(cx, |v, cx| v.focus_input(w, cx)));
+    r.write("/exit");
+    r.press("enter");
+    let end = Instant::now() + Duration::from_secs(30);
+    while r.cx.update(|cx| d.read(cx).sessions().len()) != 5 {
+        assert!(Instant::now() < end, "/exit never closed the tab");
+        r.settle();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(r.cx.update(|cx| cx.windows().len()), 1);
+}
+
+fn the_header_and_its_buttons() {
+    let one = opening(std::env::temp_dir(), stand_in(), Conversation::new(Mode::Plan), false, "K7-Header");
+    let mut r = desk_rig(vec![one]);
+    r.until("effort known", |v| v.session().talk.phase == Phase::Idle && !v.session().talk.effort.is_empty());
+    assert_eq!(r.view.read_with(&r.cx, |v, _| v.session().talk.effort.clone()), "medium");
+    for id in ["effort", "model", "mode", "terminal", "send"] {
+        assert!(shown(&mut r, id), "{id} in the window");
+    }
+    // The bottom: Send then Mode on the left, Effort and Model on the right.
+    let x = |r: &mut Rig, id: &'static str| r.on(|w, cx| {
+        w.render_frame(cx);
+        f32::from(w.find(id).bounds().origin.x)
+    });
+    let (send, mode, effort, model) = (x(&mut r, "send"), x(&mut r, "mode"), x(&mut r, "effort"), x(&mut r, "model"));
+    assert!(send < mode && mode < effort && effort < model, "{send} {mode} {effort} {model}");
+    assert!(Mode::ALL.iter().all(|m| !m.about().is_empty() && !m.about().contains('\n')), "a line each");
+    r.click("effort");
+    assert_eq!(r.view.read_with(&r.cx, |v, _| v.menu()), Some(k0_desk::session_view::Menu::Effort));
+    r.shot("effort");
+    r.click(("effort-option", 3usize));
+    r.until("xhigh", |v| v.session().talk.effort == "xhigh" && v.session().launch.effort.as_deref() == Some("xhigh"));
+    r.click("model");
+    r.click(("model-option", 1usize));
+    r.until("haiku, as Claude Code says it", |v| v.session().talk.model == "claude-haiku-5-5");
+    // One click opens the modes, one more picks one.
+    for (ix, mode, name) in [(0usize, Mode::Plan, "plan"), (1, Mode::Ask, "ask me"), (2, Mode::Edits, "edits allowed"), (3, Mode::Free, "don't ask")] {
+        r.click("mode");
+        assert_eq!(r.view.read_with(&r.cx, |v, _| v.menu()), Some(k0_desk::session_view::Menu::Mode));
+        if ix == 0 {
+            r.shot("the modes, open");
+        }
+        r.click(("mode-option", ix));
+        r.until("mode", |v| v.session().talk.mode == mode);
+        assert_eq!(r.view.read_with(&r.cx, |v, _| v.menu()), None);
+        r.shot(&format!("the composer, mode {name}"));
+    }
+}
+
+fn alive_while_working() {
+    let mut r = rig(std::env::temp_dir(), stand_in(), Conversation::new(Mode::Plan), false);
+    r.until("ready", |v| v.session().talk.phase == Phase::Idle);
+    r.write("slow");
+    r.press("enter");
+    r.until("reading", |v| v.liveness().is_some_and(|l| l.starts_with("Reading session_view.rs · ")));
+    assert!(shown(&mut r, "liveness"));
+    r.shot("working");
+    r.until("quiet", |v| v.liveness().is_some_and(|l| l.starts_with("No news for 1s")));
+    r.until("done", |v| v.session().talk.phase == Phase::Idle);
+    assert_eq!(r.view.read_with(&r.cx, |v, _| v.liveness()), None);
+}
+
+fn one_question_after_another() {
+    let mut r = rig(std::env::temp_dir(), stand_in(), Conversation::new(Mode::Plan), false);
+    r.turn("questions");
+    let ix = last_ask(&r.items());
+    let at = |r: &mut Rig| r.view.read_with(&r.cx, |v, _| v.question_at("q2"));
+    assert_eq!(at(&mut r), Some(0));
+    r.click(SharedString::from(format!("choice-{ix}-0-1")));
+    assert_eq!(at(&mut r), Some(1), "the next question comes up by itself");
+    assert!(shown(&mut r, SharedString::from(format!("choice-{ix}-1-0"))));
+    assert!(!shown(&mut r, SharedString::from(format!("choice-{ix}-0-0"))), "the one answered folds");
+    assert!(!r.cx.update(|cx| r.view.read(cx).outlined("q2", cx)));
+    // The keyboard went with it: what is typed is that question's own words.
+    r.write("only the large ones, please");
+    assert!(r.cx.update(|cx| r.view.read(cx).outlined("q2", cx)), "own words: the yellow outline");
+    r.click(SharedString::from(format!("choice-{ix}-1-1")));
+    r.shot("questions");
+    r.click(("answer", ix));
+    r.until("answered", |v| v.session().talk.phase == Phase::Idle);
+    assert_eq!(
+        said(&r.items()),
+        r#"yes {"Which colour?":"Blue","Which sizes?":"Large — only the large ones, please"}"#,
+        "the choice and the words, both"
+    );
+}
+
+fn reading_a_file() {
+    // A repository k0's server knows, under the scratch home of a server of our own.
+    let base = std::env::temp_dir().join(format!("k0-desk-viewer-{}", std::process::id()));
+    let dir = base.join("home/notes");
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::create_dir_all(dir.join(".git")).unwrap();
+    let notes = dir.join("NOTES.md");
+    std::fs::write(&notes, "# Notes\n\nThe total is **right** now.\n\n| Case | Before | After |\n|---|---|---|\n| 10% off | 96.00 | 108.00 |\n\n```js\nexport const total = (a, b) => a + b\n```\n").unwrap();
+    let code = dir.join("src/main.rs");
+    std::fs::write(&code, "/// Adds.\nfn add(a: i32, b: i32) -> i32 {\n    a + b\n}\n\nfn main() {\n    println!(\"{}\", add(2, 3));\n}\n").unwrap();
+    let mut past = Conversation::new(Mode::Edits);
+    past.say("Write the notes and fix main.", 0);
+    past.items.push(Item::Claude { live: false, text: "Done: `NOTES.md` and `src/main.rs`.".into() });
+    for path in [&code, &notes] {
+        past.files.push(Touched { target: path.display().to_string(), is_link: false, created: true });
+    }
+    past.phase = Phase::Idle;
+    let mut r = rig(dir.clone(), stand_in(), past, true);
+    r.click(("file", 0usize));
+    let viewer = |r: &mut Rig| r.view.read_with(&r.cx, |v, cx| v.viewer().map(|(v, wide)| (v.read(cx).name(), v.read(cx).is_ready(), wide)));
+    r.until("the file", |v| v.viewer().is_some());
+    let end = Instant::now() + Duration::from_secs(10);
+    while !viewer(&mut r).is_some_and(|v| v.1) {
+        assert!(Instant::now() < end);
+        r.settle();
+    }
+    assert_eq!(viewer(&mut r).map(|v| (v.0, v.2)), Some(("NOTES.md".to_string(), false)), "half the width");
+    r.shot("a file beside");
+    r.click("viewer-wide");
+    assert_eq!(viewer(&mut r).map(|v| v.2), Some(true), "the whole width");
+    r.shot("a file wide");
+    r.click("viewer-wide");
+    assert_eq!(viewer(&mut r).map(|v| v.2), Some(false), "and back");
+
+    // Export PDF: k0's server prints it (a fake browser, writing down the page it was handed),
+    // the PDF lands in Downloads (a scratch one here), and the viewer says where.
+    let fake = k0_server::services::run::Fake::new();
+    let printed = Arc::new(std::sync::Mutex::new(String::new()));
+    let seen = printed.clone();
+    fake.on_run(move |c| {
+        let out = c.args.iter().find_map(|a| a.strip_prefix("--print-to-pdf="))?;
+        *seen.lock().unwrap() = c.args.last().unwrap().clone();
+        std::fs::write(out, b"%PDF-1.4 notes").unwrap();
+        std::fs::write(format!("{out}.log"), "14 bytes written to file\n").unwrap();
+        Some(k0_server::services::run::Output::success(""))
+    });
+    let server = k0_server::start_with(k0_server::Config::scratch(&base), fake).unwrap();
+    *server.app.svc.pdf.browser.lock().unwrap() = Some("fake-chrome".into());
+    let downloads = base.join("Downloads");
+    unsafe {
+        std::env::set_var("K0_PORT", server.port().to_string());
+        std::env::set_var("K0_DESK_DOWNLOADS", &downloads);
+    }
+    let export = |r: &mut Rig| r.view.read_with(&r.cx, |v, cx| v.viewer().map(|(v, _)| v.read(cx).export().clone()));
+    r.click("viewer-export");
+    let end = Instant::now() + Duration::from_secs(20);
+    while !matches!(export(&mut r), Some(k0_desk::viewer::Export::Saved(_))) {
+        assert!(Instant::now() < end, "no PDF: {:?}", export(&mut r));
+        r.settle();
+    }
+    assert_eq!(std::fs::read(downloads.join("NOTES.pdf")).unwrap(), b"%PDF-1.4 notes", "named after the file");
+    assert!(printed.lock().unwrap().contains("/files.html?repo="), "{}", printed.lock().unwrap());
+    assert!(shown(&mut r, "viewer-pdf-reveal") && shown(&mut r, "viewer-pdf-open"));
+    r.shot("a file exported");
+    // A second export never overwrites the first.
+    r.click("viewer-pdf-dismiss");
+    r.click("viewer-export");
+    let end = Instant::now() + Duration::from_secs(20);
+    while !matches!(export(&mut r), Some(k0_desk::viewer::Export::Saved(_))) {
+        assert!(Instant::now() < end);
+        r.settle();
+    }
+    assert!(std::fs::read_dir(&downloads).unwrap().any(|e| e.unwrap().file_name() == "NOTES (2).pdf"));
+    server.shutdown();
+    unsafe {
+        std::env::set_var("K0_PORT", "1");
+        std::env::remove_var("K0_DESK_DOWNLOADS");
+    }
+    r.click(("file", 1usize));
+    r.until("the code", |v| v.viewer().is_some());
+    let end = Instant::now() + Duration::from_secs(10);
+    while !viewer(&mut r).is_some_and(|v| v.1 && v.0 == "main.rs") {
+        assert!(Instant::now() < end);
+        r.settle();
+    }
+    r.shot("code beside");
+    r.click("viewer-close");
+    assert!(viewer(&mut r).is_none());
+    let _ = std::fs::remove_dir_all(base);
+}
+
+fn settings_and_sizes() {
+    use k0_desk::settings::{self, ThemeChoice};
+    let one = opening(std::env::temp_dir(), None, Conversation::new(Mode::Plan), false, "K8-Settings");
+    let mut r = desk_rig(vec![one]);
+    let size = |r: &mut Rig| r.cx.update(|cx| (settings::get(cx).font_size, f32::from(Theme::global(cx).font_size)));
+    let start = size(&mut r).0;
+    r.press("cmd-=");
+    assert_eq!(size(&mut r), (start + 1., start + 1.), "⌘+ grows everything");
+    assert!(settings::read().0.font_size == start + 1., "and is kept");
+    r.press("cmd--");
+    r.press("cmd--");
+    assert_eq!(size(&mut r), (start - 1., start - 1.), "⌘− shrinks it");
+
+    r.press("cmd-,");
+    r.click("theme-dark");
+    assert_eq!(r.cx.update(|cx| Theme::global(cx).mode), ThemeMode::Dark);
+    assert_eq!(settings::read().0.theme, ThemeChoice::Dark, "the page writes the file");
+    r.click("notifications-off");
+    assert!(!settings::read().0.notifications, "notifications are switched off from the page");
+    r.click("notifications-on");
+    assert!(settings::read().0.notifications);
+    r.shot("settings dark");
+
+    // What Claude does: it edits the file, and the window follows.
+    std::fs::write(settings::file(), r#"{ "theme": "light", "font_family": "System", "font_size": 20 }"#).unwrap();
+    let end = Instant::now() + Duration::from_secs(20);
+    loop {
+        r.settle();
+        r.cx.advance_clock(Duration::from_millis(500));
+        let now = r.cx.update(|cx| (f32::from(Theme::global(cx).font_size), Theme::global(cx).mode));
+        if now == (20., ThemeMode::Light) {
+            break;
+        }
+        assert!(Instant::now() < end, "the change on disk never showed: {now:?}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    r.shot("settings from the file");
+    r.cx.update(|cx| settings::change(cx, |s| *s = settings::Settings::default()));
+}
+
+/// A made-up conversation with one of everything, for the pictures.
+fn the_gallery() {
+    if std::env::var_os("K0_DESK_SHOTS").is_none() {
+        return;
+    }
+    let mut past = Conversation::new(Mode::Edits);
+    past.model = "claude-opus-5-5".into();
+    past.used = Some(0.33);
+    past.say("The sum is wrong in the totals page. Find out why and fix it.", 0);
+    for (name, about, state) in [
+        ("Grep", "fn total", ToolState::Done),
+        ("Read", "src/totals.js", ToolState::Done),
+        ("Edit", "src/totals.js", ToolState::Done),
+        ("Bash", "Run the tests", ToolState::Running),
+    ] {
+        past.items.push(Item::Tool {
+            id: name.into(),
+            name: name.into(),
+            about: about.into(),
+            output: String::new(),
+            state,
+            steps: 0,
+        });
+    }
+    past.items
+        .insert(1, Item::Claude { live: false, text: "I'll look at how the total is put together first.".into() });
+    past.items.push(Item::Claude { live: false, text: include_str!("gallery.md").into() });
+    for (target, is_link, created) in [
+        ("src/totals.js", false, false),
+        ("test/totals.test.js", false, true),
+        ("https://claude.ai/code/artifact/1", true, true),
+    ] {
+        past.files.push(Touched { target: target.into(), is_link, created });
+    }
+    past.phase = Phase::Idle;
+    let mut other = Conversation::new(Mode::Plan);
+    other.phase = Phase::Off;
+    let mut r = desk_rig(vec![
+        opening(std::env::temp_dir(), None, other, true, "K12-Asleep-Elsewhere"),
+        opening(std::env::temp_dir(), stand_in(), past, true, "K42-Fix-The-Totals"),
+    ]);
+    r.shot("gallery");
+}
+
+/// The tour with the real one: a question, a plan, an edit, the file that came out of it.
+fn the_real_thing(folder: PathBuf) {
+    let mut r = rig(folder, find_claude(), Conversation::new(Mode::Plan), false);
+    r.until("ready", |v| v.session().talk.phase == Phase::Idle);
+    r.turn(
+        "Ask me with AskUserQuestion which name I prefer for the function in sum.js, add or plus. \
+         Then plan, in a few lines with a small table, how to rename it to that and make it really add, \
+         plus a NOTES.md with one line. Present the plan.",
+    );
+    r.shot("question");
+    let ix = last_ask(&r.items());
+    r.click(SharedString::from(format!("choice-{ix}-0-1")));
+    r.shot("picked");
+    r.click(("answer", ix));
+    r.until("plan", |v| v.session().talk.phase == Phase::Waiting);
+    r.shot("plan");
+    let ix = last_ask(&r.items());
+    r.click(("go-edits", ix));
+    let mut asked = 0;
+    loop {
+        r.until("the work", |v| matches!(v.session().talk.phase, Phase::Waiting | Phase::Idle));
+        if r.phase() == Phase::Idle {
+            break;
+        }
+        asked += 1;
+        if asked == 1 {
+            r.shot("permission");
+        }
+        let ix = last_ask(&r.items());
+        r.click(("allow", ix));
+    }
+    r.shot("finished");
+    let view = r.view.clone();
+    let files = r.cx.update(|cx| view.read(cx).session().talk.files.clone());
+    assert!(files.iter().any(|f| f.target.ends_with("NOTES.md") && f.created), "{files:?}");
+    println!("the real Claude Code: done, {asked} permissions asked");
+}
+
+/// There and back with a real board and a real terminal: `K0_DESK_BOARD=<port>` of a k0 made for
+/// the purpose, with one story in it. A terminal window opens on the screen, and is closed again.
+fn the_board(port: u16) {
+    let board = k0_engine::board::Board::at(port);
+    let story = |r: &mut Rig, what: &str, ok: &dyn Fn(&k0_engine::board::Story) -> bool| {
+        let end = Instant::now() + Duration::from_secs(60);
+        loop {
+            r.settle();
+            let story = board.stories().unwrap().remove(0);
+            if ok(&story) {
+                println!("  board: {what} — {} {:?} alive {}", story.key, story.session_id, story.alive);
+                return story;
+            }
+            assert!(Instant::now() < end, "the board never said: {what}: {story:?}");
+            std::thread::sleep(Duration::from_millis(250));
+        }
+    };
+    let mut r = rig(std::env::temp_dir(), None, Conversation::new(Mode::Plan), false);
+    // The one window, with the board on k0's port and the search over it.
+    r.cx.update(desk::open_window);
+    let launcher = loop {
+        r.settle();
+        if let Some((window, _)) = r.cx.update(|cx| desk::desk(cx)) {
+            break window;
+        }
+    };
+    let wait = |r: &mut Rig, what: &str, ok: &dyn Fn(&mut Rig) -> bool| {
+        let end = Instant::now() + Duration::from_secs(90);
+        while !ok(r) {
+            assert!(Instant::now() < end, "never: {what}");
+            r.settle();
+            std::thread::sleep(Duration::from_millis(30));
+        }
+    };
+    let ready = |r: &mut Rig| {
+        wait(r, "a session window", &|r| !r.cx.update(|cx| desk::windows(cx)).is_empty());
+        let (window, view) = r.cx.update(|cx| desk::windows(cx)).remove(0);
+        (r.window, r.view) = (window, view);
+    };
+    let press = |r: &mut Rig, id: (&'static str, usize)| {
+        r.window = launcher;
+        r.press("cmd-0");
+        r.press("cmd-k");
+        wait(r, "the stories", &|r| {
+            r.on(|w, cx| {
+                w.render_frame(cx);
+                w.try_find(id).is_some()
+            })
+        });
+        r.shot("stories");
+        r.click(id);
+    };
+
+    press(&mut r, ("found-go", 0));
+    ready(&mut r);
+    r.until("awake", |v| v.session().talk.phase == Phase::Idle);
+    story(&mut r, "the window's session is the story's", &|s| s.alive && s.session_id.is_some());
+    r.turn("Remember the word TANGERINE. Reply only: ok");
+    r.click("terminal");
+    wait(&mut r, "the window gone", &|r| r.cx.update(|cx| desk::windows(cx)).is_empty());
+    let there = story(&mut r, "the terminal has it", &|s| s.alive && !s.busy);
+    let id = there.session_id.clone().unwrap();
+    assert!(k0_engine::launch::open_elsewhere(&id, None).is_some());
+
+    press(&mut r, ("found-go", 0));
+    ready(&mut r);
+    assert_eq!(r.items().len(), 2, "the past came along: {:?}", r.items());
+    r.turn("Which word? Only the word.");
+    assert!(said(&r.items()).contains("TANGERINE"), "{}", said(&r.items()));
+    story(&mut r, "the window has it back", &|s| s.alive && s.session_id.as_ref() == Some(&id));
+    println!("ok: window, terminal, window, one conversation");
+}
+
+// ── The board in the window, k0's pages, and which k0 serves ─────────────────────────────
+
+const BOARD_FIXTURE: &str = include_str!("../../board/tests/fixtures/board.json");
+
+/// A stand-in for a k0 on a port of its own: the board from the board's fixture (its repositories
+/// moved under `root`), k0's pages answering 501 until the test gives them an answer, and every
+/// write kept. It sends no `Server` header, as the old k0's Node server does not.
+struct OldK0 {
+    port: u16,
+    asked: Arc<std::sync::Mutex<Vec<(String, String, serde_json::Value)>>>,
+    pages: Arc<std::sync::Mutex<std::collections::HashMap<String, serde_json::Value>>>,
+}
+
+fn old_k0(root: &std::path::Path) -> OldK0 {
+    use std::io::{BufRead as _, BufReader, Read as _, Write as _};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    assert!(port >= 47000);
+    let board: serde_json::Value =
+        serde_json::from_str(&BOARD_FIXTURE.replace("/tmp/k0-board-fixture/", &format!("{}/", root.display()))).unwrap();
+    for c in board["columns"].as_array().unwrap() {
+        std::fs::create_dir_all(c["path"].as_str().unwrap()).unwrap();
+    }
+    let asked = Arc::new(std::sync::Mutex::new(Vec::<(String, String, serde_json::Value)>::new()));
+    let pages = Arc::new(std::sync::Mutex::new(std::collections::HashMap::<String, serde_json::Value>::new()));
+    let (kept, given) = (asked.clone(), pages.clone());
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut first = String::new();
+            if reader.read_line(&mut first).is_err() {
+                continue;
+            }
+            let mut length = 0usize;
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                    break;
+                }
+                if let Some(v) = line.to_lowercase().strip_prefix("content-length:") {
+                    length = v.trim().parse().unwrap_or(0);
+                }
+            }
+            let mut body = vec![0; length];
+            let _ = reader.read_exact(&mut body);
+            let mut parts = first.split_whitespace();
+            let (method, path) = (parts.next().unwrap_or("").to_string(), parts.next().unwrap_or("").to_string());
+            let body: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+            let plain = path.split('?').next().unwrap_or("").to_string();
+            let page = plain.trim_start_matches("/api/").to_string();
+            let (code, answer) = match (method.as_str(), plain.as_str()) {
+                ("GET", "/api/board") => (200, board.clone()),
+                ("GET", "/api/status") => (200, serde_json::json!({ "urgent": null, "waiting": [], "mode": null })),
+                ("GET", "/api/projects") => (200, board["projects"].clone()),
+                ("GET", "/api/changelog" | "/api/usage" | "/api/whatsnew" | "/api/files") => match given.lock().unwrap().get(&page) {
+                    Some(v) => (200, v.clone()),
+                    None => (501, serde_json::json!({ "error": "not yet" })),
+                },
+                _ => {
+                    kept.lock().unwrap().push((method.clone(), path.clone(), body.clone()));
+                    (200, serde_json::json!({ "ok": true }))
+                }
+            };
+            let text = answer.to_string();
+            let _ = write!(stream, "HTTP/1.0 {code} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{text}", text.len());
+        }
+    });
+    OldK0 { port, asked, pages }
+}
+
+/// The one window, on the board, reading k0 from `port`, with no session yet.
+fn board_rig(port: u16, dark: bool) -> Rig {
+    unsafe { std::env::set_var("K0_PORT", port.to_string()) };
+    let mut cx = app();
+    cx.update(|cx| {
+        k0_desk::settings::init(cx);
+        k0_desk::settings::change(cx, |s| {
+            *s = k0_desk::settings::Settings::default();
+            s.theme = if dark { k0_desk::settings::ThemeChoice::Dark } else { k0_desk::settings::ThemeChoice::Light };
+        });
+        if dark {
+            Theme::change(ThemeMode::Dark, None, cx);
+            k0_desk::look::paint(cx);
+        }
+        desk::open_window(cx);
+    });
+    let end = Instant::now() + Duration::from_secs(30);
+    let window = loop {
+        cx.run_until_parked();
+        if let Some((window, _)) = cx.update(|cx| desk::desk(cx)) {
+            break window;
+        }
+        assert!(Instant::now() < end, "the window never opened");
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    cx.simulate_window_scale_factor_change(window, 2.);
+    // `view` is a placeholder until a session opens: the board has none.
+    let view = placeholder(&mut cx);
+    let mut r = Rig { cx, window, view, shots: 0 };
+    let d = desk_of(&mut r);
+    wait_for(&mut r, "the board read", |r| {
+        let d = d.clone();
+        r.cx.update(|cx| d.read(cx).board_view().read(cx).board().is_some())
+    });
+    r
+}
+
+/// `Rig::view` is a session; the board has none yet. A session window that is put away at once
+/// stands in until one opens.
+fn placeholder(cx: &mut HeadlessAppContext) -> Entity<SessionView> {
+    let opening = opening(std::env::temp_dir(), None, Conversation::new(Mode::Plan), false, "placeholder");
+    let mut made = None;
+    let window = cx
+        .open_window(size(px(400.), px(300.)), |window, cx| {
+            let view = cx.new(|cx| SessionView::new(opening, window, cx));
+            made = Some(view.clone());
+            cx.new(|cx| base::Root::new(view, window, cx))
+        })
+        .unwrap();
+    let _ = window.update(cx, |_, window, _| window.remove_window());
+    made.unwrap()
+}
+
+fn wait_for(r: &mut Rig, what: &str, ok: impl Fn(&mut Rig) -> bool) {
+    let end = Instant::now() + Duration::from_secs(60);
+    while !ok(r) {
+        assert!(Instant::now() < end, "never: {what}");
+        r.settle();
+        r.on(|w, cx| w.render_frame(cx));
+        std::thread::sleep(Duration::from_millis(15));
+    }
+}
+
+fn emit(r: &mut Rig, event: k0_board_view::BoardEvent) {
+    let d = desk_of(r);
+    let board = r.cx.update(|cx| d.read(cx).board_view().clone());
+    r.on(|_, cx| board.update(cx, |_, cx| cx.emit(event)));
+}
+
+fn first_said(r: &mut Rig, view: &Entity<SessionView>) -> String {
+    r.cx.update(|cx| {
+        view.read(cx)
+            .session()
+            .talk
+            .items
+            .iter()
+            .find_map(|i| match i {
+                Item::You { text, .. } => Some(text.clone()),
+                _ => None,
+            })
+            .unwrap_or_default()
+    })
+}
+
+fn the_board_in_the_window(dark: bool) {
+    let root = std::env::temp_dir().join(format!("k0-desk-board-{}-{dark}", std::process::id()));
+    let k0 = old_k0(&root);
+    let mut r = board_rig(k0.port, dark);
+    let d = desk_of(&mut r);
+    assert_eq!(page(&mut r), Page::Board);
+    r.shot(if dark { "board dark" } else { "board" });
+
+    // ⌘K on the board is the window's one search, not the board's own finder.
+    r.press("cmd-k");
+    assert!(r.cx.update(|cx| d.read(cx).searching()), "⌘K on the board opens the one search");
+    assert!(!shown(&mut r, "finder"), "and not the board's finder beside it");
+    r.write("menubar");
+    assert!(shown(&mut r, ("found-go", 0usize)), "the board's finder ranks the stories in it");
+    r.shot(if dark { "search dark" } else { "search" });
+    // Enter goes to work on the first story found: a tab, on that story.
+    r.press("enter");
+    wait_for(&mut r, "a tab for K17", |r| r.cx.update(|cx| d.read(cx).sessions().len() == 1));
+    let k17 = r.cx.update(|cx| d.read(cx).sessions()[0].clone());
+    assert_eq!(r.cx.update(|cx| k17.read(cx).story()), Some(5));
+    assert_eq!(page(&mut r), Page::Session(k17.entity_id()));
+    r.view = k17.clone();
+    r.until("K17 ready", |v| v.session().talk.phase == Phase::Idle);
+    r.shot(if dark { "session dark" } else { "session" });
+
+    // ⌘0 is the board, from anywhere; ⌘= is the text, not the board's zoom.
+    r.press("cmd-0");
+    assert_eq!(page(&mut r), Page::Board);
+    let (size, zoom) = r.cx.update(|cx| (k0_desk::settings::get(cx).font_size, d.read(cx).board_view().read(cx).zoom()));
+    r.on(|w, cx| {
+        let board = desk::desk(cx).unwrap().1.read(cx).board_view().clone();
+        let focus = board.read(cx).focus_handle(cx);
+        focus.focus(w, cx);
+    });
+    r.press("cmd-=");
+    let (size2, zoom2) = r.cx.update(|cx| (k0_desk::settings::get(cx).font_size, d.read(cx).board_view().read(cx).zoom()));
+    assert!(size2 > size, "⌘= on the board makes the text bigger: {size} → {size2}");
+    assert_eq!(zoom, zoom2, "and leaves the board's zoom alone");
+    r.press("cmd--");
+    r.press("cmd-0");
+    assert_eq!(page(&mut r), Page::Board, "⌘0 on the board is still the board");
+
+    // A next-step button: a session that opens by sending its line, tied to its story.
+    let k18 = root.join("k0-desk");
+    emit(
+        &mut r,
+        k0_board_view::BoardEvent::RunCommand { story_id: Some(6), project: k18.clone(), command: "k0-plan".into(), line: "/k0-plan K18".into() },
+    );
+    wait_for(&mut r, "a tab for K18", |r| r.cx.update(|cx| d.read(cx).sessions().len() == 2));
+    let plan = r.cx.update(|cx| d.read(cx).sessions().iter().find(|s| s.read(cx).story() == Some(6)).cloned()).expect("K18's tab");
+    assert_eq!(r.cx.update(|cx| plan.read(cx).title()), "K18-Search-Everything");
+    r.view = plan.clone();
+    r.until("the line sent", |v| v.session().talk.phase == Phase::Idle && v.session().talk.items.len() >= 2);
+    assert_eq!(first_said(&mut r, &plan), "/k0-plan K18");
+    let asked = k0.asked.clone();
+    wait_for(&mut r, "k0 told", |_| {
+        asked.lock().unwrap().iter().any(|(m, p, b)| m == "POST" && p == "/api/backlog/story/6/attach" && b["command"] == "k0-plan")
+    });
+    // Pressed again on a story with a tab: the line goes to that tab.
+    emit(
+        &mut r,
+        k0_board_view::BoardEvent::RunCommand { story_id: Some(6), project: k18.clone(), command: "k0-plan".into(), line: "/k0-plan K18".into() },
+    );
+    assert_eq!(r.cx.update(|cx| d.read(cx).sessions().len()), 2, "no second tab for the same story");
+    assert_eq!(page(&mut r), Page::Session(plan.entity_id()));
+
+    // OpenStory of a story with a tab brings that tab forward.
+    let k17_session = r.cx.update(|cx| k17.read(cx).session().launch.session_id.clone());
+    emit(&mut r, k0_board_view::BoardEvent::OpenStory { story_id: 5, session_id: Some(k17_session), project: k18.clone() });
+    assert_eq!(page(&mut r), Page::Session(k17.entity_id()));
+
+    // The files of a repository: k0 cannot list them yet, git can.
+    let repo = root.join("files-repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    let git = |args: &[&str]| std::process::Command::new("git").arg("-C").arg(&repo).args(args).output().unwrap();
+    git(&["init", "-q"]);
+    std::fs::write(repo.join("NOTES.md"), "# Notes\n\nWritten by the test.\n").unwrap();
+    emit(&mut r, k0_board_view::BoardEvent::OpenFiles { project: repo.clone(), story_id: None });
+    assert_eq!(page(&mut r), Page::Other);
+    wait_for(&mut r, "the changed files", |r| shown(r, ("page-file", 0usize)));
+    r.click(("page-file", 0usize));
+    let extra = r.cx.update(|cx| d.read(cx).extra().cloned()).unwrap();
+    wait_for(&mut r, "the file beside", |r| r.cx.update(|cx| extra.read(cx).file().is_some_and(|f| f.read(cx).is_ready())));
+    r.shot(if dark { "files dark" } else { "files" });
+
+    // k0's pages: a calm "not yet" while the server answers 501, then the real thing.
+    for (page_name, fixture) in [
+        ("changelog", include_str!("fixtures/changelog.json")),
+        ("usage", include_str!("fixtures/usage.json")),
+        ("whatsnew", include_str!("fixtures/whatsnew.json")),
+    ] {
+        k0.pages.lock().unwrap().remove(page_name);
+        emit(&mut r, k0_board_view::BoardEvent::OpenPage { page: page_name.into() });
+        assert_eq!(page(&mut r), Page::Other);
+        let extra = r.cx.update(|cx| d.read(cx).extra().cloned()).unwrap();
+        wait_for(&mut r, "not yet", |r| r.cx.update(|cx| *extra.read(cx).loaded() == k0_desk::pages::Loaded::NotYet));
+        assert!(shown(&mut r, "page-empty"));
+        r.shot(&format!("{page_name} not yet{}", if dark { " dark" } else { "" }));
+        k0.pages.lock().unwrap().insert(page_name.into(), serde_json::from_str(fixture).unwrap());
+        emit(&mut r, k0_board_view::BoardEvent::OpenPage { page: page_name.into() });
+        let extra = r.cx.update(|cx| d.read(cx).extra().cloned()).unwrap();
+        wait_for(&mut r, page_name, |r| r.cx.update(|cx| matches!(extra.read(cx).loaded(), k0_desk::pages::Loaded::Data(_))));
+        assert!(!shown(&mut r, "page-empty"), "{page_name} has something to show");
+        r.shot(&format!("{page_name}{}", if dark { " dark" } else { "" }));
+    }
+    assert!(
+        k0.asked.lock().unwrap().iter().any(|(m, p, _)| m == "POST" && p == "/api/whatsnew/seen"),
+        "What's New read is What's New seen"
+    );
+    r.click("page-close");
+    assert_eq!(page(&mut r), Page::Board);
+    assert!(r.cx.update(|cx| d.read(cx).extra().is_none()));
+    assert_eq!(r.cx.update(|cx| cx.windows().len()), 1, "never a second window");
+
+    r.press("cmd-,");
+    r.shot(if dark { "settings dark" } else { "settings" });
+    r.press("cmd-,");
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// `K0_DESK_LIVE=<port>`: the window against a live Rust k0-server the person started on scratch
+/// paths (sandboxed, see docs/mac.md). The board, a note open with its arrows, the list, a file
+/// from the board, k0's pages, the settings — and a story started in a tab with the stand-in,
+/// which k0 then ties to its story. `K0_DESK_LIVE_FILE` is a document to open from the board,
+/// `K0_DESK_LIVE_NOTE` the id of a note with arrows, `K0_DESK_LIVE_START` `<story id>:<folder>`
+/// of a story with no session.
+fn the_live_board(port: u16, dark: bool) {
+    let sfx = if dark { " dark" } else { "" };
+    let mut r = board_rig(port, dark);
+    let d = desk_of(&mut r);
+    assert!(r.cx.update(|cx| d.read(cx).board_view().read(cx).notice().is_none()), "no notice: the board is ours");
+    r.shot(&format!("live board{sfx}"));
+
+    if let Ok(id) = std::env::var("K0_DESK_LIVE_NOTE") {
+        let note = SharedString::from(format!("note-{id}"));
+        wait_for(&mut r, "the note", |r| shown(r, note.clone()));
+        r.on(|w, cx| {
+            w.render_frame(cx);
+            w.hover(note.clone(), cx);
+        });
+        for _ in 0..8 {
+            r.cx.advance_clock(Duration::from_millis(50));
+            r.settle();
+        }
+        assert!(shown(&mut r, SharedString::from(format!("done-{id}"))), "the note opens with its buttons");
+        r.shot(&format!("live note open with its arrows{sfx}"));
+        r.click("list");
+        r.shot(&format!("live list{sfx}"));
+        r.click(SharedString::from(format!("story-{id}")));
+        r.shot(&format!("live list story panel{sfx}"));
+        r.click("kanban");
+    }
+
+    if let Some(file) = std::env::var_os("K0_DESK_LIVE_FILE") {
+        emit(&mut r, k0_board_view::BoardEvent::OpenFile { path: PathBuf::from(file) });
+        wait_for(&mut r, "the file over the board", |r| shown(r, "board-file-export"));
+        for _ in 0..6 {
+            r.settle();
+        }
+        r.shot(&format!("live file from the board{sfx}"));
+        r.click("board-file-close");
+    }
+
+    for page_name in ["usage", "changelog", "whatsnew"] {
+        emit(&mut r, k0_board_view::BoardEvent::OpenPage { page: page_name.into() });
+        assert_eq!(page(&mut r), Page::Other);
+        let extra = r.cx.update(|cx| d.read(cx).extra().cloned()).unwrap();
+        wait_for(&mut r, page_name, |r| r.cx.update(|cx| *extra.read(cx).loaded() != k0_desk::pages::Loaded::Loading));
+        let got = r.cx.update(|cx| extra.read(cx).loaded().clone());
+        assert!(matches!(got, k0_desk::pages::Loaded::Data(_)), "{page_name} from the Rust server: {got:?}");
+        r.shot(&format!("live {page_name}{sfx}"));
+        r.click("page-close");
+    }
+    r.press("cmd-,");
+    r.shot(&format!("live settings{sfx}"));
+    r.press("cmd-,");
+
+    if let Some((id, folder)) = std::env::var("K0_DESK_LIVE_START").ok().and_then(|v| v.split_once(':').map(|(a, b)| (a.to_string(), b.to_string()))) {
+        let id: i64 = id.parse().unwrap();
+        emit(&mut r, k0_board_view::BoardEvent::OpenStory { story_id: id, session_id: None, project: PathBuf::from(&folder) });
+        wait_for(&mut r, "a tab for the story", |r| r.cx.update(|cx| d.read(cx).sessions().len() == 1));
+        let tab = r.cx.update(|cx| d.read(cx).sessions()[0].clone());
+        assert_eq!(r.cx.update(|cx| tab.read(cx).story()), Some(id));
+        r.view = tab.clone();
+        r.until("the stand-in awake", |v| v.session().talk.phase == Phase::Idle);
+        r.shot(&format!("live session{sfx}"));
+        // k0 knows the story has this session now.
+        let sid = r.cx.update(|cx| tab.read(cx).session().launch.session_id.clone());
+        let end = Instant::now() + Duration::from_secs(20);
+        loop {
+            let a = k0_desk::serving::get(port, &format!("/api/backlog/story/{id}")).unwrap();
+            let v = a.json();
+            if v.to_string().contains(&sid) {
+                println!("  k0 ties {sid} to story {id}");
+                break;
+            }
+            assert!(Instant::now() < end, "k0 never tied the session to its story: {v}");
+            r.settle();
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    }
+}
+
+/// Which k0 serves: ours on a free port, the old one left alone with a Switch beside it.
+fn the_embedded_server() {
+    use k0_desk::serving::{self, ServerRole};
+    // A free port: ours starts there, on scratch paths, and the board reads from it.
+    let home = std::env::temp_dir().join(format!("k0-desk-serve-{}", std::process::id()));
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    assert!(port >= 47000);
+    let mut r = board_rig_starting(port, &home);
+    let d = desk_of(&mut r);
+    wait_for(&mut r, "ours serving", |r| r.cx.update(|cx| serving::role(cx) == ServerRole::Serving));
+    assert_eq!(serving::probe(port), serving::Listener::Rust);
+    assert!(home.join("k0/k0.db").is_file(), "on the scratch home, never ~/.k0");
+    let board = r.cx.update(|cx| d.read(cx).board_view().clone());
+    wait_for(&mut r, "the board from ours", |r| r.cx.update(|cx| board.read(cx).board().is_some()));
+    assert!(r.cx.update(|cx| board.read(cx).notice().is_none()), "no notice when the board is ours");
+    r.cx.update(|cx| serving::stop(cx));
+    drop(r);
+
+    // The old k0 on the port: nothing of ours starts, the board says so, the switch asks first.
+    let root = std::env::temp_dir().join(format!("k0-desk-old-{}", std::process::id()));
+    let k0 = old_k0(&root);
+    let mut r = board_rig_starting(k0.port, &home);
+    let d = desk_of(&mut r);
+    wait_for(&mut r, "client of the old k0", |r| r.cx.update(|cx| serving::role(cx) == ServerRole::ClientOfOld));
+    let board = r.cx.update(|cx| d.read(cx).board_view().clone());
+    wait_for(&mut r, "the notice", |r| r.cx.update(|cx| board.read(cx).notice().is_some()));
+    let notice = r.cx.update(|cx| board.read(cx).notice().cloned()).unwrap();
+    assert_eq!(notice.text, "Running on the old k0");
+    assert_eq!(notice.action.as_deref(), Some("Switch"));
+    assert!(shown(&mut r, "board-notice"));
+    r.shot("the old k0's notice");
+
+    // A runner that writes down what it was asked, and never runs anything.
+    let ran = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let kept = ran.clone();
+    r.cx.update(|cx| {
+        cx.global_mut::<serving::Serving>().make_runner = Box::new(move |_| Box::new(Recorder(kept.clone())));
+    });
+    r.click("board-notice-action");
+    assert!(r.cx.update(|cx| d.read(cx).confirming_switch()), "Switch asks first");
+    r.shot("the switch asks");
+    r.click("switch-cancel");
+    assert!(!r.cx.update(|cx| d.read(cx).confirming_switch()));
+    assert!(ran.lock().unwrap().is_empty(), "Not now does nothing");
+    r.click("board-notice-action");
+    r.click("switch-confirm");
+    wait_for(&mut r, "switched", |r| r.cx.update(|cx| serving::role(cx) == ServerRole::Serving));
+    let said = ran.lock().unwrap().clone();
+    assert!(said[0].ends_with("/com.k0.server") && said[1].ends_with("/com.k0.menubar"), "{said:?}");
+    assert!(said.contains(&"start".to_string()));
+    wait_for(&mut r, "the notice gone", |r| r.cx.update(|cx| board.read(cx).notice().is_none()));
+    r.shot("switched to K0 Desk's own server");
+    let _ = std::fs::remove_dir_all(root);
+    let _ = std::fs::remove_dir_all(home);
+}
+
+struct Recorder(Arc<std::sync::Mutex<Vec<String>>>);
+
+impl k0_desk::serving::Runner for Recorder {
+    fn run(&mut self, cmd: &k0_mac::cmd::Cmd) -> Result<String, String> {
+        self.0.lock().unwrap().push(cmd.to_string());
+        Ok(String::new())
+    }
+    fn port_free(&mut self, _: u16) -> bool {
+        true
+    }
+    fn pause(&mut self, _: u64) {}
+    fn start_ours(&mut self) -> Result<Option<k0_desk::serving::Handle>, String> {
+        self.0.lock().unwrap().push("start".into());
+        Ok(None)
+    }
+    fn dictate(&mut self) -> Result<(), String> {
+        self.0.lock().unwrap().push("dictate".into());
+        Ok(())
+    }
+}
+
+/// The window as the program opens it: it looks at the port and starts ours when it is free.
+fn board_rig_starting(port: u16, home: &std::path::Path) -> Rig {
+    unsafe { std::env::set_var("K0_PORT", port.to_string()) };
+    let mut cx = app();
+    let cfg = k0_desk::serving::scratch_config(port, home);
+    cx.update(|cx| {
+        k0_desk::settings::init(cx);
+        k0_desk::settings::change(cx, |s| *s = k0_desk::settings::Settings::default());
+        k0_desk::serving::start(cfg, cx);
+        desk::open_window(cx);
+    });
+    let end = Instant::now() + Duration::from_secs(30);
+    let window = loop {
+        cx.run_until_parked();
+        if let Some((window, _)) = cx.update(|cx| desk::desk(cx)) {
+            break window;
+        }
+        assert!(Instant::now() < end, "the window never opened");
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    cx.simulate_window_scale_factor_change(window, 2.);
+    let view = placeholder(&mut cx);
+    Rig { cx, window, view, shots: 0 }
+}
+
+fn main() {
+    // Nothing here may touch the real list of conversations.
+    let home = std::env::temp_dir().join(format!("k0-desk-test-{}", std::process::id()));
+    unsafe {
+        std::env::set_var("K0_DESK_HOME", &home);
+        std::env::set_var("K0_DESK_NEWS_SECONDS", "1");
+        std::env::set_var("K0_DESK_SETTINGS_POLL_MS", "200");
+        // A server the window starts keeps every process, signal and request inside.
+        std::env::set_var("K0_RUNNER", "sandbox");
+        std::env::set_var("K0_CLOUD", "off");
+        std::env::set_var("K0_PORT", std::env::var("K0_DESK_BOARD").unwrap_or("1".into()));
+    }
+    if std::env::var_os("K0_DESK_REAL").is_none() && std::env::var_os("K0_DESK_BOARD").is_none() {
+        // A session the window opens by itself starts the stand-in, never Claude Code.
+        unsafe { std::env::set_var("K0_DESK_CLAUDE", stand_in().unwrap()) };
+    }
+    if let Ok(port) = std::env::var("K0_DESK_LIVE") {
+        let port: u16 = port.parse().unwrap();
+        assert!(port != 4319, "never the real k0");
+        the_live_board(port, false);
+        println!("ok: the live board");
+        the_live_board(port, true);
+        println!("ok: the live board, dark");
+    } else if let Ok(port) = std::env::var("K0_DESK_BOARD") {
+        the_board(port.parse().unwrap());
+    } else if let Some(folder) = std::env::var_os("K0_DESK_REAL") {
+        the_real_thing(folder.into());
+    } else {
+        let mut ran = 0;
+        for (name, test) in [
+            ("writing and sending", writing_and_sending as fn()),
+            ("tabs and keys", tabs_and_keys),
+            ("the header and its buttons", the_header_and_its_buttons),
+            ("alive while working", alive_while_working),
+            ("one question after another", one_question_after_another),
+            ("reading a file", reading_a_file),
+            ("settings and sizes", settings_and_sizes),
+            ("answering with clicks", answering_with_clicks),
+            ("a window reopened sleeps until somebody writes", a_window_reopened_sleeps_until_somebody_writes),
+            ("answering with keys", answering_with_keys),
+            ("a picture is pasted", a_picture_is_pasted),
+            ("lists write themselves", lists_write_themselves),
+            ("a picture in own words", a_picture_in_own_words),
+            ("a message waits for the question", a_message_waits_for_the_question),
+            ("the clock runs from the send", the_clock_runs_from_the_send),
+            ("the files panel is dragged", the_files_panel_is_dragged),
+            ("your messages on the right", your_messages_on_the_right),
+            ("one face and one size", one_face_and_one_size),
+            ("the tabs are tabs", the_tabs_are_tabs),
+            ("updating and restarting", updating_and_restarting),
+            ("the list under a slash", the_list_under_a_slash),
+            ("signing in again", signing_in_again),
+            ("bringing everything here", bringing_everything_here),
+            ("no claude here", no_claude_here),
+            ("the gallery", the_gallery),
+            ("the board in the window", || the_board_in_the_window(false)),
+            ("the embedded server", the_embedded_server),
+        ] {
+            // `K0_DESK_ONLY=<words>`: only the tests whose name holds them.
+            if std::env::var("K0_DESK_ONLY").is_ok_and(|only| !name.contains(only.as_str())) {
+                continue;
+            }
+            test();
+            println!("ok: {name}");
+            ran += 1;
+            unsafe { std::env::set_var("K0_PORT", "1") };
+        }
+        println!("window: {ran} passed");
+        if std::env::var_os("K0_DESK_SHOTS").is_some() && std::env::var("K0_DESK_ONLY").ok().is_none_or(|o| "the board in the window".contains(o.as_str())) {
+            // The same tour in the dark, for the pictures.
+            the_board_in_the_window(true);
+            println!("ok: the board in the window, dark");
+        }
+    }
+    let _ = std::fs::remove_dir_all(home);
+}

@@ -1,0 +1,34 @@
+[package]
+name = "k0-desk"
+version.workspace = true
+edition = "2024"
+publish = false
+
+[dependencies]
+futures-channel = "0.3"
+futures-util = { version = "0.3", default-features = false }
+gpui-kit = { version = "=0.13.0", features = [
+    "tree-sitter-bash", "tree-sitter-css", "tree-sitter-diff", "tree-sitter-html", "tree-sitter-javascript",
+    "tree-sitter-python", "tree-sitter-rust", "tree-sitter-sql", "tree-sitter-typescript", "tree-sitter-yaml",
+] }
+k0-board-view = { path = "../board" }
+k0-engine = { path = "../engine" }
+k0-mac = { path = "../mac" }
+k0-server = { path = "../server" }
+serde_json = "1"
+ureq = { version = "2", default-features = false, features = ["tls"] }
+uuid = { version = "1", features = ["v4"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+
+[dev-dependencies]
+gpui-kit = { version = "=0.13.0", features = ["test-support"] }
+
+# Its own main, because drawing has to happen on the main thread.
+[[test]]
+name = "window"
+harness = false

@@ -1,0 +1,649 @@
+//! A conversation, built up one line at a time.
+//!
+//! `apply` takes whatever Claude Code prints and says what changed on screen. It never fails: a
+//! line it does not know is a line it ignores, because a newer Claude Code will always have some.
+
+use serde_json::{Map, Value, json};
+
+use crate::wire::{self, Mode};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    /// No process: never started, or parked.
+    Off,
+    Starting,
+    Idle,
+    Working,
+    /// Claude asked something and cannot go on without an answer.
+    Waiting,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToolState {
+    Running,
+    Done,
+    Failed,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Choice {
+    pub label: String,
+    pub description: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Question {
+    pub text: String,
+    pub header: String,
+    pub many: bool,
+    pub choices: Vec<Choice>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum AskKind {
+    Questions(Vec<Question>),
+    Plan(String),
+    Permission { tool: String, about: String, detail: String },
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ask {
+    pub request_id: String,
+    pub kind: AskKind,
+    pub input: Value,
+    /// The rule Claude Code offers to remember, when there is one.
+    pub remember: Option<Value>,
+    /// What was answered, in a few words. Empty while it is still open.
+    pub answered: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Item {
+    You { text: String, pictures: usize },
+    Claude { text: String, live: bool },
+    Tool { id: String, name: String, about: String, output: String, state: ToolState, steps: usize },
+    Ask(Ask),
+    Notice { text: String, bad: bool },
+}
+
+/// What a line did to the screen.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Change {
+    Added,
+    Changed(usize),
+    /// Text that grew at its end: the one change frequent enough to deserve not redoing the rest.
+    Grew(usize, String),
+    /// The state around the messages: phase, mode, files.
+    Around,
+}
+
+/// What Claude is doing at this moment, while it works.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub enum Activity {
+    #[default]
+    Thinking,
+    Writing,
+    /// A tool, and what it was pointed at: `Read`, `src/main.rs`.
+    Tool { name: String, about: String },
+}
+
+impl Activity {
+    /// In words, as the window says it: "Thinking", "Writing", "Reading session_view.rs".
+    pub fn said(&self) -> String {
+        match self {
+            Activity::Thinking => "Thinking".into(),
+            Activity::Writing => "Writing".into(),
+            Activity::Tool { name, about } => {
+                let short = |about: &str| {
+                    let first = about.lines().next().unwrap_or_default();
+                    // A path is said by its name: the folder is in the header already.
+                    if first.contains('/') && !first.contains(' ') {
+                        first.rsplit('/').next().unwrap_or(first).to_string()
+                    } else {
+                        first.to_string()
+                    }
+                };
+                let verb = match name.as_str() {
+                    "Read" => "Reading",
+                    "Write" => "Writing",
+                    "Edit" | "MultiEdit" | "NotebookEdit" => "Editing",
+                    "Bash" | "PowerShell" => "Running",
+                    "Grep" | "Glob" => "Searching",
+                    "WebFetch" => "Reading",
+                    "WebSearch" => "Searching the web for",
+                    "Agent" | "Task" => "Delegating",
+                    "Skill" => "Using the skill",
+                    "TodoWrite" | "TaskCreate" | "TaskUpdate" => return "Updating the to-do list".into(),
+                    _ => return if about.is_empty() { format!("Using {name}") } else { format!("{name}: {}", short(about)) },
+                };
+                if about.is_empty() { verb.to_string() } else { format!("{verb} {}", short(about)) }
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Touched {
+    /// A path, or the address of something published.
+    pub target: String,
+    pub is_link: bool,
+    pub created: bool,
+}
+
+#[derive(Debug)]
+pub struct Conversation {
+    pub items: Vec<Item>,
+    pub phase: Phase,
+    pub mode: Mode,
+    pub model: String,
+    pub files: Vec<Touched>,
+    /// Commands and agents still running after the turn that started them.
+    pub background: usize,
+    /// Something in here is due to wake the session up by itself.
+    pub has_timers: bool,
+    /// How much of the plan's weekly allowance is gone, from 0 to 1, when Claude Code says.
+    pub used: Option<f64>,
+    /// What can be typed after `/` here, as the last process said.
+    pub commands: Vec<crate::commands::Command>,
+    pub models: Vec<(String, String)>,
+    /// Where Claude is working: the folder it was started in, or the worktree it went into.
+    pub cwd: String,
+    /// The last turn failed because Claude is not signed in, or no longer is.
+    pub needs_login: bool,
+    /// The conversation Claude says it is in. `/clear` starts another without a new process.
+    pub session_id: String,
+    /// The effort Claude Code says is in force: `low` … `max`. Empty until it says.
+    pub effort: String,
+    /// What it is doing now, while it works.
+    pub activity: Activity,
+    /// The skills Claude invoked here, in order, most recent last.
+    pub skills: Vec<String>,
+    /// Claude is thinking before it answers or acts: nothing to show yet but that.
+    pub thinking: bool,
+    streaming: Option<usize>,
+}
+
+const TIMERS: [&str; 3] = ["CronCreate", "ScheduleWakeup", "Monitor"];
+const WRITERS: [&str; 4] = ["Write", "Edit", "MultiEdit", "NotebookEdit"];
+const OUTPUT_LIMIT: usize = 6000;
+
+impl Conversation {
+    pub fn new(mode: Mode) -> Self {
+        Conversation {
+            items: Vec::new(),
+            phase: Phase::Off,
+            mode,
+            model: String::new(),
+            files: Vec::new(),
+            background: 0,
+            has_timers: false,
+            used: None,
+            commands: Vec::new(),
+            models: Vec::new(),
+            cwd: String::new(),
+            needs_login: false,
+            session_id: String::new(),
+            effort: String::new(),
+            activity: Activity::Thinking,
+            skills: Vec::new(),
+            thinking: false,
+            streaming: None,
+        }
+    }
+
+    pub fn open_ask(&self) -> Option<usize> {
+        self.items.iter().rposition(|i| matches!(i, Item::Ask(a) if a.answered.is_none()))
+    }
+
+    pub fn say(&mut self, text: &str, pictures: usize) -> Change {
+        self.items.push(Item::You { text: text.to_string(), pictures });
+        self.phase = Phase::Working;
+        self.activity = Activity::Thinking;
+        Change::Added
+    }
+
+    pub fn note(&mut self, text: impl Into<String>, bad: bool) -> Change {
+        self.items.push(Item::Notice { text: text.into(), bad });
+        Change::Added
+    }
+
+    /// The process is gone, whoever ended it. What was half done stays half done and says so.
+    pub fn closed(&mut self, code: Option<i32>, complaint: &str, expected: bool) -> Vec<Change> {
+        let mut out = vec![Change::Around];
+        self.stop_streaming(&mut out);
+        for (ix, item) in self.items.iter_mut().enumerate() {
+            match item {
+                Item::Tool { state: state @ ToolState::Running, .. } => {
+                    *state = ToolState::Failed;
+                    out.push(Change::Changed(ix));
+                }
+                Item::Ask(ask) if ask.answered.is_none() => {
+                    ask.answered = Some("Never answered: the session ended first".into());
+                    out.push(Change::Changed(ix));
+                }
+                _ => {}
+            }
+        }
+        let was_busy = matches!(self.phase, Phase::Working | Phase::Waiting | Phase::Starting);
+        self.phase = Phase::Off;
+        self.thinking = false;
+        self.background = 0;
+        self.has_timers = false;
+        // Ended while idle and with nothing to complain about: k0 tidying up, or a kill from outside.
+        let failed = matches!(code, Some(c) if c != 0 && c != 143);
+        if !expected && (was_busy || failed) {
+            let why = if complaint.is_empty() { "It did not say why.".to_string() } else { complaint.to_string() };
+            out.push(self.note(format!("Claude Code stopped. {why} Write again to pick the conversation up."), true));
+        }
+        out
+    }
+
+    pub fn apply(&mut self, line: &Value) -> Vec<Change> {
+        let mut out = Vec::new();
+        let inside = line["parent_tool_use_id"].as_str();
+        match line["type"].as_str().unwrap_or_default() {
+            "stream_event" if inside.is_none() => self.stream(&line["event"], &mut out),
+            "assistant" => self.assistant(line, inside, &mut out),
+            "user" if inside.is_none() => self.results(line, &mut out),
+            "result" => self.turn_over(line, &mut out),
+            "control_request" => self.asked(line, &mut out),
+            "control_cancel_request" => {
+                let id = line["request_id"].as_str().unwrap_or_default();
+                self.settle(id, "No longer needed", &mut out);
+            }
+            "rate_limit_event" => {
+                let info = &line["rate_limit_info"];
+                self.used = info["unifiedWindows"]["seven_day"]["utilization"].as_f64().or(self.used);
+                if info["status"] == "rejected" {
+                    out.push(self.note("Your Claude plan has reached its limit for now.", true));
+                }
+                out.push(Change::Around);
+            }
+            "system" => self.system(line, &mut out),
+            "control_response" => {
+                let answer = &line["response"]["response"];
+                if answer["commands"].is_array() {
+                    self.commands = crate::commands::from_initialize(answer);
+                    self.models = crate::commands::models(answer);
+                    out.push(Change::Around);
+                }
+                // The answer to `get_settings`: the model and the effort really in use.
+                let applied = &answer["applied"];
+                if let Some(effort) = applied["effort"].as_str() {
+                    self.effort = effort.to_string();
+                    out.push(Change::Around);
+                }
+                if let Some(model) = applied["model"].as_str().or(answer["model"].as_str()) {
+                    self.model = model.to_string();
+                    out.push(Change::Around);
+                }
+            }
+            _ => {}
+        }
+        out
+    }
+
+    fn system(&mut self, line: &Value, out: &mut Vec<Change>) {
+        if let Some(mode) = line["permissionMode"].as_str().and_then(Mode::parse) {
+            self.mode = mode;
+            out.push(Change::Around);
+        }
+        match line["subtype"].as_str().unwrap_or_default() {
+            "init" => {
+                self.model = line["model"].as_str().unwrap_or_default().to_string();
+                if let Some(cwd) = line["cwd"].as_str() {
+                    self.cwd = cwd.to_string();
+                }
+                if let Some(id) = line["session_id"].as_str() {
+                    if !self.session_id.is_empty() && self.session_id != id {
+                        out.push(self.note("A new conversation starts here.", false));
+                    }
+                    self.session_id = id.to_string();
+                }
+                // A turn can begin with nobody having written: a background command that finished.
+                if self.phase != Phase::Waiting {
+                    self.phase = Phase::Working;
+                }
+                out.push(Change::Around);
+            }
+            "background_tasks_changed" => {
+                self.background = line["tasks"].as_array().map_or(0, Vec::len);
+                out.push(Change::Around);
+            }
+            "compact_boundary" => out.push(self.note("Claude summarised the conversation so far to make room.", false)),
+            _ => {}
+        }
+    }
+
+    fn stream(&mut self, event: &Value, out: &mut Vec<Change>) {
+        fn thinking_block(event: &Value) -> bool {
+            matches!(event["content_block"]["type"].as_str(), Some("thinking" | "redacted_thinking"))
+        }
+        let kind = event["type"].as_str().unwrap_or_default();
+        if kind == "content_block_start" {
+            let thinking = thinking_block(event);
+            if thinking != self.thinking {
+                self.thinking = thinking;
+                out.push(Change::Around);
+            }
+        }
+        match kind {
+            "content_block_start" if thinking_block(event) => {
+                self.activity = Activity::Thinking;
+                out.push(Change::Around);
+            }
+            "content_block_start" if event["content_block"]["type"] == "tool_use" => {
+                let name = event["content_block"]["name"].as_str().unwrap_or_default().to_string();
+                self.activity = Activity::Tool { name, about: String::new() };
+                out.push(Change::Around);
+            }
+            "content_block_start" if event["content_block"]["type"] == "text" => {
+                self.activity = Activity::Writing;
+                self.stop_streaming(out);
+                self.items.push(Item::Claude { text: String::new(), live: true });
+                self.streaming = Some(self.items.len() - 1);
+                out.push(Change::Added);
+            }
+            "content_block_delta" => {
+                let Some(more) = event["delta"]["text"].as_str().filter(|t| !t.is_empty()) else { return };
+                let Some(ix) = self.streaming else { return };
+                if let Item::Claude { text, .. } = &mut self.items[ix] {
+                    text.push_str(more);
+                    out.push(Change::Grew(ix, more.to_string()));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn stop_streaming(&mut self, out: &mut Vec<Change>) {
+        let Some(ix) = self.streaming.take() else { return };
+        if let Item::Claude { live, .. } = &mut self.items[ix] {
+            *live = false;
+            out.push(Change::Changed(ix));
+        }
+    }
+
+    fn assistant(&mut self, line: &Value, inside: Option<&str>, out: &mut Vec<Change>) {
+        if let Some(parent) = inside {
+            // A subagent at work: its own conversation is not shown, only that it is getting on.
+            if let Some(ix) = self.tool(parent)
+                && let Item::Tool { steps, .. } = &mut self.items[ix]
+            {
+                *steps += 1;
+                out.push(Change::Changed(ix));
+            }
+            return;
+        }
+        for block in line["message"]["content"].as_array().into_iter().flatten() {
+            match block["type"].as_str().unwrap_or_default() {
+                "text" => {
+                    let full = block["text"].as_str().unwrap_or_default();
+                    match self.streaming {
+                        // The whole block, after its pieces. They agree unless one was lost.
+                        Some(ix) => {
+                            if let Item::Claude { text, .. } = &mut self.items[ix]
+                                && text != full
+                            {
+                                *text = full.to_string();
+                            }
+                            self.stop_streaming(out);
+                        }
+                        None if !full.trim().is_empty() => {
+                            self.items.push(Item::Claude { text: full.to_string(), live: false });
+                            out.push(Change::Added);
+                        }
+                        None => {}
+                    }
+                }
+                "tool_use" => self.tool_used(block, out),
+                _ => {}
+            }
+        }
+    }
+
+    fn tool_used(&mut self, block: &Value, out: &mut Vec<Change>) {
+        let name = block["name"].as_str().unwrap_or_default();
+        let input = &block["input"];
+        if TIMERS.contains(&name) {
+            self.has_timers = true;
+        }
+        if !matches!(name, "AskUserQuestion" | "ExitPlanMode") {
+            self.activity = Activity::Tool { name: name.to_string(), about: about(name, input) };
+        }
+        if name == "Skill"
+            && let Some(skill) = input["skill"].as_str().filter(|s| !s.is_empty())
+        {
+            self.skills.push(skill.trim_start_matches('/').to_string());
+        }
+        // These two are shown as the question and the plan they are, when the request arrives.
+        if matches!(name, "AskUserQuestion" | "ExitPlanMode") {
+            return;
+        }
+        self.items.push(Item::Tool {
+            id: block["id"].as_str().unwrap_or_default().to_string(),
+            name: name.to_string(),
+            about: about(name, input),
+            output: String::new(),
+            state: ToolState::Running,
+            steps: 0,
+        });
+        out.push(Change::Added);
+        if WRITERS.contains(&name)
+            && let Some(path) = input["file_path"].as_str().or(input["notebook_path"].as_str())
+        {
+            self.touch(path, false, name == "Write");
+            out.push(Change::Around);
+        }
+    }
+
+    fn touch(&mut self, target: &str, is_link: bool, created: bool) {
+        match self.files.iter().position(|f| f.target == target) {
+            // Touched again: it goes back on top, and stays new if it was born here.
+            Some(ix) => {
+                let file = self.files.remove(ix);
+                self.files.push(file);
+            }
+            None => self.files.push(Touched { target: target.to_string(), is_link, created }),
+        }
+    }
+
+    fn tool(&self, wanted: &str) -> Option<usize> {
+        self.items.iter().rposition(|i| matches!(i, Item::Tool { id, .. } if id == wanted))
+    }
+
+    fn results(&mut self, line: &Value, out: &mut Vec<Change>) {
+        for block in line["message"]["content"].as_array().into_iter().flatten() {
+            if block["type"] != "tool_result" {
+                continue;
+            }
+            let Some(ix) = self.tool(block["tool_use_id"].as_str().unwrap_or_default()) else { continue };
+            let said = plain(&block["content"]);
+            for link in published(&said) {
+                self.touch(&link, true, true);
+                out.push(Change::Around);
+            }
+            self.activity = Activity::Thinking;
+            if let Item::Tool { output, state, .. } = &mut self.items[ix] {
+                *output = shorten(&said, OUTPUT_LIMIT);
+                *state = if block["is_error"] == true { ToolState::Failed } else { ToolState::Done };
+                out.push(Change::Changed(ix));
+            }
+        }
+    }
+
+    fn turn_over(&mut self, line: &Value, out: &mut Vec<Change>) {
+        self.stop_streaming(out);
+        self.thinking = false;
+        self.phase = Phase::Idle;
+        let said = line["result"].as_str().unwrap_or_default();
+        self.needs_login = (line["is_error"] == true || line["subtype"] != "success") && signed_out(said);
+        if said.ends_with("isn't available in this environment.") {
+            out.push(self.note(
+                "That one only works in a terminal: “Open in a terminal”, at the top, takes this conversation there.",
+                false,
+            ));
+        }
+        if line["subtype"] != "success" {
+            let stopped = line["subtype"] == "error_during_execution";
+            let why = line["result"].as_str().unwrap_or("The turn ended early.");
+            out.push(self.note(if stopped { "Stopped." } else { why }, !stopped));
+        } else if line["is_error"] == true {
+            out.push(self.note(line["result"].as_str().unwrap_or("Something went wrong."), true));
+        }
+        out.push(Change::Around);
+    }
+
+    fn asked(&mut self, line: &Value, out: &mut Vec<Change>) {
+        let request = &line["request"];
+        if request["subtype"] != "can_use_tool" {
+            return;
+        }
+        let tool = request["tool_name"].as_str().unwrap_or_default();
+        let input = request["input"].clone();
+        let kind = match tool {
+            "AskUserQuestion" => AskKind::Questions(questions(&input)),
+            "ExitPlanMode" => AskKind::Plan(input["plan"].as_str().unwrap_or_default().to_string()),
+            _ => AskKind::Permission {
+                tool: tool.to_string(),
+                about: request["description"].as_str().map(str::to_string).unwrap_or_else(|| about(tool, &input)),
+                detail: detail(tool, &input),
+            },
+        };
+        self.items.push(Item::Ask(Ask {
+            request_id: line["request_id"].as_str().unwrap_or_default().to_string(),
+            kind,
+            input,
+            remember: request["permission_suggestions"].as_array().filter(|s| !s.is_empty()).map(|s| json!(s)),
+            answered: None,
+        }));
+        self.phase = Phase::Waiting;
+        self.thinking = false;
+        out.extend([Change::Added, Change::Around]);
+    }
+
+    fn settle(&mut self, request_id: &str, how: &str, out: &mut Vec<Change>) -> Option<Ask> {
+        let ix = self
+            .items
+            .iter()
+            .rposition(|i| matches!(i, Item::Ask(a) if a.request_id == request_id && a.answered.is_none()))?;
+        let Item::Ask(ask) = &mut self.items[ix] else { return None };
+        ask.answered = Some(how.to_string());
+        let ask = ask.clone();
+        // Two things can be asked at once; only the last answer sets Claude going again.
+        self.phase = if self.open_ask().is_some() { Phase::Waiting } else { Phase::Working };
+        out.extend([Change::Changed(ix), Change::Around]);
+        Some(ask)
+    }
+
+    /// Answers with what was picked, and with what was typed where something was typed.
+    pub fn answer(&mut self, request_id: &str, answers: &[(String, String)]) -> Option<(Value, Vec<Change>)> {
+        let mut out = Vec::new();
+        let said = answers.iter().map(|(_, a)| a.as_str()).collect::<Vec<_>>().join(" · ");
+        let ask = self.settle(request_id, &said, &mut out)?;
+        let mut input = ask.input;
+        input["answers"] = Value::Object(answers.iter().map(|(q, a)| (q.clone(), json!(a))).collect::<Map<_, _>>());
+        Some((wire::allow(request_id, &input, None), out))
+    }
+
+    pub fn approve(&mut self, request_id: &str, remember: bool) -> Option<(Value, Vec<Change>)> {
+        let mut out = Vec::new();
+        let ask = self.settle(request_id, if remember { "Allowed, from now on" } else { "Allowed" }, &mut out)?;
+        Some((wire::allow(request_id, &ask.input, ask.remember.as_ref().filter(|_| remember)), out))
+    }
+
+    pub fn reject(&mut self, request_id: &str, why: &str) -> Option<(Value, Vec<Change>)> {
+        let mut out = Vec::new();
+        let said = if why.trim().is_empty() { "No".to_string() } else { format!("No: {}", why.trim()) };
+        self.settle(request_id, &said, &mut out)?;
+        Some((wire::deny(request_id, why), out))
+    }
+}
+
+/// What Claude Code says when the turn failed for want of a sign-in.
+pub fn signed_out(said: &str) -> bool {
+    let said = said.to_lowercase();
+    ["/login", "not logged in", "oauth token has expired", "invalid api key", "authentication_error", "please log in"]
+        .iter()
+        .any(|w| said.contains(w))
+}
+
+fn questions(input: &Value) -> Vec<Question> {
+    let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
+    input["questions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|q| Question {
+            text: text(&q["question"]),
+            header: text(&q["header"]),
+            many: q["multiSelect"] == true,
+            choices: q["options"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|o| Choice { label: text(&o["label"]), description: text(&o["description"]) })
+                .collect(),
+        })
+        .collect()
+}
+
+/// One line saying what a tool was asked to do.
+pub fn about(tool: &str, input: &Value) -> String {
+    let keys: &[&str] = match tool {
+        "Bash" | "PowerShell" => &["description", "command"],
+        "Read" | "Write" | "Edit" | "MultiEdit" => &["file_path"],
+        "Agent" | "Task" => &["description"],
+        "Skill" => &["skill"],
+        _ => &["file_path", "path", "pattern", "query", "url", "description", "title", "name", "subject"],
+    };
+    let found = keys.iter().find_map(|k| input[*k].as_str()).unwrap_or_default();
+    shorten(found.lines().next().unwrap_or_default(), 160)
+}
+
+/// What there is to read before saying yes.
+fn detail(tool: &str, input: &Value) -> String {
+    let field = |k: &str| input[k].as_str().unwrap_or_default();
+    let text = match tool {
+        "Bash" | "PowerShell" => field("command").to_string(),
+        "Write" => format!("{}\n\n{}", field("file_path"), field("content")),
+        "Edit" => {
+            let side = |mark: &str, text: &str| text.lines().map(|l| format!("{mark} {l}\n")).collect::<String>();
+            format!("{}\n\n{}{}", field("file_path"), side("-", field("old_string")), side("+", field("new_string")))
+        }
+        _ => serde_json::to_string_pretty(input).unwrap_or_default(),
+    };
+    shorten(&text, OUTPUT_LIMIT)
+}
+
+/// The words in a tool's answer, whichever of the two shapes it came in.
+pub fn plain(content: &Value) -> String {
+    match content {
+        Value::String(text) => text.clone(),
+        Value::Array(blocks) => blocks.iter().filter_map(|b| b["text"].as_str()).collect::<Vec<_>>().join("\n"),
+        _ => String::new(),
+    }
+}
+
+/// The pages a tool says it put online.
+fn published(text: &str) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    for (at, _) in text.match_indices("https://claude.ai/") {
+        let link: String = text[at..]
+            .chars()
+            .take_while(|c| !c.is_whitespace() && !matches!(c, '"' | '\'' | ')' | '>' | '<' | '\\' | ',' | '`' | ']'))
+            .collect();
+        let link = link.trim_end_matches('.').to_string();
+        if link.contains("/artifact") && !found.contains(&link) {
+            found.push(link);
+        }
+    }
+    found
+}
+
+fn shorten(text: &str, limit: usize) -> String {
+    match text.char_indices().nth(limit) {
+        Some((at, _)) => format!("{}…", &text[..at]),
+        None => text.to_string(),
+    }
+}

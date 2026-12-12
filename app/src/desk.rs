@@ -1,0 +1,1339 @@
+//! The one window: the board on tab ⌘0, the sessions on the tabs after it, the search over
+//! them on ⌘K and the settings on ⌘,. Nothing opens a second window.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, TitleBar};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+use k0_board_view::{BoardApi, BoardEvent, BoardView, Notice};
+use k0_engine::board::{Board, Story};
+use k0_engine::conversation::{Conversation, Phase};
+use k0_engine::history;
+use k0_engine::launch::{Launch, claude_home, find_claude};
+use k0_engine::wire::Mode;
+
+use crate::launcher::{Launcher, LauncherEvent};
+use crate::look;
+use crate::pages::{Kind, PageEvent, PageView};
+use crate::serving::{self, ServerRole};
+use crate::memory::Remembered;
+use crate::session_view::{SessionEvent, SessionView};
+use crate::settings::{self, ThemeChoice};
+use crate::viewer::Viewer;
+
+actions!(k0_desk, [ShowBoard, Tab1, Tab2, Tab3, Tab4, Tab5, Search, OpenSettings, Bigger, Smaller]);
+
+/// How many sessions have a tab with a number.
+pub const TABS: usize = 5;
+
+type Waiting = Box<dyn FnOnce(AnyWindowHandle, Entity<DeskView>, &mut App)>;
+
+/// Where the one window is, once it is there.
+#[derive(Default)]
+pub struct Desk {
+    window: Option<(AnyWindowHandle, WeakEntity<DeskView>)>,
+    opening: bool,
+    waiting: Vec<Waiting>,
+    asking: bool,
+}
+
+impl Global for Desk {}
+
+pub fn init(cx: &mut App) {
+    cx.set_global(Desk::default());
+    bind(cx);
+}
+
+/// The keys of the window, which work wherever the keyboard is.
+pub fn bind(cx: &mut App) {
+    macro_rules! cmd {
+        ($key:literal) => {
+            if cfg!(target_os = "macos") { concat!("cmd-", $key) } else { concat!("ctrl-", $key) }
+        };
+    }
+    cx.bind_keys([
+        KeyBinding::new(cmd!("0"), ShowBoard, None),
+        KeyBinding::new(cmd!("1"), Tab1, None),
+        KeyBinding::new(cmd!("2"), Tab2, None),
+        KeyBinding::new(cmd!("3"), Tab3, None),
+        KeyBinding::new(cmd!("4"), Tab4, None),
+        KeyBinding::new(cmd!("5"), Tab5, None),
+        KeyBinding::new(cmd!("k"), Search, None),
+        KeyBinding::new(cmd!(","), OpenSettings, None),
+        KeyBinding::new(cmd!("="), Bigger, None),
+        KeyBinding::new(cmd!("+"), Bigger, None),
+        KeyBinding::new(cmd!("shift-="), Bigger, None),
+        KeyBinding::new(cmd!("-"), Smaller, None),
+    ]);
+    cx.on_action(|_: &ShowBoard, cx| on_desk(cx, |d, _, cx| d.show(Page::Board, cx)));
+    cx.on_action(|_: &Tab1, cx| on_desk(cx, |d, _, cx| d.show_number(1, cx)));
+    cx.on_action(|_: &Tab2, cx| on_desk(cx, |d, _, cx| d.show_number(2, cx)));
+    cx.on_action(|_: &Tab3, cx| on_desk(cx, |d, _, cx| d.show_number(3, cx)));
+    cx.on_action(|_: &Tab4, cx| on_desk(cx, |d, _, cx| d.show_number(4, cx)));
+    cx.on_action(|_: &Tab5, cx| on_desk(cx, |d, _, cx| d.show_number(5, cx)));
+    cx.on_action(|_: &Search, cx| on_desk(cx, |d, w, cx| d.search(w, cx)));
+    cx.on_action(|_: &OpenSettings, cx| on_desk(cx, |d, _, cx| d.toggle_settings(cx)));
+    cx.on_action(|_: &Bigger, cx| settings::bigger(cx));
+    cx.on_action(|_: &Smaller, cx| settings::smaller(cx));
+}
+
+/// A conversation somebody wants a tab for.
+#[derive(Clone)]
+pub struct Wanted {
+    pub cwd: PathBuf,
+    pub session_id: Option<String>,
+    pub name: String,
+    pub mode: Mode,
+    pub story: Option<i64>,
+    /// Put in the box, not sent: the note's own prompt.
+    pub draft: String,
+    /// Sent as soon as the window is there.
+    pub send: String,
+    /// The id is k0's, given before anything was said: kept even with no conversation behind it.
+    pub given_id: bool,
+    /// k0 already knows which session the story is in.
+    pub attached: bool,
+    /// What the session is opened to do (`k0-plan`), told to k0 when it is tied to its story.
+    pub command: Option<String>,
+}
+
+impl Wanted {
+    pub fn fresh(cwd: PathBuf) -> Self {
+        let name = cwd.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        Wanted {
+            cwd,
+            session_id: None,
+            name,
+            mode: Mode::Plan,
+            story: None,
+            draft: String::new(),
+            send: String::new(),
+            given_id: false,
+            attached: false,
+            command: None,
+        }
+    }
+
+    pub fn story(story: &Story) -> Self {
+        Wanted {
+            cwd: PathBuf::from(&story.project_path),
+            session_id: story.session_id.clone(),
+            name: story.session_name(),
+            mode: Mode::Plan,
+            story: Some(story.id),
+            draft: if story.session_id.is_none() { story.prompt.clone() } else { String::new() },
+            send: String::new(),
+            given_id: false,
+            attached: false,
+            command: None,
+        }
+    }
+
+    pub fn remembered(one: &Remembered) -> Self {
+        Wanted {
+            cwd: one.cwd.clone(),
+            session_id: Some(one.session_id.clone()),
+            name: one.name.clone(),
+            mode: Mode::parse(&one.mode).unwrap_or(Mode::Plan),
+            story: one.story,
+            draft: String::new(),
+            send: String::new(),
+            given_id: false,
+            attached: false,
+            command: None,
+        }
+    }
+
+    /// What k0 asked for: a story's session, opened here instead of in a terminal.
+    pub fn ordered(order: &k0_engine::board::Order) -> Self {
+        Wanted {
+            cwd: PathBuf::from(&order.cwd),
+            session_id: Some(order.session.clone()),
+            name: order.name.clone(),
+            mode: Mode::parse(&order.mode).unwrap_or(Mode::Plan),
+            story: order.story,
+            draft: order.draft.clone(),
+            send: order.send.clone(),
+            given_id: true,
+            attached: true,
+            command: None,
+        }
+    }
+}
+
+/// What a window needs to start from, gathered away from the screen.
+pub struct Opening {
+    pub launch: Launch,
+    pub claude: Option<PathBuf>,
+    pub past: Conversation,
+    pub cut: bool,
+    pub story: Option<i64>,
+    pub draft: String,
+    pub send: String,
+    pub attached: bool,
+    pub command: Option<String>,
+}
+
+impl Opening {
+    pub fn gather(wanted: Wanted) -> Self {
+        // The window must never be the one to wait for this.
+        k0_engine::launch::search_path();
+        let mut past = Conversation::new(wanted.mode);
+        let transcript = wanted.session_id.as_ref().and_then(|id| history::transcript(&claude_home(), id));
+        let cut = transcript.as_ref().is_some_and(|file| history::load(file, &mut past).unwrap_or(false));
+        // A session that never said anything left no conversation, and cannot be resumed: it
+        // starts again, under a new id because the old one may still be taken.
+        let resume = transcript.is_some();
+        let keep = resume || wanted.given_id;
+        let session_id = wanted.session_id.filter(|_| keep).unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+        // A new conversation starts in the mode it was asked for; an old one in the one it was left in.
+        let mode = if resume { past.mode } else { wanted.mode };
+        past.mode = mode;
+        Opening {
+            launch: Launch { cwd: wanted.cwd, session_id, name: wanted.name, resume, mode, model: None, effort: None },
+            claude: find_claude(),
+            past,
+            cut,
+            story: wanted.story,
+            draft: wanted.draft,
+            send: wanted.send,
+            attached: wanted.attached,
+            command: wanted.command,
+        }
+    }
+}
+
+/// The window and what it shows, as soon as it is open — and never in the middle of something
+/// the window itself is doing: a click or a key in it holds it until it is over.
+pub fn with_desk(cx: &mut App, then: impl FnOnce(AnyWindowHandle, Entity<DeskView>, &mut App) + 'static) {
+    if let Some((handle, view)) = desk(cx) {
+        return cx.defer(move |cx| then(handle, view, cx));
+    }
+    let state = cx.global_mut::<Desk>();
+    state.waiting.push(Box::new(then));
+    if std::mem::replace(&mut state.opening, true) {
+        return;
+    }
+    let opened = gpui_kit::open_window(window_options(cx), cx, |window, cx| cx.new(|cx| DeskView::new(window, cx)));
+    cx.spawn(async move |cx| {
+        let opened = opened.await;
+        cx.update(|cx| {
+            let state = cx.global_mut::<Desk>();
+            state.opening = false;
+            let waiting = std::mem::take(&mut state.waiting);
+            if let Ok((handle, view)) = opened {
+                state.window = Some((handle, view.downgrade()));
+                for then in waiting {
+                    then(handle, view.clone(), cx);
+                }
+            }
+        });
+    })
+    .detach();
+}
+
+/// Opens the window, on the board, if it is not open yet.
+pub fn open_window(cx: &mut App) {
+    with_desk(cx, |_, _, _| {});
+}
+
+/// The window, if it is open.
+pub fn desk(cx: &App) -> Option<(AnyWindowHandle, Entity<DeskView>)> {
+    let (handle, view) = cx.try_global::<Desk>()?.window.clone()?;
+    let view = view.upgrade().filter(|_| cx.windows().contains(&handle))?;
+    Some((handle, view))
+}
+
+/// Does something to the window from an action: it waits for nothing.
+fn on_desk(cx: &mut App, f: impl FnOnce(&mut DeskView, &mut Window, &mut Context<DeskView>) + 'static) {
+    if let Some((handle, view)) = desk(cx) {
+        cx.defer(move |cx| {
+            let _ = handle.update(cx, |_, window, cx| view.update(cx, |d, cx| f(d, window, cx)));
+        });
+    }
+}
+
+/// The tab a conversation is in: found by the id it was opened with, or by the one it has now —
+/// `/clear` moves a tab on to another conversation.
+pub fn find(session_id: &str, cx: &App) -> Option<(AnyWindowHandle, Entity<SessionView>)> {
+    windows(cx).into_iter().find(|(_, view)| {
+        let view = view.read(cx);
+        view.opened_as() == session_id || view.session().launch.session_id == session_id
+    })
+}
+
+pub fn is_open(session_id: &str, cx: &App) -> bool {
+    find(session_id, cx).is_some()
+}
+
+pub fn open_ids(cx: &App) -> Vec<String> {
+    windows(cx).iter().map(|(_, v)| v.read(cx).session().launch.session_id.clone()).collect()
+}
+
+/// Every conversation with a tab, and the window it is in.
+pub fn windows(cx: &App) -> Vec<(AnyWindowHandle, Entity<SessionView>)> {
+    let Some((handle, view)) = desk(cx) else { return Vec::new() };
+    view.read(cx).sessions.iter().map(|s| (handle, s.clone())).collect()
+}
+
+/// Brings a conversation's tab forward.
+pub fn show_session(session_id: &str, cx: &mut App) -> bool {
+    let Some((handle, view)) = find(session_id, cx) else { return false };
+    let id = view.entity_id();
+    on_desk(cx, move |d, window, cx| {
+        d.show(Page::Session(id), cx);
+        window.activate_window();
+    });
+    let _ = handle;
+    true
+}
+
+pub fn open(wanted: Wanted, cx: &mut App) {
+    open_then(wanted, cx, |_, _| {});
+}
+
+/// Opens a tab, or brings forward the one there is, and says when it is on screen.
+pub fn open_then(wanted: Wanted, cx: &mut App, then: impl FnOnce(Result<(), String>, &mut App) + 'static) {
+    if let Some(id) = &wanted.session_id
+        && let Some((handle, view)) = find(id, cx)
+    {
+        let entity = view.entity_id();
+        cx.defer(move |cx| {
+            let _ = handle.update(cx, |_, window, cx| {
+                view.update(cx, |view, cx| view.ordered(&wanted.draft, &wanted.send, window, cx));
+            });
+            on_desk(cx, move |d, _, cx| d.show(Page::Session(entity), cx));
+            then(Ok(()), cx);
+        });
+        return;
+    }
+    let gathering = cx.background_executor().spawn(async move { Opening::gather(wanted) });
+    cx.spawn(async move |cx| {
+        let opening = gathering.await;
+        cx.update(|cx| {
+            with_desk(cx, move |handle, desk, cx| {
+                let added = handle.update(cx, |_, window, cx| desk.update(cx, |d, cx| d.add(opening, window, cx)));
+                then(added.map(drop).map_err(|_| "The window is gone".to_string()), cx);
+            });
+        });
+    })
+    .detach();
+}
+
+/// A conversation already gathered, in a tab of its own. The tests start their made-up ones here.
+pub fn open_gathered(opening: Opening, cx: &mut App) {
+    with_desk(cx, move |handle, desk, cx| {
+        let _ = handle.update(cx, |_, window, cx| desk.update(cx, |d, cx| d.add(opening, window, cx)));
+    });
+}
+
+/// The window k0 lives in: most of the screen, with its own title bar of tabs.
+fn window_options(cx: &App) -> WindowOptions {
+    let room = cx.primary_display().map(|d| d.bounds().size).unwrap_or(size(px(1440.), px(900.)));
+    let wanted = size(room.width * 0.9, room.height * 0.86);
+    WindowOptions {
+        window_bounds: Some(WindowBounds::centered(None, wanted, cx)),
+        window_min_size: Some(size(px(640.), px(420.))),
+        app_id: Some("com.k0-board.desk".into()),
+        ..TitleBar::window_options()
+    }
+}
+
+/// Quitting takes every Claude with it, so it asks when one of them is in the middle of something.
+pub fn quit(cx: &mut App) {
+    let busy = windows(cx).iter().filter(|(_, v)| v.read(cx).is_busy()).count();
+    let window = desk(cx).map(|(w, _)| w);
+    let Some(window) = window.filter(|_| busy > 0) else {
+        serving::stop(cx);
+        return cx.quit();
+    };
+    if std::mem::replace(&mut cx.global_mut::<Desk>().asking, true) {
+        return;
+    }
+    let said = if busy == 1 {
+        "Claude is still working in one session.".into()
+    } else {
+        format!("Claude is still working in {busy} sessions.")
+    };
+    let answer = window.update(cx, |_, w, cx| {
+        w.prompt(PromptLevel::Warning, &said, Some("Quitting stops it. The conversations are kept."), &["Quit", "Cancel"], cx)
+    });
+    cx.spawn(async move |cx| {
+        let yes = match answer {
+            Ok(answer) => answer.await == Ok(0),
+            Err(_) => true,
+        };
+        cx.update(|cx| {
+            cx.global_mut::<Desk>().asking = false;
+            if yes {
+                serving::stop(cx);
+                cx.quit();
+            }
+        });
+    })
+    .detach();
+}
+
+pub fn board() -> Board {
+    Board::default()
+}
+
+/// What the window shows under the tabs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Page {
+    Board,
+    Session(EntityId),
+    Settings,
+    /// One of k0's other pages: Changelog, Usage, What's New, a repository's files.
+    Other,
+}
+
+/// The calm line in the title bar once an update is downloaded: Restart, which waits for the
+/// sessions at work, and Force restart, which does not.
+fn update_notice(cx: &mut Context<DeskView>) -> Option<AnyElement> {
+    use crate::update::{self, State};
+    let muted = cx.theme().muted_foreground;
+    let small = |id: &'static str, label: &'static str| Button::new(id).label(label).small();
+    let (said, buttons): (String, Vec<AnyElement>) = match update::state(cx) {
+        State::Ready { version, .. } => (
+            format!("Update ready — K0 Desk {version}"),
+            vec![
+                small("update-restart", "Restart")
+                    .primary()
+                    .tooltip("Restarts as soon as no session is working; every tab comes back")
+                    .on_click(|_, _, cx| update::restart(false, cx))
+                    .into_any_element(),
+                small("update-force", "Force restart")
+                    .ghost()
+                    .tooltip("Restarts now, even with sessions at work; every tab comes back and picks its conversation up")
+                    .on_click(|_, _, cx| update::restart(true, cx))
+                    .into_any_element(),
+            ],
+        ),
+        State::Waiting { busy, .. } => (
+            format!("Waiting for {busy} session{} to finish", if busy == 1 { "" } else { "s" }),
+            vec![
+                small("update-force", "Force restart").ghost().on_click(|_, _, cx| update::restart(true, cx)).into_any_element(),
+                small("update-cancel", "Cancel").ghost().on_click(|_, _, cx| update::cancel(cx)).into_any_element(),
+            ],
+        ),
+        _ => return None,
+    };
+    Some(
+        div()
+            .id("update-notice")
+            .test_support()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap_2()
+            .pl_3()
+            .pr_1()
+            .py_0p5()
+            .rounded_md()
+            .border_1()
+            .border_color(cx.theme().border)
+            .bg(cx.theme().background)
+            .text_sm()
+            .child(div().size(px(8.)).rounded_full().bg(look::state(k0_engine::conversation::Phase::Working)))
+            .child(div().id("update-said").test_support().text_color(muted).child(said))
+            .children(buttons)
+            .into_any_element(),
+    )
+}
+
+/// A tab: one among the others, or the one in front — filled with its session's state, the colour
+/// of the bar under it, or with the page's own paper for the board and the other pages.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum TabLook {
+    Plain,
+    Front(Option<Hsla>),
+}
+
+impl TabLook {
+    /// Written in the dark ink of the state colours.
+    fn inked(&self) -> bool {
+        matches!(self, TabLook::Front(Some(_)))
+    }
+}
+
+pub fn tab_look(active: bool, phase: Option<Phase>) -> TabLook {
+    if active { TabLook::Front(phase.map(look::state)) } else { TabLook::Plain }
+}
+
+/// How much a session needs the person: a question, a permission or a plan first, then the ones
+/// whose turn it is, then the rest.
+pub fn need(phase: Phase) -> u8 {
+    match phase {
+        Phase::Waiting => 0,
+        Phase::Idle => 1,
+        _ => 2,
+    }
+}
+
+/// The sessions that get a numbered tab, in order: the ones that need the person first, then the
+/// most recently used. The one being looked at always has a tab.
+pub fn order<K: Copy + PartialEq>(all: &[(K, Phase, u64)], current: Option<K>, room: usize) -> Vec<K> {
+    let mut sorted: Vec<&(K, Phase, u64)> = all.iter().collect();
+    sorted.sort_by_key(|(_, phase, used)| (need(*phase), std::cmp::Reverse(*used)));
+    let mut shown: Vec<K> = sorted.iter().take(room).map(|(k, _, _)| *k).collect();
+    if let Some(current) = current
+        && !shown.contains(&current)
+        && all.iter().any(|(k, _, _)| *k == current)
+        && room > 0
+    {
+        // It takes the place of the last one, and keeps the place its need gives it.
+        shown.pop();
+        let at = sorted.iter().position(|(k, _, _)| *k == current).unwrap_or(0);
+        let place = shown
+            .iter()
+            .position(|k| sorted.iter().position(|(s, _, _)| s == k).unwrap_or(0) > at)
+            .unwrap_or(shown.len());
+        shown.insert(place, current);
+    }
+    shown
+}
+
+pub struct DeskView {
+    board: Entity<BoardView>,
+    sessions: Vec<Entity<SessionView>>,
+    used: HashMap<EntityId, u64>,
+    clock: u64,
+    page: Page,
+    /// Where Done on the settings goes back to.
+    back: Page,
+    search: Option<Entity<Launcher>>,
+    /// A file the board asked to show.
+    file: Option<Entity<Viewer>>,
+    /// The page on `Page::Other`.
+    extra: Option<Entity<PageView>>,
+    /// The switch to our own k0, waiting for a yes.
+    confirm_switch: bool,
+    title: String,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl DeskView {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let board = cx.new(|cx| BoardView::new(BoardApi { port: serving::port() }, window, cx));
+        // The board binds ⌘K, ⌘=, ⌘− and ⌘0 for itself; the window takes them back, bound after
+        // it: one search, ⌘+/⌘− the text everywhere, and ⌘0 always the board.
+        take_keys_from_board(cx);
+        let subscriptions = vec![
+            cx.subscribe_in(&board, window, Self::board_said),
+            cx.observe_window_appearance(window, |_, _, cx| look::apply(cx)),
+        ];
+        let this = cx.weak_entity();
+        window.on_window_should_close(cx, move |window, cx| {
+            let busy = this.upgrade().map_or(0, |d| d.read(cx).sessions.iter().filter(|s| s.read(cx).is_busy()).count());
+            if busy == 0 {
+                return true;
+            }
+            let answer = window.prompt(
+                PromptLevel::Warning,
+                "Claude is still working here.",
+                Some("Closing the window stops it. The conversations are kept."),
+                &["Close", "Cancel"],
+                cx,
+            );
+            let handle = window.window_handle();
+            cx.spawn(async move |cx| {
+                if answer.await == Ok(0) {
+                    let _ = handle.update(cx, |_, window, _| window.remove_window());
+                }
+            })
+            .detach();
+            false
+        });
+        DeskView {
+            board,
+            sessions: Vec::new(),
+            used: HashMap::new(),
+            clock: 0,
+            page: Page::Board,
+            back: Page::Board,
+            search: None,
+            file: None,
+            extra: None,
+            confirm_switch: false,
+            title: String::new(),
+            _subscriptions: subscriptions,
+        }
+        .with_notice(cx)
+    }
+
+    fn with_notice(mut self, cx: &mut Context<Self>) -> Self {
+        self.refresh_notice(cx);
+        self
+    }
+
+    pub fn board_view(&self) -> &Entity<BoardView> {
+        &self.board
+    }
+
+    /// The page on `Page::Other`, when one is open.
+    pub fn extra(&self) -> Option<&Entity<PageView>> {
+        self.extra.as_ref()
+    }
+
+    pub fn confirming_switch(&self) -> bool {
+        self.confirm_switch
+    }
+
+    /// The line in the board's top bar: which k0 the board is read from, a switch under way, or
+    /// nothing at all when it is ours.
+    pub fn refresh_notice(&mut self, cx: &mut Context<Self>) {
+        let (role, port, switching) = match cx.try_global::<serving::Serving>() {
+            Some(s) => (s.role.clone(), s.port, s.switching.clone()),
+            None => (ServerRole::Looking, serving::port(), None),
+        };
+        let notice = match switching {
+            Some(said) if said == serving::SWITCHING => Some(Notice { text: said, action: None, tip: String::new() }),
+            Some(why) if role == ServerRole::ClientOfOld => {
+                Some(Notice { text: format!("The switch failed: {why}"), action: Some("Try again".into()), tip: String::new() })
+            }
+            Some(why) => Some(Notice { text: why, action: Some("OK".into()), tip: String::new() }),
+            None => serving::notice(&role, port).map(|(text, action, tip)| Notice { text, action, tip }),
+        };
+        self.board.update(cx, |b, cx| b.set_notice(notice, cx));
+    }
+
+    fn notice_pressed(&mut self, cx: &mut Context<Self>) {
+        let role = serving::role(cx);
+        if role == ServerRole::ClientOfOld {
+            self.confirm_switch = true;
+        } else if cx.has_global::<serving::Serving>() {
+            cx.global_mut::<serving::Serving>().switching = None;
+            self.refresh_notice(cx);
+        }
+        cx.notify();
+    }
+
+    /// Yes, switch: the old k0 goes, ours comes.
+    pub fn switch_now(&mut self, cx: &mut Context<Self>) {
+        self.confirm_switch = false;
+        let port = cx.try_global::<serving::Serving>().map_or_else(serving::port, |s| s.port);
+        let cfg = serving::config(port);
+        let dictate = serving::bundle().is_some()
+            && std::fs::read_to_string(&cfg.config).is_ok_and(|text| serving::dictation_on(&text));
+        cx.defer(move |cx| serving::switch(cfg, dictate, cx));
+        cx.notify();
+    }
+
+    /// One of k0's other pages, under the tabs.
+    pub fn open_page(&mut self, kind: Kind, cx: &mut Context<Self>) {
+        let port = cx.try_global::<serving::Serving>().map_or_else(serving::port, |s| s.port);
+        let page = cx.new(|cx| PageView::new(kind, port, cx));
+        let subscription = cx.subscribe(&page, |this, _, event: &PageEvent, cx| match event {
+            PageEvent::Close => {
+                this.extra = None;
+                this.show(Page::Board, cx);
+            }
+        });
+        self._subscriptions.push(subscription);
+        self.extra = Some(page);
+        self.show(Page::Other, cx);
+    }
+
+    pub fn page(&self) -> Page {
+        self.page
+    }
+
+    pub fn sessions(&self) -> &[Entity<SessionView>] {
+        &self.sessions
+    }
+
+    pub fn searching(&self) -> bool {
+        self.search.is_some()
+    }
+
+    /// The session on screen, if a session is.
+    pub fn current(&self) -> Option<Entity<SessionView>> {
+        match self.page {
+            Page::Session(id) => self.sessions.iter().find(|s| s.entity_id() == id).cloned(),
+            _ => None,
+        }
+    }
+
+    /// The sessions with a numbered tab, in the order of their numbers.
+    pub fn tabs(&self, cx: &App) -> Vec<Entity<SessionView>> {
+        let facts: Vec<(EntityId, Phase, u64)> = self
+            .sessions
+            .iter()
+            .map(|s| (s.entity_id(), s.read(cx).session().talk.phase, self.used.get(&s.entity_id()).copied().unwrap_or(0)))
+            .collect();
+        let current = match self.page {
+            Page::Session(id) => Some(id),
+            _ => None,
+        };
+        order(&facts, current, TABS)
+            .into_iter()
+            .filter_map(|id| self.sessions.iter().find(|s| s.entity_id() == id).cloned())
+            .collect()
+    }
+
+    fn add(&mut self, opening: Opening, window: &mut Window, cx: &mut Context<Self>) -> Entity<SessionView> {
+        let view = cx.new(|cx| SessionView::new(opening, window, cx));
+        let id = view.entity_id();
+        let subscription = cx.subscribe_in(&view, window, move |this, view, event, window, cx| match event {
+            SessionEvent::Close => this.remove(view.entity_id(), window, cx),
+            SessionEvent::Changed => cx.notify(),
+        });
+        self._subscriptions.push(subscription);
+        self.sessions.push(view.clone());
+        self.show(Page::Session(id), cx);
+        view
+    }
+
+    fn remove(&mut self, id: EntityId, _window: &mut Window, cx: &mut Context<Self>) {
+        self.sessions.retain(|s| s.entity_id() != id);
+        self.used.remove(&id);
+        if self.page == Page::Session(id) {
+            // Back to the session that needs the person most, or the board.
+            let next = self.tabs(cx).first().map(|s| s.entity_id());
+            self.page = next.map_or(Page::Board, Page::Session);
+        }
+        cx.notify();
+    }
+
+    pub fn show(&mut self, page: Page, cx: &mut Context<Self>) {
+        if let Page::Session(id) = page {
+            self.clock += 1;
+            self.used.insert(id, self.clock);
+        }
+        if page != Page::Settings {
+            self.back = page;
+        }
+        self.page = page;
+        self.search = None;
+        cx.notify();
+    }
+
+    /// ⌘1 … ⌘5.
+    pub fn show_number(&mut self, n: usize, cx: &mut Context<Self>) {
+        if let Some(tab) = self.tabs(cx).get(n.wrapping_sub(1)) {
+            let id = tab.entity_id();
+            self.show(Page::Session(id), cx);
+        }
+    }
+
+    pub fn toggle_settings(&mut self, cx: &mut Context<Self>) {
+        if self.page == Page::Settings {
+            let back = self.back;
+            self.show(back, cx);
+        } else {
+            self.search = None;
+            self.page = Page::Settings;
+            cx.notify();
+        }
+    }
+
+    /// ⌘K: the search, over whatever is on screen.
+    pub fn search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.search.is_some() {
+            self.search = None;
+            cx.notify();
+            return;
+        }
+        let board = self.board.downgrade();
+        let launcher = cx.new(|cx| Launcher::new(board, window, cx));
+        let subscription = cx.subscribe_in(&launcher, window, |this, _, event: &LauncherEvent, window, cx| match event {
+            LauncherEvent::Dismiss => {
+                this.search = None;
+                cx.notify();
+            }
+            LauncherEvent::Board(found, act) => {
+                this.search = None;
+                // Its panel, an epic, a repository: shown on the board. Going to work opens a tab.
+                if *act != "terminal" {
+                    this.show(Page::Board, cx);
+                    this.file = None;
+                }
+                let (found, act) = (found.clone(), *act);
+                this.board.update(cx, |b, cx| b.act_on(found, act, window, cx));
+                cx.notify();
+            }
+        });
+        self._subscriptions.push(subscription);
+        self.search = Some(launcher);
+        cx.notify();
+    }
+
+    fn board_said(&mut self, _: &Entity<BoardView>, event: &BoardEvent, _: &mut Window, cx: &mut Context<Self>) {
+        match event.clone() {
+            BoardEvent::OpenStory { story_id, session_id, .. } => {
+                // Read from here: the window is in the middle of an update, `find` would read it.
+                let here = session_id.and_then(|id| {
+                    self.sessions.iter().find(|s| {
+                        let s = s.read(cx);
+                        s.opened_as() == id || s.session().launch.session_id == id
+                    })
+                });
+                if let Some(view) = here {
+                    let id = view.entity_id();
+                    self.show(Page::Session(id), cx);
+                    return;
+                }
+                cx.defer(move |cx| crate::launcher::bring_story(story_id, cx, |_, _| {}));
+            }
+            BoardEvent::NewSession { project, draft } => {
+                cx.defer(move |cx| open(Wanted { draft, ..Wanted::fresh(project) }, cx));
+            }
+            BoardEvent::OpenFile { path } => self.show_file(path, cx),
+            BoardEvent::RunCommand { story_id, project, command, line } => self.run_command(story_id, project, command, line, cx),
+            BoardEvent::OpenFiles { project, story_id } => self.open_page(Kind::Files { project, story: story_id }, cx),
+            BoardEvent::OpenPage { page } => {
+                if let Some(kind) = Kind::parse(&page) {
+                    self.open_page(kind, cx);
+                }
+            }
+            BoardEvent::NoticeAction => self.notice_pressed(cx),
+        }
+    }
+
+    /// A session that opens by sending `line` — `/k0-plan K42` — tied to its story. A story with
+    /// a tab already gets the line there.
+    pub fn run_command(&mut self, story: Option<i64>, project: PathBuf, command: String, line: String, cx: &mut Context<Self>) {
+        if let Some(id) = story
+            && let Some(view) = self.sessions.iter().find(|s| s.read(cx).story() == Some(id)).cloned()
+        {
+            let entity = view.entity_id();
+            self.show(Page::Session(entity), cx);
+            cx.defer(move |cx| {
+                if let Some((handle, _)) = desk(cx) {
+                    let _ = handle.update(cx, |_, window, cx| view.update(cx, |v, cx| v.ordered("", &line, window, cx)));
+                }
+            });
+            return;
+        }
+        let on_board = story.and_then(|id| self.board.read(cx).board().and_then(|b| b.story(id)).cloned());
+        let mut wanted = Wanted::fresh(project);
+        if let Some(s) = on_board {
+            let title = s.title.split_whitespace().collect::<Vec<_>>().join("-");
+            wanted.name = if s.key.is_empty() { title } else { format!("{}-{title}", s.key) };
+        }
+        // `/k0-ultracode` drives sessions without asking, as k0 opens it.
+        wanted.mode = if command == "k0-ultracode" { Mode::Free } else { Mode::Plan };
+        wanted.story = story;
+        wanted.send = line;
+        wanted.command = Some(command);
+        cx.defer(move |cx| open(wanted, cx));
+    }
+
+    /// A file from the board, over the board, the whole width.
+    pub fn show_file(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        let cwd = path.parent().map(PathBuf::from).unwrap_or_default();
+        self.file = Some(cx.new(|cx| Viewer::new(path, cwd, cx)));
+        self.page = Page::Board;
+        cx.notify();
+    }
+
+    fn tab_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let tabs = self.tabs(cx);
+        let hidden = self.sessions.len().saturating_sub(tabs.len());
+        let muted = cx.theme().muted_foreground;
+        let key = |n: &str| if cfg!(target_os = "macos") { format!("⌘{n}") } else { format!("Ctrl {n}") };
+        // The tab in front is a tab: it reaches down and joins what it shows, in that one's colour.
+        let tab_in = |id: ElementId, look: TabLook, cx: &App| {
+            let base = div()
+                .id(id)
+                .role(Role::Tab)
+                .test_support()
+                .flex()
+                .items_center()
+                .gap_2()
+                .px_3()
+                .cursor_pointer()
+                .text_sm();
+            match look {
+                TabLook::Plain => base.h(px(28.)).rounded_md().hover(|s| s.bg(cx.theme().accent)),
+                TabLook::Front(fill) => {
+                    let fill = fill.unwrap_or(cx.theme().background);
+                    base.self_end()
+                        .h(px(31.))
+                        .rounded_t(px(8.))
+                        .bg(fill)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .border_t_1()
+                        .border_l_1()
+                        .border_r_1()
+                        .border_color(cx.theme().title_bar_border)
+                        .when(look.inked(), |d| d.text_color(look::ink()))
+                }
+            }
+        };
+        let tab = |id: ElementId, active: bool, cx: &App| tab_in(id, tab_look(active, None), cx);
+        let on_board = self.page == Page::Board;
+        let mut bar = div()
+            .flex()
+            .items_center()
+            .h_full()
+            .gap_1()
+            .min_w_0()
+            .flex_1()
+            .child(
+                tab("tab-board".into(), on_board, cx)
+                    .aria_label("Board")
+                    .child(div().font_weight(FontWeight::SEMIBOLD).child("k0"))
+                    .child(div().text_xs().text_color(muted).child(key("0")))
+                    .on_click(cx.listener(|this, _, _, cx| this.show(Page::Board, cx))),
+            );
+        if let Some(extra) = self.extra.clone() {
+            let active = self.page == Page::Other;
+            bar = bar.child(
+                tab("tab-page".into(), active, cx)
+                    .aria_label(extra.read(cx).kind.title())
+                    .max_w(px(240.))
+                    .child(div().min_w_0().truncate().child(extra.read(cx).kind.title()))
+                    .child(
+                        div()
+                            .id("tab-page-close")
+                            .role(Role::Button)
+                            .aria_label("Close this page")
+                            .test_support()
+                            .flex_none()
+                            .px_1()
+                            .rounded_sm()
+                            .text_color(muted)
+                            .hover(|s| s.bg(cx.theme().accent))
+                            .child("×")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.extra = None;
+                                if this.page == Page::Other {
+                                    this.show(Page::Board, cx);
+                                }
+                                cx.notify();
+                            })),
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.show(Page::Other, cx))),
+            );
+        }
+        for (ix, view) in tabs.iter().enumerate() {
+            let id = view.entity_id();
+            let session = view.read(cx);
+            let phase = session.session().talk.phase;
+            let name = session.title();
+            let active = self.page == Page::Session(id);
+            let inked = active;
+            bar = bar.child(
+                tab_in(("tab", ix + 1).into(), tab_look(active, Some(phase)), cx)
+                    .aria_label(name.clone())
+                    .max_w(px(240.))
+                    .child(div().size(px(9.)).flex_none().rounded_full().bg(look::state(phase)))
+                    .child(div().min_w_0().truncate().child(name))
+                    .child(div().flex_none().text_xs().text_color(if inked { look::ink().opacity(0.6) } else { muted }).child(key(&(ix + 1).to_string())))
+                    .when(active, |d| {
+                        d.child(
+                            div()
+                                .id("tab-close")
+                                .role(Role::Button)
+                                .aria_label("Close this tab")
+                                .test_support()
+                                .flex_none()
+                                .px_1()
+                                .rounded_sm()
+                                .text_color(look::ink().opacity(0.6))
+                                .hover(|s| s.bg(look::ink().opacity(0.1)))
+                                .child("×")
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    cx.stop_propagation();
+                                    this.close_tab(id, window, cx);
+                                })),
+                        )
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| this.show(Page::Session(id), cx))),
+            );
+        }
+        if hidden > 0 {
+            bar = bar.child(
+                tab("tab-more".into(), false, cx)
+                    .aria_label("More sessions")
+                    .text_color(muted)
+                    .child(format!("+{hidden} more"))
+                    .on_click(cx.listener(|this, _, window, cx| this.search(window, cx))),
+            );
+        }
+        TitleBar::new().child(
+            div()
+                .flex()
+                .items_center()
+                .h_full()
+                .w_full()
+                .pr_3()
+                .gap_2()
+                .child(bar)
+                .children(update_notice(cx))
+                .child(
+                    tab("tab-search".into(), self.search.is_some(), cx)
+                        .aria_label("Search")
+                        .child("Search")
+                        .child(div().text_xs().text_color(muted).child(key("K")))
+                        .on_click(cx.listener(|this, _, window, cx| this.search(window, cx))),
+                )
+                .child(
+                    tab("tab-settings".into(), self.page == Page::Settings, cx)
+                        .aria_label("Settings")
+                        .child("Settings")
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_settings(cx))),
+                ),
+        )
+    }
+
+    /// How a tab looks, for the tests: in front or not, and in which colour.
+    pub fn tab_looks(&self, cx: &App) -> Vec<(String, TabLook)> {
+        let mut out = vec![("Board".to_string(), tab_look(self.page == Page::Board, None))];
+        for view in self.tabs(cx) {
+            let v = view.read(cx);
+            out.push((v.title(), tab_look(self.page == Page::Session(view.entity_id()), Some(v.session().talk.phase))));
+        }
+        out
+    }
+
+    /// Closes a session's tab: Claude is let go of, the conversation stays where it always is.
+    fn close_tab(&mut self, id: EntityId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(view) = self.sessions.iter().find(|s| s.entity_id() == id).cloned() else { return };
+        if view.read(cx).is_busy() {
+            let answer = window.prompt(
+                PromptLevel::Warning,
+                "Claude is still working here.",
+                Some("Closing the tab stops it. The conversation is kept."),
+                &["Close", "Cancel"],
+                cx,
+            );
+            cx.spawn_in(window, async move |this, cx| {
+                if answer.await == Ok(0) {
+                    let _ = this.update_in(cx, |this, window, cx| this.let_go(view, window, cx));
+                }
+            })
+            .detach();
+            return;
+        }
+        self.let_go(view, window, cx);
+    }
+
+    fn let_go(&mut self, view: Entity<SessionView>, window: &mut Window, cx: &mut Context<Self>) {
+        view.update(cx, |v, cx| v.close_quietly(window, cx, |_| {}));
+    }
+
+    fn settings_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let now = settings::get(cx);
+        let muted = cx.theme().muted_foreground;
+        let row = |title: &'static str, about: &'static str| {
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
+                .child(div().text_sm().text_color(muted).child(about))
+        };
+        let pick = |id: SharedString, label: String, on: bool| {
+            let b = Button::new(id).label(label);
+            if on { b.primary() } else { b.outline() }
+        };
+        div()
+            .id("settings-page")
+            .size_full()
+            .overflow_y_scroll()
+            .bg(cx.theme().background)
+            .child(
+                div()
+                    .max_w(px(760.))
+                    .mx_auto()
+                    .px_8()
+                    .py_8()
+                    .flex()
+                    .flex_col()
+                    .gap_8()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .child(div().flex_1().text_2xl().font_weight(FontWeight::SEMIBOLD).child("Settings"))
+                            .child(div().id("app-version").test_support().text_sm().text_color(muted).child(format!("K0 Desk {}", crate::update::VERSION)))
+                            .child(
+                                Button::new("settings-done")
+                                    .label("Done")
+                                    .on_click(cx.listener(|this, _, _, cx| this.toggle_settings(cx))),
+                            ),
+                    )
+                    .child(row("Theme", "Light, dark, or as the Mac is.").child(div().flex().gap_2().children(
+                        ThemeChoice::ALL.map(|choice| {
+                            pick(format!("theme-{}", choice.key()).into(), choice.label().into(), now.theme == choice)
+                                .on_click(move |_, _, cx| settings::change(cx, |s| s.theme = choice))
+                        }),
+                    )))
+                    .child(row("Font", "The letters of everything in the window.").child(
+                        div().flex().flex_wrap().gap_2().children(settings::families(cx, &now.font_family).into_iter().enumerate().map(
+                            |(ix, family)| {
+                                let on = family.eq_ignore_ascii_case(&now.font_family);
+                                let chosen = family.clone();
+                                pick(format!("font-{ix}").into(), family, on)
+                                    .on_click(move |_, _, cx| settings::change(cx, |s| s.font_family = chosen.clone()))
+                            },
+                        )),
+                    ))
+                    .child(
+                        row("Size", "⌘+ and ⌘− do the same from anywhere.").child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_3()
+                                .child(Button::new("font-smaller").label("A−").on_click(|_, _, cx| settings::smaller(cx)))
+                                .child(div().min_w(px(64.)).text_center().child(format!("{:.0} pt", now.font_size)))
+                                .child(Button::new("font-bigger").label("A+").on_click(|_, _, cx| settings::bigger(cx))),
+                        ),
+                    )
+                    .child(row("Notifications", "A notification when a story needs an answer or an approval.").child(
+                        div().flex().gap_2().children([(true, "On"), (false, "Off")].map(|(on, label)| {
+                            pick(format!("notifications-{}", label.to_lowercase()).into(), label.into(), now.notifications == on)
+                                .on_click(move |_, _, cx| settings::change(cx, |s| s.notifications = on))
+                        })),
+                    ))
+                    .child(row("k0's server", "Where the board is read from.").child(
+                        div().text_sm().child(server_said(&serving::role(cx), cx.try_global::<serving::Serving>().map_or_else(serving::port, |s| s.port))),
+                    ))
+                    .child(div().text_sm().text_color(muted).child(format!(
+                        "Kept in {}. Claude can change it too: ask it for “a dark theme” or “a bigger font”.",
+                        settings::file().display()
+                    ))),
+            )
+    }
+}
+
+impl DeskView {
+    /// The switch, asked inside the window: what it will do, and two buttons, "Not now" first.
+    fn switch_sheet(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let muted = cx.theme().muted_foreground;
+        let port = cx.try_global::<serving::Serving>().map_or_else(serving::port, |s| s.port);
+        let plan = serving::switch_plan(k0_mac::cmd::uid(), port, false);
+        div()
+            .id("switch-overlay")
+            .absolute()
+            .inset_0()
+            .flex()
+            .justify_center()
+            .items_start()
+            .pt(px(90.))
+            .bg(gpui_kit::black().opacity(0.35))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.confirm_switch = false;
+                cx.notify();
+            }))
+            .child(
+                div()
+                    .id("switch-sheet")
+                    .w(px(620.))
+                    .max_w_full()
+                    .p_6()
+                    .rounded_lg()
+                    .border_1()
+                    .border_color(cx.theme().border)
+                    .bg(cx.theme().popover)
+                    .shadow_2xl()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .on_click(|_, _, cx| cx.stop_propagation())
+                    .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child("Run the board from K0 Desk?"))
+                    .child(div().text_sm().child(
+                        "The old k0 serves the board now. Switching stops it and its menu-bar app, waits for the port to be free, \
+                         and starts the k0 inside K0 Desk. Your stories stay where they are: both read the same database.",
+                    ))
+                    .child(div().text_sm().text_color(muted).child("What it runs:"))
+                    .child(
+                        div()
+                            .p_3()
+                            .rounded_md()
+                            .bg(cx.theme().muted)
+                            .text_xs()
+                            .font_family(cx.theme().mono_font_family.clone())
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .children(plan.iter().map(|step| div().child(step.to_string()))),
+                    )
+                    .child(div().text_sm().text_color(muted).child(
+                        "The old k0 is not uninstalled: it starts again at the next login unless you remove it.",
+                    ))
+                    .child(
+                        div()
+                            .flex()
+                            .justify_end()
+                            .gap_2()
+                            .child(Button::new("switch-cancel").label("Not now").on_click(cx.listener(|this, _, _, cx| {
+                                this.confirm_switch = false;
+                                cx.notify();
+                            })))
+                            .child(
+                                Button::new("switch-confirm")
+                                    .label("Switch")
+                                    .danger()
+                                    .on_click(cx.listener(|this, _, _, cx| this.switch_now(cx))),
+                            ),
+                    ),
+            )
+    }
+}
+
+/// The settings' line about the server.
+fn server_said(role: &ServerRole, port: u16) -> String {
+    match role {
+        ServerRole::Looking => format!("Read from port {port}."),
+        ServerRole::Serving => format!("K0 Desk's own, on port {port}."),
+        ServerRole::ClientOfRust => format!("Another K0 Desk or k0-server, on port {port}."),
+        ServerRole::ClientOfOld => format!("The old k0, on port {port}. The Switch on the board moves it here."),
+        ServerRole::Blocked => format!("Port {port} is taken by something that is not k0."),
+        ServerRole::Failed(why) => format!("K0 Desk's own did not start: {why}"),
+    }
+}
+
+struct BoardKeys;
+impl Global for BoardKeys {}
+
+fn take_keys_from_board(cx: &mut App) {
+    if cx.has_global::<BoardKeys>() {
+        return;
+    }
+    cx.set_global(BoardKeys);
+    let (k, plus, minus, zero) = if cfg!(target_os = "macos") {
+        ("cmd-k", "cmd-=", "cmd--", "cmd-0")
+    } else {
+        ("ctrl-k", "ctrl-=", "ctrl--", "ctrl-0")
+    };
+    cx.bind_keys([
+        KeyBinding::new(k, Search, Some("K0Board")),
+        KeyBinding::new("ctrl-k", Search, Some("K0Board")),
+        KeyBinding::new(plus, Bigger, Some("K0Board")),
+        KeyBinding::new(minus, Smaller, Some("K0Board")),
+        KeyBinding::new(zero, ShowBoard, Some("K0BoardCanvas")),
+    ]);
+}
+
+/// The server changed hands, or a switch moved on: the board's line follows.
+pub fn server_changed(cx: &mut App) {
+    if let Some((handle, view)) = desk(cx) {
+        cx.defer(move |cx| {
+            let _ = handle.update(cx, |_, _, cx| {
+                view.update(cx, |d, cx| {
+                    d.refresh_notice(cx);
+                    d.board.update(cx, |b, cx| b.redraw(cx));
+                    cx.notify();
+                })
+            });
+        });
+    }
+}
+
+impl Render for DeskView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let title = match self.page {
+            Page::Board => "k0".to_string(),
+            Page::Settings => "Settings".to_string(),
+            Page::Other => self.extra.as_ref().map(|p| p.read(cx).kind.title()).unwrap_or_default(),
+            Page::Session(_) => self.current().map(|s| s.read(cx).title()).unwrap_or_default(),
+        };
+        if title != self.title {
+            window.set_window_title(&title);
+            self.title = title;
+        }
+        let content: AnyElement = match self.page {
+            Page::Board => match self.file.clone() {
+                Some(file) => div()
+                    .size_full()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .px_6()
+                            .py_2()
+                            .border_b_1()
+                            .border_color(cx.theme().border)
+                            .child(div().flex_1().font_weight(FontWeight::SEMIBOLD).child(file.read(cx).name()))
+                            .children(crate::viewer::export_button(&file, "board-file-export", cx))
+                            .child(Button::new("board-file-close").label("Close").small().ghost().on_click(cx.listener(
+                                |this, _, _, cx| {
+                                    this.file = None;
+                                    cx.notify();
+                                },
+                            ))),
+                    )
+                    .child(div().flex_1().min_h_0().child(file))
+                    .into_any_element(),
+                None => self.board.clone().into_any_element(),
+            },
+            Page::Session(_) => match self.current() {
+                Some(view) => view.into_any_element(),
+                None => self.board.clone().into_any_element(),
+            },
+            Page::Settings => self.settings_page(cx).into_any_element(),
+            Page::Other => match self.extra.clone() {
+                Some(page) => page.into_any_element(),
+                None => self.board.clone().into_any_element(),
+            },
+        };
+        div()
+            .id("desk")
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(cx.theme().background)
+            .text_color(cx.theme().foreground)
+            .child(self.tab_bar(cx))
+            .child(
+                div().relative().flex_1().min_h_0().child(content).when(self.confirm_switch, |d| d.child(self.switch_sheet(cx))).when_some(self.search.clone(), |d, search| {
+                    d.child(
+                        div()
+                            .id("search-overlay")
+                            .absolute()
+                            .inset_0()
+                            .flex()
+                            .justify_center()
+                            .pt_10()
+                            .bg(gpui_kit::black().opacity(0.35))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.search = None;
+                                cx.notify();
+                            }))
+                            .child(
+                                div()
+                                    .id("search-panel")
+                                    .w(px(820.))
+                                    .max_w_full()
+                                    .h(relative(0.75))
+                                    .rounded_lg()
+                                    .overflow_hidden()
+                                    .border_1()
+                                    .border_color(cx.theme().border)
+                                    .shadow_2xl()
+                                    .on_click(|_, _, cx| cx.stop_propagation())
+                                    .child(search),
+                            ),
+                    )
+                }),
+            )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[::core::prelude::v1::test]
+    fn who_gets_a_number() {
+        use Phase::*;
+        // a: working, used last; b: waiting; c: idle; d: asleep; e, f: working.
+        let all = [(1, Working, 9), (2, Waiting, 1), (3, Idle, 2), (4, Off, 8), (5, Working, 7), (6, Working, 6)];
+        assert_eq!(order(&all, None, 5), [2, 3, 1, 4, 5]);
+        // The one being looked at keeps a tab, in its place.
+        assert_eq!(order(&all, Some(6), 5), [2, 3, 1, 4, 6]);
+        assert_eq!(order(&all, Some(3), 5), [2, 3, 1, 4, 5]);
+        assert_eq!(order(&all[..2], Some(1), 5), [2, 1]);
+    }
+}

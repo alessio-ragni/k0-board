@@ -1,0 +1,220 @@
+{
+ "story": {
+  "id": 1,
+  "key": "K12",
+  "title": "Native-Board",
+  "description": "",
+  "prompt": "",
+  "status": "ASK",
+  "state": "Working",
+  "starred": false,
+  "keep_alive": false,
+  "sort_hint": 10,
+  "parent_story_id": null,
+  "project_path": "/tmp/k0-board-fixture/k0-desk",
+  "project_name": "k0-desk",
+  "work_path": "/tmp/k0-board-fixture/k0-desk",
+  "session_id": "s-12",
+  "session_alive": 1,
+  "auto_closed": 0,
+  "close_asked": false,
+  "close_asked_by": null,
+  "opened_with": null,
+  "completed_at": null,
+  "created_at": 1795272000000,
+  "updated_at": 1796999880000,
+  "status_since": 1796999760000,
+  "git": {
+   "dirty": 3,
+   "unpushed": 1,
+   "remote": true,
+   "branch": "main",
+   "own": true,
+   "mine": null,
+   "where": null
+  },
+  "epic_key": "K3",
+  "epic_title": "Rust-Port",
+  "deps": [],
+  "blocked": false,
+  "next_step": null,
+  "body": "The board as a native view: no web views, one window, panels instead of dialogs.",
+  "parent_key": null,
+  "decisions_total": 5,
+  "decisions_open": 4,
+  "checks_total": 4,
+  "checks_passed": 2,
+  "violations_open": 1,
+  "session": {
+   "status": "ASK",
+   "alive": true
+  }
+ },
+ "epic": {
+  "id": 1,
+  "key": "K3",
+  "title": "Rust-Port",
+  "state": "Open",
+  "project_path": "/tmp/k0-board-fixture/k0-desk",
+  "project_name": "k0-desk",
+  "round": {
+   "n": 4,
+   "estimated_total": 6
+  },
+  "progress": {
+   "done": 2,
+   "total": 9
+  },
+  "decisions_total": 7,
+  "decisions_open": 6
+ },
+ "rounds": [
+  {
+   "n": 1,
+   "estimated_total": 3,
+   "question": "Should the board keep the **tilt** of the notes?",
+   "answer": "No: a calm native look matters more.",
+   "at": 1796740800000
+  },
+  {
+   "n": 2,
+   "estimated_total": 3,
+   "question": "Where does the editor open?",
+   "answer": "",
+   "at": 1796827200000
+  }
+ ],
+ "decisions": [
+  {
+   "id": 11,
+   "n": 1,
+   "label": "K3\u00b7D1",
+   "owner": "epic",
+   "text": "Everything is native, no web views.",
+   "source": "discussion",
+   "superseded_by": null,
+   "at": 1796654400000
+  },
+  {
+   "id": 12,
+   "n": 1,
+   "label": "D1",
+   "owner": "story",
+   "text": "Dialogs become panels inside the view.",
+   "source": "discussion",
+   "superseded_by": null,
+   "at": 1796740800000
+  },
+  {
+   "id": 13,
+   "n": 2,
+   "label": "D2",
+   "owner": "story",
+   "text": "Notes are tilted like on the web.",
+   "source": "discussion",
+   "superseded_by": 14,
+   "at": 1796740800000
+  },
+  {
+   "id": 14,
+   "n": 3,
+   "label": "D3",
+   "owner": "story",
+   "text": "Notes stand straight.",
+   "source": "plan",
+   "superseded_by": null,
+   "at": 1796827200000
+  }
+ ],
+ "epic_rounds": [
+  {
+   "n": 1,
+   "estimated_total": 5,
+   "question": "Rust or keep Node?",
+   "answer": "Rust, all of it.",
+   "at": 1796481600000
+  }
+ ],
+ "checks": [
+  {
+   "id": 21,
+   "text": "Zoom from 30% to 200% with the pinch",
+   "state": "pass",
+   "evidence": "board/tests/board.rs",
+   "by": "claude"
+  },
+  {
+   "id": 22,
+   "text": "Arrows flip and go",
+   "state": "pass",
+   "evidence": "",
+   "by": "user"
+  },
+  {
+   "id": 23,
+   "text": "Dark mode reads well",
+   "state": "todo",
+   "evidence": "",
+   "by": "claude"
+  },
+  {
+   "id": 24,
+   "text": "The list drags",
+   "state": "fail",
+   "evidence": "drop lands one row low",
+   "by": "claude"
+  }
+ ],
+ "runs": [
+  {
+   "run": 2,
+   "at": 1796913600000,
+   "kept": 3,
+   "violated": 1,
+   "na": 0
+  },
+  {
+   "run": 1,
+   "at": 1796827200000,
+   "kept": 4,
+   "violated": 0,
+   "na": 0
+  }
+ ],
+ "latest_run": 2,
+ "violations": [
+  {
+   "decision_id": 12,
+   "label": "D1",
+   "text": "Dialogs become panels inside the view.",
+   "evidence": "board/src/chrome.rs: the confirm still dims the whole window"
+  }
+ ],
+ "blocks": [
+  {
+   "id": 10,
+   "key": "K5",
+   "title": "Blog-Rss",
+   "state": "Planned"
+  }
+ ],
+ "plan": "1. Read the board\n2. Draw the columns\n3. Arrows on top",
+ "log": [
+  {
+   "at": 1796982000000,
+   "session_id": "s-12-abcdef",
+   "text": "Columns and notes drawn; arrows next."
+  }
+ ],
+ "sessions": [
+  {
+   "session_id": "s-12-abcdef",
+   "started_at": 1796827200000,
+   "ended_at": null
+  }
+ ],
+ "session": {
+  "status": "ASK",
+  "alive": true
+ }
+}

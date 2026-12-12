@@ -1,0 +1,22 @@
+[workspace]
+members = ["engine", "core", "server", "mac", "board", "app"]
+resolver = "3"
+
+# The one version of K0 Desk: every crate takes it, the window shows it, the server reports it,
+# and a release tag vX.Y.Z has to agree with it.
+[workspace.package]
+version = "0.15.0"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = "symbols"
+
+# Debug builds without full debug info: the gpui tree is large, and full info for every
+# dependency filled the disk. Line tables are enough for panics and backtraces.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false

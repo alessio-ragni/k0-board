@@ -1,0 +1,12 @@
+[package]
+name = "k0-core"
+version.workspace = true
+edition = "2024"
+publish = false
+
+# The board's data and rules: the SQLite database at ~/.k0/k0.db (same schema as k0),
+# the story/epic/decision/round/check/arrow rules, the settings and the .k0/ mirror.
+[dependencies]
+serde_json = { version = "1", features = ["preserve_order"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+regex = "1"

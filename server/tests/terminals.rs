@@ -1,0 +1,417 @@
+//! The terminals slice against the fake runner: names and the input box (states.test.mjs), the
+//! start flags (backlog.test.mjs), the knife (knife.test.mjs), K0 Desk as the terminal
+//! (desk.test.mjs), and the routes that open, focus, close and lay out windows and change the
+//! mode — every osascript, caffeinate, pmset and sudo only ever reaching the `Fake`.
+
+use k0_core::finish::Live;
+use k0_core::js::Row;
+use k0_server::services::launcher::{self, prompt_is_empty, prompt_text};
+use k0_server::services::run::{Call, Output};
+use k0_server::testing::{Scratch, scratch};
+use serde_json::{Value, json};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+fn row(v: Value) -> Row {
+    v.as_object().unwrap().clone()
+}
+
+// ── states.test.mjs — renaming a session that is still running ───────────────
+
+fn bx(line: &str) -> String {
+    ["❯ /rename Old-Name", "  ⎿  Session renamed to: Old-Name", "───── Old-Name ─", line, "─────", "  Opus 5 │ repo"].join("\n")
+}
+
+#[test]
+fn the_input_box() {
+    assert_eq!(prompt_text(Some(&bx("❯"))).as_deref(), Some(""), "an empty box");
+    assert_eq!(prompt_text(Some(&bx("❯      "))).as_deref(), Some(""), "an empty box, with the spaces Terminal pads the line with");
+    assert_eq!(
+        prompt_text(Some(&bx("❯ Try \"how do I log an error?\""))).as_deref(),
+        Some("Try \"how do I log an error?\""),
+        "the hint on a box never typed in reads as text"
+    );
+    assert_eq!(prompt_text(Some(&bx("❯ fix the bug"))).as_deref(), Some("fix the bug"), "a draft");
+    assert_eq!(prompt_text(Some(&bx("❯ /rename New-Name"))).as_deref(), Some("/rename New-Name"), "the command, once typed");
+    assert_eq!(prompt_text(Some("Do you trust the files in this folder?\n  Yes\n  No")), None, "no box at all: a dialog is open");
+    assert_eq!(prompt_text(None), None, "no screen at all");
+
+    assert!(prompt_is_empty(Some(&bx("❯"))), "free: nothing under the cursor");
+    assert!(prompt_is_empty(Some(&bx("❯ Try \"how do I log an error?\""))), "free: only the hint");
+    assert!(!prompt_is_empty(Some(&bx("❯ fix the bug"))), "not free: a draft");
+    assert!(!prompt_is_empty(Some("Security guide\n ❯ No, exit\n   Yes, I trust this folder")), "not free: a menu");
+    assert!(!prompt_is_empty(None), "not free: no box");
+}
+
+fn live(status: &str, name: Option<&str>) -> Live {
+    Live { session_id: "live-1".into(), status: status.into(), name: name.map(String::from), ..Default::default() }
+}
+
+#[test]
+fn whether_the_loop_should_type() {
+    let s = scratch("rename-due");
+    let app = &s.app;
+    let now = k0_core::js::now();
+    let r = row(json!({"session_id": "live-1", "title": "New Name", "terminal_window_id": "42"}));
+    let can = cfg!(target_os = "macos");
+    assert!(!launcher::rename_due(app, &r, None, now), "not with the session gone");
+    assert!(!launcher::rename_due(app, &r, Some(&live("busy", Some("Old-Name"))), now), "not while a turn is running");
+    assert!(!launcher::rename_due(app, &r, Some(&live("waiting", Some("Old-Name"))), now), "not with a dialog open");
+    assert!(!launcher::rename_due(app, &r, Some(&live("idle", Some("New-Name"))), now), "not when the name is already right");
+    assert!(!launcher::rename_due(app, &r, Some(&live("idle", None)), now), "not for a Claude Code that does not say its name");
+    let mut no_win = r.clone();
+    no_win.insert("terminal_window_id".into(), Value::Null);
+    assert!(!launcher::rename_due(app, &no_win, Some(&live("idle", Some("Old-Name"))), now), "not without a window");
+    assert_eq!(launcher::rename_due(app, &r, Some(&live("idle", Some("Old-Name"))), now), can, "yes, idle under the old name — where the platform can");
+    assert_eq!(launcher::RENAME_RETRY_MS, 60000, "the timeout after a try is a minute");
+    let mut keyed = r.clone();
+    keyed.insert("key_num".into(), 7.into());
+    assert!(!launcher::rename_due(app, &keyed, Some(&live("idle", Some("K7-New-Name"))), now), "not when the keyed name is already right");
+    assert_eq!(
+        launcher::rename_due(app, &keyed, Some(&live("idle", Some("New-Name"))), now),
+        can,
+        "yes, when only the key is missing from the live name — where the platform can"
+    );
+    // desk.test.mjs: a K0 Desk window can always be asked.
+    let d = row(json!({"title": "Six", "key_num": 6, "session_id": "s6", "terminal_window_id": "desk:s6"}));
+    assert!(launcher::rename_due(app, &d, Some(&live("idle", Some("Old"))), now), "a K0 Desk session under its old name is renamed");
+    assert!(!launcher::rename_due(app, &d, Some(&live("busy", Some("Old"))), now), "not while it is working");
+}
+
+#[test]
+fn names() {
+    let n = |v: Value| launcher::session_name(&row(v));
+    assert_eq!(n(json!({"key_num": 1136, "title": "id nel titolo"})), "K1136-Id-Nel-Titolo", "key, then title");
+    assert_eq!(n(json!({"title": "New epic in k0"})), "New-Epic-In-K0", "no key: the title alone");
+    assert_eq!(n(json!({"key_num": -3, "title": "offline"})), "Offline", "a provisional key is not put in front");
+    assert_eq!(launcher::title_name("fix now 2h "), "Fix-Now-2h", "the board’s title rule is unchanged");
+}
+
+// ── backlog.test.mjs — how a new session is told to begin ────────────────────
+
+#[test]
+fn how_a_new_session_is_told_to_begin() {
+    let sid = "11111111-2222-4333-8444-555555555555";
+    assert_eq!(
+        launcher::start_args(sid, "plan").join(" "),
+        format!("--allow-dangerously-skip-permissions --permission-mode plan --chrome --session-id {sid}"),
+        "plan mode keeps the bypass within reach without imposing it"
+    );
+    assert_eq!(
+        launcher::start_args(sid, "bypassPermissions").join(" "),
+        format!("--dangerously-skip-permissions --chrome --session-id {sid}"),
+        "an unattended session skips the questions from the first line"
+    );
+    assert_eq!(
+        launcher::resume_args(sid).join(" "),
+        format!("--dangerously-skip-permissions --chrome --resume {sid}"),
+        "a resumed one forces no mode"
+    );
+    let u = launcher::random_uuid();
+    assert_eq!(u.len(), 36);
+    assert_eq!(&u[14..15], "4");
+}
+
+// ── knife.test.mjs ───────────────────────────────────────────────────────────
+
+#[test]
+fn the_knife() {
+    const REPO: &str = "/repo/site";
+    let mut n = 0;
+    let mut story = |status: &str, over: Value| {
+        n += 1;
+        let mut r = row(json!({"id": n, "key": format!("K{n}"), "project_path": REPO, "status": status, "session_id": format!("s{n}"), "session_alive": true}));
+        for (k, v) in over.as_object().unwrap() {
+            r.insert(k.clone(), v.clone());
+        }
+        r
+    };
+    let stories = vec![
+        story("IDLE", json!({})),
+        story("ASK", json!({})),
+        story("PLANNED", json!({})),
+        story("WORKING", json!({})),
+        story("PLANNING", json!({})),
+        story("IDLE", json!({"keep_alive": 1})),
+        story("IDLE", json!({"session_alive": false})),
+        story("IDLE", json!({"completed_at": 1})),
+        story("IDLE", json!({"session_id": null})),
+        story("BACKLOG", json!({"session_id": null, "session_alive": false})),
+        story("IDLE", json!({"project_path": "/repo/other"})),
+    ];
+    let keys = |l: &[Row]| l.iter().map(|s| s["status"].as_str().unwrap().to_string()).collect::<Vec<_>>().join(" ");
+    let got = launcher::closable(&stories, &json!(REPO), false);
+    assert_eq!(keys(&got), "IDLE", "takes only the terminals at your turn");
+    assert_eq!(got[0]["id"], 1, "and only the one that is really open, unmarked and unfinished");
+    let got = launcher::closable(&stories, &json!(REPO), true);
+    assert_eq!(keys(&got), "IDLE ASK PLANNED", "takes the questions and the plans waiting as well");
+    assert_eq!(launcher::closable(&stories, &json!("/repo/other"), false).len(), 1, "another column is not touched");
+    assert_eq!(launcher::closable(&stories, &json!("/repo/none"), true).len(), 0, "a repository with nothing open has nothing to close");
+    assert_eq!(launcher::closable(&[], &json!(REPO), false).len(), 0, "an empty board neither");
+}
+
+// ── Helpers for the routes ───────────────────────────────────────────────────
+
+fn story(s: &Scratch, repo: &str, extra: Value) -> i64 {
+    let mut b = row(json!({"title": "Fix the bug", "project_path": repo}));
+    for (k, v) in extra.as_object().unwrap() {
+        b.insert(k.clone(), v.clone());
+    }
+    let (code, v) = s.call("POST", "/api/story", Some(Value::Object(b)));
+    assert_eq!(code, 200, "{v}");
+    v["id"].as_i64().unwrap()
+}
+
+fn osascripts(s: &Scratch) -> Vec<String> {
+    s.fake
+        .calls()
+        .iter()
+        .filter_map(|c| match c {
+            Call::Run(c) if c.program.ends_with("osascript") => Some(c.args.join(" ")),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A K0 Desk in miniature on a thread: answers every order with `ok`, and reports holding the
+/// session of every `open` so the launch sees it come up.
+fn fake_desk(s: &Scratch) -> (Arc<AtomicBool>, std::thread::JoinHandle<Vec<Value>>) {
+    let stop = Arc::new(AtomicBool::new(false));
+    let (app, st) = (s.app.clone(), stop.clone());
+    let t = std::thread::spawn(move || {
+        let mut seen = vec![];
+        while !st.load(Ordering::SeqCst) {
+            for o in app.desk.next(Some("100")) {
+                app.desk.answer(&json!({"id": o["id"], "ok": true}));
+                seen.push(o);
+            }
+        }
+        seen
+    });
+    // Connected from the first order on.
+    while !s.app.desk.connected() {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    (stop, t)
+}
+
+// ── desk.test.mjs — launching in K0 Desk ─────────────────────────────────────
+
+#[test]
+fn a_story_starts_in_k0_desk() {
+    let s = scratch("desk-launch");
+    std::fs::write(&s.app.cfg.config, r#"{"terminal": "k0-desk"}"#).unwrap();
+    assert!(launcher::desk_enabled(&s.app), "with the line in the file, the experiment is on");
+    let (stop, t) = fake_desk(&s);
+    let st = row(json!({"title": "Four", "key_num": 4, "project_path": "/r", "prompt": "do it", "auto_send": 1}));
+    let out = launcher::launch(&s.app, &st, "sid4", "start", "plan", None).unwrap();
+    assert_eq!(out["winId"], "desk:sid4", "a story starts in K0 Desk");
+    let r5 = row(json!({"title": "Five", "key_num": 5, "project_path": "/r", "prompt": "old prompt"}));
+    launcher::launch(&s.app, &r5, "sid5", "resume", "plan", None).unwrap();
+    let shown = launcher::focus_window(&s.app, Some("desk:sid4"), "K4-Four");
+    assert_eq!(shown, json!({"ok": true}), "and it is up");
+    let closed = launcher::close_terminal(&s.app, Some("desk:sid4"), None);
+    assert_eq!(closed, json!({"closed": true}), "and it is closed");
+    stop.store(true, Ordering::SeqCst);
+    let orders = t.join().unwrap();
+    let o = &orders[0];
+    assert_eq!(o["kind"], "open");
+    assert_eq!(o["name"], "K4-Four", "named as its session always is");
+    assert_eq!(o["mode"], "plan", "new sessions start in plan mode");
+    assert_eq!(o["send"], "do it", "a prompt marked \"send it\" is sent");
+    assert_eq!(o["draft"], "", "and not left in the box");
+    assert_eq!(o["cwd"], "/r");
+    assert_eq!(orders[1]["resume"], true, "a resume reopens the conversation");
+    assert_eq!(orders[1]["mode"], "bypassPermissions", "with every question skipped, as the terminal does");
+    assert_eq!(orders[1]["draft"], "", "and the old prompt stays out of the way");
+    assert_eq!(orders[2]["kind"], "focus", "bringing a K0 Desk window up asks K0 Desk");
+    assert_eq!(orders[3]["kind"], "close", "closing one asks K0 Desk too");
+    assert!(s.fake.lines().is_empty(), "no process was asked for: {:?}", s.fake.lines());
+}
+
+// ── Terminal.app through the fake ────────────────────────────────────────────
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_story_starts_in_terminal_app() {
+    let s = scratch("terminal-start");
+    let repo = s.repo("site");
+    // The `claude` k0 finds is the one in the (scratch) home, never whatever is on this machine.
+    let claude = s.home().join(".local/bin/claude");
+    std::fs::create_dir_all(claude.parent().unwrap()).unwrap();
+    std::fs::write(&claude, "").unwrap();
+    let claude = claude.to_string_lossy().into_owned();
+    let id = story(&s, &repo, json!({}));
+    s.fake.on_run(|c| {
+        let script = c.args.join(" ");
+        if script.contains("font size of default settings") {
+            Some(Output::success("13\n"))
+        } else if script.contains("set winId to id of win") {
+            Some(Output::success("4242\n"))
+        } else {
+            None
+        }
+    });
+    // Claude's session file appears: K0 Desk reporting the new session stands in for it.
+    let (app, done) = (s.app.clone(), Arc::new(AtomicBool::new(false)));
+    let d2 = done.clone();
+    let t = std::thread::spawn(move || {
+        while !d2.load(Ordering::SeqCst) {
+            let sid = app.db.lock().unwrap().get_story(id).unwrap().and_then(|r| r.get("session_id").and_then(|v| v.as_str()).map(String::from));
+            if let Some(sid) = sid {
+                app.desk.report(&json!({"windows": [{"session": sid}]}));
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    });
+    let (code, v) = s.call("POST", &format!("/api/story/{id}/start"), Some(json!({})));
+    done.store(true, Ordering::SeqCst);
+    t.join().unwrap();
+    assert_eq!(code, 200, "{v}");
+    assert_eq!(v["winId"], "4242");
+    assert_eq!(v["up"], true);
+    assert_eq!(v["pasted"], false);
+    assert_eq!(v["reopened"], false);
+    assert_eq!(v["story"]["terminal_window_id"], "4242", "the window is written down");
+    let sid = v["story"]["session_id"].as_str().unwrap().to_string();
+    let open = osascripts(&s).into_iter().find(|x| x.contains("set winId to id of win")).expect("the window was opened");
+    assert!(open.contains("set font size of tab 1 of win to 13"), "{open}");
+    assert!(
+        open.contains(&format!(
+            "do script \"cd '{repo}' && env CLAUDE_CODE_ENABLE_TODO_TOOLS='1' '{claude}' '--allow-dangerously-skip-permissions' '--permission-mode' 'plan' '--chrome' '--session-id' '{sid}' '-n' 'K1-Fix-The-Bug'\" in tab 1 of win"
+        )),
+        "{open}"
+    );
+    assert!(open.contains("set custom title of tab 1 of win to \"K1-Fix-The-Bug\""));
+
+    // A bad command on the backlog door is refused before anything opens.
+    let (code, v) = s.call("POST", &format!("/api/backlog/story/{id}/start"), Some(json!({"command": "rm"})));
+    assert_eq!(code, 400, "{v}");
+    let (code, _) = s.call("POST", "/api/backlog/story/999/start", Some(json!({})));
+    assert_eq!(code, 404);
+    let (code, v) = s.call("POST", "/api/backlog/epic/999/start", Some(json!({"command": "k0-ultracode"})));
+    assert_eq!((code, v), (404, json!({"error": "Epic not found"})));
+    let (code, v) = s.call("POST", "/api/backlog/epic/start", Some(json!({"project_path": "/nowhere"})));
+    assert_eq!((code, v), (400, json!({"error": "That is not a repository k0 can put a backlog in."})));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_failed_open_leaves_no_session_behind() {
+    let s = scratch("terminal-fail");
+    let repo = s.repo("site");
+    let id = story(&s, &repo, json!({}));
+    s.fake.answer("/usr/bin/osascript", Output::failure(1, "Terminal got an error"));
+    let (code, v) = s.call("POST", &format!("/api/story/{id}/start"), None);
+    assert_eq!((code, v), (500, json!({"error": "Terminal got an error"})));
+    let st = s.app.db.lock().unwrap().get_story(id).unwrap().unwrap();
+    assert_eq!(st["session_id"], Value::Null, "the story is not attached to a session that was never born");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn focus_and_close() {
+    let s = scratch("terminal-focus");
+    let repo = s.repo("site");
+    let id = story(&s, &repo, json!({}));
+    {
+        let db = s.app.db.lock().unwrap();
+        db.attach_session(id, "11111111-2222-4333-8444-555555555555", None).unwrap();
+        db.set_terminal_window(id, Some("77")).unwrap();
+    }
+    s.fake.answer("/usr/bin/osascript", Output::success(""));
+    let (code, v) = s.call("POST", &format!("/api/story/{id}/focus"), None);
+    assert_eq!((code, v), (200, json!({"ok": true})));
+    assert!(osascripts(&s)[0].contains("set w to window id 77"));
+
+    let s2 = scratch("terminal-focus-gone");
+    let id2 = story(&s2, &s2.repo("site"), json!({}));
+    {
+        let db = s2.app.db.lock().unwrap();
+        db.attach_session(id2, "11111111-2222-4333-8444-555555555555", None).unwrap();
+        db.set_terminal_window(id2, Some("77")).unwrap();
+    }
+    let (code, v) = s2.call("POST", &format!("/api/story/{id2}/focus"), None);
+    assert_eq!((code, v), (200, json!({"ok": false, "error": "That window is gone", "resumable": true})));
+
+    let (code, v) = s.call("POST", &format!("/api/story/{id}/close"), None);
+    assert_eq!(code, 200, "{v}");
+    assert_eq!(v["closed"], true);
+    assert_eq!(v["story"]["terminal_window_id"], Value::Null, "the window is forgotten");
+    assert!(osascripts(&s).iter().any(|x| x.contains("close (every window whose id is 77) saving no")));
+
+    let id3 = story(&s, &repo, json!({}));
+    let (code, v) = s.call("POST", &format!("/api/story/{id3}/close"), None);
+    assert_eq!((code, v), (400, json!({"error": "This story has no session"})));
+    let (code, v) = s.call("POST", "/api/story/999/focus", None);
+    assert_eq!((code, v), (404, json!({"error": "Story not found"})));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn the_mode_moves_the_levers_on_the_fake_only() {
+    let s = scratch("mode-route");
+    s.fake.on_run(|c| {
+        let l = c.line();
+        if l.ends_with("pmset -g batt") {
+            Some(Output::success("Now drawing from 'AC Power'"))
+        } else if l.ends_with("pmset -g") {
+            Some(Output::success(" SleepDisabled\t\t1"))
+        } else if l.contains("disablesleep") {
+            Some(Output::success(""))
+        } else {
+            None
+        }
+    });
+    let (code, v) = s.call("POST", "/api/mode", Some(json!({"mode": "nerd"})));
+    assert_eq!((code, v), (200, json!({"mode": "nerd", "lid": true, "reason": "full"})));
+    let lines = s.fake.lines();
+    let pid = std::process::id().to_string();
+    assert!(lines.iter().any(|l| l.ends_with(&format!("caffeinate -dim -w {pid}"))), "{lines:?}");
+    assert!(lines.iter().any(|l| l.contains("sudo -n /usr/bin/pmset -a disablesleep 1")), "{lines:?}");
+    assert_eq!(s.app.db.lock().unwrap().get_pref("mode").unwrap().as_deref(), Some("nerd"), "remembered");
+
+    s.fake.clear();
+    let (code, v) = s.call("POST", "/api/mode", Some(json!({"mode": "sleep"})));
+    assert_eq!(code, 200);
+    assert_eq!(v["mode"], "sleep");
+    assert_eq!(v["reason"], "sleep");
+    let lines = s.fake.lines();
+    assert!(lines.iter().any(|l| l.contains("disablesleep 0")), "{lines:?}");
+    assert!(!lines.iter().any(|l| l.contains("caffeinate")), "nothing keeps it awake: {lines:?}");
+
+    let (_, v) = s.call("POST", "/api/mode", Some(json!({"mode": "turbo"})));
+    assert_eq!(v["mode"], "away", "an invented word falls back to away");
+
+    k0_server::services::mode::stop_now(&s.app);
+    assert!(s.fake.lines().last().unwrap().contains("disablesleep 0"), "released on the way out");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn relayout_and_the_knife_routes() {
+    let s = scratch("relayout");
+    let (code, v) = s.call("POST", "/api/windows/relayout", None);
+    assert_eq!((code, v), (200, json!({"touched": 0})), "nothing to lay out");
+    let repo = s.repo("site");
+    let id = story(&s, &repo, json!({}));
+    {
+        let db = s.app.db.lock().unwrap();
+        db.attach_session(id, "11111111-2222-4333-8444-555555555555", None).unwrap();
+        db.set_terminal_window(id, Some("77")).unwrap();
+    }
+    s.fake.answer("/usr/bin/osascript", Output::success("1\n"));
+    let (code, v) = s.call("POST", "/api/windows/relayout", None);
+    assert_eq!((code, v), (200, json!({"touched": 1})));
+    let pass = osascripts(&s).pop().unwrap();
+    assert!(pass.contains("set wanted to {77}") && pass.contains("set bounds of win"), "{pass}");
+
+    let (code, v) = s.call("POST", "/api/projects/close-terminals", Some(json!({})));
+    assert_eq!((code, v), (400, json!({"error": "Which repository?"})));
+    let (code, v) = s.call("POST", "/api/projects/close-terminals", Some(json!({"project_path": repo})));
+    assert_eq!((code, v), (200, json!({"closed": [{"key": "K1", "title": "Fix the bug"}], "skipped": []})), "the yellow one goes");
+    assert!(osascripts(&s).iter().any(|x| x.contains("close (every window whose id is 77) saving no")));
+    let (code, v) = s.call("POST", "/api/projects/close-terminals", Some(json!({"project_path": "/repo/none"})));
+    assert_eq!((code, v), (200, json!({"closed": [], "skipped": []})));
+}

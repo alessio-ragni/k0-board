@@ -1,0 +1,37 @@
+{
+ "from": "0.13.0",
+ "to": "0.14.0",
+ "latest": "0.14.0",
+ "entries": [
+  {
+   "version": "0.14.0",
+   "date": "2026-12-01",
+   "intro": [
+    "The board learns to draw arrows across repositories."
+   ],
+   "sections": {
+    "Added": [
+     "Arrows between stories of different repositories.",
+     "A finder that ranks by what you touched last."
+    ],
+    "Fixed": [
+     "A note dragged onto its own column no longer jumps."
+    ]
+   }
+  },
+  {
+   "version": "0.13.2",
+   "date": "2026-11-20",
+   "intro": [],
+   "sections": {
+    "Fixed": [
+     "Usage reads transcripts written while the Mac slept."
+    ]
+   }
+  }
+ ],
+ "writer": {
+  "can": true,
+  "why": null
+ }
+}

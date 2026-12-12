@@ -1,0 +1,116 @@
+//! k0's own colours: paper, ink, and one colour per state, the ones its notes have on the board.
+
+use gpui_kit::component::{Theme, ThemeMode};
+use gpui_kit::*;
+use k0_engine::conversation::Phase;
+
+use crate::settings::ThemeChoice;
+
+/// Light or dark as the settings say — or as the Mac is — then k0's colours and the font.
+pub fn apply(cx: &mut App) {
+    let settings = crate::settings::get(cx);
+    let dark = match settings.theme {
+        ThemeChoice::Light => false,
+        ThemeChoice::Dark => true,
+        ThemeChoice::System => matches!(cx.window_appearance(), WindowAppearance::Dark | WindowAppearance::VibrantDark),
+    };
+    let mode = if dark { ThemeMode::Dark } else { ThemeMode::Light };
+    if !cx.has_global::<Theme>() || cx.global::<Theme>().mode != mode {
+        Theme::change(mode, None, cx);
+    }
+    paint(cx);
+}
+
+/// k0's colours over whichever of the two, light or dark, is in force, and the font.
+///
+/// The dark one is a calm terminal at night: deep navy paper, soft light ink.
+pub fn paint(cx: &mut App) {
+    let dark = cx.global::<Theme>().mode == ThemeMode::Dark;
+    let settings = crate::settings::get(cx);
+    Theme::update(cx, |t| {
+        t.font_size = px(settings.font_size);
+        t.font_family = settings.family();
+        let c = &mut t.colors;
+        if dark {
+            c.background = rgb(0x161b26).into();
+            c.foreground = rgb(0xd6dbe5).into();
+            c.muted = rgb(0x1f2533).into();
+            c.muted_foreground = rgb(0x8c96aa).into();
+            c.border = rgb(0x2c3445).into();
+            c.accent = rgb(0x262e3e).into();
+            c.popover = rgb(0x1c2230).into();
+            c.popover_foreground = rgb(0xd6dbe5).into();
+            c.title_bar = rgb(0x11151e).into();
+            c.title_bar_border = rgb(0x232a38).into();
+        } else {
+            c.background = rgb(0xfffdf7).into();
+            c.foreground = rgb(0x2b2b2b).into();
+            c.muted = rgb(0xf3f1ea).into();
+            c.muted_foreground = rgb(0x7d7869).into();
+            c.border = rgb(0xddd8cb).into();
+            c.accent = rgb(0xefece2).into();
+            c.popover = rgb(0xfffdf7).into();
+            c.popover_foreground = rgb(0x2b2b2b).into();
+            c.title_bar = rgb(0xf1eee5).into();
+            c.title_bar_border = rgb(0xddd8cb).into();
+        }
+        c.link = if dark { rgb(0x9cc0f5) } else { rgb(0x1d4ed8) }.into();
+    });
+    // Everything drawn again in the new size and face, the board included.
+    cx.refresh_windows();
+}
+
+/// Ink on a state colour: the state colours are light in both themes.
+pub fn ink() -> Hsla {
+    rgb(0x1f2328).into()
+}
+
+/// The yellow of a note: what the person wrote.
+pub fn note(cx: &App) -> Hsla {
+    if cx.global::<Theme>().mode == ThemeMode::Dark { rgb(0x4a4220).into() } else { rgb(0xfdf0b4).into() }
+}
+
+/// The yellow of a note, strong enough for an outline.
+pub fn note_edge(cx: &App) -> Hsla {
+    if cx.global::<Theme>().mode == ThemeMode::Dark { rgb(0xe8c547).into() } else { rgb(0xe0b300).into() }
+}
+
+pub fn state(phase: Phase) -> Hsla {
+    match phase {
+        Phase::Off => rgb(0xe2dfd6),
+        Phase::Starting => rgb(0xc9dbfb),
+        Phase::Idle => rgb(0xfde68a),
+        Phase::Working => rgb(0xa9c9f5),
+        Phase::Waiting => rgb(0xfbb4b4),
+    }
+    .into()
+}
+
+/// A permission mode's colour, as Claude Code paints it: plan teal, edits allowed purple, don't
+/// ask red. Asking each time is the plain one, and has none.
+pub fn mode(mode: k0_engine::wire::Mode) -> Option<Hsla> {
+    use k0_engine::wire::Mode;
+    match mode {
+        Mode::Plan => Some(rgb(0x2a9d8f).into()),
+        Mode::Ask => None,
+        Mode::Edits => Some(rgb(0x8b5cf6).into()),
+        Mode::Free => Some(rgb(0xdc2626).into()),
+    }
+}
+
+/// The one face and the one size everything written in the window uses, as the settings say:
+/// what is typed, what Claude answers, the tabs, the bars. Monospace is only for code.
+pub fn body(cx: &App) -> (SharedString, Pixels) {
+    let theme = cx.global::<Theme>();
+    (theme.font_family.clone(), theme.font_size)
+}
+
+pub fn state_name(phase: Phase) -> &'static str {
+    match phase {
+        Phase::Off => "Asleep",
+        Phase::Starting => "Waking up",
+        Phase::Idle => "Your turn",
+        Phase::Working => "Working",
+        Phase::Waiting => "Needs an answer",
+    }
+}

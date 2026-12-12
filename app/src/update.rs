@@ -1,0 +1,631 @@
+//! K0 Desk updating itself.
+//!
+//! Once at start and every hour after, the latest release of the repository the code lives in is
+//! asked for (GitHub's API, no sign-in: the repository is public). A version newer than this one
+//! is downloaded into `<K0 Desk's folder>/updates/`, unpacked, and checked: it has to be a bundle
+//! whose signature verifies. Then the bar says *Update ready* with **Restart** and **Force
+//! restart**.
+//!
+//! Restart writes down the open tabs, waits until no session is working, puts the running bundle
+//! aside in `updates/previous/`, moves the new one to where the running one was, starts it, and
+//! quits. The new one reopens every tab, each conversation resumed. Force restart does not wait.
+//!
+//! Everything that touches the network, a process or the signature goes through [`Effects`], so
+//! the tests run it against a release server on the loopback address and a scratch app path.
+
+use std::io::Read as _;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use gpui_kit::*;
+use serde_json::{Value, json};
+
+use crate::memory::{self, Remembered};
+
+/// Where releases are looked for: `owner/repo`, the repository the code lives in.
+pub const UPDATE_REPO: &str = "alessio-ragni/k0-board";
+/// How often, after the first look at start.
+pub const EVERY: Duration = Duration::from_secs(60 * 60);
+/// This build.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// The repository to look in: `K0_UPDATE_REPO`, or [`UPDATE_REPO`].
+pub fn repo() -> String {
+    std::env::var("K0_UPDATE_REPO").ok().filter(|r| r.contains('/')).unwrap_or_else(|| UPDATE_REPO.into())
+}
+
+/// GitHub's API, or a stand-in for it (`K0_UPDATE_API`, for the tests).
+pub fn api() -> String {
+    std::env::var("K0_UPDATE_API").ok().filter(|a| !a.is_empty()).unwrap_or_else(|| "https://api.github.com".into())
+}
+
+/// A release that can be installed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Release {
+    pub version: String,
+    pub zip: String,
+}
+
+/// What an answer from the network was.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Fetched {
+    Body(Vec<u8>),
+    /// Asked too often: said nothing about, tried again at the next hour.
+    RateLimited,
+    Failed(String),
+}
+
+/// The effects on the machine, in one place the tests can stand in for.
+pub trait Effects: Send + Sync {
+    fn get(&self, url: &str) -> Fetched;
+    /// Unpacks a zip into a folder.
+    fn unzip(&self, zip: &Path, into: &Path) -> Result<(), String>;
+    /// The bundle's signature, checked deeply and strictly.
+    fn verify(&self, bundle: &Path) -> Result<(), String>;
+    /// Starts the app at `bundle`, as a new instance, with these arguments.
+    fn launch(&self, bundle: &Path, args: &[&str]) -> Result<(), String>;
+}
+
+/// The machine itself.
+pub struct Machine;
+
+impl Effects for Machine {
+    fn get(&self, url: &str) -> Fetched {
+        let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(120)).build();
+        let asked = agent
+            .get(url)
+            .set("User-Agent", &format!("K0-Desk/{VERSION}"))
+            .set("Accept", "application/vnd.github+json, application/octet-stream")
+            .call();
+        match asked {
+            Ok(answer) => {
+                let mut body = Vec::new();
+                match answer.into_reader().take(400 * 1024 * 1024).read_to_end(&mut body) {
+                    Ok(_) => Fetched::Body(body),
+                    Err(e) => Fetched::Failed(e.to_string()),
+                }
+            }
+            Err(ureq::Error::Status(code, answer)) => {
+                let out = answer.header("x-ratelimit-remaining") == Some("0");
+                if code == 429 || (code == 403 && out) { Fetched::RateLimited } else { Fetched::Failed(format!("HTTP {code}")) }
+            }
+            Err(e) => Fetched::Failed(e.to_string()),
+        }
+    }
+
+    fn unzip(&self, zip: &Path, into: &Path) -> Result<(), String> {
+        run("/usr/bin/ditto", &["-x".as_ref(), "-k".as_ref(), zip.as_os_str(), into.as_os_str()])
+    }
+
+    fn verify(&self, bundle: &Path) -> Result<(), String> {
+        run("/usr/bin/codesign", &["--verify".as_ref(), "--deep".as_ref(), "--strict".as_ref(), bundle.as_os_str()])
+    }
+
+    fn launch(&self, bundle: &Path, args: &[&str]) -> Result<(), String> {
+        let mut all: Vec<&std::ffi::OsStr> = vec!["-n".as_ref(), bundle.as_os_str(), "--args".as_ref()];
+        all.extend(args.iter().map(|a| std::ffi::OsStr::new(*a)));
+        run("/usr/bin/open", &all)
+    }
+}
+
+fn run(program: &str, args: &[&std::ffi::OsStr]) -> Result<(), String> {
+    let out = std::process::Command::new(program).args(args).output().map_err(|e| format!("{program}: {e}"))?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(format!("{program}: {}", String::from_utf8_lossy(&out.stderr).trim()))
+    }
+}
+
+/// The latest release in GitHub's answer, if it carries a zip of the Mac app.
+pub fn read_release(answer: &Value) -> Option<Release> {
+    if answer["draft"] == true || answer["prerelease"] == true {
+        return None;
+    }
+    let version = answer["tag_name"].as_str()?.trim_start_matches('v').to_string();
+    let zip = answer["assets"].as_array()?.iter().find_map(|a| {
+        let name = a["name"].as_str()?;
+        (name.ends_with(".zip") && name.contains("macos")).then(|| a["browser_download_url"].as_str().map(str::to_string))?
+    })?;
+    Some(Release { version, zip })
+}
+
+/// `a` is a later version than `b`.
+pub fn newer(a: &str, b: &str) -> bool {
+    k0_server::services::update::compare_versions(a, b) > 0
+}
+
+/// Where updates are kept: `<K0 Desk's folder>/updates`.
+pub fn folder() -> PathBuf {
+    memory::folder().join("updates")
+}
+
+/// Where the version before the last update is kept.
+pub fn previous() -> PathBuf {
+    folder().join("previous")
+}
+
+/// The bundle the running program is in, if it is in one.
+pub fn running_bundle() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    exe.ancestors().find(|p| p.extension().is_some_and(|e| e == "app")).map(Path::to_path_buf)
+}
+
+/// What the updater knows.
+#[derive(Clone, Debug, PartialEq)]
+pub enum State {
+    /// Not asked yet, or nothing newer than this one.
+    Current,
+    /// A newer one is on its way down.
+    Fetching(String),
+    /// Downloaded and checked: a restart away.
+    Ready { version: String, bundle: PathBuf },
+    /// Restart pressed: waiting for this many sessions to finish their turn.
+    Waiting { version: String, bundle: PathBuf, busy: usize },
+    /// Something went wrong; tried again at the next hour.
+    Failed(String),
+}
+
+/// Looks once: the latest release, and — when it is newer than `current` — the bundle,
+/// downloaded into `updates`, unpacked and checked.
+pub fn look(fx: &dyn Effects, api: &str, repo: &str, current: &str, updates: &Path) -> State {
+    let url = format!("{}/repos/{repo}/releases/latest", api.trim_end_matches('/'));
+    let body = match fx.get(&url) {
+        Fetched::Body(body) => body,
+        Fetched::RateLimited => return State::Current,
+        Fetched::Failed(why) => return State::Failed(why),
+    };
+    let Some(release) = serde_json::from_slice::<Value>(&body).ok().as_ref().and_then(read_release) else {
+        return State::Current;
+    };
+    if !newer(&release.version, current) {
+        return State::Current;
+    }
+    match fetch(fx, &release, updates) {
+        Ok(bundle) => State::Ready { version: release.version, bundle },
+        Err(why) => State::Failed(why),
+    }
+}
+
+/// The release's bundle, in `updates/<version>/`: downloaded once, checked every time.
+pub fn fetch(fx: &dyn Effects, release: &Release, updates: &Path) -> Result<PathBuf, String> {
+    let home = updates.join(&release.version);
+    if let Some(bundle) = bundle_in(&home)
+        && fx.verify(&bundle).is_ok()
+    {
+        return Ok(bundle);
+    }
+    let body = match fx.get(&release.zip) {
+        Fetched::Body(body) => body,
+        Fetched::RateLimited => return Err("GitHub asks to wait before downloading again".into()),
+        Fetched::Failed(why) => return Err(why),
+    };
+    let unpacking = updates.join(format!("{}.unpacking", release.version));
+    let _ = std::fs::remove_dir_all(&unpacking);
+    std::fs::create_dir_all(&unpacking).map_err(|e| e.to_string())?;
+    let zip = updates.join(format!("K0-Desk-{}-macos.zip", release.version));
+    std::fs::write(&zip, &body).map_err(|e| e.to_string())?;
+    let unpacked = fx.unzip(&zip, &unpacking);
+    let _ = std::fs::remove_file(&zip);
+    unpacked?;
+    let bundle = bundle_in(&unpacking).ok_or("the download holds no app")?;
+    if let Err(why) = fx.verify(&bundle) {
+        let _ = std::fs::remove_dir_all(&unpacking);
+        return Err(format!("the download does not verify: {why}"));
+    }
+    let _ = std::fs::remove_dir_all(&home);
+    std::fs::rename(&unpacking, &home).map_err(|e| e.to_string())?;
+    bundle_in(&home).ok_or_else(|| "the app went missing".into())
+}
+
+fn bundle_in(dir: &Path) -> Option<PathBuf> {
+    std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|e| e == "app") && p.is_dir())
+}
+
+/// The swap: the running bundle goes to `previous/`, the new one to where it was. Put back as it
+/// was if the second half fails.
+pub fn swap(running: &Path, fresh: &Path, previous: &Path) -> Result<(), String> {
+    let name = running.file_name().ok_or("the app has no name")?;
+    let kept = previous.join(name);
+    let _ = std::fs::remove_dir_all(&kept);
+    std::fs::create_dir_all(previous).map_err(|e| e.to_string())?;
+    move_dir(running, &kept)?;
+    if let Err(why) = move_dir(fresh, running) {
+        let _ = move_dir(&kept, running);
+        return Err(why);
+    }
+    Ok(())
+}
+
+/// A rename, or — between two disks — a copy and a removal.
+fn move_dir(from: &Path, to: &Path) -> Result<(), String> {
+    if std::fs::rename(from, to).is_ok() {
+        return Ok(());
+    }
+    run("/usr/bin/ditto", &[from.as_os_str(), to.as_os_str()])?;
+    std::fs::remove_dir_all(from).map_err(|e| e.to_string())
+}
+
+// ── The tabs across a restart ───────────────────────────────────────────────
+
+fn tabs_file() -> PathBuf {
+    folder().join("tabs.json")
+}
+
+/// The open tabs, written down before a restart.
+pub fn keep_tabs(tabs: &[Remembered]) -> std::io::Result<()> {
+    let rows: Vec<Value> = tabs
+        .iter()
+        .map(|r| json!({ "session_id": r.session_id, "cwd": r.cwd, "name": r.name, "mode": r.mode, "story": r.story }))
+        .collect();
+    std::fs::create_dir_all(folder())?;
+    std::fs::write(tabs_file(), Value::Array(rows).to_string())
+}
+
+/// The tabs written down before the restart, read once: the file goes.
+pub fn take_tabs() -> Vec<Remembered> {
+    let file = tabs_file();
+    let read = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok());
+    let _ = std::fs::remove_file(&file);
+    let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
+    read.iter()
+        .flat_map(|v| v.as_array().into_iter().flatten())
+        .map(|v| Remembered {
+            session_id: text(&v["session_id"]),
+            cwd: PathBuf::from(text(&v["cwd"])),
+            name: text(&v["name"]),
+            mode: text(&v["mode"]),
+            story: v["story"].as_i64(),
+        })
+        .filter(|r| !r.session_id.is_empty())
+        .collect()
+}
+
+/// The argument a restarted K0 Desk is started with: it reopens the tabs written down.
+pub const RESTORE: &str = "--restore-tabs";
+
+// ── In the app ──────────────────────────────────────────────────────────────
+
+/// The updater in the app: what it knows, what it works with.
+pub struct Updating {
+    pub state: State,
+    pub fx: Arc<dyn Effects>,
+    /// The bundle to replace: the running one, or a scratch one in the tests.
+    pub app: Option<PathBuf>,
+    /// What quitting is: the app's own quit, or a stand-in in the tests.
+    pub quit: fn(&mut App),
+    /// The restarts asked for, the forced ones counted apart: for the tests.
+    pub restarted: usize,
+}
+
+impl Global for Updating {}
+
+fn ensure(cx: &mut App) {
+    if !cx.has_global::<Updating>() {
+        cx.set_global(Updating { state: State::Current, fx: Arc::new(Machine), app: running_bundle(), quit: quit_for_good, restarted: 0 });
+    }
+}
+
+fn quit_for_good(cx: &mut App) {
+    crate::serving::stop(cx);
+    cx.quit();
+}
+
+/// What the updater knows now.
+pub fn state(cx: &App) -> State {
+    cx.try_global::<Updating>().map_or(State::Current, |u| u.state.clone())
+}
+
+/// Says what the updater knows, to the bar and to the server.
+pub fn set(state: State, cx: &mut App) {
+    ensure(cx);
+    let (latest, ready) = match &state {
+        State::Ready { version, .. } | State::Waiting { version, .. } => (Some(version.clone()), true),
+        State::Fetching(version) => (Some(version.clone()), false),
+        _ => (None, false),
+    };
+    let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
+    k0_server::services::update::tell(latest.as_deref(), ready, at);
+    cx.global_mut::<Updating>().state = state;
+    cx.refresh_windows();
+}
+
+/// For the tests: another machine, another app path, another quit.
+pub fn stand_in(fx: Arc<dyn Effects>, app: Option<PathBuf>, quit: fn(&mut App), cx: &mut App) {
+    ensure(cx);
+    let u = cx.global_mut::<Updating>();
+    u.fx = fx;
+    u.app = app;
+    u.quit = quit;
+}
+
+/// Looks now, and every hour after, for as long as the app runs.
+pub fn start(cx: &mut App) {
+    ensure(cx);
+    // Off on request, and for a K0 Desk not running from a bundle (`cargo run`): it has nothing
+    // to replace.
+    if std::env::var_os("K0_UPDATE_OFF").is_some() || cx.global::<Updating>().app.is_none() {
+        return;
+    }
+    cx.spawn(async move |cx| {
+        loop {
+            let busy = cx.update(|cx| matches!(state(cx), State::Ready { .. } | State::Waiting { .. }));
+            if !busy {
+                let fx = cx.update(|cx| cx.global::<Updating>().fx.clone());
+                let looked = cx
+                    .background_executor()
+                    .spawn(async move { look(fx.as_ref(), &api(), &repo(), VERSION, &folder()) })
+                    .await;
+                cx.update(|cx| set(looked, cx));
+            }
+            cx.background_executor().timer(EVERY).await;
+        }
+    })
+    .detach();
+}
+
+/// Restart pressed. Forced, it goes now; otherwise it waits for every session to finish its turn.
+pub fn restart(force: bool, cx: &mut App) {
+    let (version, bundle) = match state(cx) {
+        State::Ready { version, bundle } | State::Waiting { version, bundle, .. } => (version, bundle),
+        _ => return,
+    };
+    let working = busy(cx);
+    if force || working == 0 {
+        return restart_now(&bundle, cx);
+    }
+    set(State::Waiting { version: version.clone(), bundle: bundle.clone(), busy: working }, cx);
+    cx.spawn(async move |cx| {
+        loop {
+            cx.background_executor().timer(Duration::from_millis(500)).await;
+            let gone = cx.update(|cx| {
+                let State::Waiting { version, bundle, .. } = state(cx) else { return true };
+                match busy(cx) {
+                    0 => {
+                        restart_now(&bundle, cx);
+                        true
+                    }
+                    n => {
+                        if !matches!(state(cx), State::Waiting { busy, .. } if busy == n) {
+                            set(State::Waiting { version, bundle, busy: n }, cx);
+                        }
+                        false
+                    }
+                }
+            });
+            if gone {
+                break;
+            }
+        }
+    })
+    .detach();
+}
+
+/// Waiting called off: the update stays ready.
+pub fn cancel(cx: &mut App) {
+    if let State::Waiting { version, bundle, .. } = state(cx) {
+        set(State::Ready { version, bundle }, cx);
+    }
+}
+
+fn busy(cx: &App) -> usize {
+    crate::desk::windows(cx).iter().filter(|(_, v)| v.read(cx).is_busy()).count()
+}
+
+/// The tabs written down, the bundles swapped, the new one started, this one gone.
+fn restart_now(bundle: &Path, cx: &mut App) {
+    let tabs: Vec<Remembered> = crate::desk::windows(cx)
+        .iter()
+        .map(|(_, v)| v.read(cx).remembered())
+        .filter(|r| !r.session_id.is_empty())
+        .collect();
+    if let Err(e) = keep_tabs(&tabs) {
+        return set(State::Failed(format!("The tabs could not be written down: {e}")), cx);
+    }
+    let (fx, app) = {
+        let u = cx.global::<Updating>();
+        (u.fx.clone(), u.app.clone())
+    };
+    let Some(app) = app else {
+        return set(State::Failed("Only the installed K0 Desk can update itself".into()), cx);
+    };
+    if let Err(why) = fx.verify(bundle).and_then(|_| swap(&app, bundle, &previous())) {
+        return set(State::Failed(format!("The update could not be put in place: {why}")), cx);
+    }
+    // Our server goes first, so the new one finds the port free.
+    crate::serving::stop(cx);
+    if let Err(why) = fx.launch(&app, &[RESTORE]) {
+        return set(State::Failed(format!("The new version did not start: {why}")), cx);
+    }
+    let quit = {
+        let u = cx.global_mut::<Updating>();
+        u.restarted += 1;
+        u.quit
+    };
+    quit(cx);
+}
+
+/// At start, after a restart: every tab that was open, reopened on its conversation.
+pub fn reopen_tabs(cx: &mut App) -> usize {
+    let tabs = take_tabs();
+    for one in &tabs {
+        crate::desk::open(crate::desk::Wanted::remembered(one), cx);
+    }
+    tabs.len()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{BufRead as _, BufReader, Write as _};
+    use std::net::TcpListener;
+    use std::sync::Mutex;
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("k0-update-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// A release server on the loopback address, on a port of its own above 47000: the latest
+    /// release says `version`, and its zip is `zip`.
+    fn release_server(version: &str, zip: Vec<u8>, limited: bool) -> (String, Arc<Mutex<Vec<String>>>) {
+        let listener = (47000..48000).find_map(|p| TcpListener::bind(("127.0.0.1", p)).ok()).expect("a free port");
+        let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let (seen, version, base2) = (asked.clone(), version.to_string(), base.clone());
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                let mut first = String::new();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let _ = reader.read_line(&mut first);
+                loop {
+                    let mut line = String::new();
+                    if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                        break;
+                    }
+                }
+                let path = first.split_whitespace().nth(1).unwrap_or("").to_string();
+                seen.lock().unwrap().push(path.clone());
+                let (status, extra, body) = if limited {
+                    ("403 Forbidden", "x-ratelimit-remaining: 0\r\n", b"{}".to_vec())
+                } else if path.ends_with("/releases/latest") {
+                    let answer = json!({
+                        "tag_name": format!("v{version}"), "draft": false, "prerelease": false,
+                        "assets": [
+                            { "name": "notes.txt", "browser_download_url": format!("{base2}/notes.txt") },
+                            { "name": format!("K0-Desk-{version}-macos.zip"), "browser_download_url": format!("{base2}/download/app.zip") },
+                        ]
+                    });
+                    ("200 OK", "", answer.to_string().into_bytes())
+                } else if path == "/download/app.zip" {
+                    ("200 OK", "", zip.clone())
+                } else {
+                    ("404 Not Found", "", b"{}".to_vec())
+                };
+                let _ = write!(stream, "HTTP/1.0 {status}\r\n{extra}Content-Length: {}\r\n\r\n", body.len());
+                let _ = stream.write_all(&body);
+            }
+        });
+        (base, asked)
+    }
+
+    /// A tiny app bundle, signed ad hoc, as the release workflow makes them; and its zip.
+    fn signed_bundle(dir: &Path, marker: &str) -> (PathBuf, Vec<u8>) {
+        let app = dir.join("K0 Desk.app");
+        std::fs::create_dir_all(app.join("Contents/MacOS")).unwrap();
+        std::fs::copy("/usr/bin/true", app.join("Contents/MacOS/k0-desk")).unwrap();
+        std::fs::create_dir_all(app.join("Contents/Resources")).unwrap();
+        std::fs::write(app.join("Contents/Resources/marker"), marker).unwrap();
+        std::fs::write(
+            app.join("Contents/Info.plist"),
+            r#"<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>k0-desk</string><key>CFBundleIdentifier</key><string>com.k0-board.desk.test</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>"#,
+        )
+        .unwrap();
+        run("/usr/bin/codesign", &["--force".as_ref(), "--sign".as_ref(), "-".as_ref(), app.as_os_str()]).unwrap();
+        let zip = dir.join("app.zip");
+        run("/usr/bin/ditto", &["-c".as_ref(), "-k".as_ref(), "--keepParent".as_ref(), app.as_os_str(), zip.as_os_str()]).unwrap();
+        (app, std::fs::read(zip).unwrap())
+    }
+
+    /// The machine, except that starting an app is only written down.
+    struct NoLaunch(Mutex<Vec<(PathBuf, Vec<String>)>>);
+    impl Effects for NoLaunch {
+        fn get(&self, url: &str) -> Fetched {
+            Machine.get(url)
+        }
+        fn unzip(&self, zip: &Path, into: &Path) -> Result<(), String> {
+            Machine.unzip(zip, into)
+        }
+        fn verify(&self, bundle: &Path) -> Result<(), String> {
+            Machine.verify(bundle)
+        }
+        fn launch(&self, bundle: &Path, args: &[&str]) -> Result<(), String> {
+            self.0.lock().unwrap().push((bundle.to_path_buf(), args.iter().map(|a| a.to_string()).collect()));
+            Ok(())
+        }
+    }
+
+    #[::core::prelude::v1::test]
+    fn a_release_is_read_from_githubs_answer() {
+        let answer = json!({"tag_name": "v0.16.0", "assets": [{"name": "K0-Desk-0.16.0-macos.zip", "browser_download_url": "https://x/z.zip"}]});
+        assert_eq!(read_release(&answer), Some(Release { version: "0.16.0".into(), zip: "https://x/z.zip".into() }));
+        assert_eq!(read_release(&json!({"tag_name": "v1.0.0", "assets": []})), None, "no app in it");
+        let mut early = answer.clone();
+        early["prerelease"] = Value::Bool(true);
+        assert_eq!(read_release(&early), None, "a pre-release is not offered");
+        assert!(newer("0.16.0", "0.15.0") && !newer("0.15.0", "0.15.0") && !newer("0.14.9", "0.15.0"));
+        assert_eq!(UPDATE_REPO, "alessio-ragni/k0-board");
+    }
+
+    #[::core::prelude::v1::test]
+    fn a_newer_release_is_downloaded_checked_and_swapped_in() {
+        let dir = scratch("swap");
+        let (_, zip) = signed_bundle(&dir.join("made"), "new");
+        let (base, asked) = release_server("99.0.0", zip, false);
+        let fx = NoLaunch(Mutex::new(Vec::new()));
+        let updates = dir.join("updates");
+        let state = look(&fx, &base, "someone/k0-board", "0.15.0", &updates);
+        let State::Ready { version, bundle } = state else { panic!("{state:?}") };
+        assert_eq!(version, "99.0.0");
+        assert!(bundle.starts_with(&updates) && Machine.verify(&bundle).is_ok(), "{bundle:?}");
+        assert_eq!(asked.lock().unwrap().first().map(String::as_str), Some("/repos/someone/k0-board/releases/latest"));
+        // Asked again, the bundle already down is checked and kept, not downloaded twice.
+        let again = look(&fx, &base, "someone/k0-board", "0.15.0", &updates);
+        assert_eq!(again, State::Ready { version: "99.0.0".into(), bundle: bundle.clone() });
+        assert_eq!(asked.lock().unwrap().iter().filter(|p| p.ends_with(".zip")).count(), 1);
+        // The swap, on a scratch app path: the old one kept aside, the new one in its place.
+        let (installed, _) = signed_bundle(&dir.join("Applications"), "old");
+        let previous = dir.join("updates/previous");
+        swap(&installed, &bundle, &previous).unwrap();
+        assert_eq!(std::fs::read_to_string(installed.join("Contents/Resources/marker")).unwrap(), "new");
+        assert_eq!(std::fs::read_to_string(previous.join("K0 Desk.app/Contents/Resources/marker")).unwrap(), "old");
+        assert!(Machine.verify(&installed).is_ok());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[::core::prelude::v1::test]
+    fn nothing_newer_nothing_broken_and_no_noise_when_github_says_wait() {
+        let dir = scratch("quiet");
+        let (_, zip) = signed_bundle(&dir.join("made"), "same");
+        let fx = NoLaunch(Mutex::new(Vec::new()));
+        let (base, asked) = release_server("0.15.0", zip.clone(), false);
+        assert_eq!(look(&fx, &base, "a/b", "0.15.0", &dir.join("updates")), State::Current, "the same version is no update");
+        assert_eq!(asked.lock().unwrap().len(), 1, "and nothing is downloaded");
+        let (base, _) = release_server("99.0.0", zip, true);
+        assert_eq!(look(&fx, &base, "a/b", "0.15.0", &dir.join("updates")), State::Current, "rate limited: quiet");
+        // A zip whose app does not verify is refused, and nothing is left behind.
+        let mut broken = std::fs::read(dir.join("made/app.zip")).unwrap();
+        let tampered = dir.join("tampered");
+        std::fs::create_dir_all(&tampered).unwrap();
+        Machine.unzip(&dir.join("made/app.zip"), &tampered).unwrap();
+        std::fs::write(tampered.join("K0 Desk.app/Contents/Resources/marker"), "changed after signing").unwrap();
+        let bad = tampered.join("bad.zip");
+        run("/usr/bin/ditto", &["-c".as_ref(), "-k".as_ref(), "--keepParent".as_ref(), tampered.join("K0 Desk.app").as_os_str(), bad.as_os_str()]).unwrap();
+        broken = std::fs::read(bad).unwrap_or(broken);
+        let (base, _) = release_server("99.0.0", broken, false);
+        let state = look(&fx, &base, "a/b", "0.15.0", &dir.join("bad-updates"));
+        assert!(matches!(&state, State::Failed(why) if why.contains("does not verify")), "{state:?}");
+        assert!(!dir.join("bad-updates/99.0.0").exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[::core::prelude::v1::test]
+    fn the_tabs_go_through_a_restart() {
+        let home = scratch("tabs");
+        // Only this test reads K0 Desk's folder in this binary.
+        unsafe { std::env::set_var("K0_DESK_HOME", &home) };
+        let tabs = vec![
+            Remembered { session_id: "s-1".into(), cwd: "/tmp/one".into(), name: "K1-One".into(), mode: "plan".into(), story: Some(1) },
+            Remembered { session_id: "s-2".into(), cwd: "/tmp/two".into(), name: "two".into(), mode: "acceptEdits".into(), story: None },
+        ];
+        keep_tabs(&tabs).unwrap();
+        assert!(home.join("updates/tabs.json").is_file());
+        assert_eq!(take_tabs(), tabs, "written down, read back");
+        assert_eq!(take_tabs(), Vec::new(), "read once: a later start opens nothing again");
+        let _ = std::fs::remove_dir_all(home);
+    }
+}

@@ -1,0 +1,27 @@
+[package]
+name = "k0-server"
+version.workspace = true
+edition = "2024"
+publish = false
+
+# The HTTP API on 127.0.0.1:4319 that the skills, the board and the window talk to —
+# the same routes and answers as k0's Node server — plus the loops that run behind it.
+[dependencies]
+k0-core = { path = "../core" }
+serde_json = { version = "1", features = ["preserve_order"] }
+tiny_http = "0.12"
+flate2 = "1"
+sha1_smol = "1"
+libc = "0.2"
+regex = "1"
+ureq = { version = "2", default-features = false, features = ["tls"] }
+sha2 = "0.10"
+base64 = "0.22"
+getrandom = "0.2"
+rusqlite = { version = "0.37", features = ["bundled"] }
+# The page a document is printed from: markdown laid out (GitHub flavour), raw HTML never run.
+markdown = "1"
+
+[[bin]]
+name = "k0-server"
+path = "src/main.rs"

@@ -1,0 +1,130 @@
+#!/bin/bash
+# Builds dist/K0 Desk.app, with k0 Dictate inside it, and, with --install, puts it in ~/Applications.
+#
+#   --install    also copy it to ~/Applications
+#   --debug      a debug build instead of release
+#   --no-build   bundle the k0-desk binary already built, without running cargo
+#   --ad-hoc     sign ad hoc even if k0's local signing certificate exists
+#
+# CARGO_TARGET_DIR is honoured; K0_DESK_DIST changes where the bundle is written (default dist).
+#
+# Signing mirrors k0's dictate/build.sh: with the certificate "k0 local signing" that k0 made in
+# <k0 home>/dictate/signing.keychain-db, both apps are signed with it, so a rebuild keeps the
+# Microphone and Accessibility grants of k0 Dictate (and the notification permission of K0 Desk).
+# Without it, ad hoc: good for this Mac only, and every changed build asks for those again.
+# This script never creates the certificate.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+install=false profile=release build=true adhoc=false
+for arg in "$@"; do
+  case "$arg" in
+    --install) install=true ;;
+    --debug) profile=debug ;;
+    --no-build) build=false ;;
+    --ad-hoc) adhoc=true ;;
+    *) echo "unknown option: $arg" >&2; exit 2 ;;
+  esac
+done
+
+target="${CARGO_TARGET_DIR:-target}"
+dist="${K0_DESK_DIST:-dist}"
+app="$dist/K0 Desk.app"
+helper_dir="$app/Contents/Library/LoginItems"
+helper="$helper_dir/k0 Dictate.app"
+
+if $build; then
+  if [ "$profile" = release ]; then cargo build --release -p k0-desk; else cargo build -p k0-desk; fi
+fi
+
+# The one version, from the workspace: the app shows it and the updater compares against it.
+version="$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+
+rm -rf "$app"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+cp "$target/$profile/k0-desk" "$app/Contents/MacOS/k0-desk"
+cp assets/icon.icns "$app/Contents/Resources/icon.icns"
+cp CHANGELOG.md "$app/Contents/Resources/CHANGELOG.md"
+cat > "$app/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleName</key><string>K0 Desk</string>
+  <key>CFBundleDisplayName</key><string>K0 Desk</string>
+  <key>CFBundleIdentifier</key><string>com.k0-board.desk</string>
+  <key>CFBundleExecutable</key><string>k0-desk</string>
+  <key>CFBundleIconFile</key><string>icon</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>$version</string>
+  <key>CFBundleVersion</key><string>1</string>
+  <key>LSMinimumSystemVersion</key><string>13.0</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSAppleEventsUsageDescription</key><string>To open a conversation in Terminal when you ask for it.</string>
+</dict></plist>
+PLIST
+
+# k0 Dictate: built once per change of its source (target/dictate keeps it), then copied in.
+# It needs swiftc and the macOS 26 SDK; without them K0 Desk is built without dictation.
+if command -v swiftc >/dev/null 2>&1 && mac/dictate/build.sh "$target/dictate"; then
+  mkdir -p "$helper_dir"
+  ditto "$target/dictate/k0 Dictate.app" "$helper"
+else
+  echo "warning: k0 Dictate could not be built — this K0 Desk has no dictation" >&2
+fi
+
+# The identity to sign with, as k0 finds it.
+k0_home="${K0_HOME:-$HOME/.k0}"
+keychain="$k0_home/dictate/signing.keychain-db"
+passfile="$k0_home/dictate/signing.pass"
+signer=-
+if ! $adhoc && [ -f "$keychain" ] && [ -f "$passfile" ] &&
+  security unlock-keychain -p "$(cat "$passfile")" "$keychain" 2>/dev/null &&
+  security find-identity -p codesigning "$keychain" 2>/dev/null | grep -q '"k0 local signing"'; then
+  signer="k0 local signing"
+fi
+
+# With a fixed identifier: it is what System Settings shows the permissions under. codesign finds
+# an identity only in a keychain on the user's list, so k0's is put on it for the length of the
+# signatures and the list is put back as it was. A minute at most per signature.
+sign() { # <path> <identifier>
+  if [ "$signer" != - ]; then
+    /usr/bin/perl -e 'alarm 60; exec @ARGV' codesign --force --timestamp=none --keychain "$keychain" \
+      --sign "$signer" --identifier "$2" "$1" >/dev/null 2>&1 && return 0
+    echo "warning: signing $1 with \"$signer\" failed, signing ad hoc" >&2
+  fi
+  codesign --force --sign - --identifier "$2" "$1"
+}
+
+if [ "$signer" != - ]; then
+  LIST=()
+  while IFS= read -r k; do LIST+=("$k"); done < <(security list-keychains -d user | sed 's/^[[:space:]]*"//; s/"$//')
+  trap 'security list-keychains -d user -s "${LIST[@]}"' EXIT
+  security list-keychains -d user -s "${LIST[@]}" "$keychain"
+fi
+# Inside out: the helper first, so K0 Desk's signature seals a signed helper.
+if [ -d "$helper" ]; then sign "$helper" com.k0.dictate; fi
+sign "$app" com.k0-board.desk
+if [ "$signer" != - ]; then
+  security list-keychains -d user -s "${LIST[@]}"
+  trap - EXIT
+fi
+codesign --verify --deep --strict "$app"
+echo "Signed: ${signer/#-/ad hoc}"
+
+if $install; then
+  installed="$HOME/Applications/K0 Desk.app"
+  before="$(codesign -d -r- "$installed/Contents/Library/LoginItems/k0 Dictate.app" 2>&1 | sed -n 's/^designated => //p' || true)"
+  mkdir -p "$HOME/Applications"
+  rm -rf "$installed"
+  ditto "$app" "$installed"
+  # macOS only delivers notifications to an app it has registered.
+  LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+  if [ -x "$LSREGISTER" ]; then "$LSREGISTER" -f "$installed" >/dev/null 2>&1 || true; fi
+  after="$(codesign -d -r- "$installed/Contents/Library/LoginItems/k0 Dictate.app" 2>&1 | sed -n 's/^designated => //p' || true)"
+  if [ -n "$after" ] && { [ "$after" != "$before" ] || [[ "$after" == cdhash* ]]; }; then
+    echo "k0 Dictate's signature changed: macOS will ask for Microphone and Accessibility again."
+  fi
+  echo "Installed: $installed"
+else
+  echo "Built: $app"
+fi

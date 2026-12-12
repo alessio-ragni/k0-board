@@ -1,0 +1,3 @@
+import { Claude, sleep } from './claude.mjs'
+for (let i = 0; i < 3; i++) { const c = new Claude({ cwd: process.argv[2], args: ['--model', 'sonnet', '--permission-mode', 'plan'] }); await c.control({ subtype: 'initialize' }); const ms = Math.round(performance.now() - c.t0); await sleep(3000); const f = c.footprint(); let g = ''
+ if (i === 2) { for (const s of ['Reply only: ok', 'Reply only: ready']) { const n = c.msgs.length; c.say(s); await c.until((m) => m.type === 'result', 60000, n) } await sleep(8000); g = c.footprint() } console.log('ready', ms, 'ms, fresh', f, 'MB', g && 'after turns ' + g + ' MB'); await c.close() }

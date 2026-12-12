@@ -1,0 +1,100 @@
+---
+name: changelog
+description: Writes the CHANGELOG.md entry for the work just done on K0 Desk, in the voice of somebody telling a K0 Desk user what they will notice, brings README.md and docs/ up to date in the same pass, and — whenever the work lands on the main branch — decides the next version number by itself and closes the entry into it. Use this skill whenever the user says they want to commit, merge, push or release, in whatever words and whatever language — "commit this", "merge it into main", "push it", "cut a release", "committa", "pusha", "fai una release". Do not use it when the user is only asking what changed, when the change touches nothing but .claude/, or when it is a repair to the changelog itself.
+---
+
+# The changelog
+
+`CHANGELOG.md`, at the root of the repository, is the only place a person who does not read code
+finds out what happened to K0 Desk. It is not a list of commits and it is not for the person who
+wrote them. Somebody who installed K0 Desk last month opens it to answer one question: **what is
+different for me now?** The app's updater shows the version it brings; this file says what that
+version is.
+
+This skill is not something the user invokes. It runs because they said they wanted to commit,
+merge, push or release, and it runs *before* that, so the entry is part of the same commit as the
+work.
+
+## When it does not run
+
+- The user is asking what changed, or reading a diff. Nothing is imminent.
+- The change touches only `.claude/` — tooling for whoever works on K0 Desk, not K0 Desk.
+- It is a repair to the changelog itself.
+- The work is half finished. An entry describes something that is done.
+
+## Where the version lives
+
+One number, in one place: `[workspace.package] version` in the root `Cargo.toml`. Every crate
+inherits it (`version.workspace = true`), the window shows it (it is read when the app is built),
+and the embedded server reports it. Never write a version anywhere else.
+
+## What to do, in this order
+
+**1 · Look at the work, not at the commit messages.**
+
+```
+git status --porcelain
+git diff --stat
+git log <last tag>..HEAD --oneline --no-merges     # git describe --tags --abbrev=0
+git branch --show-current
+date +%F
+```
+
+Then read enough of the diff to answer the question at the top of this file. A commit message
+says `fix: guard the path join`; that is not an answer.
+
+**2 · Bring the documentation up to date first, in the same change.** `README.md` for anything a
+user can see or anything that changed how the project is put together; `docs/contract.md` when the
+server's routes or answers changed; `docs/mac.md` for the menu bar, notifications and Dictate. If
+none of them needed touching, say so in one line when you report back.
+
+**3 · Write the entry under `## [Unreleased]`.** Keep a Changelog sections, in this order where
+more than one is used: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**,
+**Security**. If a bullet about the same thing is already there, make it better rather than adding
+a second one.
+
+**4 · Run the tests.**
+
+```
+cargo build -p k0-engine --bin fake-claude
+cargo test --workspace -- --include-ignored
+```
+
+Never `--no-verify`, never a skipped test, never a weakened assertion to get a run green.
+
+**5 · On the main branch, close the version.** Whenever the work is landing on `main` — a commit
+made there, or a branch merged into it — the number is decided here and now, without asking:
+
+- while K0 Desk is at `0.x`: something removed, or a behaviour that no longer works, is a minor;
+  new behaviour is a minor; fixes alone (and work nobody can see) are a patch;
+- bump `[workspace.package] version` in `Cargo.toml` and let `Cargo.lock` follow
+  (`cargo metadata --format-version 1 >/dev/null` is enough to rewrite it);
+- turn `## [Unreleased]` into `## [x.y.z] — YYYY-MM-DD`, leave a fresh empty `## [Unreleased]`
+  above it, and open the version with two or three sentences on what it is about;
+- say the number and why in one line.
+
+The tag is not made here: making it is what publishes, and that is the `release` skill.
+
+**6 · Show what you wrote.** Print the diff of `CHANGELOG.md`. Never push.
+
+## How an entry reads
+
+```markdown
+- **A mode picked while a session sleeps is the one it wakes in.** It used to come back in the
+  mode the conversation was left in, whatever the button said.
+```
+
+- **English, complete sentences**, the claim in bold, then earned.
+- **Say what the reader will notice.** No file, function, module, crate or path names. No jargon
+  in disguise: *endpoint*, *schema*, *refactor*, *crate*, *hook*, *migration* do not appear.
+- **Never copy the commit message.**
+- **Tried is not the same as written**: if it was checked on a real machine, say how; if not, say so.
+- **What was removed or switched off is stated as plainly as what was added.**
+- **No emoji, no superlatives, no selling.**
+- **Past entries are never rewritten.** A correction is a new entry that says what it corrects.
+- **Work nobody can see** still leaves one short line that says so, and why it was worth doing.
+
+## Reporting back
+
+Three lines: what the entry says (and the version, if one was closed), which documents you
+touched, and whether the tests passed.

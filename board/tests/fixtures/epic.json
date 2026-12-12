@@ -1,0 +1,79 @@
+{
+ "epic": {
+  "id": 1,
+  "key": "K3",
+  "title": "Rust-Port",
+  "state": "Open",
+  "project_path": "/tmp/k0-board-fixture/k0-desk",
+  "project_name": "k0-desk",
+  "round": {
+   "n": 4,
+   "estimated_total": 6
+  },
+  "progress": {
+   "done": 2,
+   "total": 9
+  },
+  "decisions_total": 7,
+  "decisions_open": 6,
+  "body": "K0 Desk becomes the only k0."
+ },
+ "rounds": [
+  {
+   "n": 1,
+   "estimated_total": 5,
+   "question": "Rust or keep Node?",
+   "answer": "Rust, all of it.",
+   "at": 1796481600000
+  }
+ ],
+ "decisions": [
+  {
+   "id": 11,
+   "n": 1,
+   "label": "K3\u00b7D1",
+   "owner": "epic",
+   "text": "Everything is native, no web views.",
+   "source": "discussion",
+   "superseded_by": null,
+   "at": 1796654400000
+  }
+ ],
+ "stories": [
+  {
+   "id": 1,
+   "key": "K12",
+   "title": "Native-Board",
+   "state": "Working",
+   "parent_key": null
+  },
+  {
+   "id": 2,
+   "key": "K14",
+   "title": "Tab-Bar-Colours",
+   "state": "Planned",
+   "parent_key": null
+  },
+  {
+   "id": 3,
+   "key": "K15",
+   "title": "Settings-Panel",
+   "state": "Planned",
+   "parent_key": null
+  },
+  {
+   "id": 4,
+   "key": "K16",
+   "title": "Dictation-Inside",
+   "state": "Working",
+   "parent_key": null
+  },
+  {
+   "id": 5,
+   "key": "K17",
+   "title": "Menubar-Modes",
+   "state": "Backlog",
+   "parent_key": null
+  }
+ ]
+}

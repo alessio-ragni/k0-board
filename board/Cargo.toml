@@ -1,0 +1,21 @@
+[package]
+name = "k0-board-view"
+version.workspace = true
+edition = "2024"
+publish = false
+
+# The board, drawn natively: a column per repository, the notes, the arrows, zoom and pan.
+# It is a view the window hosts on its first tab (⌘0); it talks to k0 over the same HTTP API
+# the skills use, and tells the window what the person asked for through `BoardEvent`.
+[dependencies]
+gpui-kit = { version = "=0.13.0" }
+k0-engine = { path = "../engine" }
+serde_json = "1"
+
+[dev-dependencies]
+gpui-kit = { version = "=0.13.0", features = ["test-support"] }
+
+# Its own main, because drawing has to happen on the main thread.
+[[test]]
+name = "board"
+harness = false

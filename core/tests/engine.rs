@@ -1,0 +1,521 @@
+//! The server-logic tests of `~/k0/test/` (db, migration, states, decisions, arrows, backlog,
+//! recency, mirror), ported: each section names the Node file it comes from. They run on
+//! databases and repositories of their own under the temporary directory, never on ~/.k0.
+
+use k0_core::db::{NewEpic, NewStory};
+use k0_core::js::{self, Row};
+use k0_core::{Db, backlog, mirror};
+use serde_json::{Value, json};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+static N: AtomicUsize = AtomicUsize::new(0);
+
+fn scratch(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("k0-engine-{}-{}-{}", std::process::id(), name, N.fetch_add(1, Ordering::SeqCst)));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn fresh(name: &str) -> (Db, PathBuf) {
+    let dir = scratch(name);
+    let db = Db::open(dir.join("k0.db").to_str().unwrap()).unwrap();
+    (db, dir)
+}
+
+fn row(v: Value) -> Row {
+    v.as_object().unwrap().clone()
+}
+
+fn story(db: &Db, repo: &str, title: &str) -> Row {
+    db.create_story(NewStory { title: title.into(), project_path: repo.into(), ..Default::default() }).unwrap()
+}
+
+fn id(r: &Row) -> i64 {
+    js::i(r, "id").unwrap()
+}
+
+fn events(db: &Db, story_id: i64) -> String {
+    db.all("SELECT status FROM session_event WHERE story_id = ? ORDER BY at, id", &[rusqlite::types::Value::Integer(story_id)])
+        .unwrap()
+        .iter()
+        .map(|r| js::s(r, "status").unwrap().to_string())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn pause() {
+    std::thread::sleep(std::time::Duration::from_millis(3));
+}
+
+// ── db.test.mjs ──────────────────────────────────────────────────────────────
+
+#[test]
+fn a_story_is_born_lives_and_goes() {
+    let (db, _d) = fresh("db");
+    let s = db
+        .create_story(NewStory { title: "Write the release notes".into(), project_path: "/tmp/r".into(), prompt: Some("start here".into()), ..Default::default() })
+        .unwrap();
+    assert_eq!(s["title"], "Write the release notes");
+    assert_eq!(s["status"], "BACKLOG");
+    assert_eq!(s["state"], "Backlog");
+    assert_eq!(s["key"], "K1");
+    assert_eq!(s["session_id"], Value::Null);
+    assert_eq!(s["session_alive"], 0);
+    assert_eq!(s["color"], "yellow");
+    assert_eq!(s["description"], "");
+    assert_eq!(s["created_at"], s["updated_at"]);
+    assert_eq!(events(&db, id(&s)), "Backlog");
+    assert!(js::s(&s, "uid").unwrap().len() == 36, "the insert trigger gives it a uid");
+
+    // Keys are a counter, not a MAX(): a deleted K2 is never handed out again.
+    let k2 = story(&db, "/tmp/r", "two");
+    db.delete_story(id(&k2)).unwrap();
+    assert_eq!(story(&db, "/tmp/other", "three")["key"], "K3");
+
+    // Any state may follow any other; Done is completed_at, and only Done.
+    pause();
+    let done = db.set_state_str(id(&s), "Done").unwrap().unwrap();
+    assert_eq!(done["status"], "COMPLETED");
+    assert!(js::t(&done, "completed_at"));
+    let back = db.set_state_str(id(&s), "Review").unwrap().unwrap();
+    assert_eq!(back["completed_at"], Value::Null);
+    assert_eq!(db.set_state_str(id(&s), "Nowhere").unwrap().unwrap()["state"], "Review");
+    assert_eq!(events(&db, id(&s)), "Backlog Done Review");
+
+    // Only the patchable columns move; booleans become numbers.
+    let p = db.patch_story(id(&s), &row(json!({"title": "Renamed", "starred": true, "key_num": 99, "completed_at": 1}))).unwrap().unwrap();
+    assert_eq!(p["title"], "Renamed");
+    assert_eq!(p["starred"], 1);
+    assert_eq!(p["key"], "K1");
+    // A number in a text column is stored the way node:sqlite binds it: as a double.
+    assert_eq!(db.patch_story(id(&s), &row(json!({"title": 5}))).unwrap().unwrap()["title"], "5.0");
+    // A boolean is turned into a number first, as patchStory does; elsewhere it cannot be bound.
+    assert_eq!(db.patch_story(id(&s), &row(json!({"title": true}))).unwrap().unwrap()["title"], "1.0");
+    assert_eq!(k0_core::db::bind(&json!(true), 3).unwrap_err().0, "Provided value cannot be bound to SQLite parameter 3.");
+
+    // A story cannot become its own ancestor.
+    let task = db.create_story(NewStory { title: "t".into(), project_path: "/tmp/r".into(), parent_story_id: Some(id(&s)), ..Default::default() }).unwrap();
+    let refused = db.patch_story(id(&s), &row(json!({"parent_story_id": id(&task)}))).unwrap().unwrap();
+    assert_eq!(refused["parent_story_id"], Value::Null);
+    db.delete_story(id(&s)).unwrap();
+    assert!(db.get_story(id(&task)).unwrap().is_none(), "a task goes with its story");
+    assert_eq!(db.all("SELECT * FROM session_event WHERE story_id = 1", &[]).unwrap().len(), 0);
+}
+
+// ── states.test.mjs ──────────────────────────────────────────────────────────
+
+#[test]
+fn sessions_and_the_two_axes() {
+    let (db, _d) = fresh("states");
+    let s = story(&db, "/tmp/r", "work");
+    let sid = id(&s);
+    db.set_auto_send(sid, false).unwrap();
+    assert!(db.current_session(sid).unwrap().is_none(), "switching auto_send off makes no row");
+    db.set_auto_send(sid, true).unwrap();
+    let slot = db.get_story(sid).unwrap().unwrap();
+    assert_eq!(slot["status"], "BACKLOG", "a row with no session id is no session");
+    assert_eq!(slot["auto_send"], 1);
+
+    // Talking about a story does not start the work.
+    let a = db.attach_session(sid, "s-1", Some("k0-discuss")).unwrap().unwrap();
+    assert_eq!(a["status"], "IDLE");
+    assert_eq!(a["auto_send"], 1, "kept on the row that was waiting");
+    db.apply_derived_status(sid, "WORKING", true, None).unwrap();
+    assert_eq!(db.get_story(sid).unwrap().unwrap()["state"], "Backlog");
+    // A dead session leaves IDLE behind and an ended_at.
+    db.apply_derived_status(sid, "IDLE", false, None).unwrap();
+    let dead = db.current_session(sid).unwrap().unwrap();
+    assert_eq!(dead["alive"], 0);
+    assert!(js::t(&dead, "ended_at"));
+
+    // A second session closes the first off and keeps its history.
+    pause();
+    db.attach_session(sid, "s-2", Some("k0-work")).unwrap();
+    assert_eq!(db.list_sessions(sid).unwrap().len(), 2);
+    db.apply_derived_status(sid, "IDLE", true, None).unwrap();
+    assert_eq!(db.get_story(sid).unwrap().unwrap()["state"], "Working", "the work has begun");
+    assert_eq!(events(&db, sid), "Backlog WORKING IDLE Working");
+
+    // Reopening a finished story starts its clock again.
+    db.set_completed(sid, true).unwrap();
+    let re = db.set_completed(sid, false).unwrap().unwrap();
+    assert_eq!(re["state"], "Working");
+    assert_eq!(re["status"], "IDLE");
+
+    // A failed start leaves no trace.
+    pause();
+    db.attach_session(sid, "s-3", None).unwrap();
+    db.detach_session(sid, Some("s-2")).unwrap();
+    assert_eq!(db.get_story(sid).unwrap().unwrap()["session_id"], "s-2");
+    assert_eq!(db.list_sessions(sid).unwrap().len(), 2);
+
+    // /clear: the story follows its terminal to a new conversation.
+    let row_id = js::i(&db.current_session(sid).unwrap().unwrap(), "id").unwrap();
+    db.set_session_process(row_id, Some(42), Some("Mon")).unwrap();
+    assert_eq!(db.set_session_process(row_id, Some(42), Some("Mon")).unwrap(), 0, "written only when it changed");
+    db.rebind_session(row_id, "s-4").unwrap();
+    let now = db.get_story(sid).unwrap().unwrap();
+    assert_eq!(now["session_id"], "s-4");
+    assert_eq!(now["session_pid"], 42);
+    assert_eq!(db.story_of_session("s-2").unwrap(), Some(sid));
+
+    // The close a session asks for, and its withdrawal.
+    db.ask_close(sid, Some("/k0-done")).unwrap();
+    assert_eq!(db.get_story(sid).unwrap().unwrap()["close_asked_by"], "/k0-done");
+    db.cancel_close(sid).unwrap();
+    assert_eq!(db.get_story(sid).unwrap().unwrap()["close_asked_at"], Value::Null);
+}
+
+// ── decisions.test.mjs ───────────────────────────────────────────────────────
+
+#[test]
+fn decisions_are_numbered_inherited_superseded_and_checked() {
+    let (db, _d) = fresh("decisions");
+    let epic = db.create_epic(NewEpic { title: "E".into(), project_path: "/tmp/r".into(), ..Default::default() }).unwrap();
+    let eid = id(&epic);
+    let e1 = db.add_epic_decision(eid, &row(json!({"text": "Keep it small"}))).unwrap();
+    let e2 = db.add_epic_decision(eid, &row(json!({"text": "No deps"}))).unwrap();
+    let s = db.create_story(NewStory { title: "S".into(), project_path: "/tmp/r".into(), epic_id: Some(eid), ..Default::default() }).unwrap();
+    let sid = id(&s);
+    let d1 = db.add_decision(sid, &row(json!({"text": "Use SQLite"}))).unwrap();
+    let d2 = db.add_decision(sid, &row(json!({"text": "WAL", "source": "plan"}))).unwrap();
+    let d7 = db.add_decision(sid, &row(json!({"text": "Numbered by hand", "n": 7}))).unwrap();
+    assert_eq!((d1["n"].clone(), d2["n"].clone(), d7["n"].clone()), (json!(1), json!(2), json!(7)));
+    assert_eq!(e1["n"], 1);
+
+    let eff = db.effective_decisions(sid).unwrap();
+    let labels: Vec<&str> = eff.iter().map(|d| js::s(d, "label").unwrap()).collect();
+    assert_eq!(labels, ["K1·D1", "K1·D2", "D1", "D2", "D7"]);
+
+    // Superseding: same owner only, never itself, null takes it back.
+    assert_eq!(db.supersede_decision(id(&d1), Some(&json!(id(&e1)))).unwrap().unwrap()["superseded_by"], Value::Null);
+    assert!(!db.may_supersede(id(&d1), &json!(id(&d1))).unwrap());
+    assert!(db.may_supersede(id(&d1), &json!(id(&d2))).unwrap());
+    assert_eq!(db.supersede_decision(id(&d1), Some(&json!(id(&d2)))).unwrap().unwrap()["superseded_by"], id(&d2));
+    assert_eq!(db.supersede_decision(id(&d1), Some(&json!(""))).unwrap().unwrap()["superseded_by"], Value::Null);
+    db.supersede_decision(id(&e1), Some(&json!(id(&e2)))).unwrap();
+    assert!(db.decided_stories().unwrap().contains(&sid));
+
+    // A run must answer every standing decision; the superseded one is not asked.
+    let partial = json!([{"label": "D1", "verdict": "kept"}]);
+    let missing: Vec<String> = db.unanswered(sid, Some(&partial)).unwrap().iter().map(|d| js::s(d, "label").unwrap().into()).collect();
+    assert_eq!(missing, ["K1·D2", "D2", "D7"]);
+    let run1 = json!([
+        {"label": "K1·D2", "verdict": "kept"},
+        {"decision_n": 1, "verdict": "KEPT "},
+        {"decision_id": id(&d2), "verdict": "violated", "evidence": "a.rs:1"},
+        {"label": "D7", "verdict": "n/a"},
+        {"label": "D9", "verdict": "kept"},
+        {"label": "D1", "verdict": "perhaps"}
+    ]);
+    assert!(db.unanswered(sid, Some(&run1)).unwrap().is_empty());
+    assert_eq!(db.record_run_checks(sid, 1.0, Some(&run1)).unwrap(), 4);
+    assert_eq!(db.latest_run(sid).unwrap(), 1);
+    let open = db.open_violations(sid).unwrap();
+    assert_eq!(open.len(), 1);
+    assert_eq!(open[0]["label"], "D2");
+    // `na` does not clear a violation; a later `kept` does; silence says nothing.
+    db.record_run_checks(sid, 2.0, Some(&json!([{"label": "D2", "verdict": "na"}]))).unwrap();
+    assert_eq!(db.open_violations(sid).unwrap().len(), 1);
+    db.record_run_checks(sid, 3.0, Some(&json!([{"label": "D1", "verdict": "kept"}]))).unwrap();
+    assert_eq!(db.open_violations(sid).unwrap().len(), 1);
+    let may = backlog::may_finish(&db, sid).unwrap();
+    assert_eq!(may["ok"], false);
+    assert!(may["why"].as_str().unwrap().contains("run 1 found a decision broken"));
+    db.record_run_checks(sid, 4.0, Some(&json!([{"label": "D2", "verdict": "kept"}]))).unwrap();
+    assert!(db.open_violations(sid).unwrap().is_empty());
+    assert_eq!(backlog::may_finish(&db, sid).unwrap()["ok"], true);
+    // Superseding a broken decision answers it too.
+    db.record_run_checks(sid, 5.0, Some(&json!([{"label": "D7", "verdict": "violated"}]))).unwrap();
+    let d8 = db.add_decision(sid, &row(json!({"text": "Replaces D7"}))).unwrap();
+    db.supersede_decision(id(&d7), Some(&json!(id(&d8)))).unwrap();
+    assert!(db.open_violations(sid).unwrap().is_empty());
+    assert!(db.record_run_checks(sid, 6.0, Some(&json!({"no": 1}))).is_err(), "an object is not a list of verdicts");
+
+    // Deleting the epic takes its discussion, not its stories.
+    db.delete_epic(eid).unwrap();
+    assert_eq!(db.get_story(sid).unwrap().unwrap()["epic_id"], Value::Null);
+    assert_eq!(db.list_epic_decisions(eid).unwrap().len(), 0);
+}
+
+// ── arrows.test.mjs ──────────────────────────────────────────────────────────
+
+#[test]
+fn arrows_never_close_a_ring() {
+    let (db, _d) = fresh("arrows");
+    let a = id(&story(&db, "/tmp/a", "a"));
+    let b = id(&story(&db, "/tmp/b", "b"));
+    let c = id(&story(&db, "/tmp/a", "c"));
+    assert_eq!(db.dependency_loop(a, a).unwrap(), Some(vec![a]));
+    assert!(db.add_dependency(a, b).unwrap());
+    assert!(db.add_dependency(b, c).unwrap());
+    assert_eq!(db.dependency_loop(c, a).unwrap(), Some(vec![a, b, c]));
+    assert!(!db.add_dependency(c, a).unwrap());
+    let ra = db.get_story(a).unwrap().unwrap();
+    let rc = db.get_story(c).unwrap().unwrap();
+    match backlog::link(&db, Some(&rc), Some(&ra), false, false).unwrap() {
+        backlog::Link::No(code, msg) => {
+            assert_eq!(code, 409);
+            assert_eq!(msg, "K1 waits on K2 waits on K3 already: this arrow would leave them waiting on each other for ever");
+        }
+        backlog::Link::Ok => panic!("a ring was drawn"),
+    }
+    // Flipping a→b would make b wait on a while a waits on nothing: fine.
+    let rb = db.get_story(b).unwrap().unwrap();
+    assert!(matches!(backlog::link(&db, Some(&ra), Some(&rb), false, true).unwrap(), backlog::Link::Ok));
+    // The table reads in the order of its primary key, as it does for old k0.
+    assert_eq!(db.all_dependencies().unwrap(), vec![(b, a), (b, c)]);
+    assert_eq!(backlog::downstream_of(&db, b).unwrap(), vec![a, c]);
+    assert_eq!(backlog::chain_of(&db, a).unwrap(), vec![b, c]);
+    let linked = backlog::linked_view(&db, a).unwrap();
+    assert_eq!(linked["edges"], json!([{"from": "K2", "to": "K1"}, {"from": "K2", "to": "K3"}]));
+    assert_eq!(linked["stories"][0]["repo_name"], "b");
+    assert_eq!(linked["stories"][0]["downstream"], false);
+    // Deleting a story takes its arrows.
+    db.delete_story(c).unwrap();
+    assert_eq!(db.all_dependencies().unwrap(), vec![(b, a)]);
+}
+
+// ── backlog.test.mjs ─────────────────────────────────────────────────────────
+
+#[test]
+fn what_to_do_next() {
+    let (db, _d) = fresh("backlog");
+    let repo = "/tmp/k0-next";
+    let s = story(&db, repo, "first");
+    let step = |r: &Row| backlog::next_step(&db, r, None).unwrap();
+    assert_eq!(step(&s)["command"], "k0-discuss");
+    db.add_decision(id(&s), &row(json!({"text": "x"}))).unwrap();
+    assert_eq!(step(&db.get_story(id(&s)).unwrap().unwrap())["command"], "k0-plan");
+    for (state, want) in [("Discussed", json!("k0-plan")), ("Planned", json!("k0-work")), ("Working", Value::Null), ("Review", Value::Null)] {
+        let r = db.set_state_str(id(&s), state).unwrap().unwrap();
+        assert_eq!(step(&r).get("command").cloned().unwrap_or(Value::Null), want, "{state}");
+    }
+    db.set_state_str(id(&s), "Planned").unwrap();
+    db.attach_session(id(&s), "sess", Some("k0-plan")).unwrap();
+    db.apply_derived_status(id(&s), "IDLE", false, None).unwrap();
+    assert_eq!(step(&db.get_story(id(&s)).unwrap().unwrap())["label"], "Resume");
+
+    // next(): Review beats readiness; a star beats order; blocked goes down.
+    let t = story(&db, repo, "second");
+    let u = story(&db, repo, "third");
+    db.patch_story(id(&u), &row(json!({"starred": 1}))).unwrap();
+    let n = backlog::next(&db, repo).unwrap();
+    assert_eq!(n["story"]["key"], "K3", "{n}");
+    assert_eq!(n["why"], "K3 is starred, and nothing it depends on is outstanding.");
+    db.add_dependency(id(&u), id(&t)).unwrap();
+    let n = backlog::next(&db, repo).unwrap();
+    assert_eq!(n["story"]["key"], "K1");
+    assert_eq!(n["blocked"], json!([{"key": "K3", "title": "third"}]));
+    db.set_state_str(id(&t), "Review").unwrap();
+    assert_eq!(backlog::next(&db, repo).unwrap()["why"], "K2 is in Review — one counter-check from done.");
+    assert_eq!(backlog::next(&db, "/tmp/k0-empty").unwrap()["why"], "There is nothing open in k0-empty.");
+
+    // The commands k0 starts, and nothing else.
+    assert_eq!(backlog::command_prompt(Some(&json!("/k0-plan")), Some("K4")).unwrap(), ("/k0-plan K4".into(), "k0-plan".into()));
+    assert!(backlog::command_prompt(Some(&json!("rm")), None).unwrap_err().starts_with("k0 does not start \"rm\""));
+    assert_eq!(backlog::permission_mode(None).unwrap(), "plan");
+    assert!(backlog::permission_mode(Some(&json!("yolo"))).is_err());
+
+    // A session already on another story is not taken from it.
+    let body = row(json!({"session_id": "0b4a3c1e-1111-4222-8333-444455556666", "command": "k0-work"}));
+    assert!(matches!(backlog::attach_request(&db, id(&t), &body).unwrap(), backlog::Attach::Yes { already: false, .. }));
+    db.attach_session(id(&t), "0b4a3c1e-1111-4222-8333-444455556666", Some("k0-work")).unwrap();
+    assert!(matches!(backlog::attach_request(&db, id(&t), &body).unwrap(), backlog::Attach::Yes { already: true, .. }));
+    match backlog::attach_request(&db, id(&u), &body).unwrap() {
+        backlog::Attach::No(code, msg) => assert_eq!((code, msg.as_str()), (409, "That session is already on K2.")),
+        _ => panic!("taken"),
+    }
+    assert_eq!(backlog::key_number(Some(&json!(" K12 "))), Some(12.0));
+    assert_eq!(backlog::key_number(Some(&json!("K~3"))), None);
+}
+
+// ── recency.test.mjs ─────────────────────────────────────────────────────────
+
+#[test]
+fn recency_follows_the_newest_story() {
+    let (db, _d) = fresh("recency");
+    let a = story(&db, "/tmp/a", "a");
+    pause();
+    let b = story(&db, "/tmp/b", "b");
+    let rec = db.project_recency().unwrap();
+    let at = |p: &str| rec.iter().find(|r| r["project_path"] == p).map(|r| js::f(r, "at")).unwrap();
+    assert!(at("/tmp/b") > at("/tmp/a"));
+    // Facts learnt about a running session do not move it.
+    db.attach_session(id(&a), "x", None).unwrap();
+    let before = db.get_story(id(&a)).unwrap().unwrap()["updated_at"].clone();
+    pause();
+    db.set_work_path(id(&a), Some("/tmp/wt")).unwrap();
+    db.set_terminal_window(id(&a), Some("w1")).unwrap();
+    assert_eq!(db.get_story(id(&a)).unwrap().unwrap()["updated_at"], before);
+    let _ = b;
+}
+
+// ── migration.test.mjs ───────────────────────────────────────────────────────
+
+#[test]
+fn a_board_of_cards_becomes_a_board_of_stories_once() {
+    let dir = scratch("migration");
+    let file = dir.join("old.db");
+    {
+        let old = rusqlite::Connection::open(&file).unwrap();
+        old.execute_batch(
+            "CREATE TABLE card (
+               id INTEGER PRIMARY KEY, title TEXT NOT NULL, project_path TEXT NOT NULL, prompt TEXT,
+               session_id TEXT, status TEXT NOT NULL DEFAULT 'BACKLOG', session_alive INTEGER NOT NULL DEFAULT 0,
+               auto_send INTEGER NOT NULL DEFAULT 0, completed_at INTEGER, color TEXT NOT NULL DEFAULT 'yellow',
+               sort_hint INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+               terminal_window_id TEXT, description TEXT, imported_at INTEGER, work_path TEXT, head_at_start TEXT,
+               auto_closed INTEGER NOT NULL DEFAULT 0);
+             CREATE TABLE session_event (id INTEGER PRIMARY KEY, card_id INTEGER NOT NULL REFERENCES card(id) ON DELETE CASCADE,
+               status TEXT NOT NULL, at INTEGER NOT NULL);
+             CREATE INDEX idx_event_card ON session_event(card_id, at DESC);
+             CREATE TABLE pref (chiave TEXT PRIMARY KEY, valore TEXT NOT NULL);
+             INSERT INTO pref VALUES ('modo', 'sonno');
+             INSERT INTO card (id, title, project_path, status, created_at, updated_at, color) VALUES (1, 'idea', '/a', 'BACKLOG', 1000, 1000, 'giallo');
+             INSERT INTO card (id, title, project_path, session_id, status, session_alive, created_at, updated_at, terminal_window_id)
+               VALUES (2, 'running', '/a', 'sess-2', 'WORKING', 1, 2000, 2500, 'w2');
+             INSERT INTO card (id, title, project_path, session_id, status, completed_at, created_at, updated_at)
+               VALUES (3, 'done', '/b', 'sess-3', 'COMPLETED', 3500, 3000, 3600);
+             INSERT INTO card (id, title, project_path, status, auto_send, created_at, updated_at) VALUES (4, 'waiting', '/b', 'BACKLOG', 1, 4000, 4000);
+             INSERT INTO session_event (card_id, status, at) VALUES (1, 'BACKLOG', 1000), (2, 'WORKING', 2500), (3, 'COMPLETED', 3500);",
+        )
+        .unwrap();
+    }
+    let db = Db::open(file.to_str().unwrap()).unwrap();
+    let all = db.list_stories().unwrap();
+    let by = |i: i64| all.iter().find(|s| js::i(s, "id") == Some(i)).unwrap();
+    assert_eq!(all.len(), 4);
+    assert_eq!(by(1)["state"], "Backlog");
+    assert_eq!(by(1)["color"], "yellow");
+    assert_eq!(by(2)["state"], "Working");
+    assert_eq!(by(2)["status"], "WORKING");
+    assert_eq!(by(2)["terminal_window_id"], "w2");
+    assert_eq!(by(3)["state"], "Done");
+    assert_eq!(by(3)["status"], "COMPLETED");
+    assert_eq!(by(4)["auto_send"], 1);
+    assert_eq!(by(4)["status"], "BACKLOG");
+    let keys: Vec<&str> = all.iter().map(|s| js::s(s, "key").unwrap()).collect();
+    assert_eq!(keys, ["K1", "K2", "K3", "K4"], "keys in the order the work was thought of");
+    assert_eq!(db.get_pref("modo").unwrap().as_deref(), Some("sonno"), "pref columns renamed, rows kept");
+    assert_eq!(db.get_pref("schema.sessions-split").unwrap().as_deref(), Some("1"));
+    let kinds = db.all("SELECT kind, status FROM session_event ORDER BY id", &[]).unwrap();
+    assert_eq!(kinds[0]["kind"], "state");
+    assert_eq!(kinds[0]["status"], "Backlog");
+    assert_eq!(kinds[1]["kind"], "session");
+    assert_eq!(kinds[2]["status"], "Done");
+    assert_eq!(db.all("SELECT 1 FROM pragma_table_info('story') WHERE name = 'status'", &[]).unwrap().len(), 0);
+    drop(db);
+    // Opening again changes nothing: the move happens exactly once.
+    let db = Db::open(file.to_str().unwrap()).unwrap();
+    assert_eq!(db.all("SELECT * FROM session", &[]).unwrap().len(), 3);
+    assert_eq!(db.list_stories().unwrap().len(), 4);
+    // The cloud's triggers are there and quiet until recording is on.
+    db.set_pref("x", "1").unwrap();
+    story(&db, "/a", "new");
+    assert_eq!(db.outbox_size().unwrap(), 0);
+    db.set_sync_recording(true, false).unwrap();
+    story(&db, "/a", "newer");
+    assert_eq!(db.outbox_size().unwrap(), 1, "the story row; its diary line is not a synced table");
+}
+
+// ── mirror.test.mjs ──────────────────────────────────────────────────────────
+
+fn repo(dir: &PathBuf, name: &str) -> String {
+    let r = dir.join(name);
+    std::fs::create_dir_all(r.join(".git")).unwrap();
+    r.to_string_lossy().to_string()
+}
+
+#[test]
+fn the_k0_folder_is_written_kept_and_read_back() {
+    let (db, dir) = fresh("mirror");
+    let r = repo(&dir, "repo");
+    let epic = db.create_epic(NewEpic { title: "The epic".into(), project_path: r.clone(), body: Some("Why.\n## Deeper".into()), ..Default::default() }).unwrap();
+    db.add_epic_decision(id(&epic), &row(json!({"text": "One rule"}))).unwrap();
+    let s = db
+        .create_story(NewStory {
+            title: "Fix the API!".into(),
+            project_path: r.clone(),
+            epic_id: js::i(&epic, "id"),
+            body: Some("Because.\n\n## TLDR\n\n```\n## code\n```".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    let sid = id(&s);
+    db.add_round(sid, &row(json!({"n": 1, "estimated_total": 2, "question": "Q?", "answer": "A."}))).unwrap();
+    let d1 = db.add_decision(sid, &row(json!({"text": "Small"}))).unwrap();
+    let d2 = db.add_decision(sid, &row(json!({"text": "Smaller"}))).unwrap();
+    db.supersede_decision(id(&d1), Some(&json!(id(&d2)))).unwrap();
+    db.set_check_items(sid, &[json!({"text": "Works", "state": "pass", "evidence": "ran it\ntwice"})]).unwrap();
+    db.record_run_checks(sid, 1.0, Some(&json!([{"label": "D2", "verdict": "kept", "evidence": "a\nb"}, {"label": "K1·D1", "verdict": "na"}]))).unwrap();
+    db.log(sid, "Did it.\n\nAnd more.").unwrap();
+    assert_eq!(mirror::write_story(&db, true, sid), None);
+    let k0 = PathBuf::from(&r).join(".k0");
+    let file = k0.join("stories/K2-fix-the-api.md");
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.starts_with("---\nkey: K2\norder: 0\nepic: K1\nstate: Backlog\ncolor: yellow\nstarred: false\ndepends_on: []\nsessions: []\nlang: \ncreated: "));
+    assert!(text.contains("# K2 · Fix the API!\n\n## Why\n\nBecause.\n\n### TLDR\n\n```\n## code\n```\n\n## Discussion\n\n### Round 1 of 2\n**Q** Q?\n**A** A."));
+    assert!(text.contains("## Decisions\n\n- **K1·D1** One rule *(from K1)*\n- **D1** Small *(superseded by D2)*\n- **D2** Smaller\n"));
+    assert!(text.contains("## Verification\n\n### Run 1\n- **K1·D1** na\n- **D2** kept — a b\n\n- [x] 1. Works\n  ran it\n  twice\n"));
+    assert!(text.contains("## Log\n\n- "));
+    assert!(text.ends_with(" — Did it.\n\n  And more.\n"));
+    assert!(k0.join("README.md").exists());
+    assert!(k0.join("epics/K1-the-epic.md").exists(), "the epic's file follows its story");
+
+    // Hand edits are kept: a header key, a note under the title, a section of one's own.
+    let edited = text.replace("created:", "ticket: X-9\ncreated:").replace("# K2 · Fix the API!\n", "# K2 · Fix the API!\n\nMy note.\n") + "\n## Notes\n\nmine\n";
+    std::fs::write(&file, edited).unwrap();
+    db.patch_story(sid, &row(json!({"title": "Fix the whole API"}))).unwrap();
+    mirror::write_story(&db, true, sid);
+    assert!(!file.exists(), "renamed, not duplicated");
+    let again = std::fs::read_to_string(k0.join("stories/K2-fix-the-whole-api.md")).unwrap();
+    assert!(again.contains("ticket: X-9\n"));
+    assert!(again.contains("# K2 · Fix the whole API\n\nMy note.\n\n## Why"));
+    assert!(again.ends_with("## Notes\n\nmine\n"));
+
+    // Nothing is written where there is no repository, or with the backlog off.
+    let bare = dir.join("bare");
+    std::fs::create_dir_all(&bare).unwrap();
+    let elsewhere = story(&db, bare.to_str().unwrap(), "x");
+    assert_eq!(mirror::write_story(&db, true, id(&elsewhere)), None);
+    assert!(!bare.join(".k0").exists());
+
+    // Read back into an empty database, the same story comes out.
+    let (empty, _d2) = fresh("mirror-restore");
+    let report = mirror::import_repo(&empty, &r);
+    assert_eq!(report["stories"], 1, "{report}");
+    assert_eq!(report["epics"], 1);
+    let back = empty.get_story_by_key(&r, 2.0).unwrap().unwrap();
+    assert_eq!(back["title"], "Fix the whole API");
+    assert_eq!(back["body"], "Because.\n\n## TLDR\n\n```\n## code\n```");
+    assert_eq!(back["epic_id"], 1);
+    let decisions = empty.effective_decisions(id(&back)).unwrap();
+    assert_eq!(decisions.len(), 3);
+    assert_eq!(decisions[1]["superseded_by"], decisions[2]["id"]);
+    assert_eq!(empty.list_decision_checks(id(&back)).unwrap().len(), 2);
+    assert_eq!(empty.list_log(id(&back)).unwrap()[0]["text"], "Did it.\n\nAnd more.");
+    assert_eq!(mirror::import_repo(&empty, &r)["already"], true, "never twice");
+    // The first paragraph under the title comes back as the description. Written out again, it is
+    // printed once: old k0 also kept it as a hand-written paragraph (`keptLead(prev)` without its
+    // `printed` argument), so its copy grew by one paragraph per write. Rust passes `printed`.
+    assert_eq!(back["description"], "My note.");
+    mirror::write_story(&empty, true, id(&back));
+    mirror::write_story(&empty, true, id(&back));
+    let rewritten = std::fs::read_to_string(k0.join("stories/K2-fix-the-whole-api.md")).unwrap();
+    assert!(rewritten.contains("# K2 · Fix the whole API\n\nMy note.\n\n## Why"), "{rewritten}");
+
+    // A note somebody wrote under the description survives every rewrite, once.
+    let f = k0.join("stories/K2-fix-the-whole-api.md");
+    std::fs::write(&f, rewritten.replace("My note.\n\n## Why", "My note.\n\nA hand-written line.\n\n## Why")).unwrap();
+    mirror::write_story(&empty, true, id(&back));
+    mirror::write_story(&empty, true, id(&back));
+    let again = std::fs::read_to_string(&f).unwrap();
+    assert!(again.contains("# K2 · Fix the whole API\n\nMy note.\n\nA hand-written line.\n\n## Why"), "{again}");
+
+    // A deleted story takes its file.
+    assert_eq!(mirror::remove_story("K2", &r), None);
+    assert!(!k0.join("stories/K2-fix-the-whole-api.md").exists());
+}

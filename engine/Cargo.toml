@@ -1,0 +1,15 @@
+[package]
+name = "k0-engine"
+version.workspace = true
+edition = "2024"
+publish = false
+
+# Stands in for Claude Code in the tests, on every platform, with no account and no network.
+[[bin]]
+name = "fake-claude"
+path = "fake/main.rs"
+test = false
+
+[dependencies]
+base64 = "0.22"
+serde_json = "1"

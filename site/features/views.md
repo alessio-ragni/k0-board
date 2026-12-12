@@ -6,7 +6,7 @@ kicker: same stories, two shapes
 home: yes
 order: 20
 since: 0.5.0
-updated: 2026-11-14
+updated: 2026-12-10
 related: backlog, statuses, always-on
 ---
 
@@ -45,6 +45,9 @@ in what order*, and that wants everything at once, in rows you can run your eye 
   flag's colour, so you can find it from across the room; click again to take it off.
 - Click an epic's label and the board becomes that epic: a strip under the top bar shows a progress
   bar, `4 of 11 done`, and the way back out. It survives a reload.
+- At the top of a column, `7 epics` is how many that repository still has to finish. Click it, choose
+  one, and it opens over the board with its decisions, its stories and the
+  [Ultracode](/features/ultracode/) button. [⌘K](/features/quick-find/) finds them too.
 - In List, click a row and the story opens **beside it** — its rounds, decisions, plan, checklist
   and log — so the rows you were comparing stay on screen.
 - Drag a row to reorder it, or onto another epic to move it there.
