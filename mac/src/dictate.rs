@@ -1,6 +1,6 @@
-//! k0 Dictate inside K0 Desk: the Swift helper app embedded in the bundle, started at login by a
-//! launch agent whose program is INSIDE `K0 Desk.app` — delete K0 Desk and Dictate has nothing
-//! left to start.
+//! k0 Dictate inside k0: the Swift helper app embedded in the bundle, started at login by a
+//! launch agent whose program is INSIDE `k0.app` — delete k0 and Dictate has nothing left to
+//! start.
 //!
 //! Everything here builds data (paths, the plist, launchctl command lines) and is tested; only
 //! the `register`/`unregister`/`start`/`stop`/`restart` functions run anything, and only the app
@@ -9,7 +9,7 @@
 //! Bundle layout (written by scripts/mac-app.sh):
 //!
 //! ```text
-//! K0 Desk.app/Contents/Library/LoginItems/k0 Dictate.app/Contents/MacOS/k0-dictate
+//! k0.app/Contents/Library/LoginItems/k0 Dictate.app/Contents/MacOS/k0-dictate
 //! ```
 //!
 //! The helper keeps the bundle identifier and launchd label `com.k0.dictate` of the old k0, on
@@ -26,7 +26,7 @@ pub const LABEL: &str = "com.k0.dictate";
 pub const BUNDLE_ID: &str = "com.k0.dictate";
 pub const HELPER_APP: &str = "k0 Dictate.app";
 pub const HELPER_EXE: &str = "k0-dictate";
-/// Where in K0 Desk.app the helper lives.
+/// Where in k0.app the helper lives.
 pub const HELPER_DIR: &str = "Contents/Library/LoginItems";
 const LAUNCHCTL: &str = "/bin/launchctl";
 
@@ -40,8 +40,9 @@ pub fn supported(darwin_major: u32) -> Result<(), &'static str> {
     }
 }
 
-/// The `K0 Desk.app` a running executable belongs to: `…/K0 Desk.app/Contents/MacOS/k0-desk`.
-/// `None` when K0 Desk is not running from a bundle (e.g. `cargo run`) — then there is no helper.
+/// The `k0.app` a running executable belongs to: `…/k0.app/Contents/MacOS/k0-desk`, whatever the
+/// bundle is called. `None` when k0 is not running from a bundle (e.g. `cargo run`) — then there
+/// is no helper.
 pub fn desk_bundle(exe: &Path) -> Option<PathBuf> {
     let macos = exe.parent()?;
     let contents = macos.parent()?;
@@ -52,7 +53,7 @@ pub fn desk_bundle(exe: &Path) -> Option<PathBuf> {
     ok.then(|| app.to_path_buf())
 }
 
-/// `K0 Desk.app/Contents/Library/LoginItems/k0 Dictate.app`.
+/// `k0.app/Contents/Library/LoginItems/k0 Dictate.app`.
 pub fn helper_app(desk_app: &Path) -> PathBuf {
     desk_app.join(HELPER_DIR).join(HELPER_APP)
 }
@@ -158,7 +159,8 @@ impl Agent {
     }
 
     /// True when what is on disk is not exactly this agent — missing, the old k0's copy in
-    /// `~/.k0/dictate`, another K0 Desk.app, another port: register again.
+    /// `~/.k0/dictate`, another k0.app (or the K0 Desk.app it was called before), another port:
+    /// register again.
     pub fn differs_from(&self, on_disk: Option<&str>) -> bool {
         on_disk != Some(self.plist().as_str())
     }
@@ -222,7 +224,7 @@ pub fn unregister_commands(uid: u32) -> Vec<Cmd> {
 pub fn register(agent: &Agent, home: &Path) -> Result<(), String> {
     supported(cmd::darwin_major())?;
     if !agent.binary.exists() {
-        return Err(format!("k0 Dictate is not inside this K0 Desk ({})", agent.binary.display()));
+        return Err(format!("k0 Dictate is not inside this k0 ({})", agent.binary.display()));
     }
     let plist = plist_path(home);
     std::fs::create_dir_all(plist.parent().expect("has a parent")).map_err(|e| e.to_string())?;
@@ -288,7 +290,7 @@ fn load(uid: u32, plist: &Path) -> Result<(), String> {
 mod tests {
     use super::*;
 
-    const DESK: &str = "/Applications/K0 Desk.app";
+    const DESK: &str = "/Applications/k0.app";
 
     #[test]
     fn needs_macos_26() {
@@ -299,8 +301,10 @@ mod tests {
 
     #[test]
     fn finds_the_bundle_from_the_executable() {
-        let exe = Path::new("/Applications/K0 Desk.app/Contents/MacOS/k0-desk");
+        let exe = Path::new("/Applications/k0.app/Contents/MacOS/k0-desk");
         assert_eq!(desk_bundle(exe), Some(PathBuf::from(DESK)));
+        let old = Path::new("/Applications/K0 Desk.app/Contents/MacOS/k0-desk");
+        assert_eq!(desk_bundle(old), Some(PathBuf::from("/Applications/K0 Desk.app")), "the name it had before");
         assert_eq!(desk_bundle(Path::new("/x/target/debug/k0-desk")), None);
         assert_eq!(desk_bundle(Path::new("/x/Foo/Contents/MacOS/k0-desk")), None);
     }
@@ -310,7 +314,7 @@ mod tests {
         assert_eq!(
             helper_binary(Path::new(DESK)),
             PathBuf::from(
-                "/Applications/K0 Desk.app/Contents/Library/LoginItems/k0 Dictate.app/Contents/MacOS/k0-dictate"
+                "/Applications/k0.app/Contents/Library/LoginItems/k0 Dictate.app/Contents/MacOS/k0-dictate"
             )
         );
     }
@@ -330,7 +334,7 @@ mod tests {
         let p = agent.plist();
         assert!(p.contains("<string>com.k0.dictate</string>"));
         assert!(p.contains(
-            "<string>/Applications/K0 Desk.app/Contents/Library/LoginItems/k0 Dictate.app/Contents/MacOS/k0-dictate</string>"
+            "<string>/Applications/k0.app/Contents/Library/LoginItems/k0 Dictate.app/Contents/MacOS/k0-dictate</string>"
         ));
         assert!(p.contains("<key>K0_PORT</key>\n    <string>4319</string>"));
         assert!(p.contains("<key>RunAtLoad</key>\n  <true/>"));
@@ -341,7 +345,7 @@ mod tests {
 
     #[test]
     fn the_plist_is_valid_xml_for_plutil() {
-        let agent = Agent::new(Path::new("/A & <B>/K0 Desk.app"), 4319, Path::new("/h/.k0"));
+        let agent = Agent::new(Path::new("/A & <B>/my k0.app"), 4319, Path::new("/h/.k0"));
         let dir = std::env::temp_dir().join(format!("k0-mac-plist-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("agent.plist");

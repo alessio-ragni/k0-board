@@ -2,7 +2,7 @@
 //! the menu. Pure data — [`crate::status_item`] only draws it.
 //!
 //! Ported from `menubar/K0MenuBar.swift` (`draw`, `buildMenu`, `icon`, `colour`). Two entries
-//! changed because the server now lives inside K0 Desk: "Dashboard" became "Open K0 Desk", and
+//! changed because the server now lives inside k0: "Dashboard" became "Open k0", and
 //! "Restart" (which kicked the old launchd server) is gone.
 
 use crate::board::{Live, Mode, Snapshot};
@@ -162,7 +162,7 @@ pub fn model(snapshot: Option<&Snapshot>, notifications: NotificationsSwitch) ->
     };
 
     entries.push(Entry::Separator);
-    entries.push(Entry::item("Open K0 Desk", Some(Action::OpenBoard)));
+    entries.push(Entry::item("Open k0", Some(Action::OpenBoard)));
     match notifications {
         NotificationsSwitch::Allowed { on } => entries
             .push(Entry::Item(Item { checked: on, ..Item::new("Notifications", Some(Action::ToggleNotifications)) })),
@@ -267,7 +267,7 @@ mod tests {
             [
                 "Nothing waiting for you",
                 "-",
-                "Open K0 Desk",
+                "Open k0",
                 "Notifications",
                 "-",
                 "Sleep",

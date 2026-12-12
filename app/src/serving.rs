@@ -223,7 +223,7 @@ pub fn notice(role: &ServerRole, port: u16) -> Option<(String, Option<String>, S
         ServerRole::ClientOfOld => Some((
             "Running on the old k0".into(),
             Some("Switch".into()),
-            "Stop the old k0 and run the board from K0 Desk. It asks first.".into(),
+            "Stop the old k0 and run the board from this one. It asks first.".into(),
         )),
         ServerRole::Blocked => Some((format!("Port {port} is taken by something that is not k0"), None, String::new())),
         ServerRole::Failed(why) => Some((format!("k0's server did not start: {why}"), None, String::new())),
@@ -243,7 +243,7 @@ pub enum Step {
     /// Until nobody listens on the port, or this many seconds.
     WaitFree { port: u16, seconds: u64 },
     StartOurs,
-    /// Register k0 Dictate from inside K0 Desk.app, which replaces the old k0's agent.
+    /// Register k0 Dictate from inside k0.app, which replaces the old k0's agent.
     Dictate,
 }
 
@@ -252,8 +252,8 @@ impl std::fmt::Display for Step {
         match self {
             Step::Run(cmd) => write!(f, "{cmd}"),
             Step::WaitFree { port, seconds } => write!(f, "wait up to {seconds}s for port {port} to be free"),
-            Step::StartOurs => write!(f, "start K0 Desk's own server"),
-            Step::Dictate => write!(f, "register k0 Dictate from K0 Desk"),
+            Step::StartOurs => write!(f, "start this k0's own server"),
+            Step::Dictate => write!(f, "register k0 Dictate from this k0"),
         }
     }
 }
@@ -345,7 +345,7 @@ impl Runner for SystemRunner {
 
 // ── Dictate ──────────────────────────────────────────────────────────────────
 
-/// Registering k0 Dictate is for the installed K0 Desk.app that serves the board itself, with
+/// Registering k0 Dictate is for the installed k0.app that serves the board itself, with
 /// dictation on in k0's settings — never for `cargo run`, the tests, or a client of the old k0.
 pub fn dictate_wanted(bundled: bool, role: &ServerRole, dictation_on: bool) -> bool {
     bundled && *role == ServerRole::Serving && dictation_on
@@ -357,7 +357,7 @@ pub fn dictation_on(config_json: &str) -> bool {
     matches!(&v["dictation"], serde_json::Value::Bool(true)) || matches!(v["dictation"].as_str(), Some("true" | "on"))
 }
 
-/// The K0 Desk.app this program runs from, if it does.
+/// The k0.app this program runs from, if it does.
 pub fn bundle() -> Option<PathBuf> {
     k0_mac::dictate::desk_bundle(&std::env::current_exe().ok()?)
 }
@@ -365,7 +365,7 @@ pub fn bundle() -> Option<PathBuf> {
 /// Writes and loads the Dictate launch agent from inside the bundle, when it is not already
 /// exactly that. Blocks: call it off the main thread.
 pub fn register_dictate(port: u16, k0_home: &std::path::Path, home: &std::path::Path) -> Result<(), String> {
-    let desk = bundle().ok_or("K0 Desk is not running from its app")?;
+    let desk = bundle().ok_or("k0 is not running from its app")?;
     let agent = k0_mac::dictate::Agent::new(&desk, port, k0_home);
     let on_disk = std::fs::read_to_string(k0_mac::dictate::plist_path(home)).ok();
     if agent.differs_from(on_disk.as_deref()) {
@@ -555,7 +555,7 @@ mod tests {
                 "/bin/launchctl bootout gui/501/com.k0.server",
                 "/bin/launchctl bootout gui/501/com.k0.menubar",
                 "wait up to 15s for port 4319 to be free",
-                "start K0 Desk's own server",
+                "start this k0's own server",
             ]
         );
         assert!(plan.iter().all(|s| !matches!(s, Step::Run(c) if !c.may_fail)), "bootout of an agent not loaded is fine");

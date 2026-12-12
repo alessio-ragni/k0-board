@@ -1,6 +1,6 @@
 ---
 name: release
-description: The whole way out of a K0 Desk working tree — documentation and changelog, the tests, one commit, the merge into main, the push to GitHub, and, when it is a release, the tag vX.Y.Z whose arrival on GitHub makes the release workflow build K0 Desk.app on a macOS runner and publish it as a GitHub release, which every installed K0 Desk then finds and installs by itself. Use this skill whenever the user asks for the work to be shipped, in whatever words and whatever language — "commit and push", "ship it", "cut a release", "publish", "committa e pusha", "fai una release", "/release". It calls the changelog skill rather than repeating it. Do not use it to write a commit message on its own, to inspect what changed, or when the user only wants the changelog.
+description: The whole way out of a k0 working tree — documentation and changelog, the tests, one commit, the merge into main, the push to GitHub, and, when it is a release, the tag vX.Y.Z whose arrival on GitHub makes the release workflow build k0.app on a macOS runner and publish it as a GitHub release, which every installed k0 then finds and installs by itself. Use this skill whenever the user asks for the work to be shipped, in whatever words and whatever language — "commit and push", "ship it", "cut a release", "publish", "committa e pusha", "fai una release", "/release". It calls the changelog skill rather than repeating it. Do not use it to write a commit message on its own, to inspect what changed, or when the user only wants the changelog.
 ---
 
 # Getting the work out
@@ -24,7 +24,7 @@ only be followed by another one.
 |---|---|
 | The version | `[workspace.package] version` in the root `Cargo.toml`, inherited by every crate |
 | The tests | `cargo build -p k0-engine --bin fake-claude`, then `cargo test --workspace -- --include-ignored` |
-| On every tag `v*` | `.github/workflows/release.yml` — checks the tag against the version, builds `K0 Desk.app` with `scripts/mac-app.sh --ad-hoc`, zips it, publishes the GitHub release with the zip |
+| On every tag `v*` | `.github/workflows/release.yml` — checks the tag against the version, builds `k0.app` with `scripts/mac-app.sh --ad-hoc`, zips it as `k0-x.y.z-macos.zip`, publishes the GitHub release with the zip |
 | Where releases are looked for | the repository the code lives in; the app reads it from `K0_UPDATE_REPO` (default `alessio-ragni/k0-board`) |
 | Watching the run | the `gh` CLI |
 
@@ -48,7 +48,7 @@ detached, when a conflict is not obvious, or when there is nothing to do.
    closes the version too.
 2. **The tests**, as above. Never `--no-verify`; a red run is information.
 3. **The commit**: one line, Conventional Commits, lowercase prefix, saying what changed for the
-   person using K0 Desk.
+   person using k0.
 4. **The push**: `git push origin main`. Asked for by the user having asked to ship.
 5. **Watch the run** (`gh run list --branch main --limit 2`, `gh run watch <id>`) and report the
    verdict, not the hope.
@@ -62,10 +62,10 @@ Stop here unless a release was asked for.
 2. **Tests again**, on the tree as it will be published.
 3. **Commit** `chore: release x.y.z` if the close was not already committed, and **push `main`
    first**, so the released commit is on the branch.
-4. **Tag it**: `git tag -a vx.y.z -m "K0 Desk x.y.z"`, then `git push origin vx.y.z`.
+4. **Tag it**: `git tag -a vx.y.z -m "k0 x.y.z"`, then `git push origin vx.y.z`.
 5. **Watch it**: `gh run list --workflow=release --limit 1`, `gh run watch <id> --exit-status`.
-6. **Check it is out**: `gh release view vx.y.z` lists `K0-Desk-x.y.z-macos.zip`. Every installed
-   K0 Desk finds it within the hour, downloads it, and says *Update ready — Restart*.
+6. **Check it is out**: `gh release view vx.y.z` lists `k0-x.y.z-macos.zip`. Every installed
+   k0 finds it within the hour, downloads it, and says *Update ready — Restart*.
 
 ## When it goes wrong
 

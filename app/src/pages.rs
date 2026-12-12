@@ -607,7 +607,7 @@ impl PageView {
             Loaded::Loading => self.calm("Reading…", String::new(), cx),
             Loaded::NotYet => self.calm(
                 "Not available yet",
-                format!("K0 Desk's own k0 does not keep {} yet. It will appear here by itself once it does.", self.what()),
+                format!("This k0 does not keep {} yet. It will appear here by itself once it does.", self.what()),
                 cx,
             ),
             Loaded::Failed(why) => self.calm("This page could not be read", why, cx),

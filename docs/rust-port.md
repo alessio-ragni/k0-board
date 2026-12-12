@@ -1,5 +1,8 @@
 # Piano — K0 Desk diventa k0: tutto in Rust, una sola finestra, una sola repo
 
+> K0 Desk era il nome di lavoro della nuova app: dalla 1.0.0 si chiama soltanto k0. Il piano resta
+> com'era stato scritto.
+
 ## TLDR
 K0 Desk diventa l'unico k0. È una sola finestra a tutto schermo che contiene la board, le sessioni sulle linguette, i file e le impostazioni. È riscritto da zero in Rust con le stesse funzioni di oggi, sopra lo stesso database. Il vecchio k0 resta acceso finché questo non è pronto, poi lo spegniamo.
 

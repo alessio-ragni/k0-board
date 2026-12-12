@@ -1,14 +1,15 @@
-//! K0 Desk updating itself.
+//! k0 updating itself.
 //!
 //! Once at start and every hour after, the latest release of the repository the code lives in is
 //! asked for (GitHub's API, no sign-in: the repository is public). A version newer than this one
-//! is downloaded into `<K0 Desk's folder>/updates/`, unpacked, and checked: it has to be a bundle
+//! is downloaded into `<k0's folder>/updates/`, unpacked, and checked: it has to be a bundle
 //! whose signature verifies. Then the bar says *Update ready* with **Restart** and **Force
 //! restart**.
 //!
 //! Restart writes down the open tabs, waits until no session is working, puts the running bundle
-//! aside in `updates/previous/`, moves the new one to where the running one was, starts it, and
-//! quits. The new one reopens every tab, each conversation resumed. Force restart does not wait.
+//! aside in `updates/previous/`, moves the new one to where the running one was — under the
+//! running one's name, `~/Applications/k0.app` when installed by `scripts/mac-app.sh` — starts it,
+//! and quits. The new one reopens every tab, each conversation resumed. Force restart does not wait.
 //!
 //! Everything that touches the network, a process or the signature goes through [`Effects`], so
 //! the tests run it against a release server on the loopback address and a scratch app path.
@@ -75,7 +76,7 @@ impl Effects for Machine {
         let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(120)).build();
         let asked = agent
             .get(url)
-            .set("User-Agent", &format!("K0-Desk/{VERSION}"))
+            .set("User-Agent", &format!("k0/{VERSION}"))
             .set("Accept", "application/vnd.github+json, application/octet-stream")
             .call();
         match asked {
@@ -126,9 +127,15 @@ pub fn read_release(answer: &Value) -> Option<Release> {
     let version = answer["tag_name"].as_str()?.trim_start_matches('v').to_string();
     let zip = answer["assets"].as_array()?.iter().find_map(|a| {
         let name = a["name"].as_str()?;
-        (name.ends_with(".zip") && name.contains("macos")).then(|| a["browser_download_url"].as_str().map(str::to_string))?
+        mac_zip(name).then(|| a["browser_download_url"].as_str().map(str::to_string))?
     })?;
     Some(Release { version, zip })
+}
+
+/// The name of the Mac app's zip in a release: `k0-<version>-macos.zip`, or
+/// `K0-Desk-<version>-macos.zip` from when the app was called K0 Desk.
+pub fn mac_zip(name: &str) -> bool {
+    (name.starts_with("k0-") || name.starts_with("K0-Desk-")) && name.ends_with("-macos.zip")
 }
 
 /// `a` is a later version than `b`.
@@ -136,7 +143,7 @@ pub fn newer(a: &str, b: &str) -> bool {
     k0_server::services::update::compare_versions(a, b) > 0
 }
 
-/// Where updates are kept: `<K0 Desk's folder>/updates`.
+/// Where updates are kept: `<k0's folder>/updates`.
 pub fn folder() -> PathBuf {
     memory::folder().join("updates")
 }
@@ -204,7 +211,7 @@ pub fn fetch(fx: &dyn Effects, release: &Release, updates: &Path) -> Result<Path
     let unpacking = updates.join(format!("{}.unpacking", release.version));
     let _ = std::fs::remove_dir_all(&unpacking);
     std::fs::create_dir_all(&unpacking).map_err(|e| e.to_string())?;
-    let zip = updates.join(format!("K0-Desk-{}-macos.zip", release.version));
+    let zip = updates.join(format!("k0-{}-macos.zip", release.version));
     std::fs::write(&zip, &body).map_err(|e| e.to_string())?;
     let unpacked = fx.unzip(&zip, &unpacking);
     let _ = std::fs::remove_file(&zip);
@@ -282,7 +289,7 @@ pub fn take_tabs() -> Vec<Remembered> {
         .collect()
 }
 
-/// The argument a restarted K0 Desk is started with: it reopens the tabs written down.
+/// The argument a restarted k0 is started with: it reopens the tabs written down.
 pub const RESTORE: &str = "--restore-tabs";
 
 // ── In the app ──────────────────────────────────────────────────────────────
@@ -343,7 +350,7 @@ pub fn stand_in(fx: Arc<dyn Effects>, app: Option<PathBuf>, quit: fn(&mut App), 
 /// Looks now, and every hour after, for as long as the app runs.
 pub fn start(cx: &mut App) {
     ensure(cx);
-    // Off on request, and for a K0 Desk not running from a bundle (`cargo run`): it has nothing
+    // Off on request, and for a k0 not running from a bundle (`cargo run`): it has nothing
     // to replace.
     if std::env::var_os("K0_UPDATE_OFF").is_some() || cx.global::<Updating>().app.is_none() {
         return;
@@ -428,7 +435,7 @@ fn restart_now(bundle: &Path, cx: &mut App) {
         (u.fx.clone(), u.app.clone())
     };
     let Some(app) = app else {
-        return set(State::Failed("Only the installed K0 Desk can update itself".into()), cx);
+        return set(State::Failed("Only the installed k0 can update itself".into()), cx);
     };
     if let Err(why) = fx.verify(bundle).and_then(|_| swap(&app, bundle, &previous())) {
         return set(State::Failed(format!("The update could not be put in place: {why}")), cx);
@@ -497,7 +504,7 @@ mod tests {
                         "tag_name": format!("v{version}"), "draft": false, "prerelease": false,
                         "assets": [
                             { "name": "notes.txt", "browser_download_url": format!("{base2}/notes.txt") },
-                            { "name": format!("K0-Desk-{version}-macos.zip"), "browser_download_url": format!("{base2}/download/app.zip") },
+                            { "name": format!("k0-{version}-macos.zip"), "browser_download_url": format!("{base2}/download/app.zip") },
                         ]
                     });
                     ("200 OK", "", answer.to_string().into_bytes())
@@ -515,7 +522,11 @@ mod tests {
 
     /// A tiny app bundle, signed ad hoc, as the release workflow makes them; and its zip.
     fn signed_bundle(dir: &Path, marker: &str) -> (PathBuf, Vec<u8>) {
-        let app = dir.join("K0 Desk.app");
+        signed_bundle_named(dir, "k0.app", marker)
+    }
+
+    fn signed_bundle_named(dir: &Path, name: &str, marker: &str) -> (PathBuf, Vec<u8>) {
+        let app = dir.join(name);
         std::fs::create_dir_all(app.join("Contents/MacOS")).unwrap();
         std::fs::copy("/usr/bin/true", app.join("Contents/MacOS/k0-desk")).unwrap();
         std::fs::create_dir_all(app.join("Contents/Resources")).unwrap();
@@ -551,8 +562,16 @@ mod tests {
 
     #[::core::prelude::v1::test]
     fn a_release_is_read_from_githubs_answer() {
-        let answer = json!({"tag_name": "v0.16.0", "assets": [{"name": "K0-Desk-0.16.0-macos.zip", "browser_download_url": "https://x/z.zip"}]});
-        assert_eq!(read_release(&answer), Some(Release { version: "0.16.0".into(), zip: "https://x/z.zip".into() }));
+        let answer = json!({"tag_name": "v1.1.0", "assets": [{"name": "k0-1.1.0-macos.zip", "browser_download_url": "https://x/z.zip"}]});
+        assert_eq!(read_release(&answer), Some(Release { version: "1.1.0".into(), zip: "https://x/z.zip".into() }));
+        let old = json!({"tag_name": "v0.16.0", "assets": [{"name": "K0-Desk-0.16.0-macos.zip", "browser_download_url": "https://x/old.zip"}]});
+        assert_eq!(read_release(&old), Some(Release { version: "0.16.0".into(), zip: "https://x/old.zip".into() }), "the name from when it was K0 Desk");
+        let others = json!({"tag_name": "v1.1.0", "assets": [
+            {"name": "k0-1.1.0-windows.zip", "browser_download_url": "https://x/w.zip"},
+            {"name": "notes-macos.zip", "browser_download_url": "https://x/n.zip"},
+            {"name": "k0-1.1.0-macos.zip", "browser_download_url": "https://x/m.zip"},
+        ]});
+        assert_eq!(read_release(&others).map(|r| r.zip), Some("https://x/m.zip".into()), "the Mac app's zip, not another");
         assert_eq!(read_release(&json!({"tag_name": "v1.0.0", "assets": []})), None, "no app in it");
         let mut early = answer.clone();
         early["prerelease"] = Value::Bool(true);
@@ -582,8 +601,41 @@ mod tests {
         let previous = dir.join("updates/previous");
         swap(&installed, &bundle, &previous).unwrap();
         assert_eq!(std::fs::read_to_string(installed.join("Contents/Resources/marker")).unwrap(), "new");
-        assert_eq!(std::fs::read_to_string(previous.join("K0 Desk.app/Contents/Resources/marker")).unwrap(), "old");
+        assert_eq!(std::fs::read_to_string(previous.join("k0.app/Contents/Resources/marker")).unwrap(), "old");
         assert!(Machine.verify(&installed).is_ok());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[::core::prelude::v1::test]
+    fn the_app_installed_as_k0_is_updated_where_it_is() {
+        // `scripts/mac-app.sh --install` puts it at `~/Applications/k0.app`: a scratch home stands in.
+        let dir = scratch("installed");
+        let installed = dir.join("home/Applications/k0.app");
+        let (made, _) = signed_bundle(&dir.join("home/Applications"), "1.0.0");
+        assert_eq!(made, installed);
+        // The release workflow zips `k0.app`; one zipped when the app was called K0 Desk holds
+        // `K0 Desk.app`. Either way the new one lands at the installed path, under its name.
+        for (version, inside) in [("99.0.0", "k0.app"), ("99.1.0", "K0 Desk.app")] {
+            let (_, zip) = signed_bundle_named(&dir.join(format!("made-{version}")), inside, version);
+            let (base, _) = release_server(version, zip, false);
+            let fx = NoLaunch(Mutex::new(Vec::new()));
+            let State::Ready { bundle, .. } = look(&fx, &base, "someone/k0-board", "1.0.0", &dir.join("updates")) else {
+                panic!("{version} not ready")
+            };
+            assert_eq!(bundle.file_name().unwrap(), inside);
+            let previous = dir.join("updates/previous");
+            swap(&installed, &bundle, &previous).unwrap();
+            assert_eq!(std::fs::read_to_string(installed.join("Contents/Resources/marker")).unwrap(), version, "{inside}");
+            assert!(Machine.verify(&installed).is_ok(), "{inside}");
+            assert!(previous.join("k0.app/Contents/Resources/marker").is_file(), "the one before kept as k0.app");
+            assert!(!dir.join("home/Applications/K0 Desk.app").exists(), "nothing comes back under the old name");
+            let apps = std::fs::read_dir(dir.join("home/Applications"))
+                .unwrap()
+                .flatten()
+                .filter(|e| e.path().extension().is_some_and(|x| x == "app"))
+                .count();
+            assert_eq!(apps, 1, "one app installed");
+        }
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -602,9 +654,9 @@ mod tests {
         let tampered = dir.join("tampered");
         std::fs::create_dir_all(&tampered).unwrap();
         Machine.unzip(&dir.join("made/app.zip"), &tampered).unwrap();
-        std::fs::write(tampered.join("K0 Desk.app/Contents/Resources/marker"), "changed after signing").unwrap();
+        std::fs::write(tampered.join("k0.app/Contents/Resources/marker"), "changed after signing").unwrap();
         let bad = tampered.join("bad.zip");
-        run("/usr/bin/ditto", &["-c".as_ref(), "-k".as_ref(), "--keepParent".as_ref(), tampered.join("K0 Desk.app").as_os_str(), bad.as_os_str()]).unwrap();
+        run("/usr/bin/ditto", &["-c".as_ref(), "-k".as_ref(), "--keepParent".as_ref(), tampered.join("k0.app").as_os_str(), bad.as_os_str()]).unwrap();
         broken = std::fs::read(bad).unwrap_or(broken);
         let (base, _) = release_server("99.0.0", broken, false);
         let state = look(&fx, &base, "a/b", "0.15.0", &dir.join("bad-updates"));
@@ -616,7 +668,7 @@ mod tests {
     #[::core::prelude::v1::test]
     fn the_tabs_go_through_a_restart() {
         let home = scratch("tabs");
-        // Only this test reads K0 Desk's folder in this binary.
+        // Only this test reads k0's folder in this binary.
         unsafe { std::env::set_var("K0_DESK_HOME", &home) };
         let tabs = vec![
             Remembered { session_id: "s-1".into(), cwd: "/tmp/one".into(), name: "K1-One".into(), mode: "plan".into(), story: Some(1) },

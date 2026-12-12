@@ -2,7 +2,7 @@
 
 What the Rust engine (`core/`, `server/`) has to do to be k0. It was read off the Node server in
 `~/k0/server/` (version 0.14.0) and it is the acceptance test of the port: the skills in `skills/`
-curl these addresses and read these answers, and old k0 and K0 Desk take turns on the same
+curl these addresses and read these answers, and old k0 and the k0 app take turns on the same
 `~/.k0/k0.db`. Where this page and the Node code disagree, the Node code wins and this page is
 wrong.
 
@@ -40,7 +40,7 @@ Every request, before anything else:
   `k0 only answers to its own address on this machine.`
 
 No CORS header is ever sent. Every answer of the Rust engine (the 403 included) carries
-`x-k0-engine: rust`, and `/api/status` has `"engine": "rust"` — how K0 Desk and the skills tell it
+`x-k0-engine: rust`, and `/api/status` has `"engine": "rust"` — how the k0 app and the skills tell it
 from old k0, which sends neither.
 
 ## 3. How answers are sent (A)
@@ -55,7 +55,7 @@ from old k0, which sends neither.
 - Any exception in a handler: `500 {"error": "<message>"}`.
 - Unknown `/api/...`: `404 {"error":"No such endpoint"}` (under `/api/desk`: `{"error":"Not found"}`).
 - After every non-GET request under `/api/`, the watching loop is woken for an immediate round.
-- Anything outside `/api/` and `/auth/callback` is a static file of `web/` (B in K0 Desk, which
+- Anything outside `/api/` and `/auth/callback` is a static file of `web/` (B in the k0 app, which
   has no web board: `404 Not found`, text).
 - **Mirror note**: every answer marked *(mirrors)* below writes the `.k0/` copy afterwards; when
   that write fails the answer gets an extra key `"mirror": "<sentence>"` and is still 200.
@@ -171,7 +171,7 @@ the ask, marks Done, logs `Closed by <by>.` when `by` was given → `{done:true}
 | `POST /api/story/:id/close` | B | |
 | `POST /api/story/:id/start`, `/resume` | B | |
 
-### 4.4 K0 Desk channel — `/api/desk` (A)
+### 4.4 The k0 app's channel — `/api/desk` (A)
 
 | | |
 |---|---|
@@ -181,7 +181,7 @@ the ask, marks Done, logs `Closed by <by>.` when `by` was given → `{done:true}
 | `POST /api/desk/report` | `{windows:[{session, state, name, cwd, updatedAt}]}` → `{ok:true, windows:<count>}` |
 | other | 404 `{"error":"Not found"}` |
 
-`connected` = somebody is waiting on `next`, or K0 Desk spoke in the last 10 s. Windows it holds
+`connected` = somebody is waiting on `next`, or the k0 app spoke in the last 10 s. Windows it holds
 count as live idle sessions for the watching loop while connected. Orders (`open`, `focus`,
 `close`, `rename`, `draft`, `send`) are produced by the launcher (B) and time out after 8 s.
 
@@ -293,7 +293,7 @@ read back by `importRepo` into an empty repository.
 
 | Loop | What it does | Phase |
 |---|---|---|
-| Watching round (`tick`), every 2 s while a session is live or the board was looked at in the last 15 s, else every 60 s; immediately after any non-GET API request | per story: follow `/clear` (`followTerminal` → `rebindSession`), derive status, record pid/proc start, `applyDerivedStatus` (moves Backlog/Discussed/Planned → Working for a working session), adopt `work_path` | **A** for the database part, with live sessions = K0 Desk's held windows; reading `~/.claude/sessions` and transcripts is **B** |
+| Watching round (`tick`), every 2 s while a session is live or the board was looked at in the last 15 s, else every 60 s; immediately after any non-GET API request | per story: follow `/clear` (`followTerminal` → `rebindSession`), derive status, record pid/proc start, `applyDerivedStatus` (moves Backlog/Discussed/Planned → Working for a working session), adopt `work_path` | **A** for the database part, with live sessions = the k0 app's held windows; reading `~/.claude/sessions` and transcripts is **B** |
 | — finish waiting, every round | closes stories whose session asked (`finishDue`), or puts them in Review with a log line when a decision is broken | **A** (closing the terminal is B) |
 | — session names (`names.keep`, renameSession, `renameDue`) | window titles, transcript names, `/rename` | B |
 | — git marks (`git.watch`) | `status`/`rev-list` per repository, 30 s/60 s | B |
@@ -348,8 +348,8 @@ round.
   unaffected: the description is the first paragraph either way.
 - **The engine says it is Rust**: the `x-k0-engine: rust` header and `engine` in `/api/status`
   (§2). `diff.mjs` sets the field aside.
-- **Attach takes any slash command** (`/branch-commit-push`, `/k0-plan K42` → `k0-plan`): K0 Desk
-  opens sessions for any skill. A bare word that is not one of k0's ten, and a missing command, are
+- **Attach takes any slash command** (`/branch-commit-push`, `/k0-plan K42` → `k0-plan`): the k0
+  app opens sessions for any skill. A bare word that is not one of k0's ten, and a missing command, are
   refused as before (the harness checks `rm -rf`).
 - **Versions and updates.** The version is the constant `0.14.0`, continuing old k0's numbering on
   the shared database so neither program sees a jump. `POST /api/update/check` answers
@@ -358,7 +358,7 @@ round.
   from `K0_ROOT` (none yet in this repository), so its `entries` differ from old k0's own; the
   harness sets them aside.
 - **Dictate's helper is the app's.** Old k0 built the helper from source and ran launchctl; the
-  server here builds and registers nothing (`platform/dictate.rs`): K0 Desk ships the helper in
+  server here builds and registers nothing (`platform/dictate.rs`): the k0 app ships the helper in
   its bundle and registers it itself (docs/mac.md). `enable`/`disable` record the setting.
 - **Threads, not promises.** What Node did without awaiting (idle sweep, finish-waiting, renames,
   window titles, git and machine sampling, the usage reader, sync, writer jobs, whisper) runs on
@@ -385,8 +385,8 @@ round.
 
 ## 12. Not ported
 
-- The installer and the OS service (`platform/darwin/service.js`, `extras.js`, `bin/`): K0 Desk is
-  the app and owns its start; the sudoers rule `sudo -n pmset` relies on is still put there by old
+- The installer and the OS service (`platform/darwin/service.js`, `extras.js`, `bin/`): the k0
+  app owns its start; the sudoers rule `sudo -n pmset` relies on is still put there by old
   k0's installer.
 - Linux and Windows adapters (`platform/linux`, `platform/win32`, `shared/tmux.js`): macOS only for
   now; elsewhere every capability reads false with a note, as old k0's `unsupported` adapter.

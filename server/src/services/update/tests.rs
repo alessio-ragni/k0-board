@@ -11,7 +11,7 @@ fn the_version_jump() {
     let s = scratch("update-jump");
     let db = s.app.db.lock().unwrap();
     let now = version(&s.app).unwrap();
-    assert_eq!(now, env!("CARGO_PKG_VERSION"), "the running version is the one K0 Desk was built as");
+    assert_eq!(now, env!("CARGO_PKG_VERSION"), "the running version is the one k0 was built as");
     assert!(compare_versions(&now, "0.14.0") > 0, "and it continues old k0's numbering");
     assert_eq!(jump(&s.app, &db), None, "a board that has never run before has not jumped");
     assert_eq!(db.get_pref("update.last_seen").unwrap().as_deref(), Some(VERSION), "and the version it saw is written down");
@@ -141,7 +141,7 @@ fn the_routes_answer_like_index_js() {
     let keys: Vec<&String> = v.as_object().unwrap().keys().collect();
     assert_eq!(keys, ["from", "to", "latest", "entries", "writer"]);
     assert_eq!(v["to"], VERSION);
-    assert!(!v["entries"].as_array().unwrap().is_empty(), "K0 Desk's own changelog is read");
+    assert!(!v["entries"].as_array().unwrap().is_empty(), "k0's own changelog is read");
     // A fresh board: the jump writes the version down, and `seen` was read before it.
     assert_eq!(v["from"], Value::Null, "a fresh install has no earlier version");
     assert!(v["entries"].is_array());

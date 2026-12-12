@@ -30,7 +30,7 @@ jobs:
       - run: cargo build --release
       - uses: actions/upload-artifact@v4
         with:
-          name: K0 Desk for Windows
+          name: k0 for Windows
           path: |
             target/release/k0-desk.exe
             docs/prova-windows.md

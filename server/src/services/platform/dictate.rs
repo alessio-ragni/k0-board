@@ -1,7 +1,7 @@
 //! `platform/darwin/dictate.js`: k0 Dictate, the helper app.
 //!
-//! In K0 Desk the helper is not built from source by the server, as old k0 did: it ships inside
-//! the bundle (`K0 Desk.app/Contents/Library/LoginItems/k0 Dictate.app`), and the app registers its
+//! In this k0 the helper is not built from source by the server, as old k0 did: it ships inside
+//! the bundle (`k0.app/Contents/Library/LoginItems/k0 Dictate.app`), and the app registers its
 //! launch agent itself (`app/src/serving.rs`, `k0_mac::dictate`; see docs/mac.md). So nothing here
 //! builds, opens or runs launchctl: `enable` and `disable` leave the switch to the setting the route
 //! has already written, and `launch` names the helper the app owns without starting it.
@@ -51,7 +51,7 @@ pub fn notes_for(major: u32) -> Map<String, Value> {
     m
 }
 
-/// The `K0 Desk.app` an executable runs from (`…/K0 Desk.app/Contents/MacOS/<exe>`), as
+/// The `k0.app` an executable runs from (`…/k0.app/Contents/MacOS/<exe>`), as
 /// `k0_mac::dictate::desk_bundle` finds it. `None` from `cargo run` and the tests.
 pub fn desk_bundle(exe: &Path) -> Option<PathBuf> {
     let macos = exe.parent()?;
@@ -63,19 +63,19 @@ pub fn desk_bundle(exe: &Path) -> Option<PathBuf> {
     ok.then(|| app.to_path_buf())
 }
 
-/// The helper inside the running K0 Desk, when there is one.
+/// The helper inside the running k0 app, when there is one.
 pub fn helper_app() -> Option<PathBuf> {
     let desk = desk_bundle(&std::env::current_exe().ok()?)?;
     Some(desk.join("Contents/Library/LoginItems/k0 Dictate.app"))
 }
 
-/// `launch()`: `{app}` in Node's shape — the helper K0 Desk carries (null outside a bundle). It is
+/// `launch()`: `{app}` in Node's shape — the helper the k0 app carries (null outside a bundle). It is
 /// started by the app's launch agent, not from here.
 pub fn launch(_app: &App) -> Result<Value, String> {
     Ok(json!({"app": helper_app().map(|p| p.to_string_lossy().into_owned())}))
 }
 
-/// `enable()`: the setting is already written by the route; K0 Desk registers the helper.
+/// `enable()`: the setting is already written by the route; the k0 app registers the helper.
 pub fn enable(_app: &App) -> Result<(), String> {
     Ok(())
 }
@@ -99,8 +99,8 @@ mod tests {
     #[test]
     fn the_helper_lives_inside_the_bundle() {
         assert_eq!(
-            desk_bundle(Path::new("/Applications/K0 Desk.app/Contents/MacOS/k0-desk")),
-            Some(PathBuf::from("/Applications/K0 Desk.app"))
+            desk_bundle(Path::new("/Applications/k0.app/Contents/MacOS/k0-desk")),
+            Some(PathBuf::from("/Applications/k0.app"))
         );
         assert_eq!(desk_bundle(Path::new("/tmp/target/debug/k0-server")), None);
     }

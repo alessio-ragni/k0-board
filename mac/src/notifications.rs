@@ -146,7 +146,7 @@ impl Notifications {
     /// `on_click` gets the story id of the notification clicked. `None` outside a `.app` bundle.
     pub fn new(mtm: MainThreadMarker, on_click: impl Fn(i64) + 'static) -> Option<Notifications> {
         if !bundled() {
-            eprintln!("k0: notifications need K0 Desk to run from its .app bundle; they are off");
+            eprintln!("k0: notifications need k0 to run from its .app bundle; they are off");
             return None;
         }
         let center = UNUserNotificationCenter::currentNotificationCenter();

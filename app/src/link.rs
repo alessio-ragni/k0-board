@@ -79,12 +79,12 @@ fn carry_out(order: Order, cx: &mut App) {
                 come_forward(cx);
                 reply(&order, Ok(()));
             } else {
-                reply(&order, Err("K0 Desk has no tab for it".into()));
+                reply(&order, Err("k0 has no tab for it".into()));
             }
         }
         kind => {
             let Some((handle, view)) = desk::find(&order.session, cx) else {
-                return reply(&order, Err("K0 Desk has no tab for it".into()));
+                return reply(&order, Err("k0 has no tab for it".into()));
             };
             let (text, name) = (order.text.clone(), order.name.clone());
             let kind = kind.to_string();
@@ -106,7 +106,7 @@ fn carry_out(order: Order, cx: &mut App) {
                     view.update(cx, |v, cx| v.close_quietly(window, cx, move |done| reply(&order, done)));
                     Err(String::new())
                 }
-                other => Err(format!("K0 Desk does not know “{other}”")),
+                other => Err(format!("k0 does not know “{other}”")),
             });
             match done {
                 Ok(Err(why)) if why.is_empty() => {} // answered when the window has gone

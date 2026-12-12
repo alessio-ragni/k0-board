@@ -11,8 +11,8 @@ fn main() {
     #[cfg(windows)]
     winresource::WindowsResource::new()
         .set_icon("../assets/icon.ico")
-        .set("ProductName", "K0 Desk")
-        .set("FileDescription", "K0 Desk")
+        .set("ProductName", "k0")
+        .set("FileDescription", "k0")
         .compile()
         .expect("the icon goes into the program");
 }

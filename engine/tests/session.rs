@@ -155,7 +155,7 @@ fn pictures_go_through() {
 fn a_request_from_the_future_is_refused_not_ignored() {
     let mut r = rig();
     r.turn("strange");
-    assert_eq!(r.last(), "refused: K0 Desk does not handle from_the_future");
+    assert_eq!(r.last(), "refused: k0 does not handle from_the_future");
 }
 
 #[test]

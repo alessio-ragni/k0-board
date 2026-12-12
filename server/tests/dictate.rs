@@ -322,7 +322,7 @@ fn the_routes_the_helper_and_the_page_call() {
     assert_eq!(s.call("POST", "/api/dictate/engine", Some(json!({"engine": "siri"}))), (400, json!({"error": "The engine is one of: apple, whisper."})));
     assert_eq!(s.call("POST", "/api/dictate/engine", Some(json!({"engine": "apple"}))), (200, json!({"on": false, "engine": "apple", "why": null})));
     assert_eq!(s.call("POST", "/api/dictate/switch", Some(json!({"on": true}))), (200, json!({"on": true, "engine": "apple", "why": null})));
-    assert!(app.settings.read().dictation, "the switch is the setting; K0 Desk registers the helper");
+    assert!(app.settings.read().dictation, "the switch is the setting; the k0 app registers the helper");
     assert_eq!(s.call("POST", "/api/dictate/switch", Some(json!({"on": false}))).1["on"], false);
     assert_eq!(s.call("POST", "/api/dictate/engine", Some(json!({"engine": "whisper"}))).0, 200);
     let (code, body) = s.call("POST", "/api/dictate/switch", Some(json!({"on": true})));

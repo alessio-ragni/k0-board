@@ -202,7 +202,8 @@ fn order(app: &App, kind: &str, payload: Map<String, Value>) -> Value {
     app.desk.order(kind, payload, Duration::from_millis(desk_chan::ANSWER_MS))
 }
 
-/// `desk.findApp()`: `K0_DESK_APP`, else where it is installed (only read, never written).
+/// `desk.findApp()`: `K0_DESK_APP`, else where it is installed (only read, never written):
+/// `k0.app`, or `K0 Desk.app` as it was called before.
 pub fn find_desk_app(app: &App) -> Option<PathBuf> {
     if let Ok(own) = std::env::var("K0_DESK_APP") {
         if !own.is_empty() {
@@ -211,7 +212,10 @@ pub fn find_desk_app(app: &App) -> Option<PathBuf> {
         }
     }
     let places: Vec<PathBuf> = if cfg!(target_os = "macos") {
-        vec![app.cfg.home.join("Applications/K0 Desk.app"), PathBuf::from("/Applications/K0 Desk.app")]
+        ["k0.app", "K0 Desk.app"]
+            .iter()
+            .flat_map(|name| [app.cfg.home.join("Applications").join(name), PathBuf::from("/Applications").join(name)])
+            .collect()
     } else {
         vec![app.cfg.home.join(".local/bin/k0-desk")]
     };
@@ -249,7 +253,7 @@ pub fn ensure_desk(app: &App, timeout: Duration) -> bool {
 /// `desk.open({cwd, sessionId, story, resume, mode, name, draft, send})`.
 pub fn desk_open(app: &App, payload: Map<String, Value>, session_id: &str) -> Value {
     if !ensure_desk(app, Duration::from_millis(DESK_START_MS)) {
-        return json!({"ok": false, "error": "K0 Desk is not running and could not be started"});
+        return json!({"ok": false, "error": "The k0 app is not running and could not be started"});
     }
     let out = order(app, "open", payload);
     if out["ok"] == true {
@@ -263,13 +267,13 @@ pub fn desk_open(app: &App, payload: Map<String, Value>, session_id: &str) -> Va
 
 fn desk_focus(app: &App, handle: Option<&str>) -> Value {
     if !ensure_desk(app, Duration::from_millis(DESK_START_MS)) {
-        return json!({"ok": false, "error": "K0 Desk is not running"});
+        return json!({"ok": false, "error": "The k0 app is not running"});
     }
     let out = order(app, "focus", obj(vec![("session", session_of(handle))]));
     if out["ok"] == true {
         return json!({"ok": true});
     }
-    let error = out.get("error").filter(|e| js::truthy(e)).cloned().unwrap_or_else(|| "K0 Desk has no window for it".into());
+    let error = out.get("error").filter(|e| js::truthy(e)).cloned().unwrap_or_else(|| "The k0 app has no window for it".into());
     json!({"ok": false, "error": error})
 }
 
@@ -297,7 +301,7 @@ fn desk_set_title(app: &App, handle: Option<&str>, title: &str) -> bool {
 /// `desk.terminal.command`: `/rename` is K0 Desk's to do; anything else is sent.
 fn desk_command(app: &App, text: &str, handle: Option<&str>) -> Value {
     if !app.desk.connected() {
-        return json!({"sent": false, "why": "K0 Desk is not running"});
+        return json!({"sent": false, "why": "The k0 app is not running"});
     }
     let t = js::trim(text);
     let rename = t.strip_prefix("/rename").filter(|r| r.starts_with(js::is_js_space_pub)).map(js::trim).filter(|r| !r.is_empty());
@@ -455,7 +459,7 @@ fn launch_in_desk(app: &App, story: &Row, session_id: &str, resume: bool, permis
     let out = desk_open(app, payload, session_id);
     if out["ok"] != true {
         eprintln!(
-            "k0 — K0 Desk could not open \"{name}\" ({}): opening a terminal instead",
+            "k0 — the k0 app could not open \"{name}\" ({}): opening a terminal instead",
             js::to_string(out.get("error").unwrap_or(&Value::Null))
         );
         return None;

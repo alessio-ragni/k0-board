@@ -1,4 +1,4 @@
-# Provare K0 Desk su Windows
+# Provare k0 su Windows
 
 Servono cinque minuti, e un account Claude tuo con un piano a pagamento.
 

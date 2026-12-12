@@ -2,10 +2,10 @@
 members = ["engine", "core", "server", "mac", "board", "app"]
 resolver = "3"
 
-# The one version of K0 Desk: every crate takes it, the window shows it, the server reports it,
+# The one version of k0: every crate takes it, the window shows it, the server reports it,
 # and a release tag vX.Y.Z has to agree with it.
 [workspace.package]
-version = "0.15.0"
+version = "1.0.0"
 
 [profile.release]
 opt-level = 3

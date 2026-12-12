@@ -143,7 +143,7 @@ impl Desk {
             if left.is_zero() {
                 s.pending.remove(&id);
                 s.queue.retain(|o| o.get("id").and_then(|v| v.as_i64()) != Some(id));
-                return json!({"ok": false, "error": "K0 Desk did not answer"});
+                return json!({"ok": false, "error": "The k0 app did not answer"});
             }
             s = self.cv.wait_timeout(s, left).unwrap().0;
         }
@@ -214,7 +214,7 @@ mod tests {
         assert_eq!(asker.join().unwrap(), json!({"ok": true}));
         assert_eq!(desk.answer(&json!({"id": 99})), json!({"ok": false, "error": "No such order"}));
         let late = desk.order("close", Map::new(), Duration::from_millis(50));
-        assert_eq!(late, json!({"ok": false, "error": "K0 Desk did not answer"}));
+        assert_eq!(late, json!({"ok": false, "error": "The k0 app did not answer"}));
         assert_eq!(desk.next(Some("0")), Vec::<Value>::new(), "an order given up on is taken back");
     }
 

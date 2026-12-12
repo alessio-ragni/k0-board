@@ -1,19 +1,23 @@
 # Changelog
 
-What is different for somebody using K0 Desk, version by version. The numbers continue the old
-k0's (its last was 0.14.0), so the two can take turns on the same board without going backwards.
+What is different for somebody using k0, version by version. This k0 starts at 1.0.0, after the
+old k0's last version (0.14.0), so the two can take turns on the same board without going
+backwards.
 
 ## [Unreleased]
 
-## [0.15.0] — 2026-12-12
+## [1.0.0] — 2026-12-12
 
-The first K0 Desk: k0 in one window, a native Mac program instead of a Node server, a web page
-and two small apps. The board, the Claude Code sessions working on its stories, the search, the
-settings and k0's other pages are tabs of one window, and k0's server runs inside it. From this
-version on, K0 Desk finds its own updates and installs them when you say so.
+The first k0 in one window: a native Mac program instead of a Node server, a web page and two
+small apps. The board, the Claude Code sessions working on its stories, the search, the settings
+and k0's other pages are tabs of one window, and k0's server runs inside it. From this version on,
+k0 finds its own updates and installs them when you say so.
 
 ### Added
 
+- **The app is called k0**, and nothing else: in the menu bar, the Dock, the window, its menus and
+  its notices. It installs as `k0.app` in Applications and removes a copy left there under its
+  working name, K0 Desk; the permissions and notifications macOS gave that one carry over.
 - **One window for all of k0.** ⌘0 is always the board; ⌘1…⌘5 are the sessions, the ones that
   need you first; ⌘K searches stories, epics, repositories and past conversations from anywhere;
   ⌘, is the settings. Changelog, Usage and What's New open as tabs of their own.
@@ -28,7 +32,7 @@ version on, K0 Desk finds its own updates and installs them when you say so.
 - **k0's server inside the app**, on the same port and the same database as the old k0, which it
   can take over when you press *Switch*. It answers every route the old one did.
 - **The menu bar, notifications and k0 Dictate** come with the app.
-- **The version is shown, and updates arrive by themselves.** K0 Desk looks for a newer release
+- **The version is shown, and updates arrive by themselves.** k0 looks for a newer release
   when it starts and every hour after, downloads it, checks it, and says *Update ready* in the
   bar with **Restart** and **Force restart**. Restart waits until no session is working (it says
   how many it is waiting for); Force restart does not wait. Either way the app comes back with

@@ -1,7 +1,7 @@
 name: release
 
-# A tag vX.Y.Z publishes K0 Desk: the Mac app, built and signed ad hoc on a macOS runner, zipped,
-# and attached to a GitHub release of this repository. Every installed K0 Desk looks at the latest
+# A tag vX.Y.Z publishes k0: the Mac app, built and signed ad hoc on a macOS runner, zipped,
+# and attached to a GitHub release of this repository. Every installed k0 looks at the latest
 # release of the repository it was built for (K0_UPDATE_REPO, alessio-ragni/k0-board by default)
 # once an hour, downloads the zip, checks its signature and offers a restart.
 on:
@@ -44,16 +44,16 @@ jobs:
         run: scripts/mac-app.sh --ad-hoc
       - name: The zip
         run: |
-          codesign --verify --deep --strict "dist/K0 Desk.app"
-          ditto -c -k --keepParent "dist/K0 Desk.app" "dist/K0-Desk-${VERSION}-macos.zip"
+          codesign --verify --deep --strict "dist/k0.app"
+          ditto -c -k --keepParent "dist/k0.app" "dist/k0-${VERSION}-macos.zip"
       - name: The release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           notes="$(awk -v v="${VERSION}" '$0 ~ "^## \\[" v "\\]" {on=1; next} on && /^## \[/ {exit} on {print}' CHANGELOG.md)"
           if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
-            gh release upload "${GITHUB_REF_NAME}" "dist/K0-Desk-${VERSION}-macos.zip" --clobber
+            gh release upload "${GITHUB_REF_NAME}" "dist/k0-${VERSION}-macos.zip" --clobber
           else
-            gh release create "${GITHUB_REF_NAME}" "dist/K0-Desk-${VERSION}-macos.zip" \
-              --title "K0 Desk ${VERSION}" --notes "${notes:-K0 Desk ${VERSION}}"
+            gh release create "${GITHUB_REF_NAME}" "dist/k0-${VERSION}-macos.zip" \
+              --title "k0 ${VERSION}" --notes "${notes:-k0 ${VERSION}}"
           fi

@@ -1,13 +1,13 @@
 ---
 name: changelog
-description: Writes the CHANGELOG.md entry for the work just done on K0 Desk, in the voice of somebody telling a K0 Desk user what they will notice, brings README.md and docs/ up to date in the same pass, and — whenever the work lands on the main branch — decides the next version number by itself and closes the entry into it. Use this skill whenever the user says they want to commit, merge, push or release, in whatever words and whatever language — "commit this", "merge it into main", "push it", "cut a release", "committa", "pusha", "fai una release". Do not use it when the user is only asking what changed, when the change touches nothing but .claude/, or when it is a repair to the changelog itself.
+description: Writes the CHANGELOG.md entry for the work just done on k0, in the voice of somebody telling a k0 user what they will notice, brings README.md and docs/ up to date in the same pass, and — whenever the work lands on the main branch — decides the next version number by itself and closes the entry into it. Use this skill whenever the user says they want to commit, merge, push or release, in whatever words and whatever language — "commit this", "merge it into main", "push it", "cut a release", "committa", "pusha", "fai una release". Do not use it when the user is only asking what changed, when the change touches nothing but .claude/, or when it is a repair to the changelog itself.
 ---
 
 # The changelog
 
 `CHANGELOG.md`, at the root of the repository, is the only place a person who does not read code
-finds out what happened to K0 Desk. It is not a list of commits and it is not for the person who
-wrote them. Somebody who installed K0 Desk last month opens it to answer one question: **what is
+finds out what happened to k0. It is not a list of commits and it is not for the person who
+wrote them. Somebody who installed k0 last month opens it to answer one question: **what is
 different for me now?** The app's updater shows the version it brings; this file says what that
 version is.
 
@@ -18,7 +18,7 @@ work.
 ## When it does not run
 
 - The user is asking what changed, or reading a diff. Nothing is imminent.
-- The change touches only `.claude/` — tooling for whoever works on K0 Desk, not K0 Desk.
+- The change touches only `.claude/` — tooling for whoever works on k0, not k0.
 - It is a repair to the changelog itself.
 - The work is half finished. An entry describes something that is done.
 
@@ -65,7 +65,7 @@ Never `--no-verify`, never a skipped test, never a weakened assertion to get a r
 **5 · On the main branch, close the version.** Whenever the work is landing on `main` — a commit
 made there, or a branch merged into it — the number is decided here and now, without asking:
 
-- while K0 Desk is at `0.x`: something removed, or a behaviour that no longer works, is a minor;
+- while k0 is at `0.x`: something removed, or a behaviour that no longer works, is a minor;
   new behaviour is a minor; fixes alone (and work nobody can see) are a patch;
 - bump `[workspace.package] version` in `Cargo.toml` and let `Cargo.lock` follow
   (`cargo metadata --format-version 1 >/dev/null` is enough to rewrite it);

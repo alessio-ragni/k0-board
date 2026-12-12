@@ -1,7 +1,7 @@
 #!/bin/bash
-# Builds dist/K0 Desk.app, with k0 Dictate inside it, and, with --install, puts it in ~/Applications.
+# Builds dist/k0.app, with k0 Dictate inside it, and, with --install, puts it in ~/Applications.
 #
-#   --install    also copy it to ~/Applications
+#   --install    also copy it to ~/Applications (and remove an old ~/Applications/K0 Desk.app)
 #   --debug      a debug build instead of release
 #   --no-build   bundle the k0-desk binary already built, without running cargo
 #   --ad-hoc     sign ad hoc even if k0's local signing certificate exists
@@ -10,7 +10,7 @@
 #
 # Signing mirrors k0's dictate/build.sh: with the certificate "k0 local signing" that k0 made in
 # <k0 home>/dictate/signing.keychain-db, both apps are signed with it, so a rebuild keeps the
-# Microphone and Accessibility grants of k0 Dictate (and the notification permission of K0 Desk).
+# Microphone and Accessibility grants of k0 Dictate (and the notification permission of k0).
 # Without it, ad hoc: good for this Mac only, and every changed build asks for those again.
 # This script never creates the certificate.
 set -euo pipefail
@@ -28,8 +28,11 @@ for arg in "$@"; do
 done
 
 target="${CARGO_TARGET_DIR:-target}"
+# Absolute: mac/dictate/build.sh works from its own folder, so a relative "target" would land in
+# mac/dictate/target and the copy below would not find the helper.
+case "$target" in /*) ;; *) target="$PWD/$target" ;; esac
 dist="${K0_DESK_DIST:-dist}"
-app="$dist/K0 Desk.app"
+app="$dist/k0.app"
 helper_dir="$app/Contents/Library/LoginItems"
 helper="$helper_dir/k0 Dictate.app"
 
@@ -49,8 +52,8 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>CFBundleName</key><string>K0 Desk</string>
-  <key>CFBundleDisplayName</key><string>K0 Desk</string>
+  <key>CFBundleName</key><string>k0</string>
+  <key>CFBundleDisplayName</key><string>k0</string>
   <key>CFBundleIdentifier</key><string>com.k0-board.desk</string>
   <key>CFBundleExecutable</key><string>k0-desk</string>
   <key>CFBundleIconFile</key><string>icon</string>
@@ -64,12 +67,12 @@ cat > "$app/Contents/Info.plist" <<PLIST
 PLIST
 
 # k0 Dictate: built once per change of its source (target/dictate keeps it), then copied in.
-# It needs swiftc and the macOS 26 SDK; without them K0 Desk is built without dictation.
+# It needs swiftc and the macOS 26 SDK; without them k0 is built without dictation.
 if command -v swiftc >/dev/null 2>&1 && mac/dictate/build.sh "$target/dictate"; then
   mkdir -p "$helper_dir"
   ditto "$target/dictate/k0 Dictate.app" "$helper"
 else
-  echo "warning: k0 Dictate could not be built — this K0 Desk has no dictation" >&2
+  echo "warning: k0 Dictate could not be built — this k0 has no dictation" >&2
 fi
 
 # The identity to sign with, as k0 finds it.
@@ -101,7 +104,7 @@ if [ "$signer" != - ]; then
   trap 'security list-keychains -d user -s "${LIST[@]}"' EXIT
   security list-keychains -d user -s "${LIST[@]}" "$keychain"
 fi
-# Inside out: the helper first, so K0 Desk's signature seals a signed helper.
+# Inside out: the helper first, so k0's signature seals a signed helper.
 if [ -d "$helper" ]; then sign "$helper" com.k0.dictate; fi
 sign "$app" com.k0-board.desk
 if [ "$signer" != - ]; then
@@ -112,13 +115,23 @@ codesign --verify --deep --strict "$app"
 echo "Signed: ${signer/#-/ad hoc}"
 
 if $install; then
-  installed="$HOME/Applications/K0 Desk.app"
-  before="$(codesign -d -r- "$installed/Contents/Library/LoginItems/k0 Dictate.app" 2>&1 | sed -n 's/^designated => //p' || true)"
+  installed="$HOME/Applications/k0.app"
+  # The app was called K0 Desk before: that copy goes, so only one k0 is installed. The bundle
+  # identifier is the same, so its permissions and notifications carry over.
+  old="$HOME/Applications/K0 Desk.app"
+  was="$installed"
+  if [ ! -d "$was" ] && [ -d "$old" ]; then was="$old"; fi
+  before="$(codesign -d -r- "$was/Contents/Library/LoginItems/k0 Dictate.app" 2>&1 | sed -n 's/^designated => //p' || true)"
   mkdir -p "$HOME/Applications"
   rm -rf "$installed"
   ditto "$app" "$installed"
   # macOS only delivers notifications to an app it has registered.
   LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+  if [ -d "$old" ]; then
+    if [ -x "$LSREGISTER" ]; then "$LSREGISTER" -u "$old" >/dev/null 2>&1 || true; fi
+    rm -rf "$old"
+    echo "Removed: $old"
+  fi
   if [ -x "$LSREGISTER" ]; then "$LSREGISTER" -f "$installed" >/dev/null 2>&1 || true; fi
   after="$(codesign -d -r- "$installed/Contents/Library/LoginItems/k0 Dictate.app" 2>&1 | sed -n 's/^designated => //p' || true)"
   if [ -n "$after" ] && { [ "$after" != "$before" ] || [[ "$after" == cdhash* ]]; }; then

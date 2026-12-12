@@ -1,11 +1,11 @@
 ---
 name: k0-settings
-description: Changes how the K0 Desk window looks and whether it notifies — light or dark theme, the font, the size of the text, notifications on or off — by editing its settings file; the window applies the change at once. Use this skill when the user says "dark theme", "light theme", "follow the Mac", "bigger font", "smaller text", "make the text larger", "change the font to Menlo", "turn notifications off", "stop notifying me", or in Italian "metti il tema scuro", "tema chiaro", "come il Mac", "font più grande", "testo più piccolo", "ingrandisci il testo", "cambia il carattere", "spegni le notifiche", "riaccendi le notifiche". Do not use it for Claude Code's own settings (model, effort, permissions): those are the buttons on the session bar.
+description: Changes how the k0 window looks and whether it notifies — light or dark theme, the font, the size of the text, notifications on or off — by editing its settings file; the window applies the change at once. Use this skill when the user says "dark theme", "light theme", "follow the Mac", "bigger font", "smaller text", "make the text larger", "change the font to Menlo", "turn notifications off", "stop notifying me", or in Italian "metti il tema scuro", "tema chiaro", "come il Mac", "font più grande", "testo più piccolo", "ingrandisci il testo", "cambia il carattere", "spegni le notifiche", "riaccendi le notifiche". Do not use it for Claude Code's own settings (model, effort, permissions): those are the buttons on the session bar.
 ---
 
 # k0-settings
 
-K0 Desk keeps its looks in one JSON file and watches it: whatever is written there shows in
+k0 keeps its looks in one JSON file and watches it: whatever is written there shows in
 the window within half a second, with no restart and nothing else to do.
 
 ## The file

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds "k0 Dictate.app" (unsigned) into <out-dir>: a minimal bundle, with no Xcode project.
-# scripts/mac-app.sh calls it, copies the app into K0 Desk.app/Contents/Library/LoginItems and
+# scripts/mac-app.sh calls it, copies the app into k0.app/Contents/Library/LoginItems and
 # signs it there. Usage: build.sh <out-dir>
 #
 # K0Dictate.swift and Info.plist are copied unchanged from k0's dictate/ (k0 b7a788c). It is

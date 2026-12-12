@@ -1,4 +1,4 @@
-# K0 Desk
+# k0
 
 k0 in one window: the board of stories, the Claude Code sessions working on them, the search,
 the settings and k0's other pages — with k0's server inside the app. A prototype: private,
@@ -65,39 +65,40 @@ and settings are all tabs or panels inside it.
 ## Versions and updates
 
 The version is in the workspace's `Cargo.toml` and is shown in the settings; `CHANGELOG.md` says
-what each one changed. K0 Desk looks for the latest release of the repository it is built for
+what each one changed. k0 looks for the latest release of the repository it is built for
 (`K0_UPDATE_REPO`, by default `alessio-ragni/k0-board`) when it starts and every hour, downloads a
-newer one into `~/.k0-desk/updates/`, checks its signature, and says *Update ready* in the tab
-bar. **Restart** waits until no session is working (*Waiting for N sessions to finish*),
+newer one (`k0-X.Y.Z-macos.zip`) into `~/.k0-desk/updates/`, checks its signature, and says
+*Update ready* in the tab bar. **Restart** waits until no session is working (*Waiting for N sessions to finish*),
 **Force restart** does not; either way the running app is kept in `~/.k0-desk/updates/previous/`,
-the new one takes its place, starts, and reopens every tab on its conversation. A tag `vX.Y.Z`
+the new one takes its place — `~/Applications/k0.app` once installed — starts, and reopens every
+tab on its conversation. A tag `vX.Y.Z`
 makes `.github/workflows/release.yml` build, zip and publish the release (the `release` skill).
 
 ## k0's server, one at a time
 
-K0 Desk carries k0's HTTP API (`127.0.0.1:4319`, or `K0_PORT`) — the one the skills, the board
+k0 carries its HTTP API (`127.0.0.1:4319`, or `K0_PORT`) — the one the skills, the board
 and the Dictate helper talk to — on the same database as the old k0 (`~/.k0/k0.db`).
 
 - At launch it looks at the port. **Nobody there**: it starts its own server inside itself.
 - **The old k0 there**: it starts nothing and reads the board from the old k0. The board's top
   bar says *Running on the old k0* with a **Switch** beside it. Nothing happens until you press it
-  and confirm inside the window; then K0 Desk stops the old k0's launch agents
+  and confirm inside the window; then this k0 stops the old k0's launch agents
   (`com.k0.server`, `com.k0.menubar`), waits for the port to be free, and starts its own. The old
   k0 is not uninstalled.
-- **Another K0 Desk or `k0-server` there**: it is that one's client.
-- The settings say which of these is the case. Quitting K0 Desk stops its server.
+- **Another k0 app or `k0-server` there**: it is that one's client.
+- The settings say which of these is the case. Quitting k0 stops its server.
 
 `cargo run -p k0-server` runs the server alone, without the window.
 
 ## The menu bar, notifications, Dictate (Mac)
 
 - An icon in the menu bar, filled with the colour of the most urgent session, with the number of
-  stories waiting for you. Its menu lists them (a click opens the story's tab), opens K0 Desk,
+  stories waiting for you. Its menu lists them (a click opens the story's tab), opens k0,
   switches the notifications, sets the power mode (Sleep, Away, Nerd, Driving) and quits.
 - A notification when a story moves into Needs answer or Needs approval, unless its tab is the
   one in front. A click opens that story. macOS delivers them only to the installed app.
 - **k0 Dictate** — the global dictation key that types into any application — ships inside
-  `K0 Desk.app` and replaces the old k0's. It is registered only by the installed app, only when it
+  `k0.app` and replaces the old k0's. It is registered only by the installed app, only when it
   serves the board itself, and only with `"dictation": true` in `~/.k0/config.json`.
 
 See [docs/mac.md](docs/mac.md).
@@ -105,9 +106,13 @@ See [docs/mac.md](docs/mac.md).
 ## Running it
 
 ```sh
-scripts/mac-app.sh --install     # ~/Applications/K0 Desk.app
+scripts/mac-app.sh --install     # ~/Applications/k0.app (an old ~/Applications/K0 Desk.app goes)
 cargo run -- <folder>            # straight into a folder (debug, no notifications, no Dictate)
 ```
+
+The app was called K0 Desk before 1.0.0. Its bundle identifier, `com.k0-board.desk`, did not change,
+so the permissions and notifications macOS gave it carry over; its program, its folder
+(`~/.k0-desk`) and its `K0_DESK_*` variables kept the old name too.
 
 To remove it: delete the app and `~/.k0-desk` (`%LOCALAPPDATA%\k0-desk` on Windows).
 

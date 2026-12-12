@@ -1,4 +1,4 @@
-//! K0 Desk: k0 in one window — the board, the Claude Code sessions in tabs, the search, the
+//! k0 in one window — the board, the Claude Code sessions in tabs, the search, the
 //! settings and k0's other pages — with k0's server inside it.
 
 pub mod asks;

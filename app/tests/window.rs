@@ -572,8 +572,9 @@ impl k0_desk::update::Effects for FakeMachine {
     }
 }
 
+/// An app bundle named as `scripts/mac-app.sh --install` names it: `k0.app`.
 fn fake_bundle(at: &std::path::Path, marker: &str) -> PathBuf {
-    let app = at.join("K0 Desk.app");
+    let app = at.join("k0.app");
     std::fs::create_dir_all(app.join("Contents")).unwrap();
     std::fs::write(app.join("Contents/marker"), marker).unwrap();
     app
@@ -629,7 +630,7 @@ fn updating_and_restarting() {
         std::thread::sleep(Duration::from_millis(20));
     }
     assert_eq!(std::fs::read_to_string(installed.join("Contents/marker")).unwrap(), "99.0.0", "the new one where the old one was");
-    assert_eq!(std::fs::read_to_string(update::previous().join("K0 Desk.app/Contents/marker")).unwrap(), "0.15.0", "and the old one kept");
+    assert_eq!(std::fs::read_to_string(update::previous().join("k0.app/Contents/marker")).unwrap(), "0.15.0", "and the old one kept");
     assert_eq!(machine.0.lock().unwrap().last().cloned(), Some((installed.clone(), vec![update::RESTORE.to_string()])), "started again, to reopen the tabs");
     let tabs = update::take_tabs();
     let names: Vec<&str> = tabs.iter().map(|t| t.name.as_str()).collect();
@@ -1686,7 +1687,7 @@ fn the_embedded_server() {
     assert!(said[0].ends_with("/com.k0.server") && said[1].ends_with("/com.k0.menubar"), "{said:?}");
     assert!(said.contains(&"start".to_string()));
     wait_for(&mut r, "the notice gone", |r| r.cx.update(|cx| board.read(cx).notice().is_none()));
-    r.shot("switched to K0 Desk's own server");
+    r.shot("switched to k0's own server");
     let _ = std::fs::remove_dir_all(root);
     let _ = std::fs::remove_dir_all(home);
 }

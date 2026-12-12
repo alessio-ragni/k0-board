@@ -75,7 +75,7 @@ fn whether_the_loop_should_type() {
     );
     // desk.test.mjs: a K0 Desk window can always be asked.
     let d = row(json!({"title": "Six", "key_num": 6, "session_id": "s6", "terminal_window_id": "desk:s6"}));
-    assert!(launcher::rename_due(app, &d, Some(&live("idle", Some("Old"))), now), "a K0 Desk session under its old name is renamed");
+    assert!(launcher::rename_due(app, &d, Some(&live("idle", Some("Old"))), now), "a k0 app session under its old name is renamed");
     assert!(!launcher::rename_due(app, &d, Some(&live("busy", Some("Old"))), now), "not while it is working");
 }
 
@@ -206,7 +206,7 @@ fn a_story_starts_in_k0_desk() {
     let (stop, t) = fake_desk(&s);
     let st = row(json!({"title": "Four", "key_num": 4, "project_path": "/r", "prompt": "do it", "auto_send": 1}));
     let out = launcher::launch(&s.app, &st, "sid4", "start", "plan", None).unwrap();
-    assert_eq!(out["winId"], "desk:sid4", "a story starts in K0 Desk");
+    assert_eq!(out["winId"], "desk:sid4", "a story starts in the k0 app");
     let r5 = row(json!({"title": "Five", "key_num": 5, "project_path": "/r", "prompt": "old prompt"}));
     launcher::launch(&s.app, &r5, "sid5", "resume", "plan", None).unwrap();
     let shown = launcher::focus_window(&s.app, Some("desk:sid4"), "K4-Four");
@@ -225,8 +225,8 @@ fn a_story_starts_in_k0_desk() {
     assert_eq!(orders[1]["resume"], true, "a resume reopens the conversation");
     assert_eq!(orders[1]["mode"], "bypassPermissions", "with every question skipped, as the terminal does");
     assert_eq!(orders[1]["draft"], "", "and the old prompt stays out of the way");
-    assert_eq!(orders[2]["kind"], "focus", "bringing a K0 Desk window up asks K0 Desk");
-    assert_eq!(orders[3]["kind"], "close", "closing one asks K0 Desk too");
+    assert_eq!(orders[2]["kind"], "focus", "bringing a k0 app window up asks the k0 app");
+    assert_eq!(orders[3]["kind"], "close", "closing one asks the k0 app too");
     assert!(s.fake.lines().is_empty(), "no process was asked for: {:?}", s.fake.lines());
 }
 

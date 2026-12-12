@@ -126,7 +126,7 @@ pub fn deny(request_id: &str, why: &str) -> Value {
 pub fn refuse(request_id: &str, subtype: &str) -> Value {
     json!({
         "type": "control_response",
-        "response": { "subtype": "error", "request_id": request_id, "error": format!("K0 Desk does not handle {subtype}") }
+        "response": { "subtype": "error", "request_id": request_id, "error": format!("k0 does not handle {subtype}") }
     })
 }
 

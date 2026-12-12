@@ -41,13 +41,13 @@ fn main() {
         let quit = if cfg!(target_os = "macos") { "cmd-q" } else { "ctrl-q" };
         cx.bind_keys([KeyBinding::new(quit, Quit, None)]);
         cx.set_menus([Menu {
-            name: "K0 Desk".into(),
+            name: "k0".into(),
             items: vec![
                 MenuItem::action("Board", ShowBoard),
                 MenuItem::action("Search", Search),
                 MenuItem::action("Settings…", OpenSettings),
                 MenuItem::separator(),
-                MenuItem::action("Quit K0 Desk", Quit),
+                MenuItem::action("Quit k0", Quit),
             ],
             disabled: false,
         }]);

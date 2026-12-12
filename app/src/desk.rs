@@ -399,7 +399,7 @@ fn update_notice(cx: &mut Context<DeskView>) -> Option<AnyElement> {
     let small = |id: &'static str, label: &'static str| Button::new(id).label(label).small();
     let (said, buttons): (String, Vec<AnyElement>) = match update::state(cx) {
         State::Ready { version, .. } => (
-            format!("Update ready — K0 Desk {version}"),
+            format!("Update ready — k0 {version}"),
             vec![
                 small("update-restart", "Restart")
                     .primary()
@@ -1053,7 +1053,7 @@ impl DeskView {
                             .flex()
                             .items_center()
                             .child(div().flex_1().text_2xl().font_weight(FontWeight::SEMIBOLD).child("Settings"))
-                            .child(div().id("app-version").test_support().text_sm().text_color(muted).child(format!("K0 Desk {}", crate::update::VERSION)))
+                            .child(div().id("app-version").test_support().text_sm().text_color(muted).child(format!("k0 {}", crate::update::VERSION)))
                             .child(
                                 Button::new("settings-done")
                                     .label("Done")
@@ -1138,10 +1138,10 @@ impl DeskView {
                     .flex_col()
                     .gap_3()
                     .on_click(|_, _, cx| cx.stop_propagation())
-                    .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child("Run the board from K0 Desk?"))
+                    .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child("Run the board from this k0?"))
                     .child(div().text_sm().child(
                         "The old k0 serves the board now. Switching stops it and its menu-bar app, waits for the port to be free, \
-                         and starts the k0 inside K0 Desk. Your stories stay where they are: both read the same database.",
+                         and starts this k0's own server. Your stories stay where they are: both read the same database.",
                     ))
                     .child(div().text_sm().text_color(muted).child("What it runs:"))
                     .child(
@@ -1183,11 +1183,11 @@ impl DeskView {
 fn server_said(role: &ServerRole, port: u16) -> String {
     match role {
         ServerRole::Looking => format!("Read from port {port}."),
-        ServerRole::Serving => format!("K0 Desk's own, on port {port}."),
-        ServerRole::ClientOfRust => format!("Another K0 Desk or k0-server, on port {port}."),
+        ServerRole::Serving => format!("This k0's own, on port {port}."),
+        ServerRole::ClientOfRust => format!("Another k0 app or k0-server, on port {port}."),
         ServerRole::ClientOfOld => format!("The old k0, on port {port}. The Switch on the board moves it here."),
         ServerRole::Blocked => format!("Port {port} is taken by something that is not k0."),
-        ServerRole::Failed(why) => format!("K0 Desk's own did not start: {why}"),
+        ServerRole::Failed(why) => format!("This k0's own did not start: {why}"),
     }
 }
 
