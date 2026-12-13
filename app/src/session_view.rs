@@ -257,6 +257,14 @@ impl SessionView {
                     // A list in one's own words on a card goes on as it does in the message box.
                     cx.stop_propagation();
                     cx.notify();
+                } else if window.focused(cx).is_none() && !event.keystroke.modifiers.modified() && this.on_screen(cx) {
+                    // Nothing has the keyboard — the tab was just shown, or a click went elsewhere:
+                    // the arrows and Enter are for the question waiting, and the box takes it back.
+                    if this.question_keys(event.keystroke.key.as_str(), window, cx) {
+                        this.focus_input(window, cx);
+                        cx.stop_propagation();
+                        cx.notify();
+                    }
                 } else if this.in_empty_own_words(window, cx) && !event.keystroke.modifiers.modified() {
                     // The box for one's own words on a question, still empty: the arrows and Enter
                     // are for the choices above it until something is written in it.
@@ -267,6 +275,12 @@ impl SessionView {
                 }
             });
         })
+    }
+
+    /// This session is the one the window shows: every tab shares the window and its keys.
+    fn on_screen(&self, cx: &App) -> bool {
+        let me = self.input.entity_id();
+        desk::desk(cx).is_some_and(|(_, d)| d.read(cx).current().is_some_and(|v| v.read(cx).input.entity_id() == me))
     }
 
     /// How k0 is told about this window.
@@ -1536,7 +1550,7 @@ impl SessionView {
                             .gap_2()
                             .child(
                                 div().min_w_0().flex_1().child(
-                                    TextView::new(&self.text(ix, &said, cx))
+                                    with_copy(TextView::new(&self.text(ix, &said, cx)))
                                         .selectable(true)
                                         .on_link_click(follow(self.cwd().clone())),
                                 ),
@@ -1551,7 +1565,7 @@ impl SessionView {
             }
             Item::Claude { text, live } => {
                 let text = if live { text } else { links::linkify(&text, self.cwd()) };
-                TextView::new(&self.text(ix, &text, cx))
+                with_copy(TextView::new(&self.text(ix, &text, cx)))
                     .selectable(true)
                     .on_link_click(follow(self.cwd().clone()))
                     .into_any_element()
@@ -1997,7 +2011,7 @@ impl SessionView {
             Button::new(key)
                 .label(label)
                 .small()
-                .ghost()
+                .outline()
                 .disabled(off)
                 .tooltip(format!("Sends “{text}”"))
                 .on_click(cx.listener(move |this, _, window, cx| this.say(&text, &[], window, cx)))
@@ -2221,6 +2235,19 @@ impl Render for SessionView {
                     .when_some(menu, |d, menu| d.child(menu)),
             )
     }
+}
+
+/// A Copy in the corner of every block of code: what is in the block goes to the clipboard.
+pub fn with_copy(view: TextView) -> TextView {
+    view.code_block_actions(|block, _, _| {
+        let code = block.code();
+        Button::new("copy")
+            .label("Copy")
+            .xsmall()
+            .ghost()
+            .tooltip("Copies what is in the block")
+            .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(code.to_string())))
+    })
 }
 
 /// The 💬 at the end of one of your messages: a click opens it, or folds it again.

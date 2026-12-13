@@ -26,14 +26,19 @@ use crate::viewer::Viewer;
 
 actions!(
     k0_desk,
-    [ShowBoard, Tab1, Tab2, Tab3, Tab4, Tab5, Search, OpenSettings, Bigger, Smaller, ToggleFiles, VerifyStory, DoneStory, NextMode]
+    [
+        ShowBoard, Tab1, Tab2, Tab3, Tab4, Tab5, Tab6, Tab7, Tab8, Tab9, Search, OpenSettings, Bigger, Smaller, ToggleFiles,
+        VerifyStory, DoneStory, NextMode, PrevSession, NextSession
+    ]
 );
 
 /// Every key of the window, as Settings lists them: the key after ⌘ (Ctrl on Windows), and what it
 /// does. The same strings are bound in [`bind`]; a test keeps the two together.
-pub const SHORTCUTS: [(&str, &str); 14] = [
+pub const SHORTCUTS: [(&str, &str); 16] = [
     ("0", "The board"),
-    ("1", "Session tab 1 (⌘2 … ⌘5 for the next ones)"),
+    ("1", "The first session tab (2 … 9 for the next ones)"),
+    ("shift-left", "The session before"),
+    ("shift-right", "The session after"),
     ("k", "Search"),
     (",", "Settings"),
     ("f", "Show or hide the files of the session"),
@@ -57,6 +62,8 @@ pub fn shown_key(key: &str) -> String {
     };
     let name = match rest {
         "enter" => if mac { "↵".to_string() } else { "Enter".to_string() },
+        "left" => "←".to_string(),
+        "right" => "→".to_string(),
         "-" => "−".to_string(),
         other => other.to_uppercase(),
     };
@@ -68,8 +75,8 @@ pub fn shown_key(key: &str) -> String {
     }
 }
 
-/// How many sessions have a tab with a number.
-pub const TABS: usize = 5;
+/// How many sessions have a number to go to them with.
+pub const TABS: usize = 9;
 
 type Waiting = Box<dyn FnOnce(AnyWindowHandle, Entity<DeskView>, &mut App)>;
 
@@ -103,6 +110,10 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new(cmd!("3"), Tab3, None),
         KeyBinding::new(cmd!("4"), Tab4, None),
         KeyBinding::new(cmd!("5"), Tab5, None),
+        KeyBinding::new(cmd!("6"), Tab6, None),
+        KeyBinding::new(cmd!("7"), Tab7, None),
+        KeyBinding::new(cmd!("8"), Tab8, None),
+        KeyBinding::new(cmd!("9"), Tab9, None),
         KeyBinding::new(cmd!("k"), Search, None),
         KeyBinding::new(cmd!(","), OpenSettings, None),
         KeyBinding::new(cmd!("="), Bigger, None),
@@ -113,6 +124,12 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new(cmd!("shift-d"), VerifyStory, None),
         KeyBinding::new(cmd!("d"), DoneStory, None),
         KeyBinding::new(cmd!("m"), NextMode, None),
+        KeyBinding::new(cmd!("shift-left"), PrevSession, None),
+        KeyBinding::new(cmd!("shift-right"), NextSession, None),
+        // The box binds these to its own keys: ours win there too, as the scheme says.
+        KeyBinding::new(cmd!("f"), ToggleFiles, Some("Input")),
+        KeyBinding::new(cmd!("shift-left"), PrevSession, Some("Input")),
+        KeyBinding::new(cmd!("shift-right"), NextSession, Some("Input")),
     ]);
     cx.on_action(|_: &ShowBoard, cx| on_desk(cx, |d, _, cx| d.show(Page::Board, cx)));
     cx.on_action(|_: &Tab1, cx| on_desk(cx, |d, _, cx| d.show_number(1, cx)));
@@ -120,6 +137,12 @@ pub fn bind(cx: &mut App) {
     cx.on_action(|_: &Tab3, cx| on_desk(cx, |d, _, cx| d.show_number(3, cx)));
     cx.on_action(|_: &Tab4, cx| on_desk(cx, |d, _, cx| d.show_number(4, cx)));
     cx.on_action(|_: &Tab5, cx| on_desk(cx, |d, _, cx| d.show_number(5, cx)));
+    cx.on_action(|_: &Tab6, cx| on_desk(cx, |d, _, cx| d.show_number(6, cx)));
+    cx.on_action(|_: &Tab7, cx| on_desk(cx, |d, _, cx| d.show_number(7, cx)));
+    cx.on_action(|_: &Tab8, cx| on_desk(cx, |d, _, cx| d.show_number(8, cx)));
+    cx.on_action(|_: &Tab9, cx| on_desk(cx, |d, _, cx| d.show_number(9, cx)));
+    cx.on_action(|_: &PrevSession, cx| on_desk(cx, |d, _, cx| d.step_session(false, cx)));
+    cx.on_action(|_: &NextSession, cx| on_desk(cx, |d, _, cx| d.step_session(true, cx)));
     cx.on_action(|_: &Search, cx| on_desk(cx, |d, w, cx| d.search(w, cx)));
     cx.on_action(|_: &OpenSettings, cx| on_desk(cx, |d, _, cx| d.toggle_settings(cx)));
     cx.on_action(|_: &Bigger, cx| settings::bigger(cx));
@@ -534,39 +557,6 @@ pub fn tab_look(active: bool, phase: Option<Phase>) -> TabLook {
     if active { TabLook::Front(phase.map(look::state)) } else { TabLook::Plain }
 }
 
-/// How much a session needs the person: a question, a permission or a plan first, then the ones
-/// whose turn it is, then the rest.
-pub fn need(phase: Phase) -> u8 {
-    match phase {
-        Phase::Waiting => 0,
-        Phase::Idle => 1,
-        _ => 2,
-    }
-}
-
-/// The sessions that get a numbered tab, in order: the ones that need the person first, then the
-/// most recently used. The one being looked at always has a tab.
-pub fn order<K: Copy + PartialEq>(all: &[(K, Phase, u64)], current: Option<K>, room: usize) -> Vec<K> {
-    let mut sorted: Vec<&(K, Phase, u64)> = all.iter().collect();
-    sorted.sort_by_key(|(_, phase, used)| (need(*phase), std::cmp::Reverse(*used)));
-    let mut shown: Vec<K> = sorted.iter().take(room).map(|(k, _, _)| *k).collect();
-    if let Some(current) = current
-        && !shown.contains(&current)
-        && all.iter().any(|(k, _, _)| *k == current)
-        && room > 0
-    {
-        // It takes the place of the last one, and keeps the place its need gives it.
-        shown.pop();
-        let at = sorted.iter().position(|(k, _, _)| *k == current).unwrap_or(0);
-        let place = shown
-            .iter()
-            .position(|k| sorted.iter().position(|(s, _, _)| s == k).unwrap_or(0) > at)
-            .unwrap_or(shown.len());
-        shown.insert(place, current);
-    }
-    shown
-}
-
 pub struct DeskView {
     board: Entity<BoardView>,
     sessions: Vec<Entity<SessionView>>,
@@ -583,6 +573,8 @@ pub struct DeskView {
     /// The switch to our own k0, waiting for a yes.
     confirm_switch: bool,
     title: String,
+    /// The strip of tabs, which scrolls sideways when they do not all fit.
+    tab_scroll: ScrollHandle,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -619,6 +611,7 @@ impl DeskView {
             false
         });
         DeskView {
+            tab_scroll: ScrollHandle::new(),
             board,
             sessions: Vec::new(),
             used: HashMap::new(),
@@ -728,21 +721,27 @@ impl DeskView {
         }
     }
 
-    /// The sessions with a numbered tab, in the order of their numbers.
-    pub fn tabs(&self, cx: &App) -> Vec<Entity<SessionView>> {
-        let facts: Vec<(EntityId, Phase, u64)> = self
-            .sessions
-            .iter()
-            .map(|s| (s.entity_id(), s.read(cx).session().talk.phase, self.used.get(&s.entity_id()).copied().unwrap_or(0)))
-            .collect();
-        let current = match self.page {
-            Page::Session(id) => Some(id),
-            _ => None,
+    /// The sessions' tabs, in the order they were opened: it never changes under the person.
+    pub fn tabs(&self, _cx: &App) -> Vec<Entity<SessionView>> {
+        self.sessions.clone()
+    }
+
+    /// ⌘⇧← and ⌘⇧→: the session before or after the one on screen, round and round. From a
+    /// page that is not a session, the last or the first.
+    pub fn step_session(&mut self, forward: bool, cx: &mut Context<Self>) {
+        let n = self.sessions.len();
+        if n == 0 {
+            return;
+        }
+        let at = self.sessions.iter().position(|s| Page::Session(s.entity_id()) == self.page);
+        let next = match (at, forward) {
+            (Some(i), true) => (i + 1) % n,
+            (Some(i), false) => (i + n - 1) % n,
+            (None, true) => 0,
+            (None, false) => n - 1,
         };
-        order(&facts, current, TABS)
-            .into_iter()
-            .filter_map(|id| self.sessions.iter().find(|s| s.entity_id() == id).cloned())
-            .collect()
+        let id = self.sessions[next].entity_id();
+        self.show(Page::Session(id), cx);
     }
 
     fn add(&mut self, opening: Opening, window: &mut Window, cx: &mut Context<Self>) -> Entity<SessionView> {
@@ -773,6 +772,10 @@ impl DeskView {
         if let Page::Session(id) = page {
             self.clock += 1;
             self.used.insert(id, self.clock);
+            // The tab in front is in sight: the board's tab, the page's if there is one, then these.
+            if let Some(at) = self.sessions.iter().position(|s| s.entity_id() == id) {
+                self.tab_scroll.scroll_to_item(at + 1 + usize::from(self.extra.is_some()));
+            }
         }
         if page != Page::Settings {
             self.back = page;
@@ -911,7 +914,6 @@ impl DeskView {
 
     fn tab_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let tabs = self.tabs(cx);
-        let hidden = self.sessions.len().saturating_sub(tabs.len());
         let muted = cx.theme().muted_foreground;
         let key = |n: &str| if cfg!(target_os = "macos") { format!("⌘{n}") } else { format!("Ctrl {n}") };
         // The tab in front is a tab: it reaches down and joins what it shows, in that one's colour.
@@ -945,7 +947,11 @@ impl DeskView {
         };
         let tab = |id: ElementId, active: bool, cx: &App| tab_in(id, tab_look(active, None), cx);
         let on_board = self.page == Page::Board;
+        // Every tab, in the order they were opened; more than fit, and the wheel scrolls them.
         let mut bar = div()
+            .id("tab-strip")
+            .track_scroll(&self.tab_scroll)
+            .overflow_x_scroll()
             .flex()
             .items_center()
             .h_full()
@@ -1000,10 +1006,13 @@ impl DeskView {
             bar = bar.child(
                 tab_in(("tab", ix + 1).into(), tab_look(active, Some(phase)), cx)
                     .aria_label(name.clone())
+                    .flex_none()
                     .max_w(px(240.))
                     .child(div().size(px(9.)).flex_none().rounded_full().bg(look::state(phase)))
                     .child(div().min_w_0().truncate().child(name))
-                    .child(div().flex_none().text_xs().text_color(if inked { look::ink().opacity(0.6) } else { muted }).child(key(&(ix + 1).to_string())))
+                    .when(ix < TABS, |d| {
+                        d.child(div().flex_none().text_xs().text_color(if inked { look::ink().opacity(0.6) } else { muted }).child(key(&(ix + 1).to_string())))
+                    })
                     .when(active, |d| {
                         d.child(
                             div()
@@ -1024,15 +1033,6 @@ impl DeskView {
                         )
                     })
                     .on_click(cx.listener(move |this, _, _, cx| this.show(Page::Session(id), cx))),
-            );
-        }
-        if hidden > 0 {
-            bar = bar.child(
-                tab("tab-more".into(), false, cx)
-                    .aria_label("More sessions")
-                    .text_color(muted)
-                    .child(format!("+{hidden} more"))
-                    .on_click(cx.listener(|this, _, window, cx| this.search(window, cx))),
             );
         }
         // No line under the tabs: the tab in front runs straight into the bar of its colour.
@@ -1436,15 +1436,4 @@ mod tests {
         }
     }
 
-    #[::core::prelude::v1::test]
-    fn who_gets_a_number() {
-        use Phase::*;
-        // a: working, used last; b: waiting; c: idle; d: asleep; e, f: working.
-        let all = [(1, Working, 9), (2, Waiting, 1), (3, Idle, 2), (4, Off, 8), (5, Working, 7), (6, Working, 6)];
-        assert_eq!(order(&all, None, 5), [2, 3, 1, 4, 5]);
-        // The one being looked at keeps a tab, in its place.
-        assert_eq!(order(&all, Some(6), 5), [2, 3, 1, 4, 6]);
-        assert_eq!(order(&all, Some(3), 5), [2, 3, 1, 4, 5]);
-        assert_eq!(order(&all[..2], Some(1), 5), [2, 1]);
-    }
 }

@@ -97,11 +97,25 @@ fn a_plan_is_approved_with_a_mode() {
 #[test]
 fn a_permission_is_refused_with_a_reason_or_by_writing() {
     let mut r = rig();
+    // In Plan nothing is asked: a permission is a card in the other modes.
+    r.s.set_mode(Mode::Ask);
     r.turn("permission");
     let id = r.ask();
     r.s.reject(&id, "not here");
     r.until("refusal", |s| s.talk.phase == Phase::Idle);
     assert_eq!(r.last(), "no not here");
+}
+
+#[test]
+fn plan_mode_lets_a_tool_through_without_a_card() {
+    let mut r = rig();
+    r.turn("permission");
+    r.until("done without asking", |s| s.talk.phase == Phase::Idle);
+    assert!(!s_has_card(&r), "no card in Plan: {:?}", r.s.talk.items);
+}
+
+fn s_has_card(r: &Rig) -> bool {
+    r.s.talk.items.iter().any(|i| matches!(i, k0_engine::conversation::Item::Ask(_)))
 }
 
 #[test]

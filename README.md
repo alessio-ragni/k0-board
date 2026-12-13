@@ -18,9 +18,9 @@ and settings are all tabs or panels inside it.
   corner), Kanban or List, filters by status. A double click on a post-it opens its session; a
   note's next-step button (Discuss, Plan, Work, Ultracode) opens a session that sends
   `/k0-plan K42` at once and ties it to the story.
-- **⌘1…⌘5 are the sessions**: first the ones that need you (a question, a plan, a permission),
-  then the most recently used. The numbers follow that order, so they change. The rest are one
-  click away under *+N more*.
+- **⌘1…⌘9 are the sessions**, in the order their tabs were opened: the order never changes
+  under you. Every session has a tab; when they do not fit, the wheel scrolls the strip, and the
+  one in front is always in sight. ⌘⇧← and ⌘⇧→ go to the session before and after.
 - **⌘K is the one search**, from anywhere, the board included. It lists the sessions open in a
   tab, then what the board's finder finds (a story by `K42`, by a word of its title or its notes;
   an epic; a repository), ranked the way the board ranks them, then the conversations opened here
@@ -42,7 +42,8 @@ and settings are all tabs or panels inside it.
   joins it, with no line between them; the board's tab is neutral. On a story, the bar's right
   has two buttons: **Verify** (⌘⇧D) and **Done** (⌘D).
 - At the bottom left, **Send** (⌘↵), then the **Mode** (a click, or ⌘M, goes on to the next of
-  the four, coloured as Claude Code colours them), then the skills recently used in that project;
+  the four, coloured as Claude Code colours them), then the skills recently used in that project,
+  each a button that sends it;
   at the bottom right the **Effort** (said as one word: *Medium*) and the **Model**. The three
   buttons on the left are the same height. The box you write in wears the state's colour too. A mode picked
   while the session sleeps is the one it wakes in.
@@ -69,7 +70,12 @@ and settings are all tabs or panels inside it.
 - Typing `/` lists the commands, with what each one does; after `/model `, the models; after `@`,
   the files of the folder. `/login` signs in again, and the sessions follow.
 - **Settings → Shortcuts** lists every key of the window: ⌘ on a Mac, Ctrl on Windows. They
-  cannot be changed yet.
+  cannot be changed yet; the scheme they follow is in `docs/shortcuts.md`.
+- Every block of code in an answer, in a plan or in your messages has a **Copy** in its corner.
+- In **Plan** nothing asks for permission: the tools Claude uses go ahead as in *don't ask*; only
+  its questions and its plan are cards.
+- On a question, ↑ ↓ and Enter work as soon as the tab is in front, even when the box does not
+  have the cursor.
 
 ## Versions and updates
 
@@ -82,6 +88,11 @@ newer one (`k0-X.Y.Z-macos.zip`) into `~/.k0-desk/updates/`, checks its signatur
 the new one takes its place — `~/Applications/k0.app` once installed — starts, and reopens every
 tab on its conversation. A tag `vX.Y.Z`
 makes `.github/workflows/release.yml` build, zip and publish the release (the `release` skill).
+
+A build of your own goes the same way: `scripts/mac-app.sh --install` with k0 running does not
+touch the app in use, it leaves the build in `~/.k0-desk/updates/local/`, and within ten seconds
+k0 says *Update ready — k0 local build*: the same **Restart**, which waits for the sessions at
+work and reopens every tab. `--now` installs over the running app anyway.
 
 ## k0's server, one at a time
 

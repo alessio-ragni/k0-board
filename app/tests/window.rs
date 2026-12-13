@@ -870,18 +870,24 @@ fn tabs_and_keys() {
     let second = r.cx.update(|cx| d.read(cx).tabs(cx)[1].entity_id());
     r.press("cmd-2");
     assert_eq!(page(&mut r), Page::Session(second), "⌘2 is the second tab");
-    let now = r.cx.update(|cx| d.read(cx).tabs(cx)[0].entity_id());
-    assert_eq!(now, second, "and, the last used, it is the first now");
+    assert_eq!(tab_titles(&mut r), names, "the tabs stay in the order they were opened");
 
-    // A session that asks something goes to the front, and takes ⌘1.
+    // A session that asks something keeps its place: the order never moves under the person.
     let asking = session_named(&mut r, "K3-Third");
     r.on(|w, cx| asking.update(cx, |v, cx| v.say("question", &[], w, cx)));
     r.view = asking.clone();
     r.until("the question", |v| v.session().talk.phase == Phase::Waiting);
-    assert_eq!(tab_titles(&mut r)[0], "K3-Third", "{:?}", tab_titles(&mut r));
-    r.press("cmd-1");
+    assert_eq!(tab_titles(&mut r), names, "{:?}", tab_titles(&mut r));
+    r.press("cmd-3");
     assert_eq!(page(&mut r), Page::Session(asking.entity_id()));
-    r.shot("tabs, the one asking first");
+    r.shot("tabs, the one asking in its place");
+
+    // ⌘⇧← and ⌘⇧→ go round the sessions.
+    r.press("cmd-shift-right");
+    let first = r.cx.update(|cx| d.read(cx).tabs(cx)[0].entity_id());
+    assert_eq!(page(&mut r), Page::Session(first), "after the last, the first");
+    r.press("cmd-shift-left");
+    assert_eq!(page(&mut r), Page::Session(asking.entity_id()), "before the first, the last");
 
     r.press("cmd-k");
     assert!(r.cx.update(|cx| d.read(cx).searching()), "⌘K opens the search in the window");
@@ -900,7 +906,7 @@ fn tabs_and_keys() {
     r.click(("tab", 3usize));
     assert_eq!(page(&mut r), Page::Session(third));
 
-    // Six sessions: five numbers, and the rest one click away.
+    // Six sessions: all of them have a tab, in the order they came.
     for n in ["K4-Four", "K5-Five", "K6-Six"] {
         let one = opening(dir.clone(), stand_in(), Conversation::new(Mode::Plan), false, n);
         r.cx.update(|cx| desk::open_gathered(one, cx));
@@ -910,9 +916,7 @@ fn tabs_and_keys() {
         assert!(Instant::now() < end, "never six");
         r.settle();
     }
-    assert_eq!(tab_titles(&mut r).len(), 5);
-    assert!(tab_titles(&mut r).contains(&"K6-Six".to_string()), "the one in front always has a tab");
-    assert!(shown(&mut r, "tab-more"));
+    assert_eq!(tab_titles(&mut r), ["K1-First", "K2-Second", "K3-Third", "K4-Four", "K5-Five", "K6-Six"]);
 
     // /exit closes the tab, not the window.
     let six = session_named(&mut r, "K6-Six");
