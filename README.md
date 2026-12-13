@@ -39,28 +39,37 @@ and settings are all tabs or panels inside it.
 ### A session
 
 - The bar at the top takes the colour of the session's state, and so does the tab in front, which
-  joins it; the board's tab is neutral. On the bar's right: Open in a terminal, Files, and — on a
-  story — **Verify** and **Done**.
-- At the bottom left, **Send**, then the **Mode** (one click opens the four, coloured as Claude
-  Code colours them), then the skills recently used in that project; at the bottom right the
-  **Effort** and the **Model**. The box you write in wears the state's colour too. A mode picked
+  joins it, with no line between them; the board's tab is neutral. On a story, the bar's right
+  has two buttons: **Verify** (⌘⇧D) and **Done** (⌘D).
+- At the bottom left, **Send** (⌘↵), then the **Mode** (a click, or ⌘M, goes on to the next of
+  the four, coloured as Claude Code colours them), then the skills recently used in that project;
+  at the bottom right the **Effort** (said as one word: *Medium*) and the **Model**. The three
+  buttons on the left are the same height. The box you write in wears the state's colour too. A mode picked
   while the session sleeps is the one it wakes in.
-- Files and links in an answer can be clicked. Questions, plans and permissions are cards with
-  buttons; answering one moves on to the next by itself, and words of your own typed beside a
-  choice turn the card yellow and go along with it. Pictures can be pasted.
-- Lists write themselves in every box: "- " becomes a bullet, Enter goes on with a numbered or
-  bulleted list and ends it on an empty line, Tab and Shift-Tab move a line in and out.
+- Files and links in an answer can be clicked, and so can a story's key (`K1700`), in Claude's
+  answers and in your messages: it opens that story's tab, or starts a session on it. Questions, plans and permissions are cards with
+  buttons, edged in the red of *Needs an answer*; answering one moves on to the next by itself,
+  and words of your own typed beside a choice go along with it. Once answered, a card of questions
+  keeps only its answers, one per line. Long questions wrap. Pictures can be pasted.
+- Lists write themselves in every box: "- " becomes a bullet, "1. " starts a numbered list,
+  Enter — or Shift-Enter — goes on with the list and ends it on an empty line, Tab and Shift-Tab
+  move a line in and out (a numbered line moved in starts again at 1). A new line is scrolled
+  into sight at once.
 - A message written while a question or a plan waits is held, in sight, with *Cancel*, and goes
   once the card has its answer; the card stays in sight over the box. Your messages sit on the
-  right, Claude's on the left. Pictures can be pasted in a question's own-words box too.
-- What Claude wrote is listed on the right, and opens beside the conversation, or full width;
-  the list is as wide as you drag its edge.
+  right, Claude's on the left, folded to one line in the same letters as the rest; the 💬 at their
+  end opens and folds them. Pictures can be pasted in a question's own-words box too.
+- What Claude wrote is listed in the **Files** panel on the right — **Files** (⌘F) beside Search
+  opens and closes it; it starts closed and stays as you leave it. A file opens beside the
+  conversation, or full width; the panel is as wide as you drag its edge.
 - While Claude works, a moving signal beside Send says for how long and what it is doing, from
   the moment the message goes.
-- **Open in a terminal** moves the conversation to a terminal, and **Bring here** brings it back.
+- `/terminal` moves the conversation to a terminal, and **Bring here** brings it back.
 - A session left alone for five minutes gives its memory back and wakes when you write in it.
 - Typing `/` lists the commands, with what each one does; after `/model `, the models; after `@`,
   the files of the folder. `/login` signs in again, and the sessions follow.
+- **Settings → Shortcuts** lists every key of the window: ⌘ on a Mac, Ctrl on Windows. They
+  cannot be changed yet.
 
 ## Versions and updates
 

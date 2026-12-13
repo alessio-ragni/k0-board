@@ -543,6 +543,10 @@ impl Conversation {
         let ask = self.settle(request_id, &said, &mut out)?;
         let mut input = ask.input;
         input["answers"] = Value::Object(answers.iter().map(|(q, a)| (q.clone(), json!(a))).collect::<Map<_, _>>());
+        // The card keeps its answers, one for each question, to show them once it is settled.
+        if let Some(Item::Ask(kept)) = self.items.iter_mut().rev().find(|i| matches!(i, Item::Ask(a) if a.request_id == request_id)) {
+            kept.input["answers"] = input["answers"].clone();
+        }
         Some((wire::allow(request_id, &input, None), out))
     }
 

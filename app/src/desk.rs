@@ -24,7 +24,49 @@ use crate::session_view::{SessionEvent, SessionView};
 use crate::settings::{self, ThemeChoice};
 use crate::viewer::Viewer;
 
-actions!(k0_desk, [ShowBoard, Tab1, Tab2, Tab3, Tab4, Tab5, Search, OpenSettings, Bigger, Smaller]);
+actions!(
+    k0_desk,
+    [ShowBoard, Tab1, Tab2, Tab3, Tab4, Tab5, Search, OpenSettings, Bigger, Smaller, ToggleFiles, VerifyStory, DoneStory, NextMode]
+);
+
+/// Every key of the window, as Settings lists them: the key after ⌘ (Ctrl on Windows), and what it
+/// does. The same strings are bound in [`bind`]; a test keeps the two together.
+pub const SHORTCUTS: [(&str, &str); 14] = [
+    ("0", "The board"),
+    ("1", "Session tab 1 (⌘2 … ⌘5 for the next ones)"),
+    ("k", "Search"),
+    (",", "Settings"),
+    ("f", "Show or hide the files of the session"),
+    ("enter", "Send"),
+    ("m", "Next mode"),
+    ("shift-d", "Verify the story"),
+    ("d", "Done: close the story"),
+    ("=", "Bigger text"),
+    ("-", "Smaller text"),
+    ("v", "Paste — pictures too"),
+    ("c", "Copy"),
+    ("z", "Undo"),
+];
+
+/// A key as the person reads it: ⌘⇧D on a Mac, Ctrl+Shift+D on Windows.
+pub fn shown_key(key: &str) -> String {
+    let mac = cfg!(target_os = "macos");
+    let (shift, rest) = match key.strip_prefix("shift-") {
+        Some(rest) => (true, rest),
+        None => (false, key),
+    };
+    let name = match rest {
+        "enter" => if mac { "↵".to_string() } else { "Enter".to_string() },
+        "-" => "−".to_string(),
+        other => other.to_uppercase(),
+    };
+    match (mac, shift) {
+        (true, true) => format!("⌘⇧{name}"),
+        (true, false) => format!("⌘{name}"),
+        (false, true) => format!("Ctrl+Shift+{name}"),
+        (false, false) => format!("Ctrl+{name}"),
+    }
+}
 
 /// How many sessions have a tab with a number.
 pub const TABS: usize = 5;
@@ -67,6 +109,10 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new(cmd!("+"), Bigger, None),
         KeyBinding::new(cmd!("shift-="), Bigger, None),
         KeyBinding::new(cmd!("-"), Smaller, None),
+        KeyBinding::new(cmd!("f"), ToggleFiles, None),
+        KeyBinding::new(cmd!("shift-d"), VerifyStory, None),
+        KeyBinding::new(cmd!("d"), DoneStory, None),
+        KeyBinding::new(cmd!("m"), NextMode, None),
     ]);
     cx.on_action(|_: &ShowBoard, cx| on_desk(cx, |d, _, cx| d.show(Page::Board, cx)));
     cx.on_action(|_: &Tab1, cx| on_desk(cx, |d, _, cx| d.show_number(1, cx)));
@@ -78,6 +124,30 @@ pub fn bind(cx: &mut App) {
     cx.on_action(|_: &OpenSettings, cx| on_desk(cx, |d, _, cx| d.toggle_settings(cx)));
     cx.on_action(|_: &Bigger, cx| settings::bigger(cx));
     cx.on_action(|_: &Smaller, cx| settings::smaller(cx));
+    cx.on_action(|_: &ToggleFiles, cx| on_desk(cx, |d, _, cx| d.toggle_files(cx)));
+    cx.on_action(|_: &VerifyStory, cx| on_session(cx, |s, w, cx| s.verify(w, cx)));
+    cx.on_action(|_: &DoneStory, cx| on_session(cx, |s, w, cx| s.done(w, cx)));
+    cx.on_action(|_: &NextMode, cx| on_session(cx, |s, w, cx| s.next_mode(w, cx)));
+}
+
+/// A story's key clicked in a conversation (`K1700`): its tab, or a session started on it.
+pub fn open_story_key(key: String, cx: &mut App) {
+    on_desk(cx, move |d, window, cx| {
+        let board = d.board.clone();
+        let known = board.update(cx, |b, cx| b.open_key(&key, window, cx));
+        if !known {
+            d.show(Page::Board, cx);
+        }
+    });
+}
+
+/// A key for the session on screen, if a session is.
+fn on_session(cx: &mut App, f: impl FnOnce(&mut SessionView, &mut Window, &mut Context<SessionView>) + 'static) {
+    on_desk(cx, move |d, window, cx| {
+        if let Some(view) = d.current() {
+            view.update(cx, |v, cx| f(v, window, cx));
+        }
+    });
 }
 
 /// A conversation somebody wants a tab for.
@@ -731,6 +801,14 @@ impl DeskView {
         }
     }
 
+    /// ⌘F: the files of the session on screen, shown or hidden — and remembered for the next ones.
+    pub fn toggle_files(&mut self, cx: &mut Context<Self>) {
+        if let Some(view) = self.current() {
+            view.update(cx, |v, cx| v.toggle_files(cx));
+            cx.notify();
+        }
+    }
+
     /// ⌘K: the search, over whatever is on screen.
     pub fn search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.search.is_some() {
@@ -957,7 +1035,8 @@ impl DeskView {
                     .on_click(cx.listener(|this, _, window, cx| this.search(window, cx))),
             );
         }
-        TitleBar::new().child(
+        // No line under the tabs: the tab in front runs straight into the bar of its colour.
+        TitleBar::new().border_b_0().child(
             div()
                 .flex()
                 .items_center()
@@ -967,6 +1046,17 @@ impl DeskView {
                 .gap_2()
                 .child(bar)
                 .children(update_notice(cx))
+                .when_some(self.current(), |d, view| {
+                    let shown = view.read(cx).files_shown();
+                    d.child(
+                        tab("tab-files".into(), false, cx)
+                            .aria_label("Files")
+                            .when(shown, |d| d.bg(cx.theme().accent))
+                            .child("Files")
+                            .child(div().text_xs().text_color(muted).child(key("F")))
+                            .on_click(cx.listener(|this, _, _, cx| this.toggle_files(cx))),
+                    )
+                })
                 .child(
                     tab("tab-search".into(), self.search.is_some(), cx)
                         .aria_label("Search")
@@ -1091,6 +1181,15 @@ impl DeskView {
                         div().flex().gap_2().children([(true, "On"), (false, "Off")].map(|(on, label)| {
                             pick(format!("notifications-{}", label.to_lowercase()).into(), label.into(), now.notifications == on)
                                 .on_click(move |_, _, cx| settings::change(cx, |s| s.notifications = on))
+                        })),
+                    ))
+                    .child(row("Shortcuts", "The keys of the window. They cannot be changed yet.").child(
+                        div().id("shortcuts").test_support().flex().flex_col().gap_1().children(SHORTCUTS.iter().map(|(key, what)| {
+                            div()
+                                .flex()
+                                .gap_4()
+                                .child(div().w(px(120.)).flex_none().font_weight(FontWeight::MEDIUM).child(shown_key(key)))
+                                .child(div().child(*what))
                         })),
                     ))
                     .child(row("k0's server", "Where the board is read from.").child(
@@ -1324,6 +1423,18 @@ impl Render for DeskView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[::core::prelude::v1::test]
+    fn keys_are_said_as_the_platform_says_them() {
+        if cfg!(target_os = "macos") {
+            assert_eq!(shown_key("shift-d"), "⌘⇧D");
+            assert_eq!(shown_key("enter"), "⌘↵");
+            assert_eq!(shown_key("f"), "⌘F");
+        } else {
+            assert_eq!(shown_key("shift-d"), "Ctrl+Shift+D");
+            assert_eq!(shown_key("enter"), "Ctrl+Enter");
+        }
+    }
 
     #[::core::prelude::v1::test]
     fn who_gets_a_number() {

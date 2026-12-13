@@ -92,8 +92,11 @@ fi
 sign() { # <path> <identifier>
   if [ "$signer" != - ]; then
     /usr/bin/perl -e 'alarm 60; exec @ARGV' codesign --force --timestamp=none --keychain "$keychain" \
-      --sign "$signer" --identifier "$2" "$1" >/dev/null 2>&1 && return 0
-    echo "warning: signing $1 with \"$signer\" failed, signing ad hoc" >&2
+      --sign "$signer" --identifier "$2" "$1" && return 0
+    # Signed ad hoc, Dictate loses its Microphone and Accessibility grants and macOS stops it at
+    # once: better no app than one whose dictation dies without a word. --ad-hoc says so on purpose.
+    echo "error: signing $1 with \"$signer\" failed; run again, or pass --ad-hoc to accept losing dictation's permissions" >&2
+    exit 1
   fi
   codesign --force --sign - --identifier "$2" "$1"
 }

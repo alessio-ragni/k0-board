@@ -42,7 +42,6 @@ pub enum SessionEvent {
 pub enum Menu {
     Effort,
     Model,
-    Mode,
 }
 
 /// The files panel: as wide as it was left, within these.
@@ -147,6 +146,7 @@ fn go(to: Destination, cx: &mut App) {
         Destination::Web(url) => cx.open_url(&url),
         Destination::Open(path) => cx.open_with_system(&path),
         Destination::Reveal(path) => cx.reveal_path(&path),
+        Destination::Story(key) => desk::open_story_key(key, cx),
         Destination::Nowhere => {}
     }
 }
@@ -189,7 +189,7 @@ impl SessionView {
             input: input.clone(),
             pictures: Vec::new(),
             next_picture: 1,
-            files_shown: true,
+            files_shown: memory::files_shown(),
             cut: opening.cut,
             story: opening.story,
             command: opening.command.clone(),
@@ -680,6 +680,7 @@ impl SessionView {
         match rest.split_whitespace().next().unwrap_or_default() {
             "login" => crate::login::start(cx),
             "resume" => crate::launcher::open(cx),
+            "terminal" if !self.is_busy() => self.hand_over(window, cx),
             "exit" | "quit" => {
                 if self.is_busy() {
                     let change = self.session.talk.note("Claude is working: Stop first, or close the tab.", true);
@@ -1502,22 +1503,18 @@ impl SessionView {
                             .px_3()
                             .py_1()
                             .rounded_lg()
-                            .cursor_pointer()
-                            .text_sm()
                             .bg(look::note(cx))
-                            .hover(|s| s.bg(look::note_edge(cx).opacity(0.35)))
                             .child(div().min_w_0().truncate().child(line))
-                            .child(div().flex_none().child("💬"))
-                            .on_click(cx.listener(move |this, _, _, cx| {
+                            .child(fold_button(ix, "Open your message", cx).on_click(cx.listener(move |this, _, _, cx| {
                                 this.rows[ix].unfolded = true;
                                 this.scroll.update(cx, |s, cx| s.remeasure_items(ix..ix + 1, cx));
                                 cx.notify();
-                            })),
+                            }))),
                     )
                     .into_any_element()
             }
             Item::You { text, pictures } => {
-                let mut said = text;
+                let mut said = links::linkify(&text, self.cwd());
                 if pictures > 0 {
                     let count = if pictures == 1 { "1 picture".into() } else { format!("{pictures} pictures") };
                     said = if said.is_empty() { format!("*{count}*") } else { format!("{said}\n\n*{count}*") };
@@ -1538,21 +1535,17 @@ impl SessionView {
                             .items_start()
                             .gap_2()
                             .child(
-                                div()
-                                    .id(("fold", ix))
-                                    .flex_none()
-                                    .cursor_pointer()
-                                    .text_sm()
-                                    .text_color(muted)
-                                    .child("▴")
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.rows[ix].unfolded = false;
-                                        this.scroll.update(cx, |s, cx| s.remeasure_items(ix..ix + 1, cx));
-                                        cx.notify();
-                                    })),
+                                div().min_w_0().flex_1().child(
+                                    TextView::new(&self.text(ix, &said, cx))
+                                        .selectable(true)
+                                        .on_link_click(follow(self.cwd().clone())),
+                                ),
                             )
-                            .child(div().min_w_0().child(TextView::new(&self.text(ix, &said, cx)).selectable(true)))
-                            .child(div().flex_none().child("💬")),
+                            .child(fold_button(ix, "Fold your message", cx).on_click(cx.listener(move |this, _, _, cx| {
+                                this.rows[ix].unfolded = false;
+                                this.scroll.update(cx, |s, cx| s.remeasure_items(ix..ix + 1, cx));
+                                cx.notify();
+                            }))),
                     )
                     .into_any_element()
             }
@@ -1592,8 +1585,7 @@ impl SessionView {
     /// the message box, where the next message is written.
     fn header(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let talk = &self.session.talk;
-        let resting = !self.is_busy();
-        let off = talk.phase == Phase::Waiting || self.handing_over;
+        let off = self.cannot_say();
         let project = self.cwd().file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let ink = look::ink();
         let faint = ink.opacity(0.68);
@@ -1635,39 +1627,63 @@ impl SessionView {
                 d.child(div().text_sm().text_color(faint).child(format!("{} in the background", talk.background)))
             })
             .child(div().flex_1())
-            .child(
-                bar_button("terminal", "Open in a terminal".into(), false, cx)
-                    .disabled(!resting || self.handing_over)
-                    .tooltip("Closes this tab and goes on in a terminal, in the same conversation")
-                    .on_click(cx.listener(|this, _, window, cx| this.hand_over(window, cx))),
-            )
-            .child(
-                bar_button("files", if self.files_shown { "Hide files" } else { "Files" }.into(), false, cx).on_click(
-                    cx.listener(|this, _, _, cx| {
-                        this.files_shown = !this.files_shown;
-                        cx.notify();
-                    }),
-                ),
-            )
             .when(self.story.is_some(), |d| {
-                let sends = |id: &'static str, label: &str, text: &'static str, cx: &mut Context<Self>| {
-                    bar_button(id, label.into(), false, cx)
+                let sends = |id: &'static str, label: String, text: &'static str, cx: &mut Context<Self>| {
+                    Button::new(id)
+                        .label(label)
+                        .small()
+                        .custom(bar_style(cx))
                         .disabled(off)
                         .tooltip(format!("Sends “{text}”"))
                         .on_click(cx.listener(move |this, _, window, cx| this.say(text, &[], window, cx)))
                 };
-                d.child(sends("verify", "Verify", "/k0-verify", cx)).child(sends("done", "Done", "/k0-done", cx))
+                d.child(sends("verify", format!("Verify  {}", crate::desk::shown_key("shift-d")), VERIFY, cx))
+                    .child(sends("done", format!("Done  {}", crate::desk::shown_key("d")), DONE, cx))
             })
     }
 
-    /// The list over Mode, Effort or Model, opened from the bottom of the window.
+    /// Whether the files panel is open.
+    pub fn files_shown(&self) -> bool {
+        self.files_shown
+    }
+
+    /// ⌘F: the files panel opened or closed, and left that way for the next sessions too.
+    pub fn toggle_files(&mut self, cx: &mut Context<Self>) {
+        self.files_shown = !self.files_shown;
+        let shown = self.files_shown;
+        std::thread::spawn(move || drop(memory::keep_files_shown(shown)));
+        cx.notify();
+    }
+
+    /// The story's Verify, from the keyboard: only when there is a story and Claude can be told.
+    pub fn verify(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.story.is_some() && !self.cannot_say() {
+            self.say(VERIFY, &[], window, cx);
+        }
+    }
+
+    /// The story's Done, from the keyboard.
+    pub fn done(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.story.is_some() && !self.cannot_say() {
+            self.say(DONE, &[], window, cx);
+        }
+    }
+
+    fn cannot_say(&self) -> bool {
+        self.session.talk.phase == Phase::Waiting || self.handing_over
+    }
+
+    /// ⌘M, or a click on Mode: the next mode, round and round.
+    pub fn next_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let now = self.session.talk.mode;
+        let at = Mode::ALL.iter().position(|m| *m == now).unwrap_or(0);
+        self.set_mode(Mode::ALL[(at + 1) % Mode::ALL.len()], window, cx);
+    }
+
+    /// The list over Effort or Model, opened from the bottom of the window.
     fn menu_panel(&self, menu: Menu, cx: &mut Context<Self>) -> AnyElement {
         let talk = &self.session.talk;
         let (key, options): (&'static str, Vec<(String, String, bool)>) = match menu {
-            Menu::Mode => (
-                "mode-option",
-                Mode::ALL.iter().map(|m| (m.label().to_string(), m.about().to_string(), talk.mode == *m)).collect(),
-            ),
             Menu::Effort => (
                 "effort-option",
                 wire::EFFORTS.iter().map(|e| (e.to_string(), effort_about(e).to_string(), talk.effort == *e)).collect(),
@@ -1695,11 +1711,8 @@ impl SessionView {
             .id("composer-menu")
             .absolute()
             .bottom(px(56.))
-            .map(|d| match menu {
-                Menu::Mode => d.left(px(24.)),
-                _ => d.right(px(24. + if self.files_shown { self.files_width } else { 0. })),
-            })
-            .w(px(if menu == Menu::Mode { 460. } else { 360. }))
+            .right(px(24. + if self.files_shown { self.files_width } else { 0. }))
+            .w(px(360.))
             .max_h(px(420.))
             .overflow_y_scroll()
             .flex()
@@ -1734,11 +1747,6 @@ impl SessionView {
                     .on_click(cx.listener(move |this, _, window, cx| match menu {
                         Menu::Effort => this.set_effort(&chosen, window, cx),
                         Menu::Model => this.set_model(&chosen, window, cx),
-                        Menu::Mode => {
-                            if let Some(mode) = Mode::ALL.into_iter().find(|m| m.label() == chosen) {
-                                this.set_mode(mode, window, cx)
-                            }
-                        }
                     }))
             }))
             .into_any_element()
@@ -1906,37 +1914,26 @@ impl SessionView {
         )
     }
 
-    /// The button that opens the list of modes: one click, coloured by the mode as Claude Code
-    /// colours it.
+    /// The button of the mode: a click, or ⌘M, goes on to the next one. Coloured by the mode as
+    /// Claude Code colours it, and as tall as Send beside it.
     fn mode_button(&self, cx: &mut Context<Self>) -> AnyElement {
         let mode = self.session.talk.mode;
-        let open = self.menu == Some(Menu::Mode);
         let colour = look::mode(mode);
         let (bg, fg) = match colour {
             Some(c) => (c, Hsla::white()),
             None => (cx.theme().background, cx.theme().foreground),
         };
-        div()
-            .id("mode")
-            .role(Role::Button)
-            .aria_label(format!("Mode: {}", mode.label()))
-            .test_support()
-            .flex_none()
-            .px_2p5()
-            .py_0p5()
-            .rounded_md()
-            .text_sm()
-            .font_weight(FontWeight::MEDIUM)
-            .cursor_pointer()
-            .bg(bg)
-            .text_color(fg)
-            .border_1()
-            .border_color(colour.unwrap_or(cx.theme().border))
-            .when(open, |d| d.border_color(cx.theme().foreground))
-            .hover(move |d| d.bg(Hsla { l: bg.l * 0.92, ..bg }))
-            .tooltip(tip(mode.about()))
-            .child(format!("Mode: {}", mode.label()))
-            .on_click(cx.listener(|this, _, _, cx| this.toggle_menu(Menu::Mode, cx)))
+        let style = ButtonCustomVariant::new(cx)
+            .color(bg)
+            .foreground(fg)
+            .hover(Hsla { l: bg.l * 0.92, ..bg })
+            .active(Hsla { l: bg.l * 0.85, ..bg });
+        Button::new("mode")
+            .label(format!("Mode: {}  {}", mode.label(), crate::desk::shown_key("m")))
+            .small()
+            .custom(style)
+            .tooltip(mode.about())
+            .on_click(cx.listener(|this, _, window, cx| this.next_mode(window, cx)))
             .into_any_element()
     }
 
@@ -1994,7 +1991,7 @@ impl SessionView {
         let talk = &self.session.talk;
         let phase = talk.phase;
         let off = phase == Phase::Waiting || self.handing_over;
-        let effort = if talk.effort.is_empty() { "Effort".to_string() } else { format!("Effort: {}", talk.effort) };
+        let effort = if talk.effort.is_empty() { "Effort".to_string() } else { capitalised(&talk.effort) };
         let model = if talk.model.is_empty() { "Model".to_string() } else { model_name(&talk.model) };
         let ready_made_at = |key: (&'static str, usize), label: SharedString, text: SharedString, cx: &mut Context<Self>| {
             Button::new(key)
@@ -2088,7 +2085,7 @@ impl SessionView {
                     .gap_2()
                     .child(
                         Button::new("send")
-                            .label("Send")
+                            .label(format!("Send  {}", crate::desk::shown_key("enter")))
                             .small()
                             .primary()
                             .on_click(cx.listener(|this, _, window, cx| this.send(window, cx))),
@@ -2226,15 +2223,40 @@ impl Render for SessionView {
     }
 }
 
-/// A button on the coloured bar: dark ink whatever the theme, the picked one shaded.
-fn bar_button(id: &'static str, label: String, picked: bool, cx: &App) -> Button {
+/// The 💬 at the end of one of your messages: a click opens it, or folds it again.
+fn fold_button(ix: usize, label: &'static str, cx: &App) -> Stateful<Div> {
+    div()
+        .id(("fold", ix))
+        .role(Role::Button)
+        .aria_label(label)
+        .test_support()
+        .flex_none()
+        .px_1()
+        .rounded_md()
+        .cursor_pointer()
+        .hover(|s| s.bg(look::note_edge(cx).opacity(0.35)))
+        .child("💬")
+}
+
+/// A button on the coloured bar: dark ink on a lighter patch of the bar, so it reads as a button
+/// whatever the state's colour.
+fn bar_style(cx: &App) -> ButtonCustomVariant {
     let ink = look::ink();
-    let style = ButtonCustomVariant::new(cx)
+    ButtonCustomVariant::new(cx)
         .foreground(ink)
-        .color(if picked { ink } else { gpui_kit::transparent_black() })
-        .hover(ink.opacity(0.12))
-        .active(ink.opacity(0.2));
-    Button::new(id).label(label).small().custom(style).when(picked, |b| b.font_weight(FontWeight::SEMIBOLD))
+        .color(Hsla::white().opacity(0.45))
+        .hover(Hsla::white().opacity(0.65))
+        .active(Hsla::white().opacity(0.8))
+        .shadow(true)
+}
+
+const VERIFY: &str = "/k0-verify";
+const DONE: &str = "/k0-done";
+
+/// "medium" as the button says it: "Medium".
+fn capitalised(word: &str) -> String {
+    let mut chars = word.chars();
+    chars.next().map(|first| first.to_uppercase().chain(chars).collect()).unwrap_or_default()
 }
 
 /// What each effort means, in a few words.

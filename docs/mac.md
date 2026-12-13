@@ -84,6 +84,14 @@ The helper keeps the identifier and label `com.k0.dictate` of the old k0, on pur
 - The helper refuses to run beside another `com.k0.dictate`.
 - Registering it from the k0 app replaces the old k0's agent instead of running two copies that would both paste.
 
+Signed ad hoc, the helper is a stranger to those grants: launchd starts it and macOS stops it at
+once (`last exit reason = OS_REASON_TCC` in `launchctl print gui/$(id -u)/com.k0.dictate`). So
+`scripts/mac-app.sh` signs it with k0's local certificate ("k0 local signing", in
+`<k0 home>/dictate/signing.keychain-db`) and **stops with an error** if that fails, instead of
+falling back to ad hoc in silence; `--ad-hoc` is the way to accept it on purpose. A release
+downloaded by the updater is signed ad hoc by CI, so after an update dictation needs the app
+rebuilt with `scripts/mac-app.sh --install`.
+
 The helper still talks to the board over HTTP: `127.0.0.1:$K0_PORT`, routes `/api/dictate/*`.
 The Rust server has to serve them, as `server/dictate.js` does in the old k0. Dictation needs macOS 26
 (`dictate::supported`).
