@@ -344,7 +344,8 @@ impl Opening {
             send: wanted.send,
             attached: wanted.attached,
             command: wanted.command,
-            watching: wanted.watching,
+            // k0 Dev never runs a Claude: every session it opens is connected to k0's.
+            watching: wanted.watching || crate::dev(),
         }
     }
 }

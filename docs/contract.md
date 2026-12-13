@@ -187,7 +187,7 @@ the ask, marks Done, logs `Closed by <by>.` when `by` was given → `{done:true}
 
 `connected` = somebody is waiting on `next`, or the k0 app spoke in the last 10 s. Windows it holds
 count as live idle sessions for the watching loop while connected. Orders (`open`, `focus`,
-`close`, `rename`, `draft`, `send`) are produced by the launcher (B) and time out after 8 s.
+`close`, `rename`, `draft`, `send`, and `relay` from §4.6) are produced by the launcher (B) and time out after 8 s.
 
 ### 4.5 Phase B routes
 
@@ -212,6 +212,29 @@ count as live idle sessions for the watching loop while connected. Orders (`open
 
 `POST /api/sessions/import` (`items:[{session_id, project_path, title, description, started_at,
 ended_at}]` → `{created, skipped, stories}`) is **A**: pure database.
+
+### 4.6 The relay — `/api/session/:id` (Rust only)
+
+One Claude per session, in k0; every other app connects to it here (`server/src/relay.rs`,
+`engine/src/relay.rs`). Same guard as every route: this Mac only.
+
+| | |
+|---|---|
+| `GET /api/session/:id/stream` | Server-Sent Events, written straight to the socket, `connection: close`. First `data: {"k0":"hello","session":id}`, then every event as it happens, `: beat` every 15 s when there is none. Ends when the listener goes or k0 stops. |
+| `POST /api/session/:id/send` | `{op, cwd, name, story}` → 200 `{ok:true}` once k0 did it on the tab; 400 for an op it does not know; 503 `{"error":"k0 is not open on this Mac"}` with no k0 app connected; 502 with the reason it could not. |
+
+The ops: `say {text, pictures:[{media_type, data(base64)}]}`, `answer {id, answers:[[question, answer]]}`,
+`approve {id, remember}`, `reject {id, why}`, `approve_plan {id, then}`, `stop`, `mode {mode}`,
+`model {model}`, `effort {effort}` — `mode`/`then` as Claude Code's flags (`plan`, `default`,
+`acceptEdits`, `bypassPermissions`). `send` becomes a desk order `relay {session, op, cwd, name,
+story}` (30 s); the app opens the session's tab from `cwd`/`name`/`story` when it has none.
+
+The events: `{"k0":"line","line":<what Claude printed>}` (only the lines the tab shows: requests it
+refuses or allows by itself are not passed on), `{"k0":"op","op":<an op above>}` for everything
+done to the session wherever it was done (pictures as a count of `{}`), `{"k0":"closed","code",
+"complaint"}`, and — to a newcomer only, right after `hello` — each card still waiting as its
+`line`, then `{"k0":"phase","phase","mode"}`. With nobody listening `publish` reads one counter and
+returns.
 
 ## 5. Shapes (A)
 

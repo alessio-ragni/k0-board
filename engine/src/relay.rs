@@ -1,0 +1,229 @@
+//! What an app connected to k0 does to a session whose Claude runs in k0, and what it hears back.
+//!
+//! The same few words go both ways. An app sends an [`Op`] to k0 (`/api/session/:id/send`); k0
+//! carries it out on the tab that holds the session, and every listener hears it back as an
+//! event, with every line Claude prints. A listener never runs anything: [`mirror`] puts what it
+//! hears into its own copy of the conversation, so every app shows the same one.
+
+use base64::Engine as _;
+use serde_json::{Value, json};
+
+use crate::conversation::{Change, Conversation};
+use crate::wire::{Mode, Picture};
+
+/// How long a listener waits for a word from k0, which beats every 15 seconds, before it takes k0
+/// for gone.
+pub const QUIET: std::time::Duration = std::time::Duration::from_secs(40);
+
+/// One thing done to a session.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Op {
+    Say { text: String, pictures: Vec<Picture> },
+    Answer { id: String, answers: Vec<(String, String)> },
+    Approve { id: String, remember: bool },
+    Reject { id: String, why: String },
+    ApprovePlan { id: String, then: Mode },
+    Stop,
+    Mode(Mode),
+    Model(String),
+    Effort(String),
+}
+
+impl Op {
+    pub fn to_json(&self) -> Value {
+        match self {
+            Op::Say { text, pictures } => json!({
+                "op": "say",
+                "text": text,
+                "pictures": pictures.iter().map(|p| json!({
+                    "media_type": p.media_type,
+                    "data": base64::engine::general_purpose::STANDARD.encode(&p.bytes),
+                })).collect::<Vec<_>>(),
+            }),
+            Op::Answer { id, answers } => json!({
+                "op": "answer", "id": id,
+                "answers": answers.iter().map(|(q, a)| json!([q, a])).collect::<Vec<_>>(),
+            }),
+            Op::Approve { id, remember } => json!({"op": "approve", "id": id, "remember": remember}),
+            Op::Reject { id, why } => json!({"op": "reject", "id": id, "why": why}),
+            Op::ApprovePlan { id, then } => json!({"op": "approve_plan", "id": id, "then": then.flag()}),
+            Op::Stop => json!({"op": "stop"}),
+            Op::Mode(mode) => json!({"op": "mode", "mode": mode.flag()}),
+            Op::Model(model) => json!({"op": "model", "model": model}),
+            Op::Effort(effort) => json!({"op": "effort", "effort": effort}),
+        }
+    }
+
+    pub fn from_json(v: &Value) -> Option<Op> {
+        let s = |k: &str| v[k].as_str().map(str::to_string);
+        Some(match v["op"].as_str()? {
+            "say" => Op::Say {
+                text: s("text").unwrap_or_default(),
+                pictures: v["pictures"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|p| {
+                        Some(Picture {
+                            media_type: p["media_type"].as_str()?.to_string(),
+                            bytes: base64::engine::general_purpose::STANDARD.decode(p["data"].as_str()?).ok()?,
+                        })
+                    })
+                    .collect(),
+            },
+            "answer" => Op::Answer {
+                id: s("id")?,
+                answers: v["answers"]
+                    .as_array()?
+                    .iter()
+                    .filter_map(|p| Some((p[0].as_str()?.to_string(), p[1].as_str()?.to_string())))
+                    .collect(),
+            },
+            "approve" => Op::Approve { id: s("id")?, remember: v["remember"] == true },
+            "reject" => Op::Reject { id: s("id")?, why: s("why").unwrap_or_default() },
+            "approve_plan" => Op::ApprovePlan { id: s("id")?, then: Mode::parse(v["then"].as_str()?)? },
+            "stop" => Op::Stop,
+            "mode" => Op::Mode(Mode::parse(v["mode"].as_str()?)?),
+            "model" => Op::Model(s("model")?),
+            "effort" => Op::Effort(s("effort")?),
+            _ => return None,
+        })
+    }
+}
+
+/// Where a session that is run here tells what happens to it. k0 hands one to each tab; k0 Dev,
+/// which runs nothing, hands none.
+pub trait Tap: Send + Sync {
+    /// Whether anybody listens to this session: when not, the event is never even built.
+    fn listened(&self, session: &str) -> bool;
+    fn publish(&self, session: &str, event: Value);
+}
+
+/// A line Claude printed, as an event.
+pub fn line(line: &Value) -> Value {
+    json!({"k0": "line", "line": line})
+}
+
+/// Something done to the session, as an event.
+pub fn done(op: &Op) -> Value {
+    let mut op = op.to_json();
+    // Pictures are heard as how many there were: the listener only shows that there were some.
+    if let Some(pictures) = op.get_mut("pictures").and_then(Value::as_array_mut) {
+        let n = pictures.len();
+        *pictures = (0..n).map(|_| json!({})).collect();
+    }
+    json!({"k0": "op", "op": op})
+}
+
+/// Where Claude stands, for an app that has just connected.
+pub fn phase(phase: crate::conversation::Phase, mode: Mode) -> Value {
+    json!({"k0": "phase", "phase": format!("{phase:?}"), "mode": mode.flag()})
+}
+
+/// Claude Code ended.
+pub fn closed(code: Option<i32>, complaint: &str) -> Value {
+    json!({"k0": "closed", "code": code, "complaint": complaint})
+}
+
+/// What a listener does with an event: puts it into its own copy of the conversation.
+pub fn mirror(talk: &mut Conversation, event: &Value) -> Vec<Change> {
+    match event["k0"].as_str().unwrap_or_default() {
+        "line" => talk.apply(&event["line"]),
+        "phase" => {
+            use crate::conversation::Phase;
+            talk.phase = match event["phase"].as_str().unwrap_or_default() {
+                "Starting" => Phase::Starting,
+                "Working" => Phase::Working,
+                "Waiting" => Phase::Waiting,
+                "Idle" => Phase::Idle,
+                _ => Phase::Off,
+            };
+            if let Some(mode) = event["mode"].as_str().and_then(Mode::parse) {
+                talk.mode = mode;
+            }
+            vec![Change::Around]
+        }
+        "closed" => {
+            let code = event["code"].as_i64().map(|c| c as i32);
+            talk.closed(code, event["complaint"].as_str().unwrap_or_default(), false)
+        }
+        "op" => {
+            let n = event["op"]["pictures"].as_array().map_or(0, Vec::len);
+            match Op::from_json(&event["op"]) {
+                Some(Op::Say { text, .. }) => vec![talk.say(&text, n), Change::Around],
+                Some(Op::Answer { id, answers }) => talk.answer(&id, &answers).map(|(_, c)| c).unwrap_or_default(),
+                Some(Op::Approve { id, remember }) => talk.approve(&id, remember).map(|(_, c)| c).unwrap_or_default(),
+                Some(Op::Reject { id, why }) => talk.reject(&id, &why).map(|(_, c)| c).unwrap_or_default(),
+                Some(Op::ApprovePlan { id, then }) => {
+                    let mut out = talk.approve(&id, false).map(|(_, c)| c).unwrap_or_default();
+                    talk.mode = then;
+                    out.push(Change::Around);
+                    out
+                }
+                Some(Op::Mode(mode)) => {
+                    talk.mode = mode;
+                    vec![Change::Around]
+                }
+                Some(Op::Model(model)) => {
+                    talk.model = model;
+                    vec![Change::Around]
+                }
+                Some(Op::Effort(effort)) => {
+                    talk.effort = effort;
+                    vec![Change::Around]
+                }
+                Some(Op::Stop) | None => Vec::new(),
+            }
+        }
+        _ => Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_op_goes_and_comes_back_the_same() {
+        let all = [
+            Op::Say {
+                text: "hi".into(),
+                pictures: vec![Picture { media_type: "image/png".into(), bytes: vec![1, 2, 3] }],
+            },
+            Op::Answer { id: "r1".into(), answers: vec![("Q?".into(), "A".into())] },
+            Op::Approve { id: "r2".into(), remember: true },
+            Op::Reject { id: "r3".into(), why: "no".into() },
+            Op::ApprovePlan { id: "r4".into(), then: Mode::Edits },
+            Op::Stop,
+            Op::Mode(Mode::Free),
+            Op::Model("claude-opus-5-5".into()),
+            Op::Effort("high".into()),
+        ];
+        for op in all {
+            assert_eq!(Op::from_json(&op.to_json()), Some(op.clone()), "{op:?}");
+        }
+        assert_eq!(Op::from_json(&json!({"op": "format_disk"})), None);
+    }
+
+    #[test]
+    fn a_listener_sees_what_was_said_and_what_claude_printed() {
+        let mut talk = Conversation::new(Mode::Plan);
+        let said = done(&Op::Say { text: "hello".into(), pictures: vec![] });
+        assert!(!mirror(&mut talk, &said).is_empty());
+        assert!(matches!(talk.items.last(), Some(crate::conversation::Item::You { text, .. }) if text == "hello"));
+        mirror(&mut talk, &done(&Op::Mode(Mode::Ask)));
+        assert_eq!(talk.mode, Mode::Ask);
+        mirror(&mut talk, &closed(Some(0), ""));
+        assert_eq!(talk.phase, crate::conversation::Phase::Off);
+    }
+
+    #[test]
+    fn pictures_are_heard_as_a_count() {
+        let op = Op::Say {
+            text: "look".into(),
+            pictures: vec![Picture { media_type: "image/png".into(), bytes: vec![9; 100] }],
+        };
+        let event = done(&op);
+        assert_eq!(event["op"]["pictures"], json!([{}]));
+    }
+}

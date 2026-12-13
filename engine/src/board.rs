@@ -42,7 +42,7 @@ impl Story {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Order {
     pub id: u64,
-    /// `open`, `focus`, `close`, `draft`, `send` or `rename`.
+    /// `open`, `focus`, `close`, `draft`, `send`, `rename` or `relay`.
     pub kind: String,
     pub session: String,
     pub story: Option<i64>,
@@ -55,6 +55,8 @@ pub struct Order {
     /// Sent as soon as the window is there.
     pub send: String,
     pub text: String,
+    /// What to do to the session (`relay`): see `relay::Op`.
+    pub op: Value,
 }
 
 impl From<&Value> for Order {
@@ -72,6 +74,7 @@ impl From<&Value> for Order {
             draft: text("draft"),
             send: text("send"),
             text: text("text"),
+            op: o["op"].clone(),
         }
     }
 }
@@ -186,6 +189,61 @@ impl Board {
     /// Closes the terminal the story is in. k0 itself refuses when Claude is working there.
     pub fn close_terminal(&self, story: i64) -> Result<(), String> {
         self.call("POST", &format!("/api/story/{story}/close"), Some(&json!({})), Duration::from_secs(30)).map(drop)
+    }
+
+    /// Has k0 carry out `op` on the session it runs. `cwd`, `name` and `story` are what k0 needs to
+    /// open the session's tab when it has none.
+    pub fn relay(
+        &self,
+        session: &str,
+        op: &crate::relay::Op,
+        cwd: &str,
+        name: &str,
+        story: Option<i64>,
+    ) -> Result<(), String> {
+        let body = json!({ "op": op.to_json(), "cwd": cwd, "name": name, "story": story });
+        self.call("POST", &format!("/api/session/{session}/send"), Some(&body), Duration::from_secs(40)).map(drop)
+    }
+
+    /// Listens to a session k0 runs: `on` gets every event, the first being `hello`, until the
+    /// connection ends or `on` says to stop. Returns why it ended.
+    pub fn listen(&self, session: &str, mut on: impl FnMut(Value) -> bool) -> String {
+        use std::io::BufRead as _;
+        let addr = SocketAddr::from(([127, 0, 0, 1], self.port));
+        let Ok(mut stream) = TcpStream::connect_timeout(&addr, Duration::from_millis(800)) else {
+            return "k0 is not running on this computer".into();
+        };
+        // k0 says something at least every 15 seconds: much longer than that, it has gone.
+        let _ = stream.set_read_timeout(Some(crate::relay::QUIET));
+        let request = format!(
+            "GET /api/session/{session}/stream HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAccept: text/event-stream\r\nConnection: close\r\n\r\n",
+            self.port
+        );
+        if let Err(e) = stream.write_all(request.as_bytes()) {
+            return format!("k0 did not answer: {e}");
+        }
+        let mut lines = std::io::BufReader::new(stream).lines();
+        match lines.next() {
+            Some(Ok(status)) if status.split_whitespace().nth(1) == Some("200") => {}
+            Some(Ok(status)) => return format!("k0 refused to stream: {status}"),
+            _ => return "k0 did not answer".into(),
+        }
+        for line in lines {
+            let Ok(line) = line else { return "k0 went quiet".into() };
+            // k0's beat: a chance to find out that nobody here is listening any more.
+            if line.starts_with(':') {
+                if !on(Value::Null) {
+                    return String::new();
+                }
+                continue;
+            }
+            let Some(data) = line.strip_prefix("data: ") else { continue };
+            let Ok(event) = serde_json::from_str::<Value>(data) else { continue };
+            if !on(event) {
+                return String::new();
+            }
+        }
+        "k0 closed the stream".into()
     }
 
     fn call(&self, method: &str, path: &str, body: Option<&Value>, patience: Duration) -> Result<Value, String> {

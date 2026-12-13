@@ -353,6 +353,35 @@ fn status(app: &App, db: &Db) -> Res {
     send(200, json!({"urgent": urgent, "waiting": waiting, "mode": mode::current(app, db), "engine": "rust"}))
 }
 
+// ── the relay ────────────────────────────────────────────────────────────────
+
+/// What an app connected to k0 may ask of a session's Claude (see `relay.rs`).
+pub const RELAY_OPS: [&str; 9] =
+    ["say", "answer", "approve", "reject", "approve_plan", "stop", "mode", "model", "effort"];
+
+/// `POST /api/session/:id/send`: carried out by k0 on the session's tab, opened and woken first
+/// if there is none. Answered once k0 has done it, or with why it could not.
+fn session_send(app: &App, session: &str, body: &Value) -> Res {
+    let op = &body["op"];
+    let kind = op["op"].as_str().unwrap_or_default();
+    if session.is_empty() || !RELAY_OPS.contains(&kind) {
+        return send(400, json!({"ok": false, "error": format!("Nothing k0 can do with “{kind}”")}));
+    }
+    if !app.desk.connected() {
+        return send(503, json!({"ok": false, "error": "k0 is not open on this Mac"}));
+    }
+    let mut payload = Map::new();
+    payload.insert("session".into(), session.into());
+    payload.insert("op".into(), op.clone());
+    for key in ["cwd", "name", "story"] {
+        if !body[key].is_null() {
+            payload.insert(key.into(), body[key].clone());
+        }
+    }
+    let out = app.desk.order("relay", payload, std::time::Duration::from_secs(30));
+    send(if out["ok"] == true { 200 } else { 502 }, out)
+}
+
 // ── api() ────────────────────────────────────────────────────────────────────
 
 pub fn api(app: &App, req: &Req) -> Reply {
@@ -430,6 +459,9 @@ fn route(app: &App, req: &Req) -> Res {
     }
     if resource == Some("projects") && id_raw == Some("close-terminals") && post {
         return services::launcher::close_terminals_api(app, req);
+    }
+    if resource == Some("session") && action == Some("send") && post {
+        return session_send(app, id_raw.unwrap_or_default(), &req.body()?);
     }
     if resource == Some("backlog") {
         // The routes that reach the machine (a terminal opened, a worktree merged) can take many
