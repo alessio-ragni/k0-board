@@ -183,7 +183,7 @@ pub fn card(ix: usize, ask: &Ask, draft: Option<&Draft>, cwd: &Path, cx: &mut Co
                 )
             }),
         AskKind::Plan(plan) => card.child(
-            crate::session_view::with_copy(TextView::markdown(("plan", ix), k0_engine::links::linkify(plan, cwd)))
+            crate::session_view::with_copy(TextView::markdown(("plan", ix), crate::session_view::linkified(plan, cwd, cx)))
                 .selectable(true)
                 .on_link_click(crate::session_view::follow(cwd.to_path_buf())),
         ),

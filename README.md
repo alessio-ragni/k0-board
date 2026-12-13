@@ -57,22 +57,28 @@ and settings are all tabs or panels inside it.
 - The bar at the top takes the colour of the session's state, and so does the tab in front, which
   joins it, with no line between them; the board's tab is neutral. Beside the project it says how
   full the conversation is (*Context 37%*, the tokens on hover), in red from 80%; the share of
-  the week's allowance used is at the bottom right, by the model (*Week 52%*). On a story, the bar's right
+  the week's allowance used is at the bottom right, by the model (*Week 52%*). The share is of the
+window Claude Code names at the end of a turn; until it does, a million tokens for a conversation
+already past two hundred thousand, two hundred thousand otherwise. On a story, the bar's right
   has two buttons: **Verify** (⌘⇧D) and **Done** (⌘D).
 - At the bottom left, **Send** (⌘↵), then the **Mode** (a click, or ⌘M, goes on to the next of
   the four, coloured as Claude Code colours them), then the skills recently used in that project,
-  each a button that sends it;
-  at the bottom right the **Effort** (said as one word: *Medium*) and the **Model**. The three
+  each a button that sends it — Mode, the skills, Verify and Done are filled buttons, always in
+  their colour (Verify and Done a shade darker than the bar);
+  at the bottom right *Effort: Medium* and *Model: Opus 5.5*. The three
   buttons on the left are the same height. The box you write in wears the state's colour too. A mode picked
   while the session sleeps is the one it wakes in.
 - Files and links in an answer can be clicked, and so can a story's key (`K1700`), in Claude's
-  answers and in your messages: it opens that story's tab, or starts a session on it. Questions, plans and permissions are cards with
+  answers and in your messages: shown by its whole name (*K1700-Terminal-UI*), it opens that
+  story's tab, or starts a session on it.
+- Of Claude's steps (*✓ Bash …*) only the last line stays in the conversation; a run of several
+  opens into its steps, a step alone opens into what it gave back. Questions, plans and permissions are cards with
   buttons, edged in the red of *Needs an answer*; answering one moves on to the next by itself,
   and words of your own typed beside a choice go along with it. Once answered, a card of questions
   keeps only its answers, one per line. Long questions wrap. Pictures can be pasted.
 - Lists write themselves in every box: "- " becomes a bullet, "1. " starts a numbered list,
   Enter — or Shift-Enter — goes on with the list and ends it on an empty line, Tab and Shift-Tab
-  move a line in and out (a numbered line moved in starts again at 1). A new line is scrolled
+  move a line in and out by four spaces (a numbered line moved in starts again at 1). A new line is scrolled
   into sight at once.
 - A message written while a question or a plan waits is held, in sight, with *Cancel*, and goes
   once the card has its answer; the card stays in sight over the box. Your messages sit on the

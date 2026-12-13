@@ -87,6 +87,12 @@ fn existing(text: &str, cwd: &Path) -> Option<PathBuf> {
 
 /// Turns the files named in `code` into links, when they exist. Blocks of code are left alone.
 pub fn linkify(markdown: &str, cwd: &Path) -> String {
+    linkify_named(markdown, cwd, &|_| None)
+}
+
+/// As [`linkify`], and a story's key the board knows is shown by its whole name: `K1700` becomes
+/// `[K1700-Terminal-UI](<k0:story/K1700>)`. Written whole already, the link covers it all.
+pub fn linkify_named(markdown: &str, cwd: &Path, names: &dyn Fn(&str) -> Option<String>) -> String {
     let mut out = String::with_capacity(markdown.len() + 64);
     let mut fence: Option<&str> = None;
     for line in markdown.split_inclusive('\n') {
@@ -96,7 +102,7 @@ pub fn linkify(markdown: &str, cwd: &Path) -> String {
             (Some(open), Some(m)) if open == m => fence = None,
             (None, Some(m)) => fence = Some(m),
             (None, None) => {
-                linkify_line(line, cwd, &mut out);
+                linkify_line(line, cwd, names, &mut out);
                 continue;
             }
             _ => {}
@@ -106,7 +112,7 @@ pub fn linkify(markdown: &str, cwd: &Path) -> String {
     out
 }
 
-fn linkify_line(line: &str, cwd: &Path, out: &mut String) {
+fn linkify_line(line: &str, cwd: &Path, names: &dyn Fn(&str) -> Option<String>, out: &mut String) {
     let mut rest = line;
     while let Some(at) = rest.find('`') {
         let ticks = rest[at..].bytes().take_while(|b| *b == b'`').count();
@@ -115,7 +121,7 @@ fn linkify_line(line: &str, cwd: &Path, out: &mut String) {
         let Some(len) = body.find(open) else { break };
         let code = &body[..len];
         let end = at + ticks + len + ticks;
-        bare(&rest[..at], cwd, out);
+        bare(&rest[..at], cwd, names, out);
         let in_link = out.ends_with('[') && rest[end..].starts_with(']');
         let is_path =
             code.contains(['/', '.', '\\']) && !code.contains([' ', '<', '>', '*', '(', '{']) && code.len() < 300;
@@ -126,12 +132,12 @@ fn linkify_line(line: &str, cwd: &Path, out: &mut String) {
         }
         rest = &rest[end..];
     }
-    bare(rest, cwd, out);
+    bare(rest, cwd, names, out);
 }
 
 /// Addresses and full paths written as they are, outside `code`: `https://…`, `/Users/…`, `~/…`.
 /// They become links where they stand. One already inside a link is left as it is.
-fn bare(text: &str, cwd: &Path, out: &mut String) {
+fn bare(text: &str, cwd: &Path, names: &dyn Fn(&str) -> Option<String>, out: &mut String) {
     let mut from = 0;
     let mut ix = 0;
     while ix < text.len() {
@@ -147,8 +153,14 @@ fn bare(text: &str, cwd: &Path, out: &mut String) {
             let next = here[len..].chars().next();
             let ends_word = next.is_none_or(|c| !c.is_alphanumeric() && c != '_' && c != ']');
             if story_key(word) && ends_word && !text[..ix].ends_with("](") {
+                let (shown, len) = match names(word) {
+                    // The name written whole after the key: the link takes all of it.
+                    Some(name) if here.starts_with(name.as_str()) => (name.clone(), name.len()),
+                    Some(name) => (name, len),
+                    None => (word.to_string(), len),
+                };
                 out.push_str(&text[from..ix]);
-                out.push_str(&format!("[{word}](<{STORY}{word}>)"));
+                out.push_str(&format!("[{shown}](<{STORY}{word}>)"));
                 from = ix + len;
                 ix += len;
                 continue;
@@ -206,6 +218,15 @@ mod tests {
             std::fs::write(dir.join(f), "x").unwrap();
         }
         dir
+    }
+
+    #[test]
+    fn a_known_story_is_shown_by_its_whole_name() {
+        let d = dir();
+        let names = |key: &str| (key == "K1700").then(|| "K1700-Terminal-UI".to_string());
+        assert_eq!(linkify_named("See K1700.", &d, &names), "See [K1700-Terminal-UI](<k0:story/K1700>).");
+        assert_eq!(linkify_named("K1700-Terminal-UI is done", &d, &names), "[K1700-Terminal-UI](<k0:story/K1700>) is done");
+        assert_eq!(linkify_named("K42 too", &d, &names), "[K42](<k0:story/K42>) too", "unknown: the key alone");
     }
 
     #[test]

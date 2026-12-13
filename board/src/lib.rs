@@ -446,6 +446,20 @@ impl BoardView {
         cx.notify();
     }
 
+    /// Every story's whole name by its key: `K1700` → `K1700-Terminal-UI`, the name its sessions go by.
+    pub fn story_names(&self) -> HashMap<String, String> {
+        self.board
+            .as_ref()
+            .map(|b| {
+                b.stories()
+                    .iter()
+                    .filter(|s| !s.key.is_empty())
+                    .map(|s| (s.key.clone(), format!("{}-{}", s.key, s.title.split_whitespace().collect::<Vec<_>>().join("-"))))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     /// How many stories have a session alive somewhere other than these: a terminal, the old k0.
     pub fn live_elsewhere(&self, open: &[String]) -> usize {
         self.board.as_ref().map_or(0, |b| model::live_elsewhere(b.stories(), open))

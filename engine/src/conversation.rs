@@ -167,6 +167,9 @@ pub struct Conversation {
     streaming: Option<usize>,
 }
 
+/// The window of a model that does not hold a million tokens.
+const SMALL_WINDOW: u64 = 200_000;
+
 const TIMERS: [&str; 3] = ["CronCreate", "ScheduleWakeup", "Monitor"];
 const WRITERS: [&str; 4] = ["Write", "Edit", "MultiEdit", "NotebookEdit"];
 const OUTPUT_LIMIT: usize = 6000;
@@ -197,17 +200,21 @@ impl Conversation {
         }
     }
 
-    /// How full the conversation is, from 0 to 1. The window is what Claude Code said, or — until
-    /// it says — a million tokens for a `[1m]` model and two hundred thousand for the others.
+    /// How full the conversation is, from 0 to 1, of [`Conversation::context_size`].
     pub fn context_share(&self) -> Option<f64> {
         let used = self.context_used?;
-        let window = self.context_window.filter(|w| *w > 0).unwrap_or(if self.model.ends_with("[1m]") { 1_000_000 } else { 200_000 });
-        Some(used as f64 / window as f64)
+        Some(used as f64 / self.context_size() as f64)
     }
 
-    /// The window the share is of, as [`Conversation::context_share`] takes it.
+    /// How much the conversation can hold: what Claude Code said at the end of a turn; until it
+    /// says, a million tokens for a `[1m]` model or for a conversation already past two hundred
+    /// thousand — it would have been compacted otherwise — and two hundred thousand for the rest.
     pub fn context_size(&self) -> u64 {
-        self.context_window.filter(|w| *w > 0).unwrap_or(if self.model.ends_with("[1m]") { 1_000_000 } else { 200_000 })
+        if let Some(window) = self.context_window.filter(|w| *w > 0) {
+            return window;
+        }
+        let big = self.model.ends_with("[1m]") || self.context_used.is_some_and(|u| u > SMALL_WINDOW);
+        if big { 1_000_000 } else { SMALL_WINDOW }
     }
 
     /// An answer's `usage`: what it was given to read is how full the conversation is.
@@ -513,7 +520,7 @@ impl Conversation {
         let said = line["result"].as_str().unwrap_or_default();
         self.needs_login = (line["is_error"] == true || line["subtype"] != "success") && signed_out(said);
         // The window of the model that answered: the largest one named, the others being helpers.
-        if let Some(window) = line["modelUsage"].as_object().and_then(|m| m.values().filter_map(|u| u["contextWindow"].as_u64()).max()) {
+        if let Some(window) = line["modelUsage"].as_object().and_then(|m| m.values().filter_map(|u| u["contextWindow"].as_u64().or(u["contextWindowSize"].as_u64())).max()) {
             self.context_window = Some(window);
         }
         if said.ends_with("isn't available in this environment.") {
