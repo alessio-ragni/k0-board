@@ -1505,7 +1505,7 @@ impl SessionView {
                             .rounded_lg()
                             .bg(look::note(cx))
                             .child(div().min_w_0().truncate().child(line))
-                            .child(fold_button(ix, "Open your message", cx).on_click(cx.listener(move |this, _, _, cx| {
+                            .child(fold_button(ix, "Open your message", cx, cx.listener(move |this, _, _, cx| {
                                 this.rows[ix].unfolded = true;
                                 this.scroll.update(cx, |s, cx| s.remeasure_items(ix..ix + 1, cx));
                                 cx.notify();
@@ -1541,7 +1541,7 @@ impl SessionView {
                                         .on_link_click(follow(self.cwd().clone())),
                                 ),
                             )
-                            .child(fold_button(ix, "Fold your message", cx).on_click(cx.listener(move |this, _, _, cx| {
+                            .child(fold_button(ix, "Fold your message", cx, cx.listener(move |this, _, _, cx| {
                                 this.rows[ix].unfolded = false;
                                 this.scroll.update(cx, |s, cx| s.remeasure_items(ix..ix + 1, cx));
                                 cx.notify();
@@ -2224,7 +2224,12 @@ impl Render for SessionView {
 }
 
 /// The 💬 at the end of one of your messages: a click opens it, or folds it again.
-fn fold_button(ix: usize, label: &'static str, cx: &App) -> Stateful<Div> {
+fn fold_button(
+    ix: usize,
+    label: &'static str,
+    cx: &App,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> AnyElement {
     div()
         .id(("fold", ix))
         .role(Role::Button)
@@ -2236,6 +2241,8 @@ fn fold_button(ix: usize, label: &'static str, cx: &App) -> Stateful<Div> {
         .cursor_pointer()
         .hover(|s| s.bg(look::note_edge(cx).opacity(0.35)))
         .child("💬")
+        .on_click(on_click)
+        .into_any_element()
 }
 
 /// A button on the coloured bar: dark ink on a lighter patch of the bar, so it reads as a button
@@ -2328,11 +2335,6 @@ fn pictures_in(item: &ClipboardItem) -> Vec<Arc<Image>> {
 
 fn picture_id(n: usize) -> String {
     format!("picture-{n}")
-}
-
-/// A tooltip of one line.
-fn tip(text: &'static str) -> impl Fn(&mut Window, &mut App) -> AnyView {
-    move |window, cx| gpui_kit::component::tooltip::Tooltip::new(text).build(window, cx)
 }
 
 fn step_mark(state: ToolState, cx: &App) -> (&'static str, Hsla) {

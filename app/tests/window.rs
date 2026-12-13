@@ -440,12 +440,25 @@ fn the_clock_runs_from_the_send() {
     assert!(r.view.read_with(&r.cx, |v, _| v.liveness()).is_some(), "a session moved here at work");
 }
 
+/// The files panel starts closed: opened, as ⌘F does.
+fn show_files(r: &mut Rig) {
+    let view = r.view.clone();
+    r.on(|_, cx| {
+        view.update(cx, |v, cx| {
+            if !v.files_shown() {
+                v.toggle_files(cx)
+            }
+        })
+    });
+}
+
 fn the_files_panel_is_dragged() {
     let mut past = Conversation::new(Mode::Edits);
     past.say("change it", 0);
     past.files.push(Touched { target: "/tmp/a/src/main.rs".into(), is_link: false, created: false });
     past.phase = Phase::Idle;
     let mut r = rig(std::env::temp_dir(), stand_in(), { let mut c = Conversation::new(Mode::Edits); c.say("change it", 0); c.files = past.files.clone(); c.phase = Phase::Idle; c }, true);
+    show_files(&mut r);
     let before = r.view.read_with(&r.cx, |v, _| v.files_width());
     let edge = r.on(|w, cx| {
         w.render_frame(cx);
@@ -1006,6 +1019,7 @@ fn reading_a_file() {
     }
     past.phase = Phase::Idle;
     let mut r = rig(dir.clone(), stand_in(), past, true);
+    show_files(&mut r);
     r.click(("file", 0usize));
     let viewer = |r: &mut Rig| r.view.read_with(&r.cx, |v, cx| v.viewer().map(|(v, wide)| (v.read(cx).name(), v.read(cx).is_ready(), wide)));
     r.until("the file", |v| v.viewer().is_some());
