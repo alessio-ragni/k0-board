@@ -66,6 +66,26 @@ pub trait Effects: Send + Sync {
     fn verify(&self, bundle: &Path) -> Result<(), String>;
     /// Starts the app at `bundle`, as a new instance, with these arguments.
     fn launch(&self, bundle: &Path, args: &[&str]) -> Result<(), String>;
+    /// Signs the bundle with this Mac's own certificate, when there is one: true when it did.
+    fn sign_locally(&self, _bundle: &Path) -> Result<bool, String> {
+        Ok(false)
+    }
+}
+
+/// What a bundle goes through before it takes the running one's place: it has to verify as it
+/// came; then it is signed with this Mac's certificate — a release is signed ad hoc, and k0
+/// Dictate would lose its Microphone and Accessibility grants — and has to verify again. A
+/// signature that cannot be made leaves the release as it came: k0 updates all the same, and the
+/// answer says Dictate needs a rebuild.
+pub fn prepare(fx: &dyn Effects, bundle: &Path) -> Result<Option<String>, String> {
+    fx.verify(bundle)?;
+    match fx.sign_locally(bundle) {
+        Ok(_) => {
+            fx.verify(bundle)?;
+            Ok(None)
+        }
+        Err(why) => Ok(Some(format!("k0 Dictate keeps its permissions only after `scripts/mac-app.sh --install`: {why}"))),
+    }
 }
 
 /// The machine itself.
@@ -101,6 +121,12 @@ impl Effects for Machine {
 
     fn verify(&self, bundle: &Path) -> Result<(), String> {
         run("/usr/bin/codesign", &["--verify".as_ref(), "--deep".as_ref(), "--strict".as_ref(), bundle.as_os_str()])
+    }
+
+    fn sign_locally(&self, bundle: &Path) -> Result<bool, String> {
+        let home = k0_engine::launch::home();
+        let k0_home = k0_mac::dictate::k0_home(std::env::var("K0_HOME").ok().as_deref(), &home);
+        k0_mac::dictate::sign_locally(bundle, &k0_home)
     }
 
     fn launch(&self, bundle: &Path, args: &[&str]) -> Result<(), String> {
@@ -190,6 +216,8 @@ pub enum State {
     Waiting { version: String, bundle: PathBuf, busy: usize },
     /// Something went wrong; tried again at the next hour.
     Failed(String),
+    /// Something to say once, after a restart: shown until put away.
+    Note(String),
 }
 
 /// Looks once: the latest release, and — when it is newer than `current` — the bundle,
@@ -373,9 +401,15 @@ pub fn start(cx: &mut App) {
     if std::env::var_os("K0_UPDATE_OFF").is_some() || cx.global::<Updating>().app.is_none() {
         return;
     }
+    // What the restart before this one had to say, said once.
+    let note = std::fs::read_to_string(folder().join("warning")).ok();
+    let _ = std::fs::remove_file(folder().join("warning"));
+    if let Some(note) = note.filter(|n| !n.trim().is_empty()) {
+        set(State::Note(note), cx);
+    }
     cx.spawn(async move |cx| {
         loop {
-            let busy = cx.update(|cx| matches!(state(cx), State::Ready { .. } | State::Waiting { .. }));
+            let busy = cx.update(|cx| matches!(state(cx), State::Ready { .. } | State::Waiting { .. } | State::Note(_)));
             if !busy {
                 let fx = cx.update(|cx| cx.global::<Updating>().fx.clone());
                 let looked = cx
@@ -450,6 +484,13 @@ pub fn restart(force: bool, cx: &mut App) {
     .detach();
 }
 
+/// The note put away.
+pub fn dismiss(cx: &mut App) {
+    if matches!(state(cx), State::Note(_)) {
+        set(State::Current, cx);
+    }
+}
+
 /// Waiting called off: the update stays ready.
 pub fn cancel(cx: &mut App) {
     if let State::Waiting { version, bundle, .. } = state(cx) {
@@ -478,8 +519,16 @@ fn restart_now(bundle: &Path, cx: &mut App) {
     let Some(app) = app else {
         return set(State::Failed("Only the installed k0 can update itself".into()), cx);
     };
-    if let Err(why) = fx.verify(bundle).and_then(|_| swap(&app, bundle, &previous())) {
+    let warning = match prepare(fx.as_ref(), bundle) {
+        Ok(warning) => warning,
+        Err(why) => return set(State::Failed(format!("The update does not verify: {why}")), cx),
+    };
+    if let Err(why) = swap(&app, bundle, &previous()) {
         return set(State::Failed(format!("The update could not be put in place: {why}")), cx);
+    }
+    if let Some(warning) = warning {
+        // Said by the new k0 on its first look: kept where it reads it.
+        let _ = std::fs::write(folder().join("warning"), warning);
     }
     // Our server goes first, so the new one finds the port free.
     crate::serving::stop(cx);
@@ -596,6 +645,41 @@ mod tests {
         let zip = dir.join("app.zip");
         run("/usr/bin/ditto", &["-c".as_ref(), "-k".as_ref(), "--keepParent".as_ref(), app.as_os_str(), zip.as_os_str()]).unwrap();
         (app, std::fs::read(zip).unwrap())
+    }
+
+    /// Writes down what was done to a bundle, in order.
+    struct Diary(Mutex<Vec<&'static str>>, Result<bool, String>);
+    impl Effects for Diary {
+        fn get(&self, _: &str) -> Fetched {
+            Fetched::Failed("offline".into())
+        }
+        fn unzip(&self, _: &Path, _: &Path) -> Result<(), String> {
+            Ok(())
+        }
+        fn verify(&self, _: &Path) -> Result<(), String> {
+            self.0.lock().unwrap().push("verify");
+            Ok(())
+        }
+        fn launch(&self, _: &Path, _: &[&str]) -> Result<(), String> {
+            Ok(())
+        }
+        fn sign_locally(&self, _: &Path) -> Result<bool, String> {
+            self.0.lock().unwrap().push("sign");
+            self.1.clone()
+        }
+    }
+
+    #[::core::prelude::v1::test]
+    fn a_release_is_signed_with_this_macs_certificate_between_two_checks() {
+        let fx = Diary(Mutex::new(Vec::new()), Ok(true));
+        assert_eq!(prepare(&fx, Path::new("/x/k0.app")), Ok(None));
+        assert_eq!(*fx.0.lock().unwrap(), ["verify", "sign", "verify"]);
+        // No certificate: nothing signed, nothing said.
+        assert_eq!(prepare(&Diary(Mutex::new(Vec::new()), Ok(false)), Path::new("/x")), Ok(None));
+        // A signature that fails: k0 updates all the same, and says what Dictate needs.
+        let failed = Diary(Mutex::new(Vec::new()), Err("locked".into()));
+        assert!(prepare(&failed, Path::new("/x")).unwrap().is_some_and(|w| w.contains("mac-app.sh")));
+        assert_eq!(*failed.0.lock().unwrap(), ["verify", "sign"]);
     }
 
     /// The machine, except that starting an app is only written down.

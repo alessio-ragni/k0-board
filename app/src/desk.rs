@@ -506,6 +506,10 @@ fn update_notice(cx: &mut Context<DeskView>) -> Option<AnyElement> {
                     .into_any_element(),
             ],
         ),
+        State::Note(note) => (
+            note,
+            vec![small("update-dismiss", "OK").ghost().on_click(|_, _, cx| update::dismiss(cx)).into_any_element()],
+        ),
         State::Waiting { busy, .. } => (
             format!("Waiting for {busy} session{} to finish", if busy == 1 { "" } else { "s" }),
             vec![

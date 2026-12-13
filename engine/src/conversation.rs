@@ -160,6 +160,10 @@ pub struct Conversation {
     pub skills: Vec<String>,
     /// Claude is thinking before it answers or acts: nothing to show yet but that.
     pub thinking: bool,
+    /// How many tokens the conversation fills now: what the last answer was given to read.
+    pub context_used: Option<u64>,
+    /// How many it can hold, when Claude Code says; see [`Conversation::context_share`].
+    pub context_window: Option<u64>,
     streaming: Option<usize>,
 }
 
@@ -187,8 +191,34 @@ impl Conversation {
             activity: Activity::Thinking,
             skills: Vec::new(),
             thinking: false,
+            context_used: None,
+            context_window: None,
             streaming: None,
         }
+    }
+
+    /// How full the conversation is, from 0 to 1. The window is what Claude Code said, or — until
+    /// it says — a million tokens for a `[1m]` model and two hundred thousand for the others.
+    pub fn context_share(&self) -> Option<f64> {
+        let used = self.context_used?;
+        let window = self.context_window.filter(|w| *w > 0).unwrap_or(if self.model.ends_with("[1m]") { 1_000_000 } else { 200_000 });
+        Some(used as f64 / window as f64)
+    }
+
+    /// The window the share is of, as [`Conversation::context_share`] takes it.
+    pub fn context_size(&self) -> u64 {
+        self.context_window.filter(|w| *w > 0).unwrap_or(if self.model.ends_with("[1m]") { 1_000_000 } else { 200_000 })
+    }
+
+    /// An answer's `usage`: what it was given to read is how full the conversation is.
+    pub fn read_usage(&mut self, usage: &Value) -> bool {
+        let n = |k: &str| usage[k].as_u64().unwrap_or(0);
+        let total = n("input_tokens") + n("cache_read_input_tokens") + n("cache_creation_input_tokens");
+        if total == 0 || self.context_used == Some(total) {
+            return false;
+        }
+        self.context_used = Some(total);
+        true
     }
 
     pub fn open_ask(&self) -> Option<usize> {
@@ -296,6 +326,7 @@ impl Conversation {
                 }
                 if let Some(id) = line["session_id"].as_str() {
                     if !self.session_id.is_empty() && self.session_id != id {
+                        self.context_used = None;
                         out.push(self.note("A new conversation starts here.", false));
                     }
                     self.session_id = id.to_string();
@@ -374,6 +405,9 @@ impl Conversation {
                 out.push(Change::Changed(ix));
             }
             return;
+        }
+        if self.read_usage(&line["message"]["usage"]) {
+            out.push(Change::Around);
         }
         for block in line["message"]["content"].as_array().into_iter().flatten() {
             match block["type"].as_str().unwrap_or_default() {
@@ -478,11 +512,12 @@ impl Conversation {
         self.phase = Phase::Idle;
         let said = line["result"].as_str().unwrap_or_default();
         self.needs_login = (line["is_error"] == true || line["subtype"] != "success") && signed_out(said);
+        // The window of the model that answered: the largest one named, the others being helpers.
+        if let Some(window) = line["modelUsage"].as_object().and_then(|m| m.values().filter_map(|u| u["contextWindow"].as_u64()).max()) {
+            self.context_window = Some(window);
+        }
         if said.ends_with("isn't available in this environment.") {
-            out.push(self.note(
-                "That one only works in a terminal: “Open in a terminal”, at the top, takes this conversation there.",
-                false,
-            ));
+            out.push(self.note("That one only works in a terminal: `/terminal` takes this conversation there.", false));
         }
         if line["subtype"] != "success" {
             let stopped = line["subtype"] == "error_during_execution";

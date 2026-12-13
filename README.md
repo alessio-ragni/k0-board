@@ -39,7 +39,9 @@ and settings are all tabs or panels inside it.
 ### A session
 
 - The bar at the top takes the colour of the session's state, and so does the tab in front, which
-  joins it, with no line between them; the board's tab is neutral. On a story, the bar's right
+  joins it, with no line between them; the board's tab is neutral. Beside the project it says how
+  full the conversation is (*Context 37%*, the tokens on hover), in red from 80%; the share of
+  the week's allowance used is at the bottom right, by the model (*Week 52%*). On a story, the bar's right
   has two buttons: **Verify** (⌘⇧D) and **Done** (⌘D).
 - At the bottom left, **Send** (⌘↵), then the **Mode** (a click, or ⌘M, goes on to the next of
   the four, coloured as Claude Code colours them), then the skills recently used in that project,

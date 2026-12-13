@@ -217,7 +217,90 @@ pub fn unregister_commands(uid: u32) -> Vec<Cmd> {
     vec![bootout(uid), quit_strays()]
 }
 
+// ── Signing with this Mac's own certificate ──────────────────────────────────
+
+/// The certificate k0 made on this Mac, the same `scripts/mac-app.sh` signs with. Signed with it,
+/// k0 Dictate keeps its Microphone and Accessibility grants from one build to the next; signed ad
+/// hoc, as a release from GitHub is, macOS stops it as soon as it starts.
+pub const SIGNER: &str = "k0 local signing";
+pub const DESK_ID: &str = "com.k0-board.desk";
+
+pub fn keychain(k0_home: &Path) -> PathBuf {
+    k0_home.join("dictate/signing.keychain-db")
+}
+
+pub fn keychain_pass(k0_home: &Path) -> PathBuf {
+    k0_home.join("dictate/signing.pass")
+}
+
+pub fn unlock_keychain(keychain: &Path, pass: &str) -> Cmd {
+    Cmd::new("/usr/bin/security", &["unlock-keychain", "-p", pass, &keychain.to_string_lossy()])
+}
+
+pub fn list_keychains() -> Cmd {
+    Cmd::new("/usr/bin/security", &["list-keychains", "-d", "user"])
+}
+
+/// `security list-keychains` says them quoted, one a line.
+pub fn read_keychains(out: &str) -> Vec<String> {
+    out.lines().map(|l| l.trim().trim_matches('"').to_string()).filter(|l| !l.is_empty()).collect()
+}
+
+pub fn set_keychains(list: &[String]) -> Cmd {
+    let mut args = vec!["list-keychains", "-d", "user", "-s"];
+    args.extend(list.iter().map(String::as_str));
+    Cmd::new("/usr/bin/security", &args)
+}
+
+pub fn sign_with_certificate(keychain: &Path, bundle: &Path, identifier: &str) -> Cmd {
+    Cmd::new(
+        "/usr/bin/codesign",
+        &[
+            "--force",
+            "--timestamp=none",
+            "--keychain",
+            &keychain.to_string_lossy(),
+            "--sign",
+            SIGNER,
+            "--identifier",
+            identifier,
+            &bundle.to_string_lossy(),
+        ],
+    )
+}
+
+/// What signing a k0.app runs, inside out: the helper first, so k0's signature seals a signed
+/// helper, then k0 itself.
+pub fn sign_commands(keychain: &Path, desk_app: &Path, with_helper: bool) -> Vec<Cmd> {
+    let mut out = Vec::new();
+    if with_helper {
+        out.push(sign_with_certificate(keychain, &helper_app(desk_app), BUNDLE_ID));
+    }
+    out.push(sign_with_certificate(keychain, desk_app, DESK_ID));
+    out
+}
+
 // ── Run by the app, never by tests ───────────────────────────────────────────
+
+/// Signs a k0.app with this Mac's certificate, when there is one: `Ok(false)` without it, and
+/// nothing touched. The certificate's keychain is on the user's list only while signing.
+pub fn sign_locally(desk_app: &Path, k0_home: &Path) -> Result<bool, String> {
+    let (keychain, pass) = (keychain(k0_home), keychain_pass(k0_home));
+    let Ok(pass) = std::fs::read_to_string(&pass) else { return Ok(false) };
+    if !keychain.exists() {
+        return Ok(false);
+    }
+    unlock_keychain(&keychain, pass.trim()).run()?;
+    let before = read_keychains(&list_keychains().run()?);
+    let mut with = before.clone();
+    with.push(keychain.to_string_lossy().into_owned());
+    set_keychains(&with).run()?;
+    let signed = cmd::run_all(&sign_commands(&keychain, desk_app, helper_app(desk_app).exists()));
+    let put_back = set_keychains(&before).run();
+    signed?;
+    put_back?;
+    Ok(true)
+}
 
 /// Dictation switched on: writes the agent, replaces whatever held the label, and starts it now
 /// and at every login.
@@ -291,6 +374,23 @@ mod tests {
     use super::*;
 
     const DESK: &str = "/Applications/k0.app";
+
+    #[test]
+    fn a_k0_is_signed_inside_out_with_the_certificate() {
+        let kc = Path::new("/h/.k0/dictate/signing.keychain-db");
+        let app = Path::new("/A/k0.app");
+        let cmds = sign_commands(kc, app, true);
+        assert_eq!(cmds.len(), 2);
+        assert!(cmds[0].args.iter().any(|a| a.ends_with("LoginItems/k0 Dictate.app")), "{}", cmds[0]);
+        assert!(cmds[0].args.windows(2).any(|w| w == ["--identifier", BUNDLE_ID]));
+        assert!(cmds[1].args.windows(2).any(|w| w == ["--identifier", DESK_ID]));
+        assert!(cmds.iter().all(|c| c.args.windows(2).any(|w| w == ["--sign", SIGNER])));
+        assert_eq!(sign_commands(kc, app, false).len(), 1, "no helper, only k0");
+        assert_eq!(
+            read_keychains("    \"/Users/a/Library/Keychains/login.keychain-db\"\n    \"/x.keychain-db\"\n"),
+            ["/Users/a/Library/Keychains/login.keychain-db", "/x.keychain-db"]
+        );
+    }
 
     #[test]
     fn needs_macos_26() {

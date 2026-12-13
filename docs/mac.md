@@ -89,8 +89,12 @@ once (`last exit reason = OS_REASON_TCC` in `launchctl print gui/$(id -u)/com.k0
 `scripts/mac-app.sh` signs it with k0's local certificate ("k0 local signing", in
 `<k0 home>/dictate/signing.keychain-db`) and **stops with an error** if that fails, instead of
 falling back to ad hoc in silence; `--ad-hoc` is the way to accept it on purpose. A release
-downloaded by the updater is signed ad hoc by CI, so after an update dictation needs the app
-rebuilt with `scripts/mac-app.sh --install`.
+downloaded by the updater is signed ad hoc by CI: before it takes the running app's place, the
+updater checks it, signs the helper and then the app with the same certificate (the keychain on
+the user's list only while signing), and checks it again — so dictation keeps its grants across
+updates. Without the certificate it installs the release as it came; if signing fails it installs
+it all the same and, after the restart, the tab bar says once that `scripts/mac-app.sh --install`
+is needed.
 
 The helper still talks to the board over HTTP: `127.0.0.1:$K0_PORT`, routes `/api/dictate/*`.
 The Rust server has to serve them, as `server/dictate.js` does in the old k0. Dictation needs macOS 26
