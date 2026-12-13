@@ -507,7 +507,7 @@ pub fn reopen_tabs(cx: &mut App) -> usize {
 mod tests {
     use super::*;
 
-    #[test]
+    #[::core::prelude::v1::test]
     fn a_local_build_is_seen_once_per_stamp() {
         let dir = std::env::temp_dir().join(format!("k0-local-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
