@@ -998,9 +998,11 @@ fn tabs_and_keys() {
         r.cx.update(|cx| desk::open_gathered(one, cx));
     }
     let end = Instant::now() + Duration::from_secs(30);
-    while r.cx.update(|cx| d.read(cx).sessions().len()) < 6 {
+    // Six, all of them ready — one colour — in the order they were opened.
+    while r.cx.update(|cx| d.read(cx).sessions().len() < 6 || !d.read(cx).sessions().iter().all(|s| s.read(cx).session().talk.phase == Phase::Idle)) {
         assert!(Instant::now() < end, "never six");
         r.settle();
+        std::thread::sleep(Duration::from_millis(20));
     }
     assert_eq!(tab_titles(&mut r), ["K1-First", "K2-Second", "K3-Third", "K4-Four", "K5-Five", "K6-Six"]);
 

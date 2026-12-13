@@ -75,13 +75,24 @@ pub fn shown_key(key: &str) -> String {
     }
 }
 
-/// The tabs in the order they are shown: the sessions waiting for the person first, in the order
-/// they started waiting (`Some(since)`), then all the others in the order they were opened. Only
-/// waiting moves a tab: answered, it goes back to its place.
-pub fn order<K: Copy>(all: &[(K, Option<u64>)]) -> Vec<K> {
-    let mut waiting: Vec<(K, u64)> = all.iter().filter_map(|(k, since)| since.map(|s| (*k, s))).collect();
-    waiting.sort_by_key(|(_, since)| *since);
-    waiting.into_iter().map(|(k, _)| k).chain(all.iter().filter(|(_, since)| since.is_none()).map(|(k, _)| *k)).collect()
+/// Where a tab goes by its colour: red (waiting for the person), then yellow (their turn), then
+/// blue (Claude at work), then white (asleep).
+pub fn rank(phase: Phase) -> u8 {
+    match phase {
+        Phase::Waiting => 0,
+        Phase::Idle => 1,
+        Phase::Working | Phase::Starting => 2,
+        Phase::Off => 3,
+    }
+}
+
+/// The tabs in the order they are shown: by colour (see [`rank`]); the red ones in the order they
+/// started waiting, every other colour in the order its tabs were opened. A tab moves only when
+/// its colour changes. `all` is in opening order: (key, rank, waiting since).
+pub fn order<K: Copy>(all: &[(K, u8, u64)]) -> Vec<K> {
+    let mut sorted: Vec<(usize, &(K, u8, u64))> = all.iter().enumerate().collect();
+    sorted.sort_by_key(|(opened, (_, rank, since))| (*rank, if *rank == 0 { *since } else { 0 }, *opened));
+    sorted.into_iter().map(|(_, (k, _, _))| *k).collect()
 }
 
 /// Every story's whole name by its key, `K1700` → `K1700-Terminal-UI`, kept where any view can
@@ -753,12 +764,12 @@ impl DeskView {
 
     /// The sessions' tabs, in the order they were opened: it never changes under the person.
     pub fn tabs(&self, cx: &App) -> Vec<Entity<SessionView>> {
-        let facts: Vec<(EntityId, Option<u64>)> = self
+        let facts: Vec<(EntityId, u8, u64)> = self
             .sessions
             .iter()
             .map(|s| {
-                let waiting = s.read(cx).session().talk.phase == Phase::Waiting;
-                (s.entity_id(), waiting.then(|| self.waiting_since.get(&s.entity_id()).copied().unwrap_or(u64::MAX)))
+                let phase = s.read(cx).session().talk.phase;
+                (s.entity_id(), rank(phase), self.waiting_since.get(&s.entity_id()).copied().unwrap_or(u64::MAX))
             })
             .collect();
         order(&facts).into_iter().filter_map(|id| self.sessions.iter().find(|s| s.entity_id() == id).cloned()).collect()
@@ -1486,14 +1497,14 @@ mod tests {
     use super::*;
 
     #[::core::prelude::v1::test]
-    fn the_ones_waiting_come_first_and_the_rest_keep_their_place() {
-        // a, b, c, d opened in that order; c asked first, then a.
-        let all = [('a', Some(7)), ('b', None), ('c', Some(3)), ('d', None)];
-        assert_eq!(order(&all), ['c', 'a', 'b', 'd']);
-        // c answered: back in its place.
-        let all = [('a', Some(7)), ('b', None), ('c', None), ('d', None)];
-        assert_eq!(order(&all), ['a', 'b', 'c', 'd']);
-        assert_eq!(order(&[('a', None), ('b', None)]), ['a', 'b'], "nobody waiting, nothing moves");
+    fn red_then_yellow_then_blue_then_white() {
+        // a, b, c, d, e opened in that order. c asked first, then a; b is your turn; d works; e sleeps.
+        let all = [('a', 0, 7), ('b', 1, 0), ('c', 0, 3), ('d', 2, 0), ('e', 3, 0)];
+        assert_eq!(order(&all), ['c', 'a', 'b', 'd', 'e']);
+        // Within a colour, the order they were opened: blue d before blue f, opened later.
+        let all = [('d', 2, 0), ('b', 3, 0), ('f', 2, 0)];
+        assert_eq!(order(&all), ['d', 'f', 'b']);
+        assert_eq!(order(&[('a', 3, 0), ('b', 3, 0)]), ['a', 'b'], "one colour, nothing moves");
     }
 
     #[::core::prelude::v1::test]
