@@ -2009,10 +2009,10 @@ impl SessionView {
         let picked: Vec<String> = picked.into_iter().filter(|p| !self.only_documents || links::is_document(p)).take(300).collect();
         let links_shown: Vec<&&k0_engine::conversation::Touched> =
             changed.iter().filter(|f| f.is_link && query.is_empty() && !self.only_documents).collect();
-        let switch = |id: &'static str, label: &'static str, on: bool, cx: &mut Context<Self>| {
+        let switch = |id: &'static str, label: &'static str, on: bool| {
             div()
                 .id(id)
-                .role(Role::Checkbox)
+                .role(Role::CheckBox)
                 .aria_label(label)
                 .test_support()
                 .flex()
@@ -2084,14 +2084,14 @@ impl SessionView {
                     .flex_wrap()
                     .gap_x_4()
                     .gap_y_1()
-                    .child(switch("only-modified", "Only modified", self.only_modified, cx).on_click(cx.listener(|this, _, _, cx| {
+                    .child(switch("only-modified", "Only modified", self.only_modified).on_click(cx.listener(|this, _, _, cx| {
                         this.only_modified = !this.only_modified;
                         if !this.only_modified {
                             this.look_for_names(cx);
                         }
                         cx.notify();
                     })))
-                    .child(switch("only-documents", "Only documents", self.only_documents, cx).on_click(cx.listener(|this, _, _, cx| {
+                    .child(switch("only-documents", "Only documents", self.only_documents).on_click(cx.listener(|this, _, _, cx| {
                         this.only_documents = !this.only_documents;
                         cx.notify();
                     }))),
