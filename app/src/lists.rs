@@ -20,7 +20,7 @@ pub struct Edit {
 }
 
 pub const BULLET: &str = "• ";
-const INDENT: &str = "  ";
+const INDENT: &str = "    ";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Marker {
@@ -242,19 +242,19 @@ mod tests {
     #[test]
     fn tab_moves_a_line_of_the_list_in_and_out() {
         let t = "• a\n• b";
-        assert_eq!(after(t, on_tab(t, at_end(t), false)).as_deref(), Some("• a\n  • b|"));
+        assert_eq!(after(t, on_tab(t, at_end(t), false)).as_deref(), Some("• a\n    • b|"));
         let t = "• a\n  • b";
         assert_eq!(after(t, on_tab(t, at_end(t), true)).as_deref(), Some("• a\n• b|"));
         assert_eq!(on_tab("• a", 3, true), None, "nothing to move out");
         assert_eq!(on_tab("plain", 5, false), None, "not a list: Tab does what it always did");
         let t = "1. x";
-        assert_eq!(after(t, on_tab(t, 0, false)).as_deref(), Some("  |1. x"));
+        assert_eq!(after(t, on_tab(t, 0, false)).as_deref(), Some("    |1. x"));
     }
 
     #[test]
     fn a_numbered_line_moved_in_starts_at_one_and_out_goes_on() {
         let t = "1. a\n2. b";
-        assert_eq!(after(t, on_tab(t, at_end(t), false)).as_deref(), Some("1. a\n  1. b|"));
+        assert_eq!(after(t, on_tab(t, at_end(t), false)).as_deref(), Some("1. a\n    1. b|"));
         let t = "1. a\n  1. b\n  2. c";
         assert_eq!(after(t, on_tab(t, at_end(t), true)).as_deref(), Some("1. a\n  1. b\n2. c|"));
         let t = "1. a\n  4. b";

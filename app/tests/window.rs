@@ -336,7 +336,7 @@ fn lists_write_themselves() {
     assert_eq!(input(&mut r), "• milk\n• ", "Enter goes on with the list");
     r.write("eggs");
     r.press("tab");
-    assert_eq!(input(&mut r), "• milk\n  • eggs", "Tab moves the line in");
+    assert_eq!(input(&mut r), "• milk\n    • eggs", "Tab moves the line in");
     r.press("shift-tab");
     assert_eq!(input(&mut r), "• milk\n• eggs", "Shift-Tab moves it out");
     r.press("enter");

@@ -84,6 +84,18 @@ pub fn order<K: Copy>(all: &[(K, Option<u64>)]) -> Vec<K> {
     waiting.into_iter().map(|(k, _)| k).chain(all.iter().filter(|(_, since)| since.is_none()).map(|(k, _)| *k)).collect()
 }
 
+/// Every story's whole name by its key, `K1700` → `K1700-Terminal-UI`, kept where any view can
+/// read it without asking the window, which may be busy.
+#[derive(Default)]
+pub struct StoryNames(pub HashMap<String, String>);
+
+impl Global for StoryNames {}
+
+/// The whole name of a story, by its key.
+pub fn story_name(key: &str, cx: &App) -> Option<String> {
+    cx.try_global::<StoryNames>().and_then(|n| n.0.get(key).cloned())
+}
+
 /// How many sessions have a number to go to them with.
 pub const TABS: usize = 9;
 
@@ -1394,6 +1406,11 @@ pub fn server_changed(cx: &mut App) {
 
 impl Render for DeskView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The stories' names, for the links in the conversations: read again as the board changes.
+        let names = self.board.read(cx).story_names();
+        if cx.try_global::<StoryNames>().is_none_or(|n| n.0 != names) {
+            cx.set_global(StoryNames(names));
+        }
         let title = match self.page {
             Page::Board => "k0".to_string(),
             Page::Settings => "Settings".to_string(),

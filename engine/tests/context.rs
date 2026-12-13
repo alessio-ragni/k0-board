@@ -38,3 +38,11 @@ fn a_one_million_model_is_taken_at_its_word() {
     talk.apply(&answer(0, 500_000, 0));
     assert!((talk.context_share().unwrap() - 0.5).abs() < 1e-9);
 }
+
+#[test]
+fn past_two_hundred_thousand_the_window_is_a_million() {
+    let mut talk = Conversation::new(Mode::Plan);
+    talk.apply(&answer(2, 459_000, 998));
+    assert_eq!(talk.context_size(), 1_000_000, "it would have been compacted in a smaller one");
+    assert!((talk.context_share().unwrap() - 0.46).abs() < 1e-3);
+}

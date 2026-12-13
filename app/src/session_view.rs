@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use futures_channel::mpsc;
 use futures_util::StreamExt as _;
-use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{InlineToken, InputEvent, Textarea, TextareaState};
 use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
 use gpui_kit::component::text::{TextView, TextViewState};
@@ -76,6 +76,8 @@ pub struct SessionView {
     pictures: Vec<(usize, Arc<Image>)>,
     next_picture: usize,
     files_shown: bool,
+    /// The run of steps on screen: only the last one in the conversation is shown.
+    last_steps: Option<usize>,
     cut: bool,
     story: Option<i64>,
     /// What the session was opened to do (`k0-plan`), told to k0 when it is attached.
@@ -195,6 +197,7 @@ impl SessionView {
             pictures: Vec::new(),
             next_picture: 1,
             files_shown: memory::files_shown(),
+            last_steps: None,
             cut: opening.cut,
             story: opening.story,
             command: opening.command.clone(),
@@ -502,7 +505,7 @@ impl SessionView {
                     if let (Item::Claude { text, live: false }, Some(view)) =
                         (&self.session.talk.items[ix], self.rows[ix].text.clone())
                     {
-                        let finished = links::linkify(text, self.cwd());
+                        let finished = linkified(text, self.cwd(), cx);
                         view.update(cx, |view, cx| view.set_text(&finished, cx));
                     }
                     // A step changed: the line that stands for its run may say something else.
@@ -547,6 +550,12 @@ impl SessionView {
             if self.session.talk.items[self.rows.len() - fresh..].iter().any(|i| matches!(i, Item::You { .. })) {
                 self.scroll.update(cx, |s, cx| s.scroll_to_end(cx));
             }
+            // A newer run of steps: the one before it goes, only the last stays.
+            let last_steps = self.session.talk.items.iter().rposition(|i| matches!(i, Item::Tool { .. }));
+            if let Some(old) = self.last_steps.filter(|old| Some(*old) != last_steps && *old < self.rows.len()) {
+                self.scroll.update(cx, |s, cx| s.remeasure_items(old..old + 1, cx));
+            }
+            self.last_steps = last_steps;
             // A plan is read from its first line, not from its last.
             let last = self.rows.len() - 1;
             if matches!(&self.session.talk.items[last], Item::Ask(ask) if matches!(ask.kind, AskKind::Plan(_))) {
@@ -1455,6 +1464,9 @@ impl SessionView {
         if failed > 0 {
             tail.push(format!("{failed} failed"));
         }
+        // One step alone has nothing more to list: no arrow, and a click shows what it gave back.
+        let alone = count == 1;
+        let open = open && !alone;
         let summary = div()
             .id(("tool", end))
             .role(Role::Button)
@@ -1468,28 +1480,55 @@ impl SessionView {
             .text_color(muted)
             .hover(|s| s.bg(cx.theme().accent))
             .rounded_md()
-            .child(div().flex_none().child(if open { "▾" } else { "▸" }))
+            .child(div().flex_none().w(px(10.)).child(if alone { "" } else if open { "▾" } else { "▸" }))
             .child(div().text_color(mark.1).child(mark.0))
             .child(div().font_weight(FontWeight::MEDIUM).child(name))
             .child(div().min_w_0().truncate().child(about))
             .when(!tail.is_empty(), |d| d.child(div().flex_none().child(format!("· {}", tail.join(" · ")))))
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.rows[end].steps_open = !this.rows[end].steps_open;
+                if alone {
+                    this.rows[end].unfolded = !this.rows[end].unfolded;
+                } else {
+                    this.rows[end].steps_open = !this.rows[end].steps_open;
+                }
                 this.scroll.update(cx, |s, cx| s.remeasure_items(end..end + 1, cx));
                 cx.notify();
             }));
+        let output = (alone && self.rows[end].unfolded).then(|| match &self.session.talk.items[end] {
+            Item::Tool { output, .. } if !output.is_empty() => output.clone(),
+            _ => "Nothing to show.".to_string(),
+        });
         let lines: Vec<AnyElement> = if open { (start..=end).map(|k| self.step_line(k, end, cx)).collect() } else { Vec::new() };
         div()
             .child(summary)
             .when(open, |d| d.child(div().mt_1().ml_4().pl_2().border_l_1().border_color(cx.theme().border).children(lines)))
+            .when_some(output, |d, output| {
+                d.child(
+                    div()
+                        .id(("output", end))
+                        .mt_1()
+                        .max_h(px(360.))
+                        .overflow_y_scroll()
+                        .p_3()
+                        .rounded_md()
+                        .bg(cx.theme().muted)
+                        .font_family(cx.theme().mono_font_family.clone())
+                        .text_sm()
+                        .child(output),
+                )
+            })
             .into_any_element()
     }
 
     fn row(&mut self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
         let Some(item) = self.session.talk.items.get(ix).cloned() else { return div().into_any_element() };
-        // A step with another after it is shown by the last of its run.
-        if matches!(item, Item::Tool { .. }) && matches!(self.session.talk.items.get(ix + 1), Some(Item::Tool { .. })) {
-            return div().into_any_element();
+        // A step with another after it is shown by the last of its run, and of all the runs only
+        // the last one in the conversation is shown: what Claude is doing, or did last.
+        if matches!(item, Item::Tool { .. }) {
+            let last = self.session.talk.items.iter().rposition(|i| matches!(i, Item::Tool { .. }));
+            if Some(ix) != last {
+                return div().into_any_element();
+            }
         }
         let muted = cx.theme().muted_foreground;
         let body = match item {
@@ -1536,7 +1575,7 @@ impl SessionView {
                     .into_any_element()
             }
             Item::You { text, pictures } => {
-                let mut said = links::linkify(&text, self.cwd());
+                let mut said = linkified(&text, self.cwd(), cx);
                 if pictures > 0 {
                     let count = if pictures == 1 { "1 picture".into() } else { format!("{pictures} pictures") };
                     said = if said.is_empty() { format!("*{count}*") } else { format!("{said}\n\n*{count}*") };
@@ -1572,7 +1611,7 @@ impl SessionView {
                     .into_any_element()
             }
             Item::Claude { text, live } => {
-                let text = if live { text } else { links::linkify(&text, self.cwd()) };
+                let text = if live { text } else { linkified(&text, self.cwd(), cx) };
                 with_copy(TextView::new(&self.text(ix, &text, cx)))
                     .selectable(true)
                     .on_link_click(follow(self.cwd().clone()))
@@ -1667,14 +1706,10 @@ impl SessionView {
             })
             .child(div().flex_1())
             .when(self.story.is_some(), |d| {
+                // Filled with the bar's colour, a shade darker: it changes as the bar does.
+                let fill = darker(look::state(talk.phase), 0.82);
                 let sends = |id: &'static str, label: String, text: &'static str, cx: &mut Context<Self>| {
-                    Button::new(id)
-                        .label(label)
-                        .small()
-                        .custom(bar_style(cx))
-                        .disabled(off)
-                        .tooltip(format!("Sends “{text}”"))
-                        .on_click(cx.listener(move |this, _, window, cx| this.say(text, &[], window, cx)))
+                    pill(id.into(), label, fill, look::ink(), look::ink().opacity(0.25), !off, cx.listener(move |this, _, window, cx| this.say(text, &[], window, cx)))
                 };
                 d.child(sends("verify", format!("Verify  {}", crate::desk::shown_key("shift-d")), VERIFY, cx))
                     .child(sends("done", format!("Done  {}", crate::desk::shown_key("d")), DONE, cx))
@@ -2012,23 +2047,19 @@ impl SessionView {
     /// Claude Code colours it, and as tall as Send beside it.
     fn mode_button(&self, cx: &mut Context<Self>) -> AnyElement {
         let mode = self.session.talk.mode;
-        let colour = look::mode(mode);
-        let (bg, fg) = match colour {
+        let (bg, fg) = match look::mode(mode) {
             Some(c) => (c, Hsla::white()),
-            None => (cx.theme().background, cx.theme().foreground),
+            None => (cx.theme().secondary, cx.theme().foreground),
         };
-        let style = ButtonCustomVariant::new(cx)
-            .color(bg)
-            .foreground(fg)
-            .hover(Hsla { l: bg.l * 0.92, ..bg })
-            .active(Hsla { l: bg.l * 0.85, ..bg });
-        Button::new("mode")
-            .label(format!("Mode: {}  {}", mode.label(), crate::desk::shown_key("m")))
-            .small()
-            .custom(style)
-            .tooltip(mode.about())
-            .on_click(cx.listener(|this, _, window, cx| this.next_mode(window, cx)))
-            .into_any_element()
+        pill(
+            "mode".into(),
+            format!("Mode: {}  {}", mode.label(), crate::desk::shown_key("m")),
+            bg,
+            fg,
+            darker(bg, 0.8),
+            true,
+            cx.listener(|this, _, window, cx| this.next_mode(window, cx)),
+        )
     }
 
     /// The card Claude waits on, kept in sight over the box: a plan's answers, or the question
@@ -2085,17 +2116,12 @@ impl SessionView {
         let talk = &self.session.talk;
         let phase = talk.phase;
         let off = phase == Phase::Waiting || self.handing_over;
-        let effort = if talk.effort.is_empty() { "Effort".to_string() } else { capitalised(&talk.effort) };
-        let model = if talk.model.is_empty() { "Model".to_string() } else { model_name(&talk.model) };
+        let effort = if talk.effort.is_empty() { "Effort".to_string() } else { format!("Effort: {}", capitalised(&talk.effort)) };
+        let model = if talk.model.is_empty() { "Model".to_string() } else { format!("Model: {}", model_name(&talk.model)) };
         let week = talk.used;
         let ready_made_at = |key: (&'static str, usize), label: SharedString, text: SharedString, cx: &mut Context<Self>| {
-            Button::new(key)
-                .label(label)
-                .small()
-                .outline()
-                .disabled(off)
-                .tooltip(format!("Sends “{text}”"))
-                .on_click(cx.listener(move |this, _, window, cx| this.say(&text, &[], window, cx)))
+            let (bg, fg, edge) = (cx.theme().secondary, cx.theme().foreground, cx.theme().border);
+            pill(key.into(), label.to_string(), bg, fg, edge, !off, cx.listener(move |this, _, window, cx| this.say(&text, &[], window, cx)))
         };
         let alive = self.alive(cx);
         let view = cx.weak_entity();
@@ -2329,6 +2355,12 @@ impl Render for SessionView {
     }
 }
 
+/// Files, addresses and stories made links; a story's key with its whole name, `K1700-Terminal-UI`,
+/// as the board knows it.
+pub fn linkified(text: &str, cwd: &std::path::Path, cx: &App) -> String {
+    links::linkify_named(text, cwd, &|key| desk::story_name(key, cx))
+}
+
 /// A Copy in the corner of every block of code: what is in the block goes to the clipboard.
 pub fn with_copy(view: TextView) -> TextView {
     view.code_block_actions(|block, _, _| {
@@ -2364,16 +2396,45 @@ fn fold_button(
         .into_any_element()
 }
 
-/// A button on the coloured bar: dark ink on a lighter patch of the bar, so it reads as a button
-/// whatever the state's colour.
-fn bar_style(cx: &App) -> ButtonCustomVariant {
-    let ink = look::ink();
-    ButtonCustomVariant::new(cx)
-        .foreground(ink)
-        .color(Hsla::white().opacity(0.45))
-        .hover(Hsla::white().opacity(0.65))
-        .active(Hsla::white().opacity(0.8))
-        .shadow(true)
+/// A button that is always its colour, as tall as `Button::small()`: the kit's own coloured
+/// buttons fill only under the mouse.
+fn pill(
+    id: ElementId,
+    label: String,
+    bg: Hsla,
+    fg: Hsla,
+    edge: Hsla,
+    enabled: bool,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    div()
+        .id(id)
+        .role(Role::Button)
+        .aria_label(label.clone())
+        .test_support()
+        .flex()
+        .flex_none()
+        .items_center()
+        .h_6()
+        .px_2()
+        .rounded_md()
+        .border_1()
+        .border_color(edge)
+        .bg(bg)
+        .text_color(fg)
+        .text_sm()
+        .font_weight(FontWeight::MEDIUM)
+        .when(enabled, |d| {
+            d.cursor_pointer().hover(move |s| s.bg(darker(bg, 0.9))).active(move |s| s.bg(darker(bg, 0.8))).on_click(on_click)
+        })
+        .when(!enabled, |d| d.opacity(0.5))
+        .child(label)
+        .into_any_element()
+}
+
+/// The same colour, darker: `by` is how much of its lightness is kept.
+fn darker(c: Hsla, by: f32) -> Hsla {
+    Hsla { l: c.l * by, ..c }
 }
 
 /// From here on the conversation is nearly full, and the bar says so in red.
