@@ -75,6 +75,15 @@ pub fn shown_key(key: &str) -> String {
     }
 }
 
+/// The tabs in the order they are shown: the sessions waiting for the person first, in the order
+/// they started waiting (`Some(since)`), then all the others in the order they were opened. Only
+/// waiting moves a tab: answered, it goes back to its place.
+pub fn order<K: Copy>(all: &[(K, Option<u64>)]) -> Vec<K> {
+    let mut waiting: Vec<(K, u64)> = all.iter().filter_map(|(k, since)| since.map(|s| (*k, s))).collect();
+    waiting.sort_by_key(|(_, since)| *since);
+    waiting.into_iter().map(|(k, _)| k).chain(all.iter().filter(|(_, since)| since.is_none()).map(|(k, _)| *k)).collect()
+}
+
 /// How many sessions have a number to go to them with.
 pub const TABS: usize = 9;
 
@@ -588,6 +597,8 @@ pub struct DeskView {
     title: String,
     /// The strip of tabs, which scrolls sideways when they do not all fit.
     tab_scroll: ScrollHandle,
+    /// The sessions waiting for the person, with the moment they started to.
+    waiting_since: HashMap<EntityId, u64>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -628,6 +639,7 @@ impl DeskView {
             board,
             sessions: Vec::new(),
             used: HashMap::new(),
+            waiting_since: HashMap::new(),
             clock: 0,
             page: Page::Board,
             back: Page::Board,
@@ -735,8 +747,31 @@ impl DeskView {
     }
 
     /// The sessions' tabs, in the order they were opened: it never changes under the person.
-    pub fn tabs(&self, _cx: &App) -> Vec<Entity<SessionView>> {
-        self.sessions.clone()
+    pub fn tabs(&self, cx: &App) -> Vec<Entity<SessionView>> {
+        let facts: Vec<(EntityId, Option<u64>)> = self
+            .sessions
+            .iter()
+            .map(|s| {
+                let waiting = s.read(cx).session().talk.phase == Phase::Waiting;
+                (s.entity_id(), waiting.then(|| self.waiting_since.get(&s.entity_id()).copied().unwrap_or(u64::MAX)))
+            })
+            .collect();
+        order(&facts).into_iter().filter_map(|id| self.sessions.iter().find(|s| s.entity_id() == id).cloned()).collect()
+    }
+
+    /// Which sessions wait for the person, and since when: the first to ask is the first tab.
+    fn note_waiting(&mut self, cx: &App) {
+        for s in &self.sessions {
+            let id = s.entity_id();
+            if s.read(cx).session().talk.phase == Phase::Waiting {
+                if !self.waiting_since.contains_key(&id) {
+                    self.clock += 1;
+                    self.waiting_since.insert(id, self.clock);
+                }
+            } else {
+                self.waiting_since.remove(&id);
+            }
+        }
     }
 
     /// ⌘⇧← and ⌘⇧→: the session before or after the one on screen, round and round. From a
@@ -762,7 +797,10 @@ impl DeskView {
         let id = view.entity_id();
         let subscription = cx.subscribe_in(&view, window, move |this, view, event, window, cx| match event {
             SessionEvent::Close => this.remove(view.entity_id(), window, cx),
-            SessionEvent::Changed => cx.notify(),
+            SessionEvent::Changed => {
+                this.note_waiting(cx);
+                cx.notify()
+            }
         });
         self._subscriptions.push(subscription);
         self.sessions.push(view.clone());
@@ -773,6 +811,7 @@ impl DeskView {
     fn remove(&mut self, id: EntityId, _window: &mut Window, cx: &mut Context<Self>) {
         self.sessions.retain(|s| s.entity_id() != id);
         self.used.remove(&id);
+        self.waiting_since.remove(&id);
         if self.page == Page::Session(id) {
             // Back to the session that needs the person most, or the board.
             let next = self.tabs(cx).first().map(|s| s.entity_id());
@@ -786,7 +825,7 @@ impl DeskView {
             self.clock += 1;
             self.used.insert(id, self.clock);
             // The tab in front is in sight: the board's tab, the page's if there is one, then these.
-            if let Some(at) = self.sessions.iter().position(|s| s.entity_id() == id) {
+            if let Some(at) = self.tabs(cx).iter().position(|s| s.entity_id() == id) {
                 self.tab_scroll.scroll_to_item(at + 1 + usize::from(self.extra.is_some()));
             }
         }
@@ -1046,6 +1085,19 @@ impl DeskView {
                         )
                     })
                     .on_click(cx.listener(move |this, _, _, cx| this.show(Page::Session(id), cx))),
+            );
+        }
+        // Live sessions without a tab here — in a terminal, say: one click away, in the search.
+        let open = self.sessions.iter().map(|s| s.read(cx).session().launch.session_id.clone()).collect::<Vec<_>>();
+        let elsewhere = self.board.read(cx).live_elsewhere(&open);
+        if elsewhere > 0 {
+            bar = bar.child(
+                tab("tab-more".into(), false, cx)
+                    .aria_label("More sessions")
+                    .flex_none()
+                    .text_color(muted)
+                    .child(format!("+{elsewhere} more"))
+                    .on_click(cx.listener(|this, _, window, cx| this.search(window, cx))),
             );
         }
         // No line under the tabs: the tab in front runs straight into the bar of its colour.
@@ -1436,6 +1488,17 @@ impl Render for DeskView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[::core::prelude::v1::test]
+    fn the_ones_waiting_come_first_and_the_rest_keep_their_place() {
+        // a, b, c, d opened in that order; c asked first, then a.
+        let all = [('a', Some(7)), ('b', None), ('c', Some(3)), ('d', None)];
+        assert_eq!(order(&all), ['c', 'a', 'b', 'd']);
+        // c answered: back in its place.
+        let all = [('a', Some(7)), ('b', None), ('c', None), ('d', None)];
+        assert_eq!(order(&all), ['a', 'b', 'c', 'd']);
+        assert_eq!(order(&[('a', None), ('b', None)]), ['a', 'b'], "nobody waiting, nothing moves");
+    }
 
     #[::core::prelude::v1::test]
     fn keys_are_said_as_the_platform_says_them() {
