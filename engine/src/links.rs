@@ -9,7 +9,18 @@ pub enum Destination {
     Open(PathBuf),
     /// Shown in its folder, and not opened.
     Reveal(PathBuf),
+    /// A story of the board, by its key: `K1700`.
+    Story(String),
     Nowhere,
+}
+
+/// What a story's key becomes as a link: `k0:story/K1700`.
+const STORY: &str = "k0:story/";
+
+/// `K1700`: a K and up to six digits, as the board numbers its stories.
+fn story_key(word: &str) -> bool {
+    let digits = word.strip_prefix('K').unwrap_or_default();
+    !digits.is_empty() && digits.len() <= 6 && digits.bytes().all(|b| b.is_ascii_digit())
 }
 
 const DOCUMENTS: [&str; 26] = [
@@ -27,6 +38,11 @@ const SOURCES: [&str; 22] = [
 /// program: a file that is not plainly a document is shown in its folder instead.
 pub fn destination(target: &str, cwd: &Path) -> Destination {
     let target = target.trim();
+    if let Some(key) = target.strip_prefix(STORY)
+        && story_key(key)
+    {
+        return Destination::Story(key.to_string());
+    }
     if target.starts_with("https://") || target.starts_with("http://") || target.starts_with("mailto:") {
         return Destination::Web(target.to_string());
     }
@@ -123,6 +139,21 @@ fn bare(text: &str, cwd: &Path, out: &mut String) {
         let starts_word = ix == 0 || text[..ix].ends_with(|c: char| c.is_whitespace() || c == '(' || c == '*' || c == '_');
         let url = here.starts_with("https://") || here.starts_with("http://");
         let path = here.starts_with('/') || here.starts_with("~/");
+        // A story's key, as a word of its own or the head of a name (`K1700-Terminal-UI`).
+        let after_letters = ix > 0 && text[..ix].ends_with(|c: char| c.is_alphanumeric() || c == '[' || c == '/' || c == '_');
+        if here.starts_with('K') && !after_letters {
+            let len = 1 + here[1..].bytes().take_while(u8::is_ascii_digit).count();
+            let word = &here[..len];
+            let next = here[len..].chars().next();
+            let ends_word = next.is_none_or(|c| !c.is_alphanumeric() && c != '_' && c != ']');
+            if story_key(word) && ends_word && !text[..ix].ends_with("](") {
+                out.push_str(&text[from..ix]);
+                out.push_str(&format!("[{word}](<{STORY}{word}>)"));
+                from = ix + len;
+                ix += len;
+                continue;
+            }
+        }
         if !(starts_word && (url || path)) {
             ix += here.chars().next().map_or(1, char::len_utf8);
             continue;
@@ -175,6 +206,18 @@ mod tests {
             std::fs::write(dir.join(f), "x").unwrap();
         }
         dir
+    }
+
+    #[test]
+    fn story_keys_become_links() {
+        let d = dir();
+        assert_eq!(linkify("See K1700 and K42.", &d), "See [K1700](<k0:story/K1700>) and [K42](<k0:story/K42>).");
+        assert_eq!(linkify("K1700-Terminal-UI", &d), "[K1700](<k0:story/K1700>)-Terminal-UI");
+        for alone in ["OK12", "K", "Kx1", "K12a", "`K12`", "[K12](x)", "2K12"] {
+            assert_eq!(linkify(alone, &d), alone, "{alone}");
+        }
+        assert_eq!(destination("k0:story/K1700", &d), Destination::Story("K1700".into()));
+        assert_eq!(destination("k0:story/nope", &d), Destination::Nowhere);
     }
 
     #[test]

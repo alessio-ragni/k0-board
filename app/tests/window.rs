@@ -280,9 +280,10 @@ fn answering_with_clicks() {
     r.until("no", |v| v.session().talk.phase == Phase::Idle);
     assert!(said(&r.items()).starts_with("no The user said no"));
 
+    // One click on Mode goes on to the next mode, round and round.
+    let before = r.view.read_with(&r.cx, |v, _| v.session().talk.mode);
     r.click("mode");
-    r.click(("mode-option", 0usize));
-    r.until("mode", |v| v.session().talk.mode == Mode::Plan);
+    r.until("the next mode", move |v| v.session().talk.mode != before);
 }
 
 fn answering_with_keys() {
@@ -483,7 +484,7 @@ fn your_messages_on_the_right() {
     }
     assert!(first.size.width < second.size.width, "the short one is narrower");
     r.shot("your messages on the right");
-    r.click(("you", 2usize));
+    r.click(("fold", 2usize));
     let open = r.on(|w, cx| {
         w.render_frame(cx);
         w.find(("you", 2usize)).bounds()
@@ -921,7 +922,7 @@ fn the_header_and_its_buttons() {
     let mut r = desk_rig(vec![one]);
     r.until("effort known", |v| v.session().talk.phase == Phase::Idle && !v.session().talk.effort.is_empty());
     assert_eq!(r.view.read_with(&r.cx, |v, _| v.session().talk.effort.clone()), "medium");
-    for id in ["effort", "model", "mode", "terminal", "send"] {
+    for id in ["effort", "model", "mode", "send"] {
         assert!(shown(&mut r, id), "{id} in the window");
     }
     // The bottom: Send then Mode on the left, Effort and Model on the right.
@@ -940,15 +941,10 @@ fn the_header_and_its_buttons() {
     r.click("model");
     r.click(("model-option", 1usize));
     r.until("haiku, as Claude Code says it", |v| v.session().talk.model == "claude-haiku-5-5");
-    // One click opens the modes, one more picks one.
-    for (ix, mode, name) in [(0usize, Mode::Plan, "plan"), (1, Mode::Ask, "ask me"), (2, Mode::Edits, "edits allowed"), (3, Mode::Free, "don't ask")] {
+    // A click on Mode goes on to the next one, the last back to the first; no list opens.
+    for (mode, name) in [(Mode::Ask, "ask me"), (Mode::Edits, "edits allowed"), (Mode::Free, "don't ask"), (Mode::Plan, "plan")] {
         r.click("mode");
-        assert_eq!(r.view.read_with(&r.cx, |v, _| v.menu()), Some(k0_desk::session_view::Menu::Mode));
-        if ix == 0 {
-            r.shot("the modes, open");
-        }
-        r.click(("mode-option", ix));
-        r.until("mode", |v| v.session().talk.mode == mode);
+        r.until("mode", move |v| v.session().talk.mode == mode);
         assert_eq!(r.view.read_with(&r.cx, |v, _| v.menu()), None);
         r.shot(&format!("the composer, mode {name}"));
     }
@@ -1263,7 +1259,8 @@ fn the_board(port: u16) {
     r.until("awake", |v| v.session().talk.phase == Phase::Idle);
     story(&mut r, "the window's session is the story's", &|s| s.alive && s.session_id.is_some());
     r.turn("Remember the word TANGERINE. Reply only: ok");
-    r.click("terminal");
+    r.write("/terminal");
+    r.press("enter");
     wait(&mut r, "the window gone", &|r| r.cx.update(|cx| desk::windows(cx)).is_empty());
     let there = story(&mut r, "the terminal has it", &|s| s.alive && !s.busy);
     let id = there.session_id.clone().unwrap();

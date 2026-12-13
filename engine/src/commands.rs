@@ -30,6 +30,7 @@ pub fn own() -> Vec<Command> {
         one("login", "Sign in to Claude again, in a terminal window. The sessions here follow."),
         one("resume", "Another conversation: the list of stories and conversations."),
         one("exit", "Close this window. The conversation is kept."),
+        one("terminal", "Go on in a terminal: closes this tab, the conversation goes with it."),
     ]
 }
 

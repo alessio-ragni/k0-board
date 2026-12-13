@@ -146,6 +146,10 @@ impl Draft {
 
 pub fn card(ix: usize, ask: &Ask, draft: Option<&Draft>, cwd: &Path, cx: &mut Context<SessionView>) -> AnyElement {
     let open = ask.answered.is_none();
+    // Questions answered: the answers alone, the questions have done their work.
+    if let (AskKind::Questions(questions), Some(said)) = (&ask.kind, &ask.answered) {
+        return answers_only(ix, questions, &ask.input, said, cx);
+    }
     let id = ask.request_id.clone();
     let mut card = div()
         .flex()
@@ -155,7 +159,8 @@ pub fn card(ix: usize, ask: &Ask, draft: Option<&Draft>, cwd: &Path, cx: &mut Co
         .rounded_lg()
         .border_1()
         .border_color(if open { look::state(k0_engine::conversation::Phase::Waiting) } else { cx.theme().border })
-        .when(open && outlined(ask, draft, cx), |d| d.border_2().border_color(look::note_edge(cx)))
+        // Written on: the same red as "Needs an answer", only stronger.
+        .when(open && outlined(ask, draft, cx), |d| d.border_2())
         .bg(cx.theme().background);
     card = match &ask.kind {
         AskKind::Questions(questions) => card
@@ -207,6 +212,29 @@ pub fn card(ix: usize, ask: &Ask, draft: Option<&Draft>, cwd: &Path, cx: &mut Co
         return card.into_any_element();
     }
     card.child(actions(ix, ask, draft, &id, cx)).into_any_element()
+}
+
+/// A card of questions once it has its answers: one line for each, and nothing else.
+fn answers_only(ix: usize, questions: &[Question], input: &serde_json::Value, said: &str, cx: &App) -> AnyElement {
+    let lines: Vec<String> = match input["answers"].as_object() {
+        Some(kept) => questions.iter().filter_map(|q| kept.get(&q.text).and_then(|a| a.as_str()).map(str::to_string)).collect(),
+        None => said.split(" · ").map(str::to_string).collect(),
+    };
+    div()
+        .id(("answered", ix))
+        .test_support()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .px_4()
+        .py_2()
+        .rounded_lg()
+        .border_1()
+        .border_color(cx.theme().border)
+        .children(lines.into_iter().filter(|l| !l.trim().is_empty()).map(|line| {
+            div().flex().gap_2().child(div().flex_none().text_color(cx.theme().muted_foreground).child("→")).child(div().min_w_0().flex_1().child(line))
+        }))
+        .into_any_element()
 }
 
 /// What stays in sight over the message box while a card waits: a plan's answers, or the question
@@ -301,8 +329,9 @@ fn question_block(
     let muted = cx.theme().muted_foreground;
     let title = if count > 1 { format!("{}/{count}  {}", q + 1, question.text) } else { question.text.clone() };
     let mut block = div().flex().flex_col().gap_2().child(
-        div().flex().flex_wrap().items_center().gap_2().child(div().font_weight(FontWeight::SEMIBOLD).child(title)).child(
-            div().text_sm().text_color(muted).child(if question.many { "pick as many as you like" } else { "pick one" }),
+        // The question goes on over as many lines as it needs, the hint stays on its right.
+        div().flex().items_baseline().gap_3().child(div().flex_1().min_w_0().font_weight(FontWeight::SEMIBOLD).child(title)).child(
+            div().flex_none().text_sm().text_color(muted).child(if question.many { "pick as many as you like" } else { "pick one" }),
         ),
     );
     let Some(draft) = draft else { return block };
@@ -338,6 +367,7 @@ fn question_block(
                     div()
                         .flex()
                         .flex_col()
+                        .flex_1()
                         .min_w_0()
                         .child(div().font_weight(FontWeight::MEDIUM).child(choice.label.clone()))
                         .when(!choice.description.is_empty(), |d| {

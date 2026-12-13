@@ -183,9 +183,26 @@ pub fn files_width() -> Option<f32> {
 }
 
 pub fn keep_files_width(width: f32) -> std::io::Result<()> {
+    keep_layout("files_width", json!(width.round()))
+}
+
+/// Whether the files panel was left open: closed until it is opened once.
+pub fn files_shown() -> bool {
+    std::fs::read(layout_file())
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+        .and_then(|all| all["files_shown"].as_bool())
+        .unwrap_or(false)
+}
+
+pub fn keep_files_shown(shown: bool) -> std::io::Result<()> {
+    keep_layout("files_shown", json!(shown))
+}
+
+fn keep_layout(key: &str, value: Value) -> std::io::Result<()> {
     let mut all: serde_json::Map<String, Value> =
         std::fs::read(layout_file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-    all.insert("files_width".into(), json!(width.round()));
+    all.insert(key.into(), value);
     let file = layout_file();
     std::fs::create_dir_all(file.parent().expect("the file is in a folder"))?;
     let fresh = file.with_extension("new");

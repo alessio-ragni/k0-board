@@ -71,21 +71,56 @@ pub fn on_enter(text: &str, cursor: usize) -> Option<Edit> {
     Some(Edit { range: cursor..cursor, cursor: cursor + next.len(), text: next })
 }
 
-/// Tab moves a line of the list in, Shift-Tab out. Nothing on any other line.
+/// Tab moves a line of the list in, Shift-Tab out. Nothing on any other line. A numbered line
+/// moved in starts its own list at 1; moved out, it goes on from the list it joins.
 pub fn on_tab(text: &str, cursor: usize, out: bool) -> Option<Edit> {
     if cursor > text.len() || !text.is_char_boundary(cursor) {
         return None;
     }
     let line = line_at(text, cursor);
-    let (indent, _, _) = item(&text[line.clone()])?;
-    if !out {
-        return Some(Edit { range: line.start..line.start, text: INDENT.into(), cursor: cursor + INDENT.len() });
+    let (indent, marker, len) = item(&text[line.clone()])?;
+    let new_indent = if out {
+        let take = if indent.starts_with('\t') { 1 } else { indent.len().min(INDENT.len()) };
+        if take == 0 {
+            return None;
+        }
+        indent[take..].to_string()
+    } else {
+        format!("{INDENT}{indent}")
+    };
+    let new_marker = match marker {
+        Marker::Bullet => BULLET.to_string(),
+        Marker::Number(_) if !out => "1. ".to_string(),
+        Marker::Number(_) => format!("{}. ", number_after(text, line.start, &new_indent)),
+    };
+    let prefix = format!("{new_indent}{new_marker}");
+    let cursor = if cursor >= line.start + len {
+        // After the marker: it stays by the same words.
+        cursor - len + prefix.len()
+    } else {
+        // In the indent or the marker: it moves with the indent, never past the new marker.
+        let shifted = (cursor - line.start + new_indent.len()).saturating_sub(indent.len());
+        line.start + shifted.min(prefix.len())
+    };
+    Some(Edit { range: line.start..line.start + len, text: prefix, cursor })
+}
+
+/// The number a line moved out to `indent` takes: one more than the numbered line above it at that
+/// indent, 1 when there is none before the list ends.
+fn number_after(text: &str, line_start: usize, indent: &str) -> u32 {
+    for above in text[..line_start].lines().rev() {
+        let Some((at, marker, _)) = item(above) else { break };
+        if at.len() < indent.len() {
+            break;
+        }
+        if at == indent {
+            return match marker {
+                Marker::Number(n) => n + 1,
+                Marker::Bullet => 1,
+            };
+        }
     }
-    let take = if indent.starts_with('\t') { 1 } else { indent.len().min(INDENT.len()) };
-    if take == 0 {
-        return None;
-    }
-    Some(Edit { range: line.start..line.start + take, text: String::new(), cursor: cursor.saturating_sub(take).max(line.start) })
+    1
 }
 
 /// After something was typed: "- " just written at the start of a line is a bullet.
@@ -107,11 +142,14 @@ pub fn apply(input: &Entity<TextareaState>, edit: Edit, window: &mut Window, cx:
         input.set_selected_range(edit.range, cx);
         input.replace(edit.text, window, cx);
         input.set_selected_range(edit.cursor..edit.cursor, cx);
+        // Put where the box scrolls to the cursor: a new line of the list is in sight at once.
+        let at = input.cursor_position();
+        input.set_cursor_position(at, window, cx);
     });
 }
 
 /// The keys of a list, pressed in a box: true when the key was for the list and has been done.
-/// Shift and Enter is left alone: it starts a plain line, as it always did.
+/// On a line of a list Shift and Enter does what Enter does: the next line of the list.
 pub fn key(input: &Entity<TextareaState>, stroke: &Keystroke, window: &mut Window, cx: &mut App) -> bool {
     let m = &stroke.modifiers;
     if m.control || m.alt || m.platform || m.function {
@@ -125,7 +163,7 @@ pub fn key(input: &Entity<TextareaState>, stroke: &Keystroke, window: &mut Windo
         return false;
     }
     let edit = match stroke.key.as_str() {
-        "enter" if !m.shift => on_enter(&text, cursor),
+        "enter" => on_enter(&text, cursor),
         "tab" => on_tab(&text, cursor, m.shift),
         _ => None,
     };
@@ -211,6 +249,16 @@ mod tests {
         assert_eq!(on_tab("plain", 5, false), None, "not a list: Tab does what it always did");
         let t = "1. x";
         assert_eq!(after(t, on_tab(t, 0, false)).as_deref(), Some("  |1. x"));
+    }
+
+    #[test]
+    fn a_numbered_line_moved_in_starts_at_one_and_out_goes_on() {
+        let t = "1. a\n2. b";
+        assert_eq!(after(t, on_tab(t, at_end(t), false)).as_deref(), Some("1. a\n  1. b|"));
+        let t = "1. a\n  1. b\n  2. c";
+        assert_eq!(after(t, on_tab(t, at_end(t), true)).as_deref(), Some("1. a\n  1. b\n2. c|"));
+        let t = "1. a\n  4. b";
+        assert_eq!(after(t, on_tab(t, at_end(t), true)).as_deref(), Some("1. a\n2. b|"));
     }
 
     #[test]
