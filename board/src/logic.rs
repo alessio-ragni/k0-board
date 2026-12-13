@@ -9,7 +9,7 @@ use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use crate::model::{Epic, Git, Server, Story};
 
 /// The attention order inside a column: whoever is waiting for you first, backlog at the bottom.
-pub const ORDER: [&str; 7] = ["ASK", "PLANNED", "IDLE", "WORKING", "PLANNING", "BACKLOG", "COMPLETED"];
+pub const ORDER: [&str; 8] = ["ASK", "PLANNED", "IDLE", "WORKING", "PLANNING", "BACKLOG", "COMPLETED", "OUT"];
 
 pub fn label(status: &str) -> &'static str {
     match status {
@@ -20,6 +20,7 @@ pub fn label(status: &str) -> &'static str {
         "PLANNING" => "Planning",
         "BACKLOG" => "Backlog",
         "COMPLETED" => "Done",
+        "OUT" => "Out",
         _ => "Backlog",
     }
 }

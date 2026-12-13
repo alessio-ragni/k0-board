@@ -6,6 +6,22 @@ backwards.
 
 ## [Unreleased]
 
+### Added
+
+- **Roadmap**, beside Kanban and List: one repository's road, drawn from the board itself and
+  always up to date. Its open epics in order as stages, their stories as bricks in the colour of
+  their state, what each epic decided not to do, and whether costs, alarms and privacy were
+  gone through. Point at a brick to see what it waits on and what waits on it; click it to open
+  the story, and its session from there. No estimates: the length of a stage is its stories.
+- **Postponed and Discarded**, for stories and epics, each with its reason. They are kept out of
+  the way of the work and gathered at the bottom of the roadmap under **Out**, and behind a new
+  **Out** filter on the board.
+- **Where it sits**, a second tab in a session's side panel, now the context panel: the story's
+  epic, the stories before and after it, what is not being done, and **Open roadmap**.
+- Discussing an epic now ends by going through costs, alarms and monitoring, and privacy and
+  personal data, one at a time; and what is decided not to be done is written down as such, not
+  left in the chat.
+
 ## [1.0.0] — 2026-12-12
 
 The first k0 in one window: a native Mac program instead of a Node server, a web page and two

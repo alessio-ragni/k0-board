@@ -519,3 +519,278 @@ fn the_k0_folder_is_written_kept_and_read_back() {
     assert_eq!(mirror::remove_story("K2", &r), None);
     assert!(!k0.join("stories/K2-fix-the-whole-api.md").exists());
 }
+
+// ── K1677: put aside with a reason, kinds of decision, the roadmap ───────────
+
+#[test]
+fn putting_aside_needs_a_reason_and_leaving_clears_it() {
+    let (db, _d) = fresh("parked");
+    let s = story(&db, "/tmp/r", "later");
+    let sid = id(&s);
+    let refused = db.patch_story(sid, &row(json!({"state": "Postponed", "title": "renamed"}))).unwrap_err();
+    assert_eq!(refused.0, "A postponed or discarded story needs a reason: send `reason` with the state.");
+    let still = db.get_story(sid).unwrap().unwrap();
+    assert_eq!((still["state"].clone(), still["title"].clone()), (json!("Backlog"), json!("later")), "refused before anything is written");
+    assert!(db.patch_story(sid, &row(json!({"state": "Discarded", "reason": "  "}))).is_err(), "a blank reason is none");
+    assert!(db.set_state_str(sid, "Postponed").is_err());
+    let p = db.patch_story(sid, &row(json!({"state": "Postponed", "reason": " After the MVP "}))).unwrap().unwrap();
+    assert_eq!(p["state"], "Postponed");
+    assert_eq!(p["state_reason"], "After the MVP");
+    assert_eq!(events(&db, sid), "Backlog Postponed");
+    // Staying put keeps the reason; a new one replaces it; the other put-aside state needs its own.
+    let same = db.patch_story(sid, &row(json!({"state": "Postponed", "title": "Later"}))).unwrap().unwrap();
+    assert_eq!(same["state_reason"], "After the MVP");
+    let again = db.patch_story(sid, &row(json!({"state_reason": "After the beta"}))).unwrap().unwrap();
+    assert_eq!(again["state_reason"], "After the beta");
+    assert!(db.patch_story(sid, &row(json!({"state": "Discarded"}))).is_err());
+    assert!(db.patch_story(sid, &row(json!({"reason": ""}))).is_err(), "nor can the reason be wiped while it stays");
+    assert_eq!(backlog::public_story(&db, &again).unwrap()["state_reason"], "After the beta");
+    let back = db.patch_story(sid, &row(json!({"state": "Backlog"}))).unwrap().unwrap();
+    assert_eq!(back["state_reason"], Value::Null);
+    let stray = db.patch_story(sid, &row(json!({"reason": "nothing"}))).unwrap().unwrap();
+    assert_eq!(stray["state_reason"], Value::Null, "a reason means nothing outside those states");
+
+    // An epic, the same way.
+    let epic = db.create_epic(NewEpic { title: "E".into(), project_path: "/tmp/r".into(), ..Default::default() }).unwrap();
+    let eid = id(&epic);
+    assert_eq!(
+        db.patch_epic(eid, &row(json!({"state": "Discarded"}))).unwrap_err().0,
+        "A postponed or discarded epic needs a reason: send `reason` with the state."
+    );
+    let e = db.patch_epic(eid, &row(json!({"state": "Discarded", "state_reason": "Nobody asked"}))).unwrap().unwrap();
+    assert_eq!((e["state"].clone(), e["state_reason"].clone()), (json!("Discarded"), json!("Nobody asked")));
+    assert_eq!(backlog::public_epic(&db, &e).unwrap()["state_reason"], "Nobody asked");
+    let e = db.patch_epic(eid, &row(json!({"title": "E2"}))).unwrap().unwrap();
+    assert_eq!(e["state_reason"], "Nobody asked");
+    let e = db.patch_epic(eid, &row(json!({"state": "Open"}))).unwrap().unwrap();
+    assert_eq!(e["state_reason"], Value::Null);
+    assert_eq!(db.patch_epic(eid, &row(json!({"state": "Nowhere"}))).unwrap().unwrap()["state"], "Open");
+}
+
+#[test]
+fn decisions_have_a_kind() {
+    let (db, _d) = fresh("kinds");
+    let epic = db.create_epic(NewEpic { title: "E".into(), project_path: "/tmp/r".into(), ..Default::default() }).unwrap();
+    let eid = id(&epic);
+    let later = story(&db, "/tmp/r", "The admin view");
+    let r = db.add_epic_decision(eid, &row(json!({"text": "Keep it small"}))).unwrap();
+    assert_eq!((r["kind"].clone(), r["theme"].clone(), r["later_key"].clone()), (json!("rule"), Value::Null, Value::Null));
+    let o = db.add_epic_decision(eid, &row(json!({"text": "No admin view now", "kind": "out", "later_story_id": id(&later)}))).unwrap();
+    assert_eq!(o["kind"], "out");
+    assert_eq!(o["n"], 2, "one numbering for every kind");
+    assert_eq!(o["later_key"], "K2");
+    assert_eq!(o["later_state"], "Backlog");
+    let t = db.add_epic_decision(eid, &row(json!({"text": "Free tier only", "kind": "theme", "theme": "costs"}))).unwrap();
+    assert_eq!(t["theme"], "costs");
+    for (body, why) in [
+        (json!({"text": "x", "kind": "maybe"}), "A decision is a rule, out or theme, not \"maybe\"."),
+        (json!({"text": "x", "kind": "theme"}), "A theme decision says which theme: costs, alarms or privacy."),
+        (json!({"text": "x", "kind": "theme", "theme": "speed"}), "A theme decision says which theme: costs, alarms or privacy, not \"speed\"."),
+        (json!({"text": "x", "theme": "costs"}), "Only a decision of kind theme has a theme."),
+        (json!({"text": "x", "later_key": "K2"}), "Only a decision of kind out says which story it went to later."),
+        (json!({"text": "x", "kind": "rule", "later_story_id": id(&later)}), "Only a decision of kind out says which story it went to later."),
+    ] {
+        assert_eq!(k0_core::db::decision_refusal(&row(body.clone())).as_deref(), Some(why));
+        assert_eq!(db.add_epic_decision(eid, &row(body)).unwrap_err().0, why);
+    }
+    assert_eq!(db.list_epic_decisions(eid).unwrap().len(), 3, "nothing written by a refusal");
+
+    // The later story's state is read through; the views carry the kind.
+    db.patch_story(id(&later), &row(json!({"state": "Postponed", "reason": "After the release"}))).unwrap();
+    assert_eq!(db.get_decision(js::f(&o, "id")).unwrap().unwrap()["later_state"], "Postponed");
+    let view = backlog::epic_view(&db, eid).unwrap();
+    assert_eq!(view["decisions"][1]["kind"], "out");
+    assert_eq!(view["decisions"][1]["later_key"], "K2");
+    assert_eq!(view["decisions"][2]["theme"], "costs");
+    // A later story deleted leaves the decision standing, pointing nowhere.
+    db.delete_story(id(&later)).unwrap();
+    let d = db.get_decision(js::f(&o, "id")).unwrap().unwrap();
+    assert_eq!((d["later_story_id"].clone(), d["later_key"].clone()), (Value::Null, Value::Null));
+}
+
+#[test]
+fn nothing_put_aside_is_next() {
+    let (db, _d) = fresh("parked-next");
+    let repo = "/tmp/k0-parked-next";
+    let a = story(&db, repo, "starred but postponed");
+    db.patch_story(id(&a), &row(json!({"starred": 1, "state": "Postponed", "reason": "Not now"}))).unwrap();
+    assert_eq!(backlog::next(&db, repo).unwrap()["why"], "There is nothing open in k0-parked-next.");
+    assert_eq!(backlog::next_step(&db, &db.get_story(id(&a)).unwrap().unwrap(), None).unwrap(), Value::Null);
+    story(&db, repo, "plain");
+    let n = backlog::next(&db, repo).unwrap();
+    assert_eq!(n["story"]["key"], "K2", "{n}");
+    assert_eq!(n["why"], "K2 is next in the order you put the board in, and nothing is blocking it.");
+}
+
+#[test]
+fn the_roadmap_of_a_repository() {
+    let (db, _d) = fresh("roadmap");
+    let repo = "/tmp/k0-roadmap";
+    let epic = db
+        .create_epic(NewEpic { title: "Accounts".into(), project_path: repo.into(), body: Some("People sign in.".into()), ..Default::default() })
+        .unwrap(); // K1
+    let eid = id(&epic);
+    let mk = |title: &str, body: &str, sort: i64| {
+        db.create_story(NewStory {
+            title: title.into(),
+            project_path: repo.into(),
+            epic_id: Some(eid),
+            body: Some(body.into()),
+            sort_hint: Some(sort),
+            ..Default::default()
+        })
+        .unwrap()
+    };
+    let a = mk("Sign in", "TLDR: People sign in with Google.\n\nMore.", 0); // K2
+    let b = mk("Tables", "## TLDR\n\nThe tables come first.", 1); // K3
+    let c = mk("Profile", "\n\nA page of one's own.\nSecond line.", 2); // K4
+    let gone = mk("Fax", "Nobody", 3); // K5
+    // Sign in waits on Tables, so Tables comes first though the board has it second.
+    assert!(db.add_dependency(id(&a), id(&b)).unwrap());
+    db.set_state_str(id(&b), "Done").unwrap();
+    db.patch_story(id(&gone), &row(json!({"state": "Discarded", "reason": "Nobody has a fax"}))).unwrap();
+    // A task is part of its story, not a stage of its own.
+    db.create_story(NewStory { title: "piece".into(), project_path: repo.into(), epic_id: Some(eid), parent_story_id: Some(id(&c)), ..Default::default() })
+        .unwrap(); // K6
+    let later = story(&db, repo, "Admin view"); // K7, no epic
+    db.patch_story(id(&later), &row(json!({"state": "Postponed", "reason": "After the release"}))).unwrap();
+    db.add_epic_decision(eid, &row(json!({"text": "One sign-in only"}))).unwrap(); // D1
+    let out = db.add_epic_decision(eid, &row(json!({"text": "No admin view now", "kind": "out", "later_story_id": id(&later)}))).unwrap(); // D2
+    let old = db.add_epic_decision(eid, &row(json!({"text": "Free", "kind": "theme", "theme": "costs"}))).unwrap(); // D3
+    let new = db.add_epic_decision(eid, &row(json!({"text": "The free tier", "kind": "theme", "theme": "costs"}))).unwrap(); // D4
+    db.supersede_decision(id(&old), Some(&json!(id(&new)))).unwrap();
+    db.add_epic_decision(eid, &row(json!({"text": "Nothing is kept about anybody", "kind": "theme", "theme": "privacy"}))).unwrap(); // D5
+    let shelved = db.create_epic(NewEpic { title: "Billing".into(), project_path: repo.into(), sort_hint: Some(5), ..Default::default() }).unwrap(); // K8
+    db.patch_epic(id(&shelved), &row(json!({"state": "Postponed", "reason": "No customers yet"}))).unwrap();
+    let done = db.create_epic(NewEpic { title: "Old".into(), project_path: repo.into(), ..Default::default() }).unwrap(); // K9
+    db.patch_epic(id(&done), &row(json!({"state": "Done"}))).unwrap();
+
+    let r = backlog::roadmap(&db, repo).unwrap();
+    assert_eq!(r["repo"], repo);
+    assert_eq!(r["repo_name"], "k0-roadmap");
+    assert_eq!(r["epics"].as_array().unwrap().len(), 1, "only open epics are stages: {r}");
+    let e = &r["epics"][0];
+    assert_eq!(e["key"], "K1");
+    assert_eq!(e["why"], "People sign in.");
+    assert_eq!(e["state"], "Open");
+    assert_eq!(e["progress"], json!({"done": 1, "total": 3}), "the discarded story counts neither way, the task not at all");
+    let keys: Vec<&str> = e["stories"].as_array().unwrap().iter().map(|s| s["key"].as_str().unwrap()).collect();
+    assert_eq!(keys, ["K3", "K2", "K4"]);
+    assert_eq!(e["stories"][1]["deps"], json!(["K3"]));
+    assert_eq!(e["stories"][1]["blocked"], false);
+    assert_eq!(e["stories"][0]["tldr"], "The tables come first.");
+    assert_eq!(e["stories"][1]["tldr"], "People sign in with Google.");
+    assert_eq!(e["stories"][2]["tldr"], "A page of one's own.");
+    assert_eq!(e["stories"][2]["session_status"], Value::Null);
+    assert_eq!(e["out"].as_array().unwrap().len(), 1);
+    assert_eq!(e["out"][0]["id"], id(&out));
+    assert_eq!(e["out"][0]["label"], "K1·D2");
+    assert_eq!(e["out"][0]["text"], "No admin view now");
+    assert_eq!(e["out"][0]["later_key"], "K7");
+    assert_eq!(e["out"][0]["later_state"], "Postponed");
+    assert_eq!(
+        e["themes"],
+        json!([
+            {"theme": "costs", "decisions": [{"label": "K1·D4", "text": "The free tier"}]},
+            {"theme": "alarms", "decisions": []},
+            {"theme": "privacy", "decisions": [{"label": "K1·D5", "text": "Nothing is kept about anybody"}]}
+        ]),
+        "every theme, in order, the empty one too; the superseded decision gone"
+    );
+    assert_eq!(
+        r["out"]["epics"],
+        json!([{"id": id(&shelved), "key": "K8", "title": "Billing", "state": "Postponed", "reason": "No customers yet"}])
+    );
+    assert_eq!(
+        r["out"]["stories"],
+        json!([
+            {"id": id(&later), "key": "K7", "title": "Admin view", "state": "Postponed", "reason": "After the release", "epic_key": null},
+            {"id": id(&gone), "key": "K5", "title": "Fax", "state": "Discarded", "reason": "Nobody has a fax", "epic_key": "K1"}
+        ])
+    );
+    // The epic as the rest of the board sees it counts the same way.
+    assert_eq!(backlog::public_epic(&db, &epic).unwrap()["progress"], json!({"done": 1, "total": 3}));
+
+    // One line for a story.
+    assert_eq!(backlog::tldr("**TLDR:** bold works too\nrest"), "bold works too");
+    assert_eq!(backlog::tldr("TL;DR:\n\nOn the next line"), "On the next line");
+    assert_eq!(backlog::tldr(""), "");
+    let long = "x".repeat(300);
+    assert_eq!(backlog::tldr(&long).chars().count(), 200);
+}
+
+#[test]
+fn where_a_story_sits() {
+    let (db, _d) = fresh("whereabouts");
+    let epic = db.create_epic(NewEpic { title: "E".into(), project_path: "/tmp/a".into(), body: Some("Why".into()), ..Default::default() }).unwrap(); // K1
+    let eid = id(&epic);
+    let s = db.create_story(NewStory { title: "middle".into(), project_path: "/tmp/a".into(), epic_id: Some(eid), ..Default::default() }).unwrap(); // K2
+    let before = story(&db, "/tmp/b", "first, elsewhere"); // K3
+    let after = story(&db, "/tmp/a", "last"); // K4
+    assert!(db.add_dependency(id(&s), id(&before)).unwrap());
+    assert!(db.add_dependency(id(&after), id(&s)).unwrap());
+    db.add_epic_decision(eid, &row(json!({"text": "Not the fax", "kind": "out"}))).unwrap();
+    let w = backlog::whereabouts(&db, id(&s)).unwrap();
+    assert_eq!(w["story"]["key"], "K2");
+    assert_eq!(w["story"]["project_path"], "/tmp/a");
+    assert_eq!(w["repo_name"], "a");
+    assert_eq!(w["epic"]["key"], "K1");
+    assert_eq!(w["epic"]["why"], "Why");
+    assert_eq!(w["epic"]["progress"], json!({"done": 0, "total": 1}));
+    assert_eq!(
+        w["before"],
+        json!([{"id": id(&before), "key": "K3", "title": "first, elsewhere", "state": "Backlog", "project_path": "/tmp/b", "repo_name": "b"}])
+    );
+    assert_eq!(w["after"][0]["key"], "K4");
+    assert_eq!(w["after"].as_array().unwrap().len(), 1);
+    assert_eq!(w["out"][0]["label"], "K1·D1");
+    assert_eq!(w["out"][0]["later_key"], Value::Null);
+    let lone = backlog::whereabouts(&db, id(&after)).unwrap();
+    assert_eq!(lone["epic"], Value::Null);
+    assert_eq!(lone["out"], json!([]));
+    assert_eq!(lone["before"][0]["key"], "K2");
+    assert_eq!(backlog::whereabouts(&db, 999).unwrap(), Value::Null);
+}
+
+#[test]
+fn the_k0_folder_keeps_what_was_left_out() {
+    let (db, dir) = fresh("mirror-out");
+    let r = repo(&dir, "repo");
+    let epic = db.create_epic(NewEpic { title: "Epic".into(), project_path: r.clone(), ..Default::default() }).unwrap(); // K1
+    let eid = id(&epic);
+    let s = db.create_story(NewStory { title: "Later".into(), project_path: r.clone(), epic_id: Some(eid), ..Default::default() }).unwrap(); // K2
+    let kept = db.create_story(NewStory { title: "Now".into(), project_path: r.clone(), epic_id: Some(eid), ..Default::default() }).unwrap(); // K3
+    db.patch_story(id(&s), &row(json!({"state": "Postponed", "reason": "After the\nrelease"}))).unwrap();
+    db.add_epic_decision(eid, &row(json!({"text": "Small"}))).unwrap();
+    db.add_epic_decision(eid, &row(json!({"text": "No admin view", "kind": "out", "later_story_id": id(&s)}))).unwrap();
+    db.add_epic_decision(eid, &row(json!({"text": "Free tier", "kind": "theme", "theme": "costs"}))).unwrap();
+    assert_eq!(mirror::write_story(&db, true, id(&s)), None);
+    assert_eq!(mirror::write_story(&db, true, id(&kept)), None);
+    let k0 = PathBuf::from(&r).join(".k0");
+    let epic_text = std::fs::read_to_string(k0.join("epics/K1-epic.md")).unwrap();
+    assert!(
+        epic_text.contains(
+            "## Decisions\n\n- **D1** Small\n\n## Out\n\n- **D2** No admin view *(later K2)*\n\n## Themes\n\n- **D3** costs — Free tier\n\n## Stories\n\n0/1 done\n\n- **K2** · Later — Postponed: After the release\n- **K3** · Now — Backlog\n"
+        ),
+        "{epic_text}"
+    );
+    let story_text = std::fs::read_to_string(k0.join("stories/K2-later.md")).unwrap();
+    assert!(story_text.contains("\nstate: Postponed\nreason: After the release\ncolor: yellow\n"), "{story_text}");
+    assert!(story_text.contains("## Out\n\n- **K1·D2** No admin view *(later K2)* *(from K1)*\n"), "{story_text}");
+    let now_text = std::fs::read_to_string(k0.join("stories/K3-now.md")).unwrap();
+    assert!(!now_text.contains("\nreason:"), "only a story put aside has a reason: {now_text}");
+
+    // Read back, the reason, the kinds and the later story come back too.
+    let (empty, _d2) = fresh("mirror-out-restore");
+    let report = mirror::import_repo(&empty, &r);
+    assert_eq!(report["stories"], 2, "{report}");
+    let back = empty.get_story_by_key(&r, 2.0).unwrap().unwrap();
+    assert_eq!(back["state"], "Postponed");
+    assert_eq!(back["state_reason"], "After the release");
+    let decisions = empty.list_epic_decisions(js::i(&back, "epic_id").unwrap()).unwrap();
+    let kinds: Vec<(&str, Value, Value)> =
+        decisions.iter().map(|d| (js::s(d, "kind").unwrap(), js::or_null(d, "theme"), js::or_null(d, "later_key"))).collect();
+    assert_eq!(kinds, vec![("rule", Value::Null, Value::Null), ("out", Value::Null, json!("K2")), ("theme", json!("costs"), Value::Null)]);
+    assert_eq!(decisions[1]["text"], "No admin view");
+    assert_eq!(decisions[2]["text"], "Free tier");
+}

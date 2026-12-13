@@ -26,6 +26,7 @@ use crate::asks::{self, Draft};
 use crate::desk::{self, Opening};
 use crate::memory::{self, Remembered};
 use crate::viewer::Viewer;
+use crate::whereabouts;
 use crate::{lists, look, terminal};
 
 /// What a conversation tells the window it is in.
@@ -114,6 +115,10 @@ pub struct SessionView {
     /// How wide the files panel is, and — while its edge is being dragged — where the drag began.
     files_width: f32,
     resizing: Option<(f32, f32)>,
+    /// Which tab of the context panel is in front, and where the story sits, as last read.
+    panel_tab: whereabouts::PanelTab,
+    sits: Option<Result<serde_json::Value, String>>,
+    sits_reading: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -221,6 +226,9 @@ impl SessionView {
             queued: Vec::new(),
             files_width: memory::files_width().unwrap_or(FILES_WIDTH),
             resizing: None,
+            panel_tab: whereabouts::PanelTab::Files,
+            sits: None,
+            sits_reading: None,
             session,
             _subscriptions: subscriptions,
         };
@@ -1656,6 +1664,57 @@ impl SessionView {
             })
     }
 
+    /// The context panel's head: Files, and — on a story — Where it sits.
+    fn panel_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let tab = |id: &'static str, label: &'static str, which: whereabouts::PanelTab, cx: &mut Context<Self>| {
+            let on = self.panel_tab == which;
+            div()
+                .id(id)
+                .test_support()
+                .px_2()
+                .py_1()
+                .rounded_md()
+                .cursor_pointer()
+                .font_weight(FontWeight::SEMIBOLD)
+                .when(!on, |d| d.text_color(cx.theme().muted_foreground).hover(|s| s.bg(cx.theme().accent)))
+                .when(on, |d| d.bg(cx.theme().accent))
+                .child(label)
+                .on_click(cx.listener(move |this, _, _, cx| this.show_panel_tab(which, cx)))
+        };
+        div()
+            .pb_2()
+            .flex()
+            .gap_1()
+            .child(tab("panel-files", "Files", whereabouts::PanelTab::Files, cx))
+            .when(self.story.is_some(), |d| d.child(tab("panel-where", "Where it sits", whereabouts::PanelTab::Where, cx)))
+    }
+
+    /// A tab of the context panel brought to the front; Where it sits is read again, and kept
+    /// fresh while it is in front, because stories move while one works.
+    pub fn show_panel_tab(&mut self, which: whereabouts::PanelTab, cx: &mut Context<Self>) {
+        self.panel_tab = which;
+        self.sits_reading = None;
+        if let (whereabouts::PanelTab::Where, Some(story)) = (which, self.story) {
+            self.sits_reading = Some(cx.spawn(async move |this, cx| {
+                loop {
+                    let answer = cx.background_executor().spawn(async move { whereabouts::read(story) }).await;
+                    let more = this
+                        .update(cx, |this, cx| {
+                            this.sits = Some(answer);
+                            cx.notify();
+                            this.panel_tab == whereabouts::PanelTab::Where && this.files_shown
+                        })
+                        .unwrap_or(false);
+                    if !more {
+                        break;
+                    }
+                    cx.background_executor().timer(Duration::from_secs(5)).await;
+                }
+            }));
+        }
+        cx.notify();
+    }
+
     /// Whether the files panel is open.
     pub fn files_shown(&self) -> bool {
         self.files_shown
@@ -1666,6 +1725,9 @@ impl SessionView {
         self.files_shown = !self.files_shown;
         let shown = self.files_shown;
         std::thread::spawn(move || drop(memory::keep_files_shown(shown)));
+        if shown && self.panel_tab == whereabouts::PanelTab::Where {
+            return self.show_panel_tab(whereabouts::PanelTab::Where, cx);
+        }
         cx.notify();
     }
 
@@ -1802,11 +1864,12 @@ impl SessionView {
             .flex()
             .flex_col()
             .gap_1()
-            .child(div().pb_2().font_weight(FontWeight::SEMIBOLD).child("Files"))
-            .when(files.is_empty(), |d| {
+            .child(self.panel_tabs(cx))
+            .when(self.panel_tab == whereabouts::PanelTab::Where, |d| d.child(whereabouts::body(self.sits.as_ref(), cx)))
+            .when(self.panel_tab == whereabouts::PanelTab::Files && files.is_empty(), |d| {
                 d.child(div().text_sm().text_color(muted).child("What Claude changes in this conversation shows up here."))
             })
-            .children(files.iter().rev().enumerate().map(|(ix, file)| {
+            .children(files.iter().rev().enumerate().filter(|_| self.panel_tab == whereabouts::PanelTab::Files).map(|(ix, file)| {
                 let (name, place) = if file.is_link {
                     ("Artifact".to_string(), file.target.clone())
                 } else {

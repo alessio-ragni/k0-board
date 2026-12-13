@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Roadmap, the whole road at once — k0</title>
+  <meta name="description" content="The k0 Roadmap shows a repository's open epics in order, their stories as bricks filling as they close, the arrows between them, and everything deliberately left out with its reason.">
+  <link rel="canonical" href="https://k0-board.com/features/roadmap/">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="k0">
+  <meta property="og:url" content="https://k0-board.com/features/roadmap/">
+  <meta property="og:title" content="Roadmap, the whole road at once — k0">
+  <meta property="og:description" content="The k0 Roadmap shows a repository's open epics in order, their stories as bricks filling as they close, the arrows between them, and everything deliberately left out with its reason.">
+  <meta name="twitter:card" content="summary">
+  <meta name="theme-color" content="#f3f1ea" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#1b1a17" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
+  <link rel="stylesheet" href="/site.css">
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Roadmap, the whole road at once","description":"The k0 Roadmap shows a repository's open epics in order, their stories as bricks filling as they close, the arrows between them, and everything deliberately left out with its reason.","url":"https://k0-board.com/features/roadmap/","dateModified":"2026-12-13","isPartOf":{"@type":"WebSite","name":"k0","url":"https://k0-board.com/"},"about":{"@type":"SoftwareApplication","name":"k0","applicationCategory":"DeveloperApplication"}}</script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="wrap site-header">
+    <a class="logo" href="/" aria-label="k0, home">k0</a>
+    <nav class="site-nav" aria-label="Main">
+      <a href="/features/">Features</a>
+      <a href="/features/statuses/">How it works</a>
+      <a href="/#pricing">Pricing</a>
+      <a href="https://github.com/alessio-ragni/k0-board">GitHub</a>
+      <a href="/app/">Sign in</a>
+    </nav>
+    <a class="btn" href="/#access">Get early access</a>
+  </header>
+
+  <main id="main" class="wrap feature">
+    <nav class="crumbs" aria-label="Breadcrumb"><a href="/features/">Features</a> <span aria-hidden="true">/</span> <span>Roadmap, the whole road at once</span></nav>
+    <div class="feature-top">
+      <div class="feature-copy">
+        <p class="kicker">where it all goes</p>
+        <h1>Roadmap, the whole road at once</h1>
+        <p class="lede">The k0 Roadmap shows a repository's open epics in order, their stories as bricks filling as they close, the arrows between them, and everything deliberately left out with its reason.</p>
+      </div>
+      <figure class="art" aria-hidden="true">
+<div class="art-stage">
+          <div class="screen light">
+            <div class="bar"><i></i><i></i><i></i><span>Roadmap · invoices</span></div>
+            <div class="body"><span class="ok">▰▰▰</span>▱ K7 Export  <span class="dim">▱▱▱▱▱ K9 Accounts</span>
+
+K7  Monthly export       <span class="dim">3 of 4 done</span>
+    <span class="ok">■</span> K150  <span class="ok">■</span> K151  <span class="ok">■</span> K152  <span class="hi">■</span> K153
+    <span class="dim">out:</span> no Excel export — nobody opens it
+    costs <span class="ok">✓</span>  alarms <span class="ok">✓</span>  privacy <span class="bad">missing</span>
+
+K9  Accounts             <span class="dim">0 of 5 done</span>
+    <span class="dim">□ K160  □ K161  □ K162  □ K163  □ K164</span>
+
+<span class="dim">Out</span>
+K58  Admin view   <span class="hi">Postponed</span> <span class="dim">after the first release</span></div>
+          </div>
+          <div class="mini yellow"><b>K153 · invoices</b><i>VAT column</i><small>Where it sits</small></div>
+          <span class="chip">waits on K152</span>
+          <span class="chip">Open roadmap</span>
+        </div>
+      </figure>
+    </div>
+
+    <article class="prose">
+<h2>A board says what is happening; it does not say where it is going</h2>
+<p>Kanban tells you which session needs you now, and List lets you plan one epic at a time. Neither
+answers the question you ask before a long stretch of work, or when you come back to it after a
+week: <em>what is the whole road, how far along it are we, and what did we decide to leave out?</em> That
+is what <strong>Roadmap</strong>, the third view next to Kanban and List, is for. It shows one repository.</p>
+<h2>What you see</h2>
+<ul><li><strong>A strip of stages</strong> across the top: every open epic of the repository, in the order the epics are in, one segment each. A segment is as long as the epic has stories, and it fills as they close — so a long epic looks long, and a nearly finished one looks nearly full.</li><li><strong>A band per epic</strong> below it, in the same order: its stories as <strong>bricks</strong>, each coloured by its state, next to the epic's <em>why</em>, the things it deliberately does <strong>not</strong> do, and its three <strong>themes</strong> — costs, alarms and monitoring, privacy and personal data. A theme nobody has gone through yet says <strong>missing</strong>, so a gap is visible before it becomes a bill or an outage.</li><li><strong>The arrows</strong> come alive on demand: put the pointer on a brick, or select it, and the arrows to what it waits on and to what waits on it light up — across epics, so a story that holds up half the road shows it.</li><li><strong>An Out band</strong> at the bottom: every story and epic that was <strong>postponed</strong> or <strong>discarded</strong>, each with the reason it was given. Nothing put aside disappears without a trace.</li></ul>
+<p>Click a brick and the story opens in the panel beside, with its rounds, decisions, plan and log;
+from there you reach its session. The Roadmap itself is read-only: you look and you open, and you
+change things where you always did.</p>
+<h2>Where a story sits, from inside its session</h2>
+<p>The panel beside a session is now one <strong>Context</strong> panel with two tabs. <strong>Files</strong> is the one you
+know. <strong>Where it sits</strong> puts the story in its road: its epic and how far that has got, the stories
+that come before it and after it by their arrows, and what the epic decided not to do — every one
+of them clickable — and an <strong>Open roadmap</strong> button for the whole picture.</p>
+<h2>How the road gets drawn</h2>
+<ul><li><code>/k0-epic</code> and <code>/k0-discuss</code> write down what is <strong>left out</strong> as decisions of their own, one per thing, each with its why. Something wanted later becomes a story of its own, <strong>Postponed</strong>, and the decision points at it.</li><li>Before an epic's discussion closes, Claude goes through the three themes one at a time — who pays and how much a month, how a breakage is noticed and who is told, what is kept about people and for how long — and each ends as a decision, or as <em>not relevant</em> with the reason.</li><li>A sequence of epics gets its order when it is written, and the strip follows it.</li></ul>
+<h2>Small print</h2>
+<ul><li><strong>Postponed</strong> and <strong>Discarded</strong> are two new states for stories and epics, and neither can be set without a reason. What is put aside is skipped by <code>/k0-next</code> and by <a href="/features/ultracode/">Ultracode</a>, and does not count in an epic's progress.</li><li><code>/k0-verify</code> checks a decision of what was left out in the one sense it can — that the thing was indeed not built — and a theme like any rule, when it says something that can be checked.</li><li><strong>There are no dates and no estimates anywhere.</strong> A model asked how long something takes says weeks, and the work takes hours: a number like that would be the least true thing on the page.</li><li>The Roadmap comes with the <a href="/features/backlog/">backlog</a>: with <code>&quot;backlog&quot;: false</code> in <code>~/.k0/config.json</code> it leaves the bar with Kanban and List.</li></ul>
+    </article>
+
+    <section class="more-features" aria-labelledby="more-title">
+      <h2 id="more-title">Keep reading</h2>
+      <div class="grid">
+        <a class="card feature-card" href="/features/views/">
+          <h3>Kanban to work, List to plan</h3>
+          <p>The same stories two ways: a board of notes for the day's work, and rows of epics, stories and tasks for planning it.</p>
+          <span class="more" aria-hidden="true">Read more →</span>
+        </a>
+        <a class="card feature-card" href="/features/backlog/">
+          <h3>Decide it, then check it</h3>
+          <p>Epics, stories and tasks, discussed in rounds, every decision written down — and the finished work checked against each one.</p>
+          <span class="more" aria-hidden="true">Read more →</span>
+        </a>
+        <a class="card feature-card" href="/features/arrows/">
+          <h3>Arrows between notes</h3>
+          <p>Drag an arrow from one note to another, across repositories, to say this one waits on that one.</p>
+          <span class="more" aria-hidden="true">Read more →</span>
+        </a>
+      </div>
+      <p class="pager">
+        <a href="/features/views/">← Kanban to work, List to plan</a>
+        <a class="btn btn-outline" href="/features/">All features</a>
+        <a href="/features/modes/">Four modes, from asleep to across the room →</a>
+      </p>
+    </section>
+
+    <section class="cta" aria-label="Get early access">
+      <p>k0 is in early access. Leave your address and you will hear when your account is ready.</p>
+      <a class="btn" href="/#access">Get early access</a>
+    </section>
+  </main>
+
+  <footer class="wrap site-footer">
+    <span>k0 · source-available under the Sustainable Use License · made by Alessio Ragni</span>
+    <span class="footer-links">
+      <a href="/features/">Features</a>
+      <a href="https://github.com/alessio-ragni/k0-board">GitHub</a>
+      <a href="/privacy.html">Privacy</a>
+      <a href="/terms.html">Terms</a>
+    </span>
+  </footer>
+</body>
+</html>

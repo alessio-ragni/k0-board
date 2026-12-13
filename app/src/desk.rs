@@ -164,6 +164,15 @@ pub fn open_story_key(key: String, cx: &mut App) {
     });
 }
 
+/// "Open roadmap" in a session's context panel: the board, showing this repository's road.
+pub fn open_roadmap(repo: String, cx: &mut App) {
+    on_desk(cx, move |d, _, cx| {
+        let board = d.board.clone();
+        board.update(cx, |b, cx| b.show_roadmap(&repo, cx));
+        d.show(Page::Board, cx);
+    });
+}
+
 /// A key for the session on screen, if a session is.
 fn on_session(cx: &mut App, f: impl FnOnce(&mut SessionView, &mut Window, &mut Context<SessionView>) + 'static) {
     on_desk(cx, move |d, window, cx| {

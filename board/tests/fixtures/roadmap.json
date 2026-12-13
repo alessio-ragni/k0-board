@@ -1,0 +1,25 @@
+{
+  "repo": "/tmp/k0-board-fixture/k0-desk",
+  "repo_name": "k0-desk",
+  "epics": [
+    {
+      "id": 1, "key": "K3", "title": "Rust-Port", "why": "One app instead of four.", "state": "Open", "sort_hint": 0,
+      "progress": { "done": 0, "total": 3 },
+      "stories": [
+        { "id": 2, "key": "K14", "title": "Engine", "tldr": "Claude Code without a screen.", "state": "Planned", "deps": [], "blocked": false, "session_status": null },
+        { "id": 3, "key": "K15", "title": "Board", "tldr": "The board, drawn natively.", "state": "Planned", "deps": ["K14"], "blocked": true, "session_status": null },
+        { "id": 1, "key": "K12", "title": "Window", "tldr": "One window with tabs.", "state": "Working", "deps": ["K15"], "blocked": true, "session_status": "ASK" }
+      ],
+      "out": [ { "id": 40, "label": "K3·D5", "text": "No web view inside the app.", "later_key": "K17", "later_state": "Postponed" } ],
+      "themes": [
+        { "theme": "costs", "decisions": [ { "label": "K3·D6", "text": "No new paid service." } ] },
+        { "theme": "alarms", "decisions": [] },
+        { "theme": "privacy", "decisions": [ { "label": "K3·D7", "text": "Not relevant: nothing leaves the machine." } ] }
+      ]
+    }
+  ],
+  "out": {
+    "epics": [ { "id": 4, "key": "K9", "title": "Mobile-App", "state": "Postponed", "reason": "After the desktop app." } ],
+    "stories": [ { "id": 5, "key": "K17", "title": "Web-View", "state": "Postponed", "reason": "Not before 2.0.", "epic_key": "K3" } ]
+  }
+}

@@ -111,6 +111,9 @@ const DECISION_TABLE: &str = "
     source        TEXT NOT NULL DEFAULT 'discussion',
     superseded_by INTEGER REFERENCES decision(id) ON DELETE SET NULL,
     at            INTEGER NOT NULL,
+    kind           TEXT NOT NULL DEFAULT 'rule',
+    theme          TEXT,
+    later_story_id INTEGER REFERENCES story(id) ON DELETE SET NULL,
     CHECK ((story_id IS NULL) <> (epic_id IS NULL))
   )
 ";
@@ -154,6 +157,7 @@ static SCHEMA: LazyLock<String> = LazyLock::new(|| {
     title        TEXT NOT NULL,
     body         TEXT NOT NULL DEFAULT '',
     state        TEXT NOT NULL DEFAULT 'Open',
+    state_reason TEXT,
     lang         TEXT NOT NULL DEFAULT '',
     sort_hint    INTEGER NOT NULL DEFAULT 0,
     created_at   INTEGER NOT NULL,
@@ -174,6 +178,7 @@ static SCHEMA: LazyLock<String> = LazyLock::new(|| {
     prompt          TEXT,
     plan            TEXT NOT NULL DEFAULT '',
     state           TEXT NOT NULL DEFAULT 'Backlog',
+    state_reason    TEXT,
     starred         INTEGER NOT NULL DEFAULT 0,
     keep_alive      INTEGER NOT NULL DEFAULT 0,
     lang            TEXT NOT NULL DEFAULT '',
@@ -355,7 +360,7 @@ static STORY_COLUMNS: LazyLock<String> = LazyLock::new(|| {
     format!(
         "
   s.id, s.uid, s.key_num, {} AS \"key\", s.project_path, s.epic_id, s.parent_story_id,
-  s.title, s.description, s.body, s.prompt, s.plan, s.state, s.starred, s.keep_alive, s.lang,
+  s.title, s.description, s.body, s.prompt, s.plan, s.state, s.state_reason, s.starred, s.keep_alive, s.lang,
   s.color, s.sort_hint, s.completed_at, s.imported_at, s.created_at, s.updated_at,
   v.id AS session_row_id, v.session_id, COALESCE(v.alive, 0) AS session_alive,
   v.status AS session_status, v.terminal_window_id, v.work_path, v.head_at_start,
@@ -415,14 +420,87 @@ static Q_EPIC: LazyLock<String> = LazyLock::new(|| story_query("WHERE s.epic_id 
 static Q_PARENT: LazyLock<String> = LazyLock::new(|| story_query("WHERE s.parent_story_id = ?"));
 static EPIC_ROW: LazyLock<String> = LazyLock::new(|| {
     format!(
-        "SELECT id, uid, key_num, {} AS \"key\", project_path, title, body, state, lang,
+        "SELECT id, uid, key_num, {} AS \"key\", project_path, title, body, state, state_reason, lang,
                         sort_hint, created_at, updated_at FROM epic",
         key_text("key_num")
     )
 });
 
-pub const STATES: [&str; 6] = ["Backlog", "Discussed", "Planned", "Working", "Review", "Done"];
-pub const EPIC_STATES: [&str; 2] = ["Open", "Done"];
+/// A decision with the story it sent something to, by key and state, so nobody has to look it up.
+static DECISION_ROW: LazyLock<String> = LazyLock::new(|| {
+    format!(
+        "SELECT d.*, {} AS later_key, l.state AS later_state
+         FROM decision d LEFT JOIN story l ON l.id = d.later_story_id",
+        key_text("l.key_num")
+    )
+});
+
+pub const STATES: [&str; 8] = ["Backlog", "Discussed", "Planned", "Working", "Review", "Done", "Postponed", "Discarded"];
+pub const EPIC_STATES: [&str; 4] = ["Open", "Done", "Postponed", "Discarded"];
+/// The states of a story or an epic that was put aside on purpose. Each carries the reason it was
+/// given, nothing picks it as the next thing to do, and it counts neither way in an epic's
+/// progress: it is neither work left nor work done.
+pub const PARKED: [&str; 2] = ["Postponed", "Discarded"];
+/// What a decision is: a rule the work has to keep, something left out of it, or what it says
+/// about one of the themes every epic is asked about.
+pub const DECISION_KINDS: [&str; 3] = ["rule", "out", "theme"];
+pub const THEMES: [&str; 3] = ["costs", "alarms", "privacy"];
+
+pub fn is_parked(state: Option<&str>) -> bool {
+    state.map(|s| PARKED.contains(&s)).unwrap_or(false)
+}
+
+fn reason_needed(what: &str) -> String {
+    format!("A postponed or discarded {what} needs a reason: send `reason` with the state.")
+}
+
+/// The reason a request gives for a state: `state_reason`, or `reason` for short. `None` when it
+/// gives none at all, `Some(None)` when it sends one that is empty.
+pub fn reason_in(fields: &Row) -> Option<Option<String>> {
+    let v = fields.get("state_reason").or_else(|| fields.get("reason"))?;
+    let t = js::trim(&js::str_or_empty(Some(v))).to_string();
+    Some(if t.is_empty() { None } else { Some(t) })
+}
+
+/// Why a patch of `current` (a story or an epic, `what` says which) is refused, if it is: it would
+/// leave it postponed or discarded with no reason. Moving between the two needs the reason again;
+/// staying where it is keeps the one it has.
+pub fn reason_refusal(what: &str, current: &Row, fields: &Row, states: &[&str]) -> Option<String> {
+    let asked = fields.get("state").and_then(|v| v.as_str()).filter(|s| states.contains(s));
+    let target = asked.or_else(|| js::s(current, "state"));
+    if !is_parked(target) {
+        return None;
+    }
+    let has_one = js::s(current, "state") == target && !js::trim(js::s(current, "state_reason").unwrap_or("")).is_empty();
+    match reason_in(fields) {
+        Some(Some(_)) => None,
+        Some(None) => Some(reason_needed(what)),
+        None if has_one => None,
+        None => Some(reason_needed(what)),
+    }
+}
+
+/// Why the `kind`, `theme` and later story a request gives a new decision are refused, if they are.
+pub fn decision_refusal(body: &Row) -> Option<String> {
+    let kind = js::trim(&js::str_or_empty(body.get("kind"))).to_string();
+    let kind = if kind.is_empty() { "rule".to_string() } else { kind };
+    if !DECISION_KINDS.contains(&kind.as_str()) {
+        return Some(format!("A decision is a rule, out or theme, not \"{kind}\"."));
+    }
+    let theme = js::trim(&js::str_or_empty(body.get("theme"))).to_string();
+    if kind == "theme" && !THEMES.contains(&theme.as_str()) {
+        let not = if theme.is_empty() { String::new() } else { format!(", not \"{theme}\"") };
+        return Some(format!("A theme decision says which theme: costs, alarms or privacy{not}."));
+    }
+    if kind != "theme" && !theme.is_empty() {
+        return Some("Only a decision of kind theme has a theme.".into());
+    }
+    let later = js::opt_truthy(body.get("later_key")) || js::opt_truthy(body.get("later_story_id"));
+    if kind != "out" && later {
+        return Some("Only a decision of kind out says which story it went to later.".into());
+    }
+    None
+}
 const PATCHABLE: [&str; 13] = [
     "title", "description", "project_path", "prompt", "body", "plan", "starred", "keep_alive", "lang", "color",
     "sort_hint", "epic_id", "parent_story_id",
@@ -561,8 +639,10 @@ impl Db {
                 ("lang", "TEXT NOT NULL DEFAULT ''"),
                 ("imported_at", "INTEGER"),
                 ("keep_alive", "INTEGER NOT NULL DEFAULT 0"),
+                ("state_reason", "TEXT"),
             ],
         )?;
+        self.add_columns("epic", &[("state_reason", "TEXT")])?;
         self.add_columns("session_event", &[("kind", "TEXT NOT NULL DEFAULT 'session'")])?;
         self.add_columns("session", &[("opened_with", "TEXT")])?;
         self.add_columns("session", &[("pid", "INTEGER"), ("proc_start", "TEXT")])?;
@@ -580,6 +660,15 @@ impl Db {
         }
         self.exec("UPDATE story SET color = 'yellow' WHERE color = 'giallo'")?;
         self.give_discussions_to_epics_too()?;
+        // After the rebuild above: a rebuilt table already has these columns, an older one gets them here.
+        self.add_columns(
+            "decision",
+            &[
+                ("kind", "TEXT NOT NULL DEFAULT 'rule'"),
+                ("theme", "TEXT"),
+                ("later_story_id", "INTEGER REFERENCES story(id) ON DELETE SET NULL"),
+            ],
+        )?;
         self.exec(
             "
   CREATE INDEX IF NOT EXISTS idx_decision_story ON decision(story_id, n);
@@ -1052,6 +1141,11 @@ impl Db {
 
     /// `patchStory(id, fields)`: `fields` is the request's object as JavaScript saw it.
     pub fn patch_story(&self, id: i64, fields: &Row) -> Result<Option<Row>> {
+        // Refused before anything is written, so a refusal leaves the story as it was.
+        let current = self.get_story(id)?;
+        if let Some(why) = current.as_ref().and_then(|c| reason_refusal("story", c, fields, &STATES)) {
+            return err(why);
+        }
         let mut wanted = fields.clone();
         if let Some(p) = wanted.get("parent_story_id") {
             if !p.is_null() && self.would_cycle(id, js::to_number(p))? {
@@ -1069,8 +1163,14 @@ impl Db {
             p.push(int(id));
             self.run(&format!("UPDATE story SET {set}, updated_at = ? WHERE id = ?"), &p)?;
         }
+        let reason = reason_in(fields).flatten();
         if let Some(s) = fields.get("state") {
-            self.set_state(id, s)?;
+            self.set_state_why(id, s, reason.as_deref())?;
+        } else if let (Some(r), Some(c)) = (&reason, &current) {
+            // A new reason for a story that stays put aside; one for any other story means nothing.
+            if is_parked(js::s(c, "state")) {
+                self.run("UPDATE story SET state_reason = ?, updated_at = ? WHERE id = ?", &[text(r), int(js::now()), int(id)])?;
+            }
         }
         if let Some(a) = fields.get("auto_send") {
             self.set_auto_send(id, js::truthy(a))?;
@@ -1079,10 +1179,26 @@ impl Db {
     }
 
     pub fn set_state(&self, id: i64, state: &Value) -> Result<Option<Row>> {
+        self.set_state_why(id, state, None)
+    }
+
+    /// `set_state` with the reason Postponed and Discarded need. Any other state clears it.
+    pub fn set_state_why(&self, id: i64, state: &Value, reason: Option<&str>) -> Result<Option<Row>> {
         let Some(state) = state.as_str().filter(|s| STATES.contains(s)) else { return self.get_story(id) };
         let Some(story) = self.get_story(id)? else { return Ok(None) };
+        let parked = PARKED.contains(&state);
+        let reason = reason.map(js::trim).filter(|r| !r.is_empty());
         if js::s(&story, "state") == Some(state) {
+            if let (true, Some(r)) = (parked, reason) {
+                if js::s(&story, "state_reason") != Some(r) {
+                    self.run("UPDATE story SET state_reason = ?, updated_at = ? WHERE id = ?", &[text(r), int(js::now()), int(id)])?;
+                    return self.get_story(id);
+                }
+            }
             return Ok(Some(story));
+        }
+        if parked && reason.is_none() {
+            return err(reason_needed("story"));
         }
         let completed = if state == "Done" {
             match story.get("completed_at") {
@@ -1093,8 +1209,8 @@ impl Db {
             SqlV::Null
         };
         self.run(
-            "UPDATE story SET state = ?, completed_at = ?, updated_at = ? WHERE id = ?",
-            &[text(state), completed, int(js::now()), int(id)],
+            "UPDATE story SET state = ?, state_reason = ?, completed_at = ?, updated_at = ? WHERE id = ?",
+            &[text(state), opt_text(if parked { reason } else { None }), completed, int(js::now()), int(id)],
         )?;
         self.record_event(id, "state", state, None)?;
         self.get_story(id)
@@ -1466,6 +1582,10 @@ impl Db {
     }
 
     pub fn patch_epic(&self, id: i64, fields: &Row) -> Result<Option<Row>> {
+        let Some(current) = self.get_epic(id)? else { return Ok(None) };
+        if let Some(why) = reason_refusal("epic", &current, fields, &EPIC_STATES) {
+            return err(why);
+        }
         let mut wanted = fields.clone();
         if let Some(s) = wanted.get("state") {
             if !s.as_str().map(|s| EPIC_STATES.contains(&s)).unwrap_or(false) {
@@ -1483,7 +1603,19 @@ impl Db {
             p.push(int(id));
             self.run(&format!("UPDATE epic SET {set}, updated_at = ? WHERE id = ?"), &p)?;
         }
-        self.get_epic(id)
+        // The reason goes with the state: kept, or replaced, while the epic stays put aside, and
+        // cleared the moment it is not.
+        let Some(after) = self.get_epic(id)? else { return Ok(None) };
+        let want = if is_parked(js::s(&after, "state")) {
+            reason_in(fields).flatten().or_else(|| js::s(&after, "state_reason").map(String::from))
+        } else {
+            None
+        };
+        if want.as_deref() != js::s(&after, "state_reason") {
+            self.run("UPDATE epic SET state_reason = ?, updated_at = ? WHERE id = ?", &[opt_text(want.as_deref()), int(js::now()), int(id)])?;
+            return self.get_epic(id);
+        }
+        Ok(Some(after))
     }
 
     pub fn delete_epic(&self, id: i64) -> Result<()> {
@@ -1524,11 +1656,11 @@ impl Db {
     // ── Decisions ────────────────────────────────────────────────────────────
 
     pub fn list_decisions(&self, story_id: i64) -> Result<Vec<Row>> {
-        self.all("SELECT * FROM decision WHERE story_id = ? ORDER BY n", &[int(story_id)])
+        self.all(&format!("{} WHERE d.story_id = ? ORDER BY d.n", *DECISION_ROW), &[int(story_id)])
     }
 
     pub fn list_epic_decisions(&self, epic_id: i64) -> Result<Vec<Row>> {
-        self.all("SELECT * FROM decision WHERE epic_id = ? ORDER BY n", &[int(epic_id)])
+        self.all(&format!("{} WHERE d.epic_id = ? ORDER BY d.n", *DECISION_ROW), &[int(epic_id)])
     }
 
     pub fn epic_decisions(&self, epic_id: i64) -> Result<Vec<Row>> {
@@ -1578,10 +1710,24 @@ impl Db {
     }
 
     pub fn get_decision(&self, id: f64) -> Result<Option<Row>> {
-        self.get("SELECT * FROM decision WHERE id = ?", &[real_or_int(id)])
+        self.get(&format!("{} WHERE d.id = ?", *DECISION_ROW), &[real_or_int(id)])
+    }
+
+    /// Points an out decision at the story the thing left out went to, or at none.
+    pub fn set_decision_later(&self, id: i64, later_story_id: Option<i64>) -> Result<Option<Row>> {
+        self.run("UPDATE decision SET later_story_id = ? WHERE id = ? AND kind = 'out'", &[opt_int(later_story_id), int(id)])?;
+        self.get_decision(id as f64)
     }
 
     fn insert_decision(&self, column: &str, owner: i64, body: &Row) -> Result<Row> {
+        if let Some(why) = decision_refusal(body) {
+            return err(why);
+        }
+        let kind = js::trim(&js::str_or_empty(body.get("kind"))).to_string();
+        let kind = if kind.is_empty() { "rule".to_string() } else { kind };
+        let theme = js::trim(&js::str_or_empty(body.get("theme"))).to_string();
+        let later = js::opt_number(body.get("later_story_id"));
+        let later = if kind == "out" && js::is_integer(later) && later > 0.0 { Some(later as i64) } else { None };
         let given = js::opt_number(body.get("n"));
         let number = if js::is_integer(given) && given > 0.0 {
             given as i64
@@ -1594,7 +1740,7 @@ impl Db {
         let at = if at.is_nan() || at == 0.0 { int(js::now()) } else { SqlV::Real(at) };
         let (_, id) = self.run(
             &format!("
-    INSERT INTO decision ({column}, n, text, source, at) VALUES (?, ?, ?, ?, ?)
+    INSERT INTO decision ({column}, n, text, source, at, kind, theme, later_story_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   "),
             &[
                 int(owner),
@@ -1602,6 +1748,9 @@ impl Db {
                 bind_opt(body.get("text"), 3)?,
                 body.get("source").map(|v| bind(v, 4)).transpose()?.unwrap_or(text("discussion")),
                 at,
+                text(&kind),
+                opt_text(if kind == "theme" { Some(theme.as_str()) } else { None }),
+                opt_int(later),
             ],
         )?;
         self.get_decision(id as f64)?.ok_or_else(|| Error("decision vanished".into()))
@@ -1853,7 +2002,7 @@ impl Db {
         self.all(
             &format!(
                 "
-    SELECT s.id, s.key_num, {} AS \"key\", s.title, s.state
+    SELECT s.id, s.key_num, {} AS \"key\", s.title, s.state, s.project_path
     FROM dependency d JOIN story s ON s.id = d.depends_on
     WHERE d.story_id = ? ORDER BY s.sort_hint, s.id
   ",
@@ -1907,7 +2056,7 @@ impl Db {
         self.all(
             &format!(
                 "
-    SELECT s.id, s.key_num, {} AS \"key\", s.title, s.state
+    SELECT s.id, s.key_num, {} AS \"key\", s.title, s.state, s.project_path
     FROM dependency d JOIN story s ON s.id = d.story_id
     WHERE d.depends_on = ? ORDER BY s.sort_hint, s.id
   ",

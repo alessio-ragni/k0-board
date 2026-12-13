@@ -1145,7 +1145,7 @@ impl BoardView {
     }
 }
 
-fn paint_arrow(c: &[(f32, f32); 4], color: Hsla, dashed: bool, z: f32, window: &mut Window) {
+pub(crate) fn paint_arrow(c: &[(f32, f32); 4], color: Hsla, dashed: bool, z: f32, window: &mut Window) {
     let p = |(x, y): (f32, f32)| point(px(x), px(y));
     let width = 2.0 * z.max(0.5);
     let mut b = PathBuilder::stroke(px(width)).with_style(PathStyle::Stroke(StrokeOptions {

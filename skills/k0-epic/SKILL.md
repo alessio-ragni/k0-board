@@ -69,7 +69,10 @@ discussed without them is the long pleasant conversation nobody ever checks.
 
 How many rounds and how to announce them, when to stop, the ceiling, how to ask, what to do when
 two answers collide, how to write a decision, and what never to ask: all of it is there and all
-of it applies here unchanged.
+of it applies here unchanged. So do its last two sections, which matter most here: **§8, the
+themes** — costs, alarms and monitoring, privacy and personal data, gone through one at a time
+before the rounds stop, each ending as a `theme` decision on the epic — and **§9, what is left
+out**, written as `out` decisions the moment it is settled.
 
 One thing is particular to an epic: the rounds and the decisions belong to the **epic itself**,
 not to a story, and not to its body.
@@ -93,7 +96,9 @@ curl -sS --max-time 30 -X POST "http://127.0.0.1:$PORT/api/backlog/epic/$EPIC_ID
   -H 'content-type: application/json' -d '{"text":"…","source":"discussion"}'
 ```
 
-It comes back with `id` and `n`. Keep the `id`: superseding takes a row id and never a number.
+The body may also carry `kind` — `rule` when left out, `out`, or `theme` with `theme` set to
+`costs`, `alarms` or `privacy` — and, on an out decision, `later_key`; §8 and §9 of `rounds.md`
+say when. It comes back with `id` and `n`. Keep the `id`: superseding takes a row id and never a number.
 
 **`body` is the Why and nothing else.** Never grow it into a transcript. A decision written into
 prose cannot be counter-checked one at a time, which is the one thing this whole feature is for,
@@ -133,7 +138,11 @@ Only when the rounds have stopped. One message, in his language:
   characters at most, no accents — the shape of every other note on the board; the line after
   it is the story's TLDR;
 - under each, the dependency when there is one: *needs the first one done*;
-- what you have deliberately left out, if anything, one line.
+- **what you have deliberately left out**, one line per thing, each with its why — and for each,
+  whether it is dropped or postponed. Each of these becomes an `out` decision in step 5, and a
+  postponed one a story of its own put in `Postponed`; say so here, so he approves that too;
+- when what he described is really a sequence of epics rather than one, the epics in the order
+  they come — the board's Roadmap draws them in that order.
 
 No numbering scheme of your own — k0 gives every story a key the moment it exists,
 and inventing a second one now only makes two things to reconcile.
@@ -175,6 +184,16 @@ In this order:
    about no other — usually nothing was, at this point.
 3. **The dependencies.** `POST /api/backlog/dependency` with `{ "story_id": …, "depends_on": … }`,
    using the ids that came back from step 1.
+4. **What was left out.** Any exclusion from the tree not already written during the rounds goes
+   on the epic now, one `out` decision per thing, with its why — never only in the message of
+   step 4. For a postponed one, the story first: create it (or use the one that already exists),
+   `PATCH` it to `{"state": "Postponed", "reason": "…"}` — the server refuses `Postponed` without
+   a reason — and put its key on the decision as `later_key`. §9 of `rounds.md` has the calls.
+5. **The order of the epics.** The Roadmap shows a repository's open epics by their `sort_hint`,
+   lowest first. When this epic is one of a sequence — the tree had several, or it follows or
+   precedes epics already on the board — `PATCH /api/backlog/epic/:id` each of them with a
+   `sort_hint` in the order they come (`10`, `20`, `30`…, fitting in among the ones already there).
+   A single epic standing alone needs nothing.
 
 The epic keeps the record: its `body` is the why, its rounds are the discussion, its decisions are
 the rules. That is what a later `/k0-discuss` on any story in this epic already has in front of
@@ -185,9 +204,16 @@ not carry on as if the tree were complete.
 
 ## 6. Close it
 
-Short, in his language: the epic's key and title, how many stories, and the one to start with —
-which you get from `/api/backlog/next` — asked the same way as the listing above, with
+Short, in his language: the epic's key and title, how many stories, how many things were left
+out and how many of them postponed, and the one to start with — which you get from
+`/api/backlog/next` — asked the same way as the listing above, with
 `--get --data-urlencode "repo=$REPO"` — and not from your own reading of the list.
+
+Then one line saying where to see the whole thing: the board's **Roadmap** view for this
+repository — next to Kanban and List — draws every open epic in order, this one with its stories,
+its why, what was left out and its three themes. A theme never gone through shows there as
+missing. No estimate of how long any of it will take, here or anywhere: a model's guess at
+duration is worthless.
 
 ## Rules
 
@@ -199,4 +225,6 @@ which you get from `/api/backlog/next` — asked the same way as the listing abo
   what is blocked. `rounds.md` §7 has the table.
 - **Decisions are written the way `rounds.md` §5 says**, and at the ceiling the discussion stops
   the way §2 says. Neither rule is repeated here, and neither is yours to soften.
+- **What is left out is written down, never only said** — an `out` decision per thing, and a
+  postponed story for what comes later (§9 of `rounds.md`).
 - **No files outside the scratch directory**, and never a `git` command that changes anything.

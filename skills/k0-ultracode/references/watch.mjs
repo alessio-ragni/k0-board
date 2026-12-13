@@ -68,9 +68,11 @@ for (;;) {
     const lines = stories.flatMap(report)
     if (lines.length) console.log(lines.join('\n'))
     // Every driven story is past the point where a session works on it: the run is over, and so
-    // is the watch. A post-it with no arrows yet is not over — it has not begun.
-    if (stories.length && stories.every((s) => s.state === 'Review' || s.state === 'Done')) {
-      console.log('watch: every driven story is in Review or Done')
+    // is the watch. A post-it with no arrows yet is not over — it has not begun. A story put aside
+    // mid-run (Postponed, Discarded) is not waiting for a session either.
+    const over = ['Review', 'Done', 'Postponed', 'Discarded']
+    if (stories.length && stories.every((s) => over.includes(s.state))) {
+      console.log('watch: every driven story is in Review or Done, or put aside')
       process.exit(0)
     }
   } catch (err) {

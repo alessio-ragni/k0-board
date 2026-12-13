@@ -141,8 +141,13 @@ fn civil(z: i64) -> (i64, i64, i64) {
 impl Render for BoardView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let l = Look::of(cx);
-        let list = self.is_list();
-        let body = if list { self.render_list(window, cx).into_any_element() } else { self.render_kanban(window, cx).into_any_element() };
+        let body = if self.is_roadmap() {
+            self.render_roadmap(window, cx).into_any_element()
+        } else if self.is_list() {
+            self.render_list(window, cx).into_any_element()
+        } else {
+            self.render_kanban(window, cx).into_any_element()
+        };
         div()
             .id("k0-board").test_support()
             .key_context("K0Board")
@@ -312,7 +317,8 @@ impl BoardView {
                             .on_click(cx.listener(move |this, _, _, cx| this.toggle_filter(&status, cx)))
                     })))
                     .when(backlog, |d| {
-                        let list = self.prefs.list;
+                        let road = self.prefs.roadmap;
+                        let list = self.prefs.list && !road;
                         let half = |id: &'static str, label: &'static str, lit: bool| {
                             div()
                                 .id(id).test_support()
@@ -335,8 +341,9 @@ impl BoardView {
                                 .border_1()
                                 .border_color(l.line)
                                 .bg(l.paper)
-                                .child(half("kanban", "Kanban", !list).on_click(cx.listener(|this, _, _, cx| this.set_list(false, cx))))
-                                .child(half("list", "List", list).on_click(cx.listener(|this, _, _, cx| this.set_list(true, cx)))),
+                                .child(half("kanban", "Kanban", !list && !road).on_click(cx.listener(|this, _, _, cx| this.set_list(false, cx))))
+                                .child(half("list", "List", list).on_click(cx.listener(|this, _, _, cx| this.set_list(true, cx))))
+                                .child(half("roadmap", "Roadmap", road).on_click(cx.listener(|this, _, _, cx| this.set_roadmap(true, cx)))),
                         )
                     })
                     .when(backlog && self.prefs.lane.is_none(), |d| {
@@ -1748,9 +1755,19 @@ impl BoardView {
                 e.key
             )))
             .child(
-                button("epic-ultracode", "Ultracode", l).mt(px(10.)).w(px(110.)).on_click(cx.listener(move |this, _, _, cx| {
-                    this.epic_command(&run, "k0-ultracode", cx);
-                })),
+                div()
+                    .flex()
+                    .gap(px(8.))
+                    .child(button("epic-ultracode", "Ultracode", l).mt(px(10.)).w(px(110.)).on_click(cx.listener(move |this, _, _, cx| {
+                        this.epic_command(&run, "k0-ultracode", cx);
+                    })))
+                    .when(!self.is_roadmap(), |d| {
+                        let repo = e.project_path.clone();
+                        // Where this epic sits among the others of its repository.
+                        d.child(button("epic-roadmap", "Roadmap", l).mt(px(10.)).w(px(110.)).on_click(cx.listener(move |this, _, _, cx| {
+                            this.show_roadmap(&repo, cx);
+                        })))
+                    }),
             )
             .when(!e.body.is_empty(), |d| d.child(h3("WHY", l)).child(TextView::markdown("epic-why", e.body.clone())))
             .child(h3("DISCUSSION", l))
