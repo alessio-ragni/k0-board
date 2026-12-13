@@ -2381,7 +2381,7 @@ const CONTEXT_FULL: f64 = 0.8;
 
 /// 152000 as 152k, 1000000 as 1M.
 fn thousands(n: u64) -> String {
-    if n >= 1_000_000 && n % 1_000_000 == 0 {
+    if n >= 1_000_000 && n.is_multiple_of(1_000_000) {
         format!("{}M", n / 1_000_000)
     } else if n >= 1000 {
         format!("{}k", (n + 500) / 1000)
