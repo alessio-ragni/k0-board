@@ -232,6 +232,8 @@ pub struct Wanted {
     pub attached: bool,
     /// What the session is opened to do (`k0-plan`), told to k0 when it is tied to its story.
     pub command: Option<String>,
+    /// Opened to be read only: its Claude runs elsewhere (k0 Dev, a story at work in k0).
+    pub watching: bool,
 }
 
 impl Wanted {
@@ -248,6 +250,7 @@ impl Wanted {
             given_id: false,
             attached: false,
             command: None,
+            watching: false,
         }
     }
 
@@ -263,6 +266,7 @@ impl Wanted {
             given_id: false,
             attached: false,
             command: None,
+            watching: false,
         }
     }
 
@@ -278,6 +282,7 @@ impl Wanted {
             given_id: false,
             attached: false,
             command: None,
+            watching: false,
         }
     }
 
@@ -294,6 +299,7 @@ impl Wanted {
             given_id: true,
             attached: true,
             command: None,
+            watching: false,
         }
     }
 }
@@ -309,6 +315,8 @@ pub struct Opening {
     pub send: String,
     pub attached: bool,
     pub command: Option<String>,
+    /// Read only: Claude is not started here, and the box says where to write.
+    pub watching: bool,
 }
 
 impl Opening {
@@ -336,6 +344,7 @@ impl Opening {
             send: wanted.send,
             attached: wanted.attached,
             command: wanted.command,
+            watching: wanted.watching,
         }
     }
 }

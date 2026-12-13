@@ -62,7 +62,8 @@ version="$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Car
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$target/$profile/k0-desk" "$app/Contents/MacOS/k0-desk"
-cp assets/icon.icns "$app/Contents/Resources/icon.icns"
+# k0 Dev has its own icon, so the two are never taken for each other in the Dock.
+if $dev; then cp assets/icon-dev.icns "$app/Contents/Resources/icon.icns"; else cp assets/icon.icns "$app/Contents/Resources/icon.icns"; fi
 cp CHANGELOG.md "$app/Contents/Resources/CHANGELOG.md"
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

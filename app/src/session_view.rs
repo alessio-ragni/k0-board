@@ -76,6 +76,8 @@ pub struct SessionView {
     pictures: Vec<(usize, Arc<Image>)>,
     next_picture: usize,
     files_shown: bool,
+    /// Read only: this conversation's Claude runs elsewhere (a story at work in k0, seen from k0 Dev).
+    watching: bool,
     /// The run of steps on screen: only the last one in the conversation is shown.
     last_steps: Option<usize>,
     cut: bool,
@@ -182,7 +184,12 @@ impl SessionView {
             session.talk.note("Claude Code is not on this computer. Install it from claude.com/claude-code, sign in, and open this window again.", true);
         }
         let input = cx.new(|cx| {
-            let mut input = TextareaState::new(window, cx).auto_grow(2, 14).placeholder("Write to Claude");
+            let hint = if opening.watching {
+                "Read only here: this session works in k0 — write to it there"
+            } else {
+                "Write to Claude"
+            };
+            let mut input = TextareaState::new(window, cx).auto_grow(2, 14).placeholder(hint);
             input.set_submit_on_enter(true, cx);
             if !opening.draft.is_empty() {
                 input.set_value(opening.draft.clone(), window, cx);
@@ -214,6 +221,7 @@ impl SessionView {
             pictures: Vec::new(),
             next_picture: 1,
             files_shown: memory::files_shown(),
+            watching: opening.watching,
             last_steps: None,
             cut: opening.cut,
             story: opening.story,
@@ -265,10 +273,10 @@ impl SessionView {
         this.keep_time(window, cx);
         // A new conversation has Claude ready before the first word is finished. One reopened to
         // be read costs nothing until somebody writes in it.
-        if !resume && !missing {
+        if !resume && !missing && !this.watching {
             this.wake(window, cx);
         }
-        if !opening.send.is_empty() {
+        if !opening.send.is_empty() && !this.watching {
             this.say(&opening.send, &[], window, cx);
         }
         this
@@ -700,7 +708,7 @@ impl SessionView {
                 self.forget_unnamed_pictures(cx);
                 // By the time the sentence is finished, Claude has been awake for a while.
                 let asleep = self.session.talk.phase == Phase::Off && self.session.launch.resume;
-                if asleep && !self.handing_over && !self.input.read(cx).value().is_empty() {
+                if asleep && !self.handing_over && !self.watching && !self.input.read(cx).value().is_empty() {
                     self.wake(window, cx);
                 }
                 cx.notify();
@@ -710,6 +718,11 @@ impl SessionView {
     }
 
     fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Read only: a second Claude here would start a conversation apart from k0's.
+        if self.watching {
+            let change = self.session.talk.note("This session works in k0: write to it there. Here it is read only.", false);
+            return self.show(vec![change], window, cx);
+        }
         let text = self.input.read(cx).value().trim().to_string();
         if (text.is_empty() && self.pictures.is_empty()) || self.handing_over {
             return;

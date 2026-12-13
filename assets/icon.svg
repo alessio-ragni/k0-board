@@ -1,7 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <rect x="100" y="100" width="824" height="824" rx="186" fill="#fffdf7"/>
-  <rect x="100" y="100" width="824" height="824" rx="186" fill="none" stroke="#ddd8cb" stroke-width="8"/>
-  <path d="M232 272h560v420L672 812H232z" fill="#fde68a"/>
-  <path d="M792 692H672v120z" fill="#e8c95a"/>
-  <path d="M316 400h392M316 500h392M316 600h220" stroke="#2b2b2b" stroke-width="44" stroke-linecap="round"/>
+  <defs>
+    <linearGradient id="top" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ec8e6d"/><stop offset="1" stop-color="#d96e4a"/></linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="#b9502f"/>
+  <rect x="150" y="118" width="724" height="690" rx="150" fill="url(#top)"/>
+  <rect x="150" y="118" width="724" height="690" rx="150" fill="none" stroke="#ffffff" stroke-opacity="0.22" stroke-width="8"/>
+  <text x="512" y="610" text-anchor="middle" font-family="SF Pro Rounded, -apple-system, Helvetica Neue, Arial" font-weight="800" font-size="400" letter-spacing="-12" fill="#ffffff">k0</text>
 </svg>
