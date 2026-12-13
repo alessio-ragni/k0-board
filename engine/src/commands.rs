@@ -31,6 +31,7 @@ pub fn own() -> Vec<Command> {
         one("resume", "Another conversation: the list of stories and conversations."),
         one("exit", "Close this window. The conversation is kept."),
         one("terminal", "Go on in a terminal: closes this tab, the conversation goes with it."),
+        one("plan", "Plan first: Plan mode, and what follows is what to plan."),
     ]
 }
 

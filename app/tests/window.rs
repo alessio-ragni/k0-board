@@ -262,17 +262,14 @@ fn answering_with_clicks() {
     r.click(("go-edits", ix));
     r.until("plan", |v| v.session().talk.phase == Phase::Idle && v.session().talk.mode == Mode::Edits);
 
-    // Writing while the plan waits is not an answer to it: the message waits too, in sight,
-    // and goes once the plan has its answer.
+    // Writing while the plan waits is what should change in it: the plan is turned down with
+    // those words, for Claude to write it again — nothing waits in a queue.
     r.turn("plan");
-    let ix = last_ask(&r.items());
     r.write("and then the tests");
     r.press("enter");
-    assert_eq!(r.view.read_with(&r.cx, |v, _| v.queued()), ["and then the tests"]);
-    assert_eq!(r.phase(), Phase::Waiting, "the plan is still open");
-    assert!(shown(&mut r, "pinned"), "and still in sight");
-    r.click(("go-edits", ix));
-    r.until("the plan, then the message", |v| v.session().talk.phase == Phase::Idle && v.queued().is_empty() && matches!(v.session().talk.items.last(), Some(Item::Claude { text, .. }) if text.contains("and then the tests")));
+    r.until("the plan turned down", |v| v.session().talk.phase == Phase::Idle);
+    assert!(r.view.read_with(&r.cx, |v, _| v.queued()).is_empty(), "nothing queued");
+    assert!(said(&r.items()).contains("and then the tests"), "{}", said(&r.items()));
 
     r.turn("permission");
     let ix = last_ask(&r.items());
@@ -442,14 +439,11 @@ fn the_clock_runs_from_the_send() {
 
 /// The files panel starts closed: opened, as ⌘F does.
 fn show_files(r: &mut Rig) {
-    let view = r.view.clone();
-    r.on(|_, cx| {
-        view.update(cx, |v, cx| {
-            if !v.files_shown() {
-                v.toggle_files(cx)
-            }
-        })
-    });
+    // The side panel starts closed: the icon on the right of the bar opens it, as ⌘F does.
+    if !r.view.read_with(&r.cx, |v, _| v.files_shown()) {
+        r.click("sidebar");
+    }
+    assert!(r.view.read_with(&r.cx, |v, _| v.files_shown()), "the side panel opened");
 }
 
 /// A k0 that answers only where story 42 sits, and says how often it was asked.
@@ -694,7 +688,7 @@ fn updating_and_restarting() {
         }, cx);
         update::set(State::Ready { version: "99.0.0".into(), bundle: fresh.clone() }, cx);
     });
-    assert!(shown(&mut r, "update-restart") && shown(&mut r, "update-force"), "Restart and Force restart");
+    assert!(shown(&mut r, "update-k0"), "one button: Update k0");
     r.view = session_named(&mut r, "K21-Asks");
     let view = r.view.clone();
     r.until("ready", |v| v.session().talk.phase == Phase::Idle);
@@ -702,7 +696,10 @@ fn updating_and_restarting() {
     // A session at work (a question waiting counts): Restart waits, and says for how many.
     r.on(|w, cx| view.update(cx, |v, cx| v.say("question", &[], w, cx)));
     r.until("asking", |v| v.session().talk.phase == Phase::Waiting);
-    r.click("update-restart");
+    r.click("update-k0");
+    assert_eq!(r.cx.update(|cx| update::state(cx)), State::Asking { version: "99.0.0".into(), bundle: fresh.clone(), busy: 1 }, "a session at work: asked");
+    r.shot("update asking");
+    r.click("update-wait");
     assert_eq!(r.cx.update(|cx| update::state(cx)), State::Waiting { version: "99.0.0".into(), bundle: fresh.clone(), busy: 1 });
     let said = r.on(|w, cx| {
         w.render_frame(cx);
@@ -738,7 +735,8 @@ fn updating_and_restarting() {
     r.cx.update(|cx| update::set(State::Ready { version: "99.1.0".into(), bundle: newer }, cx));
     r.on(|w, cx| view.update(cx, |v, cx| v.say("question", &[], w, cx)));
     r.until("asking", |v| v.session().talk.phase == Phase::Waiting);
-    r.click("update-force");
+    r.click("update-k0");
+    r.click("update-now");
     assert_eq!(QUITS.load(std::sync::atomic::Ordering::SeqCst), 2, "now, with a session at work");
     assert_eq!(std::fs::read_to_string(installed.join("Contents/marker")).unwrap(), "99.1.0");
     // The new instance: the tabs written down come back, each on its conversation.

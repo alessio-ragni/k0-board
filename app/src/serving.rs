@@ -209,6 +209,8 @@ pub fn launch(cfg: k0_server::Config) -> (ServerRole, Option<Handle>) {
 
 pub fn launch_with(cfg: k0_server::Config, runner: ServerRunner) -> (ServerRole, Option<Handle>) {
     match decide(probe(cfg.port)) {
+        // k0 Dev looks at k0's board and never runs one of its own on the same database.
+        ServerRole::Serving if crate::dev() => (ServerRole::Failed("open k0 first: k0 Dev shows k0's board, it does not run it".into()), None),
         ServerRole::Serving => match start_ours_with(cfg, runner) {
             Ok(handle) => (ServerRole::Serving, Some(handle)),
             Err(why) => (ServerRole::Failed(why), None),
@@ -444,7 +446,7 @@ pub fn start(cfg: k0_server::Config, cx: &mut App) {
         });
         // k0 Dictate, from the installed app that serves the board, with dictation on.
         let on = std::fs::read_to_string(&settings_file).is_ok_and(|t| dictation_on(&t));
-        if dictate_wanted(bundle().is_some(), &role, on) {
+        if !crate::dev() && dictate_wanted(bundle().is_some(), &role, on) {
             cx.background_executor()
                 .spawn(async move {
                     if let Err(why) = register_dictate(port, &k0_home, &home) {

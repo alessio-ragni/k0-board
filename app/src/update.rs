@@ -217,6 +217,8 @@ pub enum State {
     /// Something went wrong; tried again at the next hour.
     Failed(String),
     /// Something to say once, after a restart: shown until put away.
+    /// Update pressed with sessions at work: wait for them, or go now.
+    Asking { version: String, bundle: PathBuf, busy: usize },
     Note(String),
 }
 
@@ -374,7 +376,7 @@ pub fn state(cx: &App) -> State {
 pub fn set(state: State, cx: &mut App) {
     ensure(cx);
     let (latest, ready) = match &state {
-        State::Ready { version, .. } | State::Waiting { version, .. } => (Some(version.clone()), true),
+        State::Ready { version, .. } | State::Waiting { version, .. } | State::Asking { version, .. } => (Some(version.clone()), true),
         State::Fetching(version) => (Some(version.clone()), false),
         _ => (None, false),
     };
@@ -398,7 +400,8 @@ pub fn start(cx: &mut App) {
     ensure(cx);
     // Off on request, and for a k0 not running from a bundle (`cargo run`): it has nothing
     // to replace.
-    if std::env::var_os("K0_UPDATE_OFF").is_some() || cx.global::<Updating>().app.is_none() {
+    // k0 Dev is updated by hand, with `scripts/mac-app.sh --dev`.
+    if crate::dev() || std::env::var_os("K0_UPDATE_OFF").is_some() || cx.global::<Updating>().app.is_none() {
         return;
     }
     // What the restart before this one had to say, said once.
@@ -409,7 +412,7 @@ pub fn start(cx: &mut App) {
     }
     cx.spawn(async move |cx| {
         loop {
-            let busy = cx.update(|cx| matches!(state(cx), State::Ready { .. } | State::Waiting { .. } | State::Note(_)));
+            let busy = cx.update(|cx| matches!(state(cx), State::Ready { .. } | State::Waiting { .. } | State::Asking { .. } | State::Note(_)));
             if !busy {
                 let fx = cx.update(|cx| cx.global::<Updating>().fx.clone());
                 let looked = cx
@@ -427,7 +430,7 @@ pub fn start(cx: &mut App) {
         let mut seen: Option<String> = None;
         loop {
             cx.background_executor().timer(LOCAL_EVERY).await;
-            let waiting = cx.update(|cx| matches!(state(cx), State::Waiting { .. }));
+            let waiting = cx.update(|cx| matches!(state(cx), State::Waiting { .. } | State::Asking { .. }));
             if waiting {
                 continue;
             }
@@ -450,7 +453,7 @@ pub fn start(cx: &mut App) {
 /// Restart pressed. Forced, it goes now; otherwise it waits for every session to finish its turn.
 pub fn restart(force: bool, cx: &mut App) {
     let (version, bundle) = match state(cx) {
-        State::Ready { version, bundle } | State::Waiting { version, bundle, .. } => (version, bundle),
+        State::Ready { version, bundle } | State::Waiting { version, bundle, .. } | State::Asking { version, bundle, .. } => (version, bundle),
         _ => return,
     };
     let working = busy(cx);
@@ -484,6 +487,15 @@ pub fn restart(force: bool, cx: &mut App) {
     .detach();
 }
 
+/// "Update k0": now, when nothing is at work; otherwise the person is asked.
+pub fn update_pressed(cx: &mut App) {
+    let State::Ready { version, bundle } = state(cx) else { return };
+    match busy(cx) {
+        0 => restart(true, cx),
+        n => set(State::Asking { version, bundle, busy: n }, cx),
+    }
+}
+
 /// The note put away.
 pub fn dismiss(cx: &mut App) {
     if matches!(state(cx), State::Note(_)) {
@@ -493,7 +505,7 @@ pub fn dismiss(cx: &mut App) {
 
 /// Waiting called off: the update stays ready.
 pub fn cancel(cx: &mut App) {
-    if let State::Waiting { version, bundle, .. } = state(cx) {
+    if let State::Waiting { version, bundle, .. } | State::Asking { version, bundle, .. } = state(cx) {
         set(State::Ready { version, bundle }, cx);
     }
 }

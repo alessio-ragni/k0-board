@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use futures_channel::mpsc;
 use futures_util::StreamExt as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{InlineToken, InputEvent, Textarea, TextareaState};
+use gpui_kit::component::input::{InlineToken, Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
 use gpui_kit::component::text::{TextView, TextViewState};
 use gpui_kit::component::{ActiveTheme as _, Selectable as _, Sizable as _};
@@ -119,6 +119,10 @@ pub struct SessionView {
     resizing: Option<(f32, f32)>,
     /// Which tab of the context panel is in front, and where the story sits, as last read.
     panel_tab: whereabouts::PanelTab,
+    /// Files: what is looked for, and the two switches over the list.
+    files_query: Entity<InputState>,
+    only_modified: bool,
+    only_documents: bool,
     sits: Option<Result<serde_json::Value, String>>,
     sits_reading: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
@@ -185,7 +189,20 @@ impl SessionView {
             }
             input
         });
-        let subscriptions = vec![cx.subscribe_in(&input, window, Self::typed), Self::intercept(window, cx)];
+        let files_query = cx.new(|cx| InputState::new(window, cx).placeholder("Search files"));
+        let subscriptions = vec![
+            cx.subscribe_in(&input, window, Self::typed),
+            Self::intercept(window, cx),
+            cx.subscribe(&files_query, |this, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    // A search looks in the whole repository unless "Only modified" says otherwise.
+                    if !this.only_modified {
+                        this.look_for_names(cx);
+                    }
+                    cx.notify();
+                }
+            }),
+        ];
         let recent = memory::recent_skills(&session.launch.cwd);
         let skills_seen = session.talk.skills.len();
         let items = session.talk.items.len();
@@ -229,13 +246,20 @@ impl SessionView {
             queued: Vec::new(),
             files_width: memory::files_width().unwrap_or(FILES_WIDTH),
             resizing: None,
-            panel_tab: whereabouts::PanelTab::Files,
+            panel_tab: if opening.story.is_some() { whereabouts::PanelTab::Where } else { whereabouts::PanelTab::Files },
+            files_query,
+            only_modified: true,
+            only_documents: false,
             sits: None,
             sits_reading: None,
             session,
             _subscriptions: subscriptions,
         };
         input.update(cx, |input, cx| input.focus(window, cx));
+        // Info first: read as soon as the panel is open on it.
+        if this.files_shown && this.panel_tab == whereabouts::PanelTab::Where {
+            this.show_panel_tab(whereabouts::PanelTab::Where, cx);
+        }
         this.listen(incoming, window, cx);
         this.park_when_quiet(window, cx);
         this.keep_time(window, cx);
@@ -702,7 +726,22 @@ impl SessionView {
         let (text, pictures) = self.text_and_pictures(cx);
         self.input.update(cx, |input, cx| input.set_value("", window, cx));
         self.next_picture = 1;
+        // A plan waiting for its answer: what is written is what should change. The plan is
+        // turned down with it, and Claude writes it again — nothing waits in a queue.
+        if let Some(id) = self.open_plan() {
+            let changes = self.session.reject(&id, &text);
+            return self.answered(&id, changes, window, cx);
+        }
         self.say(&text, &pictures, window, cx);
+    }
+
+    /// The plan waiting for its answer, if one is.
+    fn open_plan(&self) -> Option<String> {
+        let ix = self.session.talk.open_ask()?;
+        match &self.session.talk.items[ix] {
+            Item::Ask(ask) if matches!(ask.kind, AskKind::Plan(_)) => Some(ask.request_id.clone()),
+            _ => None,
+        }
     }
 
     /// The commands K0 Desk does itself. True when this was one of them.
@@ -712,6 +751,14 @@ impl SessionView {
             "login" => crate::login::start(cx),
             "resume" => crate::launcher::open(cx),
             "terminal" if !self.is_busy() => self.hand_over(window, cx),
+            // `/plan` goes into Plan; `/plan what to plan` goes into Plan and says it.
+            "plan" => {
+                self.set_mode(Mode::Plan, window, cx);
+                let rest = rest.trim_start_matches("plan").trim().to_string();
+                if !rest.is_empty() {
+                    self.say(&rest, &[], window, cx);
+                }
+            }
             "exit" | "quit" => {
                 if self.is_busy() {
                     let change = self.session.talk.note("Claude is working: Stop first, or close the tab.", true);
@@ -1714,6 +1761,27 @@ impl SessionView {
                 d.child(sends("verify", format!("Verify  {}", crate::desk::shown_key("shift-d")), VERIFY, cx))
                     .child(sends("done", format!("Done  {}", crate::desk::shown_key("d")), DONE, cx))
             })
+            // Last on the right, in every session: the side panel, opened and closed (⌘F too).
+            .child({
+                let shown = self.files_shown;
+                let icon = if shown { gpui_kit::component::IconName::PanelRightClose } else { gpui_kit::component::IconName::PanelRightOpen };
+                div()
+                    .id("sidebar")
+                    .role(Role::Button)
+                    .aria_label(if shown { "Hide the side panel" } else { "Show the side panel" })
+                    .test_support()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .justify_center()
+                    .size_6()
+                    .rounded_md()
+                    .cursor_pointer()
+                    .text_color(ink)
+                    .hover(|s| s.bg(look::ink().opacity(0.12)))
+                    .child(gpui_kit::component::Icon::new(icon).size_4())
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_files(cx)))
+            })
     }
 
     /// The context panel's head: Files, and — on a story — Where it sits.
@@ -1737,8 +1805,8 @@ impl SessionView {
             .pb_2()
             .flex()
             .gap_1()
+            .when(self.story.is_some(), |d| d.child(tab("panel-where", "Info", whereabouts::PanelTab::Where, cx)))
             .child(tab("panel-files", "Files", whereabouts::PanelTab::Files, cx))
-            .when(self.story.is_some(), |d| d.child(tab("panel-where", "Where it sits", whereabouts::PanelTab::Where, cx)))
     }
 
     /// A tab of the context panel brought to the front; Where it sits is read again, and kept
@@ -1881,10 +1949,6 @@ impl SessionView {
     }
 
     fn files(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let muted = cx.theme().muted_foreground;
-        let cwd = self.cwd().clone();
-        let files = &self.session.talk.files;
-        let open = self.viewer.as_ref().map(|v| v.read(cx).path.clone());
         let dragging = self.resizing.is_some();
         let edge = div()
             .id("files-edge")
@@ -1918,20 +1982,74 @@ impl SessionView {
             .gap_1()
             .child(self.panel_tabs(cx))
             .when(self.panel_tab == whereabouts::PanelTab::Where, |d| d.child(whereabouts::body(self.sits.as_ref(), cx)))
-            .when(self.panel_tab == whereabouts::PanelTab::Files && files.is_empty(), |d| {
-                d.child(div().text_sm().text_color(muted).child("What Claude changes in this conversation shows up here."))
-            })
-            .children(files.iter().rev().enumerate().filter(|_| self.panel_tab == whereabouts::PanelTab::Files).map(|(ix, file)| {
-                let (name, place) = if file.is_link {
-                    ("Artifact".to_string(), file.target.clone())
-                } else {
-                    let path = PathBuf::from(&file.target);
-                    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                    let folder = path.parent().map(|p| p.strip_prefix(&cwd).unwrap_or(p).display().to_string());
-                    (name, folder.unwrap_or_default())
-                };
-                let (target, cwd, is_link) = (file.target.clone(), cwd.clone(), file.is_link);
-                let shown = !is_link && open.as_ref().is_some_and(|p| p == &cwd.join(&target));
+            .when(self.panel_tab == whereabouts::PanelTab::Files, |d| d.child(self.files_list(cx))))
+    }
+
+    /// Files: a search, "Only modified" and "Only documents", and the list they leave.
+    fn files_list(&self, cx: &mut Context<Self>) -> AnyElement {
+        let muted = cx.theme().muted_foreground;
+        let cwd = self.cwd().clone();
+        let open = self.viewer.as_ref().map(|v| v.read(cx).path.clone());
+        let query = self.files_query.read(cx).value().trim().to_string();
+        let changed: Vec<&k0_engine::conversation::Touched> = self.session.talk.files.iter().rev().collect();
+        let relative = |target: &str| PathBuf::from(target).strip_prefix(&cwd).map(|p| p.display().to_string()).unwrap_or_else(|_| target.to_string());
+        let changed_paths: Vec<String> = changed.iter().filter(|f| !f.is_link).map(|f| relative(&f.target)).collect();
+        // What can be listed: the changed ones, then — with "Only modified" off — the repository.
+        let mut all: Vec<String> = changed_paths.clone();
+        if !self.only_modified
+            && let Some(names) = &self.names
+        {
+            all.extend(names.iter().filter(|n| !changed_paths.contains(n)).cloned());
+        }
+        let picked: Vec<String> = if query.is_empty() {
+            all.clone()
+        } else {
+            commands::matching_files(&all, &query).into_iter().cloned().collect()
+        };
+        let picked: Vec<String> = picked.into_iter().filter(|p| !self.only_documents || links::is_document(p)).take(300).collect();
+        let links_shown: Vec<&&k0_engine::conversation::Touched> =
+            changed.iter().filter(|f| f.is_link && query.is_empty() && !self.only_documents).collect();
+        let switch = |id: &'static str, label: &'static str, on: bool, cx: &mut Context<Self>| {
+            div()
+                .id(id)
+                .role(Role::Checkbox)
+                .aria_label(label)
+                .test_support()
+                .flex()
+                .items_center()
+                .gap_2()
+                .cursor_pointer()
+                .text_sm()
+                .child(if on { "☑" } else { "☐" })
+                .child(label)
+        };
+        let reading = !self.only_modified && self.names.is_none();
+        let mut list = div().flex().flex_col().gap_1();
+        for (ix, link) in links_shown.iter().enumerate() {
+            let target = link.target.clone();
+            let cwd = cwd.clone();
+            list = list.child(
+                div()
+                    .id(("artifact", ix))
+                    .test_support()
+                    .p_2()
+                    .rounded_md()
+                    .cursor_pointer()
+                    .hover(|s| s.bg(cx.theme().accent))
+                    .child(div().flex().gap_2().child("Artifact").when(link.created, |d| d.child(div().text_sm().text_color(cx.theme().success).child("new"))))
+                    .child(div().text_sm().text_color(muted).truncate().child(target.clone()))
+                    .on_click(move |_, _, cx| go(links::destination(&target, &cwd), cx)),
+            );
+        }
+        for (ix, path) in picked.iter().enumerate() {
+            let p = PathBuf::from(path);
+            let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let place = p.parent().map(|f| f.display().to_string()).unwrap_or_default();
+            let full = cwd.join(path);
+            let shown = open.as_ref().is_some_and(|o| o == &full);
+            let is_changed = changed_paths.contains(path);
+            let created = changed.iter().any(|f| !f.is_link && f.created && relative(&f.target) == *path);
+            list = list.child(
                 div()
                     .id(("file", ix))
                     .role(Role::Button)
@@ -1943,19 +2061,51 @@ impl SessionView {
                     .hover(|s| s.bg(cx.theme().accent))
                     .when(shown, |d| d.bg(cx.theme().accent))
                     .child(
-                        div().flex().gap_2().child(div().min_w_0().truncate().child(name)).when(file.created, |d| {
-                            d.child(div().text_sm().text_color(cx.theme().success).child("new"))
-                        }),
+                        div()
+                            .flex()
+                            .gap_2()
+                            .child(div().min_w_0().truncate().child(name))
+                            .when(created, |d| d.child(div().text_sm().text_color(cx.theme().success).child("new")))
+                            .when(is_changed && !created && !self.only_modified, |d| d.child(div().text_sm().text_color(cx.theme().warning).child("changed"))),
                     )
                     .when(!place.is_empty(), |d| d.child(div().text_sm().text_color(muted).truncate().child(place)))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if is_link {
-                            go(links::destination(&target, &cwd), cx);
-                        } else {
-                            this.open_file(cwd.join(&target), cx);
+                    .on_click(cx.listener(move |this, _, _, cx| this.open_file(full.clone(), cx))),
+            );
+        }
+        let empty = picked.is_empty() && links_shown.is_empty();
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(Input::new(&self.files_query).small())
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_x_4()
+                    .gap_y_1()
+                    .child(switch("only-modified", "Only modified", self.only_modified, cx).on_click(cx.listener(|this, _, _, cx| {
+                        this.only_modified = !this.only_modified;
+                        if !this.only_modified {
+                            this.look_for_names(cx);
                         }
-                    }))
-            })))
+                        cx.notify();
+                    })))
+                    .child(switch("only-documents", "Only documents", self.only_documents, cx).on_click(cx.listener(|this, _, _, cx| {
+                        this.only_documents = !this.only_documents;
+                        cx.notify();
+                    }))),
+            )
+            .when(reading, |d| d.child(div().text_sm().text_color(muted).child("Reading the repository's files…")))
+            .when(empty && !reading, |d| {
+                d.child(div().text_sm().text_color(muted).child(if self.only_modified && query.is_empty() && !self.only_documents {
+                    "What Claude changes in this conversation shows up here."
+                } else {
+                    "Nothing here."
+                }))
+            })
+            .child(list)
+            .into_any_element()
     }
 
     /// The file being read, with what to do with it on top.

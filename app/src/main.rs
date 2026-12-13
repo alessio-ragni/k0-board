@@ -32,11 +32,18 @@ fn main() {
         gpui_kit::init(cx);
         settings::init(cx);
         desk::init(cx);
-        k0_desk::link::start(cx);
+        // k0 Dev takes no orders for the stories' sessions: they belong to k0.
+        if !k0_desk::dev() {
+            k0_desk::link::start(cx);
+        }
         // k0's server, one at a time: ours when the port is free, the old k0's client when not.
         k0_desk::serving::start(k0_desk::serving::config(k0_desk::serving::port()), cx);
         #[cfg(target_os = "macos")]
-        k0_desk::menubar::start(cx);
+        {
+            if !k0_desk::dev() {
+                k0_desk::menubar::start(cx);
+            }
+        }
         cx.on_action(|_: &Quit, cx| desk::quit(cx));
         let quit = if cfg!(target_os = "macos") { "cmd-q" } else { "ctrl-q" };
         cx.bind_keys([KeyBinding::new(quit, Quit, None)]);
@@ -47,7 +54,7 @@ fn main() {
                 MenuItem::action("Search", Search),
                 MenuItem::action("Settings…", OpenSettings),
                 MenuItem::separator(),
-                MenuItem::action("Quit k0", Quit),
+                MenuItem::action(if k0_desk::dev() { "Quit k0 Dev" } else { "Quit k0" }, Quit),
             ],
             disabled: false,
         }]);
