@@ -74,7 +74,8 @@ already past two hundred thousand, two hundred thousand otherwise. On a story, t
 - Of Claude's steps (*✓ Bash …*) only the last line stays in the conversation; a run of several
   opens into its steps, a step alone opens into what it gave back. Questions, plans and permissions are cards with
   buttons, edged in the red of *Needs an answer*; answering one moves on to the next by itself,
-  and words of your own typed beside a choice go along with it. Once answered, a card of questions
+  and words of your own typed beside a choice go along with it. **Answer** works as soon as one
+question has something: the ones left empty go as *not answered*. Once answered, a card of questions
   keeps only its answers, one per line. Long questions wrap. Pictures can be pasted.
 - Lists write themselves in every box: "- " becomes a bullet, "1. " starts a numbered list,
   Enter — or Shift-Enter — goes on with the list and ends it on an empty line, Tab and Shift-Tab
