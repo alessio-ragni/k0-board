@@ -460,10 +460,11 @@ fn signing_in_through_the_browser_then_a_round() {
 
     // The round the page started without waiting for it: the board goes up.
     let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while w.sb.lock().unwrap().records.is_empty() && std::time::Instant::now() < until {
+    let stories = |w: &World| w.sb.lock().unwrap().records.iter().filter(|(k, _)| k.starts_with("story:")).count();
+    while stories(&w) == 0 && std::time::Instant::now() < until {
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
-    assert_eq!(w.sb.lock().unwrap().records.len(), 1, "the outbox went up");
+    assert_eq!(stories(&w), 1, "the outbox went up");
     while sync::running(app) && std::time::Instant::now() < until {
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
@@ -489,6 +490,69 @@ fn signing_in_through_the_browser_then_a_round() {
     let (code, st) = k0_server::testing::call(app, "POST", "/api/cloud/logout", None);
     assert_eq!((code, st["linked"].clone()), (200, json!(false)));
     assert_eq!(k0_server::testing::call(app, "POST", "/api/cloud/nope", None).0, 404);
+}
+
+/// A project as the portal writes it: no machine, so every computer brings it down.
+fn portal_writes(w: &World, uid: &str, data: Value, deleted: bool, changed_at: i64) {
+    let mut sb = w.sb.lock().unwrap();
+    sb.seq += 1;
+    let seq = sb.seq;
+    sb.set(
+        format!("space:{uid}"),
+        json!({"kind": "space", "uid": uid, "data": data, "deleted": deleted, "changed_at": changed_at, "machine": "", "seq": seq}),
+    );
+}
+
+#[test]
+fn projects_are_made_on_the_portal_and_come_down() {
+    let w = world("cloud-spaces");
+    let app = &w.app;
+    w.sign_in();
+    sync::round(app);
+
+    // The repositories go up first, so the portal has something to offer.
+    let mine = sync::project_of(app, &w.repo);
+    let sent = w.sb.lock().unwrap().record(&format!("project:{}", mine.uid)).cloned();
+    let sent = sent.expect("the repository went up as a project row");
+    assert_eq!(sent["data"], json!({"name": "repo", "remote": ""}), "by name and git address, nothing else");
+    assert_eq!(sent["machine"], cloud::machine(app), "written as coming from this machine");
+    std::fs::create_dir_all(w.dir.join("home/notes")).unwrap();
+    let names: Vec<String> = sync::repositories(app).iter().map(|p| p.name.clone()).collect();
+    assert_eq!(names, vec!["repo"], "a folder that is not a git repository is not offered");
+    let posts = w.sb.lock().unwrap().posts();
+    sync::round(app);
+    assert_eq!(w.sb.lock().unwrap().posts(), posts, "an unchanged list is not sent again");
+
+    // Nothing has come down yet.
+    let (code, list) = k0_server::testing::call(app, "GET", "/api/spaces", None);
+    assert_eq!((code, list), (200, json!([])));
+
+    let uid = "44444444-4444-4444-8444-444444444444";
+    let modules = json!([{"name": "Search", "hint": "finding auctions"}, {"name": "Map", "hint": ""}]);
+    portal_writes(&w, uid, json!({"name": "Valerio", "repos": [mine.uid, "elsewhere-uid"], "modules": modules}), false, 100);
+    sync::round(app);
+    let (_, list) = k0_server::testing::call(app, "GET", "/api/spaces", None);
+    assert_eq!(list.as_array().unwrap().len(), 1, "the project came down");
+    let p = &list[0];
+    assert_eq!((p["uid"].clone(), p["name"].clone()), (json!(uid), json!("Valerio")));
+    assert_eq!(p["modules"], modules, "with its modules as the portal wrote them");
+    assert_eq!(p["repos"][0], json!({"uid": mine.uid, "name": "repo", "path": w.repo}), "a repository here has its folder");
+    assert_eq!(p["repos"][1], json!({"uid": "elsewhere-uid", "name": null, "path": null}), "one this machine lacks has none");
+    assert_eq!(w.outbox(), 0, "a project is never sent back up");
+    assert!(w.sb.lock().unwrap().record(&format!("space:{uid}")).unwrap()["machine"] == "", "nor rewritten by this machine");
+
+    // Renamed on the portal; then an older copy arriving late changes nothing.
+    portal_writes(&w, uid, json!({"name": "Valerio Pisano", "repos": [mine.uid], "modules": []}), false, 200);
+    sync::round(app);
+    app.db.lock().unwrap().put_space(uid, "Stale", &json!([]), &json!([]), 150).unwrap();
+    let (_, list) = k0_server::testing::call(app, "GET", "/api/spaces", None);
+    assert_eq!(list[0]["name"], "Valerio Pisano", "the later change is kept");
+    assert_eq!(list[0]["repos"].as_array().unwrap().len(), 1);
+
+    portal_writes(&w, uid, json!({}), true, 300);
+    sync::round(app);
+    let (_, list) = k0_server::testing::call(app, "GET", "/api/spaces", None);
+    assert_eq!(list, json!([]), "a project deleted on the portal goes away here too");
 }
 
 #[test]

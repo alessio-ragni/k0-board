@@ -411,6 +411,9 @@ fn route(app: &App, req: &Req) -> Res {
         let list: Vec<Value> = app.projects.list(&db).map_err(e)?.iter().map(|p| Value::Object(p.to_json())).collect();
         return send(200, Value::Array(list));
     }
+    if resource == Some("spaces") && id_raw.is_none() && get {
+        return send(200, services::sync::spaces(app).map_err(e)?);
+    }
     if resource == Some("changelog") && ((id_raw.is_none() && get) || (id_raw == Some("write") && (post || get))) {
         return services::changelog::api(app, req, id_raw);
     }
