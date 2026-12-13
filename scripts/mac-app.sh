@@ -1,7 +1,10 @@
 #!/bin/bash
 # Builds dist/k0.app, with k0 Dictate inside it, and, with --install, puts it in ~/Applications.
 #
-#   --install    also copy it to ~/Applications (and remove an old ~/Applications/K0 Desk.app)
+#   --install    also copy it to ~/Applications (and remove an old ~/Applications/K0 Desk.app).
+#                With k0 running, the app in use is not touched: the build is left in
+#                <k0-desk folder>/updates/local/, and k0 offers it as "Update ready" — Restart
+#                waits until no session is working and reopens every tab (--now installs anyway).
 #   --debug      a debug build instead of release
 #   --no-build   bundle the k0-desk binary already built, without running cargo
 #   --ad-hoc     sign ad hoc even if k0's local signing certificate exists
@@ -16,13 +19,14 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-install=false profile=release build=true adhoc=false
+install=false profile=release build=true adhoc=false now=false
 for arg in "$@"; do
   case "$arg" in
     --install) install=true ;;
     --debug) profile=debug ;;
     --no-build) build=false ;;
     --ad-hoc) adhoc=true ;;
+    --now) now=true ;;
     *) echo "unknown option: $arg" >&2; exit 2 ;;
   esac
 done
@@ -117,6 +121,22 @@ fi
 codesign --verify --deep --strict "$app"
 echo "Signed: ${signer/#-/ad hoc}"
 
+# k0 at work: its sessions are not cut off. The build waits in updates/local/ for k0's Restart.
+running() { pgrep -f "/k0.app/Contents/MacOS/k0-desk" >/dev/null 2>&1; }
+if $install && ! $now && running; then
+  local_dir="${K0_DESK_HOME:-$HOME/.k0-desk}/updates/local"
+  rm -rf "$local_dir"
+  mkdir -p "$local_dir"
+  ditto "$app" "$local_dir/k0.app"
+  date +%s > "$local_dir/stamp"
+  echo "Staged: $local_dir/k0.app"
+  echo "k0 is running: it now says \"Update ready\". Restart waits for the sessions at work and reopens every tab."
+  install=false
+  staged=true
+else
+  staged=false
+fi
+
 if $install; then
   installed="$HOME/Applications/k0.app"
   # The app was called K0 Desk before: that copy goes, so only one k0 is installed. The bundle
@@ -141,6 +161,6 @@ if $install; then
     echo "k0 Dictate's signature changed: macOS will ask for Microphone and Accessibility again."
   fi
   echo "Installed: $installed"
-else
+elif ! $staged; then
   echo "Built: $app"
 fi

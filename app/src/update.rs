@@ -148,6 +148,24 @@ pub fn folder() -> PathBuf {
     memory::folder().join("updates")
 }
 
+/// Where `scripts/mac-app.sh --install` leaves a build while k0 runs: `local/k0.app`, with a
+/// `stamp` beside it that changes with every build.
+pub fn local() -> PathBuf {
+    folder().join("local")
+}
+
+/// A build left in `dir` whose stamp is not `seen`: the bundle and its stamp.
+pub fn staged(dir: &Path, seen: Option<&str>) -> Option<(PathBuf, String)> {
+    let stamp = std::fs::read_to_string(dir.join("stamp")).ok()?.trim().to_string();
+    if stamp.is_empty() || seen == Some(stamp.as_str()) {
+        return None;
+    }
+    Some((bundle_in(dir)?, stamp))
+}
+
+/// How often a build left by hand is looked for.
+pub const LOCAL_EVERY: Duration = Duration::from_secs(10);
+
 /// Where the version before the last update is kept.
 pub fn previous() -> PathBuf {
     folder().join("previous")
@@ -370,6 +388,29 @@ pub fn start(cx: &mut App) {
         }
     })
     .detach();
+    // A build of this Mac's own, left by `scripts/mac-app.sh --install`: the same Restart.
+    cx.spawn(async move |cx| {
+        let mut seen: Option<String> = None;
+        loop {
+            cx.background_executor().timer(LOCAL_EVERY).await;
+            let waiting = cx.update(|cx| matches!(state(cx), State::Waiting { .. }));
+            if waiting {
+                continue;
+            }
+            let Some((bundle, stamp)) = staged(&local(), seen.as_deref()) else { continue };
+            let fx = cx.update(|cx| cx.global::<Updating>().fx.clone());
+            let checked = {
+                let bundle = bundle.clone();
+                cx.background_executor().spawn(async move { fx.verify(&bundle) }).await
+            };
+            seen = Some(stamp);
+            cx.update(|cx| match checked {
+                Ok(()) => set(State::Ready { version: "local build".into(), bundle }, cx),
+                Err(why) => set(State::Failed(format!("The local build does not verify: {why}")), cx),
+            });
+        }
+    })
+    .detach();
 }
 
 /// Restart pressed. Forced, it goes now; otherwise it waits for every session to finish its turn.
@@ -465,6 +506,21 @@ pub fn reopen_tabs(cx: &mut App) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_local_build_is_seen_once_per_stamp() {
+        let dir = std::env::temp_dir().join(format!("k0-local-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("k0.app")).unwrap();
+        assert_eq!(staged(&dir, None), None, "no stamp, nothing");
+        std::fs::write(dir.join("stamp"), "100\n").unwrap();
+        assert_eq!(staged(&dir, None), Some((dir.join("k0.app"), "100".into())));
+        assert_eq!(staged(&dir, Some("100")), None, "already offered");
+        std::fs::remove_dir_all(dir.join("k0.app")).unwrap();
+        std::fs::write(dir.join("stamp"), "200").unwrap();
+        assert_eq!(staged(&dir, Some("100")), None, "gone into place: nothing more");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
     use std::io::{BufRead as _, BufReader, Write as _};
     use std::net::TcpListener;
     use std::sync::Mutex;

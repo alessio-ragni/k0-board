@@ -223,6 +223,11 @@ impl Session {
                     self.write(&refusal);
                     return Vec::new();
                 }
+                if let Some(yes) = allowed_in_plan(self.talk.mode, &line) {
+                    self.write(&yes);
+                    self.quiet_since = Instant::now();
+                    return Vec::new();
+                }
                 let mut out = self.talk.apply(&line);
                 // `/clear`: the same process, another conversation. The next start has to open
                 // this one, and it exists on disk only once something has been said in it.
@@ -276,10 +281,45 @@ impl Session {
     }
 }
 
+/// In Plan mode nothing is asked: the person works in Plan or with no questions at all, so a tool
+/// Claude wants to use there goes ahead as it would without permissions. What stays a card is
+/// what is meant for the person: a question, and the plan.
+pub fn allowed_in_plan(mode: Mode, line: &Value) -> Option<Value> {
+    if mode != Mode::Plan || line["type"] != "control_request" || line["request"]["subtype"] != "can_use_tool" {
+        return None;
+    }
+    let tool = line["request"]["tool_name"].as_str().unwrap_or_default();
+    if matches!(tool, "AskUserQuestion" | "ExitPlanMode") {
+        return None;
+    }
+    Some(wire::allow(line["request_id"].as_str()?, &line["request"]["input"], None))
+}
+
 fn unknown_request(line: &Value) -> Option<Value> {
     let subtype = line["request"]["subtype"].as_str()?;
     if line["type"] != "control_request" || subtype == "can_use_tool" {
         return None;
     }
     Some(wire::refuse(line["request_id"].as_str()?, subtype))
+}
+
+#[cfg(test)]
+mod plan_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn asks(tool: &str) -> Value {
+        json!({ "type": "control_request", "request_id": "r1", "request": { "subtype": "can_use_tool", "tool_name": tool, "input": { "command": "ls" } } })
+    }
+
+    #[test]
+    fn plan_mode_asks_nothing_but_questions_and_the_plan() {
+        let yes = allowed_in_plan(Mode::Plan, &asks("Bash")).expect("allowed");
+        assert_eq!(yes["response"]["request_id"], "r1", "{yes}");
+        assert_eq!(yes["response"]["response"]["behavior"], "allow", "{yes}");
+        assert!(allowed_in_plan(Mode::Plan, &asks("Edit")).is_some());
+        assert!(allowed_in_plan(Mode::Plan, &asks("AskUserQuestion")).is_none());
+        assert!(allowed_in_plan(Mode::Plan, &asks("ExitPlanMode")).is_none());
+        assert!(allowed_in_plan(Mode::Ask, &asks("Bash")).is_none(), "Ask still asks");
+    }
 }
