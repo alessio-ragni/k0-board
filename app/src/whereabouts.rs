@@ -30,7 +30,7 @@ fn text(v: &Value) -> String {
 }
 
 /// One story named in the panel: key, title and state, opened with a click.
-fn story_row(id: (&'static str, usize), v: &Value, cx: &App) -> Stateful<Div> {
+fn story_row(id: (&'static str, usize), v: &Value, cx: &App) -> impl IntoElement + use<> {
     let key = text(&v["key"]);
     let state = text(&v["state"]);
     let open = key.clone();

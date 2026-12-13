@@ -378,7 +378,11 @@ impl BoardView {
                     )
                     .when(!e.why.is_empty(), |d| d.child(div().mt(px(4.)).text_size(l.t(14.)).text_color(l.muted).child(first_lines(&e.why, 3)))),
             );
-        let bricks = div().mt(px(12.)).flex().flex_wrap().gap(px(10.)).children(e.stories.iter().map(|b| self.road_brick(b, bar, lit, l, cx)));
+        let mut made = Vec::new();
+        for b in &e.stories {
+            made.push(self.road_brick(b, bar, lit, l, cx).into_any_element());
+        }
+        let bricks = div().mt(px(12.)).flex().flex_wrap().gap(px(10.)).children(made);
         let out = (!e.out.is_empty()).then(|| {
             div()
                 .mt(px(12.))
@@ -534,35 +538,22 @@ fn first_lines(text: &str, n: usize) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use serde_json::json;
+    // Not `super::*`: that brings gpui's own `test` attribute in over the standard one.
+    use super::{Roadmap, first_lines};
+    use serde_json::Value;
 
     #[test]
     fn a_road_is_read_with_its_three_themes_and_its_shelf() {
-        let v = json!({
-            "repo": "/r", "repo_name": "r",
-            "epics": [{
-                "id": 1, "key": "K1", "title": "First", "why": "Because", "progress": {"done": 1, "total": 2},
-                "stories": [
-                    {"id": 10, "key": "K10", "title": "A", "tldr": "a", "state": "Done", "deps": []},
-                    {"id": 11, "key": "K11", "title": "B", "tldr": "b", "state": "Backlog", "deps": ["K10", "K99"]}
-                ],
-                "out": [{"label": "K1·D2", "text": "No Aircall.", "later_key": null}],
-                "themes": [{"theme": "privacy", "decisions": [{"label": "K1·D3", "text": "Nothing is kept."}]}]
-            }],
-            "out": {"epics": [{"id": 2, "key": "K2", "title": "Later", "state": "Postponed", "reason": "After the MVP"}],
-                    "stories": [{"id": 12, "key": "K12", "title": "C", "state": "Discarded", "reason": "No", "epic_key": "K1"}]}
-        });
+        let v: Value = serde_json::from_str(include_str!("../tests/fixtures/roadmap.json")).unwrap();
         let r = Roadmap::read(&v);
         assert_eq!(r.stages.len(), 1);
         assert_eq!(r.stages[0].themes.iter().map(|t| t.theme.as_str()).collect::<Vec<_>>(), ["costs", "alarms", "privacy"]);
-        assert!(r.stages[0].themes[0].decisions.is_empty());
+        assert!(r.stages[0].themes[1].decisions.is_empty(), "alarms never gone through");
         assert_eq!(r.stages[0].themes[2].decisions.len(), 1);
         assert_eq!(r.shelved.len(), 2);
         assert!(r.shelved[0].is_epic && !r.shelved[1].is_epic);
-        // An arrow to a story the road does not hold is not drawn.
-        assert_eq!(r.edges(), vec![(11, 10)]);
-        assert_eq!(r.near(10), vec![(11, 10)]);
+        assert_eq!(r.edges(), vec![(3, 2), (1, 3)]);
+        assert_eq!(r.near(2), vec![(3, 2)]);
         assert_eq!(first_lines("one\n\n two \nthree\nfour", 2), "one two");
     }
 }
