@@ -10,7 +10,8 @@ it is. They cannot be changed yet.
   ⌘D Done, ⌘M Mode, ⌘K search as in most apps).
 - **⌘⇧ + the same key is its variant**: ⌘⇧D is Verify, the step before Done.
 - **⌘⇧ + an arrow moves you**: ⌘⇧← and ⌘⇧→ go to the session before and after.
-- **⌘ + a number goes to a place**: ⌘0 the board, ⌘1 … ⌘9 the session tabs in their order.
+- **⌘ + a number goes to a place**: ⌘0 the board, ⌘1 … ⌘9 the session tabs as they are shown —
+  the ones waiting for you first, then the others in the order they were opened.
 - **The keys every Mac app has stay what they are**: ⌘C, ⌘V (pictures too), ⌘X, ⌘Z, ⌘A, ⌘, for
   Settings, ⌘+ and ⌘− for the size of the text.
 - **Windows is the same with Ctrl instead of ⌘**: Ctrl+F, Ctrl+Shift+D, Ctrl+Shift+←, Ctrl+1 …
@@ -20,7 +21,7 @@ it is. They cannot be changed yet.
 | Mac | Windows | What it does |
 |---|---|---|
 | ⌘0 | Ctrl+0 | The board |
-| ⌘1 … ⌘9 | Ctrl+1 … Ctrl+9 | The session tab in that place |
+| ⌘1 … ⌘9 | Ctrl+1 … Ctrl+9 | The session tab in that place, as shown: the ones waiting for you first |
 | ⌘⇧← | Ctrl+Shift+← | The session before (from the last, round to the first) |
 | ⌘⇧→ | Ctrl+Shift+→ | The session after |
 | ⌘K | Ctrl+K | Search |

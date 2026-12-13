@@ -446,6 +446,11 @@ impl BoardView {
         cx.notify();
     }
 
+    /// How many stories have a session alive somewhere other than these: a terminal, the old k0.
+    pub fn live_elsewhere(&self, open: &[String]) -> usize {
+        self.board.as_ref().map_or(0, |b| model::live_elsewhere(b.stories(), open))
+    }
+
     /// A story named by its key (`K1700`) taken to work as a click on it would: its tab if it has
     /// one, a new session if not. False when the board does not know the key.
     pub fn open_key(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {

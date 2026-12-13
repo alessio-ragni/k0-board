@@ -955,22 +955,27 @@ fn tabs_and_keys() {
     assert_eq!(page(&mut r), Page::Session(second), "⌘2 is the second tab");
     assert_eq!(tab_titles(&mut r), names, "the tabs stay in the order they were opened");
 
-    // A session that asks something keeps its place: the order never moves under the person.
+    // A session that asks something goes next to ⌘0 and takes ⌘1; answered, it goes back.
     let asking = session_named(&mut r, "K3-Third");
     r.on(|w, cx| asking.update(cx, |v, cx| v.say("question", &[], w, cx)));
     r.view = asking.clone();
     r.until("the question", |v| v.session().talk.phase == Phase::Waiting);
-    assert_eq!(tab_titles(&mut r), names, "{:?}", tab_titles(&mut r));
-    r.press("cmd-3");
+    assert_eq!(tab_titles(&mut r), ["K3-Third", "K1-First", "K2-Second"]);
+    r.press("cmd-1");
     assert_eq!(page(&mut r), Page::Session(asking.entity_id()));
-    r.shot("tabs, the one asking in its place");
+    r.shot("tabs, the one asking first");
 
-    // ⌘⇧← and ⌘⇧→ go round the sessions.
-    r.press("cmd-shift-right");
-    let first = r.cx.update(|cx| d.read(cx).tabs(cx)[0].entity_id());
-    assert_eq!(page(&mut r), Page::Session(first), "after the last, the first");
+    // ⌘⇧← and ⌘⇧→ go round the tabs in the order they are shown.
     r.press("cmd-shift-left");
-    assert_eq!(page(&mut r), Page::Session(asking.entity_id()), "before the first, the last");
+    let last = r.cx.update(|cx| d.read(cx).tabs(cx)[2].entity_id());
+    assert_eq!(page(&mut r), Page::Session(last), "before the first, the last");
+    r.press("cmd-shift-right");
+    assert_eq!(page(&mut r), Page::Session(asking.entity_id()), "after the last, the first");
+
+    // Answered: back in its place.
+    r.press("enter");
+    r.until("answered", |v| v.session().talk.phase == Phase::Idle);
+    assert_eq!(tab_titles(&mut r), names, "back in the order they were opened");
 
     r.press("cmd-k");
     assert!(r.cx.update(|cx| d.read(cx).searching()), "⌘K opens the search in the window");

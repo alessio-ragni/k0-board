@@ -30,9 +30,13 @@ and settings are all tabs or panels inside it.
 - Stories and epics can be **Postponed** or **Discarded**, always with a reason. They leave the
   way of the work — *next*, Ultracode and the epic's progress skip them — and sit under the
   **Out** filter, off until it is switched on.
-- **⌘1…⌘9 are the sessions**, in the order their tabs were opened: the order never changes
-  under you. Every session has a tab; when they do not fit, the wheel scrolls the strip, and the
-  one in front is always in sight. ⌘⇧← and ⌘⇧→ go to the session before and after.
+- **⌘1…⌘9 are the sessions**, in the order shown: the ones waiting for you (a question, a plan, a
+  permission — the red ones) come first, next to ⌘0, in the order they started waiting; all the
+  others stay in the order their tabs were opened, and nothing moves when you go from one to
+  another. Answered, a tab goes back to its place. Every session has a tab; when they do not fit,
+  the wheel scrolls the strip, and the one in front is always in sight. At the end, *+N more*
+  counts the live sessions with no tab here (in a terminal, say) and opens the search. ⌘⇧← and
+  ⌘⇧→ go to the session before and after.
 - **⌘K is the one search**, from anywhere, the board included. It lists the sessions open in a
   tab, then what the board's finder finds (a story by `K42`, by a word of its title or its notes;
   an epic; a repository), ranked the way the board ranks them, then the conversations opened here

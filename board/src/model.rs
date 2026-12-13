@@ -701,3 +701,30 @@ impl Live {
         })
     }
 }
+
+/// How many open stories have a session alive that is not one of `open`: running in a terminal,
+/// or in the old k0, with no tab in this window.
+pub fn live_elsewhere(stories: &[Story], open: &[String]) -> usize {
+    stories
+        .iter()
+        .filter(|s| s.session_alive && s.completed_at.is_none())
+        .filter(|s| s.session_id.as_ref().is_some_and(|id| !open.contains(id)))
+        .count()
+}
+
+#[cfg(test)]
+mod elsewhere_tests {
+    use super::*;
+
+    #[::core::prelude::v1::test]
+    fn only_live_sessions_without_a_tab_are_counted() {
+        let story = |id: &str, alive: bool, done: bool| Story {
+            session_id: (!id.is_empty()).then(|| id.to_string()),
+            session_alive: alive,
+            completed_at: done.then_some(1),
+            ..Story::default()
+        };
+        let all = [story("a", true, false), story("b", true, false), story("c", false, false), story("d", true, true), story("", true, false)];
+        assert_eq!(live_elsewhere(&all, &["a".to_string()]), 1, "b only: a has a tab, c is asleep, d is done, the last has no session");
+    }
+}
