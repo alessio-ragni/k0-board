@@ -5,7 +5,7 @@ summary: A backlog for Claude Code: stories discussed in rounds, every decision 
 kicker: decided, then checked
 order: 120
 since: 0.5.0
-updated: 2026-11-25
+updated: 2026-12-02
 related: lifecycle, worktree, views
 ---
 

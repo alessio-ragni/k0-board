@@ -4,8 +4,8 @@ card: Discuss, plan, work, verify, done: five steps, and what each one leaves wr
 summary: The development loop k0 gives Claude Code — discuss, plan, work, verify, Done — and what each step writes down so the next one can be checked.
 kicker: from idea to Done
 order: 115
-since:
-updated: 2026-11-25
+since: 0.15.0
+updated: 2026-12-02
 related: backlog, worktree, ultracode
 ---
 

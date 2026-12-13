@@ -5,7 +5,7 @@ summary: Draw arrows between Claude Code sessions on the k0 board, across reposi
 kicker: this waits on that
 order: 125
 since: 0.10.0
-updated: 2026-11-12
+updated: 2026-12-02
 related: backlog, statuses, idle-close
 ---
 
