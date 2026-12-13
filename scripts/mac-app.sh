@@ -141,7 +141,9 @@ echo "Signed: ${signer/#-/ad hoc}"
 
 # k0 at work: its sessions are not cut off. The build waits in updates/local/ for k0's Restart.
 # ps, not pgrep: pgrep does not see k0 from inside a sandboxed session.
-running() { ps -axo command= | grep -q "/k0.app/Contents/MacOS/k0-desk"; }
+# Not `grep -q`: it stops reading early, ps dies of the closed pipe, and with pipefail the
+# answer is "not running" even when k0 is.
+running() { ps -axo command= | grep "/k0.app/Contents/MacOS/k0-desk" >/dev/null; }
 if $dev; then
   # k0 Dev holds nothing precious: it is closed, replaced and opened again.
   installed="$HOME/Applications/$name.app"
