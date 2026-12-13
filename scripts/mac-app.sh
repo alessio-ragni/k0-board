@@ -122,7 +122,8 @@ codesign --verify --deep --strict "$app"
 echo "Signed: ${signer/#-/ad hoc}"
 
 # k0 at work: its sessions are not cut off. The build waits in updates/local/ for k0's Restart.
-running() { pgrep -f "/k0.app/Contents/MacOS/k0-desk" >/dev/null 2>&1; }
+# ps, not pgrep: pgrep does not see k0 from inside a sandboxed session.
+running() { ps -axo command= | grep -q "/k0.app/Contents/MacOS/k0-desk"; }
 if $install && ! $now && running; then
   local_dir="${K0_DESK_HOME:-$HOME/.k0-desk}/updates/local"
   rm -rf "$local_dir"
