@@ -84,14 +84,20 @@ already past two hundred thousand, two hundred thousand otherwise. On a story, t
   once the card has its answer; the card stays in sight over the box. Your messages sit on the
   right, Claude's on the left, folded to one line in the same letters as the rest; the 💬 at their
   end opens and folds them. Pictures can be pasted in a question's own-words box too.
-- The **context panel** on the right — **Files** (⌘F) beside Search opens and closes it; it starts
-  closed and stays as you leave it; it is as wide as you drag its edge. Its **Files** tab lists
-  what Claude wrote: a file opens beside the conversation, or full width. On a story, **Where it
-  sits** shows the story from its road: its epic and how far that has come, the stories before
-  and after it, what the epic decided not to do — each a click away — and **Open roadmap**.
+- The **side panel** on the right opens and closes with the panel icon at the end of the coloured
+  bar, or ⌘F; it starts closed and stays as you leave it, as wide as you drag its edge. On a story
+  its first tab is **Info**: the story from its road — its epic and how far that has come, the
+  stories before and after it, what the epic decided not to do, each a click away — and **Open
+  roadmap**. Then **Files**: what Claude changed here, with a search (fuzzy, as in the old k0) and
+  two switches, *Only modified* (on at first; off, the list and the search cover the whole
+  repository) and *Only documents* (pdf, html, md, txt and the like). A file opens beside the
+  conversation, or full width.
 - While Claude works, a moving signal beside Send says for how long and what it is doing, from
   the moment the message goes.
 - `/terminal` moves the conversation to a terminal, and **Bring here** brings it back.
+- `/plan` goes into Plan; `/plan what to plan` goes into Plan and says it. Written while a plan
+  waits for its answer, a message is what should change: the plan is turned down with it and
+  Claude writes it again. While a question waits, a message waits too, in sight.
 - A session left alone for five minutes gives its memory back and wakes when you write in it.
 - Typing `/` lists the commands, with what each one does; after `/model `, the models; after `@`,
   the files of the folder. `/login` signs in again, and the sessions follow.
@@ -109,16 +115,23 @@ The version is in the workspace's `Cargo.toml` and is shown in the settings; `CH
 what each one changed. k0 looks for the latest release of the repository it is built for
 (`K0_UPDATE_REPO`, by default `alessio-ragni/k0-board`) when it starts and every hour, downloads a
 newer one (`k0-X.Y.Z-macos.zip`) into `~/.k0-desk/updates/`, checks its signature, and says
-*Update ready* in the tab bar. **Restart** waits until no session is working (*Waiting for N sessions to finish*),
-**Force restart** does not; either way the running app is kept in `~/.k0-desk/updates/previous/`,
+**Update k0** in the tab bar: with no session at work it updates at once; with some, it asks —
+*Wait* (until they finish) or *Update now*. Either way the running app is kept in `~/.k0-desk/updates/previous/`,
 the new one takes its place — `~/Applications/k0.app` once installed — starts, and reopens every
 tab on its conversation. A tag `vX.Y.Z`
 makes `.github/workflows/release.yml` build, zip and publish the release (the `release` skill).
 
 A build of your own goes the same way: `scripts/mac-app.sh --install` with k0 running does not
 touch the app in use, it leaves the build in `~/.k0-desk/updates/local/`, and within ten seconds
-k0 says *Update ready — k0 local build*: the same **Restart**, which waits for the sessions at
-work and reopens every tab. `--now` installs over the running app anyway.
+k0 offers it as **Update k0**, which reopens every tab. `--now` installs over the running app anyway.
+
+**k0 Dev** is for trying a build before k0 gets it. `scripts/mac-app.sh --dev` builds the same
+program as *k0 Dev* (`~/Applications/k0 Dev.app`, a *DEV* mark by its ⌘0 tab), closes the one
+open and starts it again. It shows k0's board — the same server, database and stories — and never
+runs a server of its own; it keeps its own tabs (`~/.k0-desk-dev`), has no Dictate, no updates,
+no menu bar and no notifications, takes no orders for the stories' sessions, and will not open a
+story whose session is alive in k0. Work goes on from k0's sessions as always; when the build in
+k0 Dev is right, `scripts/mac-app.sh --promote` makes it into k0 and stages it for **Update k0**.
 
 ## k0's server, one at a time
 

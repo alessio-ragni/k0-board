@@ -41,7 +41,7 @@ pub const SHORTCUTS: [(&str, &str); 16] = [
     ("shift-right", "The session after"),
     ("k", "Search"),
     (",", "Settings"),
-    ("f", "Show or hide the files of the session"),
+    ("f", "Show or hide the side panel"),
     ("enter", "Send"),
     ("m", "Next mode"),
     ("shift-d", "Verify the story"),
@@ -520,32 +520,33 @@ fn update_notice(cx: &mut Context<DeskView>) -> Option<AnyElement> {
     use crate::update::{self, State};
     let muted = cx.theme().muted_foreground;
     let small = |id: &'static str, label: &'static str| Button::new(id).label(label).small();
-    let (said, buttons): (String, Vec<AnyElement>) = match update::state(cx) {
+    let (said, buttons): (Option<String>, Vec<AnyElement>) = match update::state(cx) {
+        // One button: it updates now when nothing is at work, and asks when something is.
         State::Ready { version, .. } => (
-            format!("Update ready — k0 {version}"),
+            None,
             vec![
-                small("update-restart", "Restart")
+                small("update-k0", "Update k0")
                     .primary()
-                    .tooltip("Restarts as soon as no session is working; every tab comes back")
-                    .on_click(|_, _, cx| update::restart(false, cx))
+                    .tooltip(format!("k0 {version} is ready: every tab comes back after it"))
+                    .on_click(|_, _, cx| update::update_pressed(cx))
                     .into_any_element(),
-                small("update-force", "Force restart")
-                    .ghost()
-                    .tooltip("Restarts now, even with sessions at work; every tab comes back and picks its conversation up")
-                    .on_click(|_, _, cx| update::restart(true, cx))
-                    .into_any_element(),
+            ],
+        ),
+        State::Asking { busy, .. } => (
+            Some(format!("{busy} session{} working", if busy == 1 { "" } else { "s" })),
+            vec![
+                small("update-wait", "Wait").primary().on_click(|_, _, cx| update::restart(false, cx)).into_any_element(),
+                small("update-now", "Update now").ghost().on_click(|_, _, cx| update::restart(true, cx)).into_any_element(),
+                small("update-cancel", "Cancel").ghost().on_click(|_, _, cx| update::cancel(cx)).into_any_element(),
             ],
         ),
         State::Note(note) => (
-            note,
+            Some(note),
             vec![small("update-dismiss", "OK").ghost().on_click(|_, _, cx| update::dismiss(cx)).into_any_element()],
         ),
         State::Waiting { busy, .. } => (
-            format!("Waiting for {busy} session{} to finish", if busy == 1 { "" } else { "s" }),
-            vec![
-                small("update-force", "Force restart").ghost().on_click(|_, _, cx| update::restart(true, cx)).into_any_element(),
-                small("update-cancel", "Cancel").ghost().on_click(|_, _, cx| update::cancel(cx)).into_any_element(),
-            ],
+            Some(format!("Updating when {busy} session{} finish{}", if busy == 1 { "" } else { "s" }, if busy == 1 { "es" } else { "" })),
+            vec![small("update-cancel", "Cancel").ghost().on_click(|_, _, cx| update::cancel(cx)).into_any_element()],
         ),
         _ => return None,
     };
@@ -557,16 +558,8 @@ fn update_notice(cx: &mut Context<DeskView>) -> Option<AnyElement> {
             .flex_none()
             .items_center()
             .gap_2()
-            .pl_3()
-            .pr_1()
-            .py_0p5()
-            .rounded_md()
-            .border_1()
-            .border_color(cx.theme().border)
-            .bg(cx.theme().background)
             .text_sm()
-            .child(div().size(px(8.)).rounded_full().bg(look::state(k0_engine::conversation::Phase::Working)))
-            .child(div().id("update-said").test_support().text_color(muted).child(said))
+            .when_some(said, |d, said| d.child(div().id("update-said").test_support().text_color(muted).child(said)))
             .children(buttons)
             .into_any_element(),
     )
@@ -1026,6 +1019,10 @@ impl DeskView {
                 tab("tab-board".into(), on_board, cx)
                     .aria_label("Board")
                     .child(div().font_weight(FontWeight::SEMIBOLD).child("k0"))
+                    // k0 Dev says so, so that it is never taken for the k0 one works in.
+                    .when(crate::dev(), |d| {
+                        d.child(div().px_1().rounded_sm().text_xs().font_weight(FontWeight::BOLD).bg(cx.theme().warning).text_color(look::ink()).child("DEV"))
+                    })
                     .child(div().text_xs().text_color(muted).child(key("0")))
                     .on_click(cx.listener(|this, _, _, cx| this.show(Page::Board, cx))),
             );
@@ -1122,31 +1119,13 @@ impl DeskView {
                 .pr_3()
                 .gap_2()
                 .child(bar)
-                .children(update_notice(cx))
-                .when_some(self.current(), |d, view| {
-                    let shown = view.read(cx).files_shown();
-                    d.child(
-                        tab("tab-files".into(), false, cx)
-                            .aria_label("Files")
-                            .when(shown, |d| d.bg(cx.theme().accent))
-                            .child("Files")
-                            .child(div().text_xs().text_color(muted).child(key("F")))
-                            .on_click(cx.listener(|this, _, _, cx| this.toggle_files(cx))),
-                    )
-                })
-                .child(
-                    tab("tab-search".into(), self.search.is_some(), cx)
-                        .aria_label("Search")
-                        .child("Search")
-                        .child(div().text_xs().text_color(muted).child(key("K")))
-                        .on_click(cx.listener(|this, _, window, cx| this.search(window, cx))),
-                )
-                .child(
+                // Fixed on the right, whatever the tabs do: the update, when there is one, and Settings.
+                .child(div().flex().flex_none().items_center().gap_2().children(update_notice(cx)).child(
                     tab("tab-settings".into(), self.page == Page::Settings, cx)
                         .aria_label("Settings")
                         .child("Settings")
                         .on_click(cx.listener(|this, _, _, cx| this.toggle_settings(cx))),
-                ),
+                )),
         )
     }
 
@@ -1412,7 +1391,7 @@ impl Render for DeskView {
             cx.set_global(StoryNames(names));
         }
         let title = match self.page {
-            Page::Board => "k0".to_string(),
+            Page::Board => if crate::dev() { "k0 Dev".to_string() } else { "k0".to_string() },
             Page::Settings => "Settings".to_string(),
             Page::Other => self.extra.as_ref().map(|p| p.read(cx).kind.title()).unwrap_or_default(),
             Page::Session(_) => self.current().map(|s| s.read(cx).title()).unwrap_or_default(),

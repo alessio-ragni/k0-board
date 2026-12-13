@@ -28,6 +28,12 @@ const DOCUMENTS: [&str; 26] = [
     "gif", "webp", "svg", "html", "css", "doc", "docx", "xls", "xlsx", "ppt", "pptx",
 ];
 
+/// A document to read, by its extension: what "Only documents" keeps.
+pub fn is_document(path: &str) -> bool {
+    let ext = path.rsplit_once('.').map(|(_, e)| e.to_lowercase()).unwrap_or_default();
+    DOCUMENTS.contains(&ext.as_str())
+}
+
 /// Text to an editor on a Mac; on Windows a double click on some of these runs them.
 const SOURCES: [&str; 22] = [
     "js", "mjs", "cjs", "ts", "tsx", "jsx", "vue", "rs", "py", "rb", "go", "java", "kt", "swift", "c", "h", "cpp",
@@ -218,6 +224,12 @@ mod tests {
             std::fs::write(dir.join(f), "x").unwrap();
         }
         dir
+    }
+
+    #[test]
+    fn documents_are_told_by_their_extension() {
+        assert!(is_document("docs/Plan.MD") && is_document("a/report.pdf") && is_document("index.html"));
+        assert!(!is_document("src/main.rs") && !is_document("Makefile") && !is_document("a.tar.gz"));
     }
 
     #[test]

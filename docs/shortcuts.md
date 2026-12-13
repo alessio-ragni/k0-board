@@ -26,7 +26,7 @@ it is. They cannot be changed yet.
 | ⌘⇧→ | Ctrl+Shift+→ | The session after |
 | ⌘K | Ctrl+K | Search |
 | ⌘, | Ctrl+, | Settings |
-| ⌘F | Ctrl+F | Show or hide the session's files |
+| ⌘F | Ctrl+F | Show or hide the side panel (Info, Files) |
 | ⌘↵ | Ctrl+Enter | Send |
 | ⌘M | Ctrl+M | The next mode |
 | ⌘⇧D | Ctrl+Shift+D | Verify the story |
@@ -42,6 +42,6 @@ choices and Enter picks one, even when the box does not have the cursor.
 
 - **⌘⇧← / ⌘⇧→** select to the start or end of the line in any text box on a Mac. In k0 they move
   between sessions everywhere, the box included: chosen on purpose, so the arrows mean one thing.
-- **⌘F** finds text in a text box elsewhere; k0 has no find in its box, so ⌘F is Files.
+- **⌘F** finds text in a text box elsewhere; k0 has no find in its box, so ⌘F is the side panel.
 - **⌘M** minimizes the window in most Mac apps; in k0 it is the mode.
 - **⌘V** stays Paste, which is why Verify is ⌘⇧D and not ⌘V.

@@ -96,6 +96,11 @@ updates. Without the certificate it installs the release as it came; if signing 
 it all the same and, after the restart, the tab bar says once that `scripts/mac-app.sh --install`
 is needed.
 
+Inside `k0.app`, the helper is k0's to macOS: the microphone and speech recognition are asked
+for in k0's name, so k0's own `Info.plist` carries `NSMicrophoneUsageDescription` and
+`NSSpeechRecognitionUsageDescription` (the helper's words). Without them macOS stops the helper
+the moment it starts, every time, with the same `OS_REASON_TCC` — however it is signed.
+
 The helper still talks to the board over HTTP: `127.0.0.1:$K0_PORT`, routes `/api/dictate/*`.
 The Rust server has to serve them, as `server/dictate.js` does in the old k0. Dictation needs macOS 26
 (`dictate::supported`).

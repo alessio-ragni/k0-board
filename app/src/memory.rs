@@ -30,6 +30,8 @@ pub fn folder() -> PathBuf {
         None if cfg!(windows) => {
             std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(k0_engine::launch::home).join("k0-desk")
         }
+        // k0 Dev keeps its own tabs and layout: k0's stay as they are.
+        None if crate::dev() => k0_engine::launch::home().join(".k0-desk-dev"),
         None => k0_engine::launch::home().join(".k0-desk"),
     }
 }
