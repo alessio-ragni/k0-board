@@ -1642,8 +1642,25 @@ impl SessionView {
                         .child(format!("worktree: {name}")),
                 )
             })
-            .when_some(talk.used, |d, used| {
-                d.child(div().text_sm().text_color(faint).child(format!("{:.0}% of the week used", used * 100.)))
+            .when_some(talk.context_share(), |d, share| {
+                // How full the conversation is; from 80% on it says so in red.
+                let full = share >= CONTEXT_FULL;
+                let size = talk.context_size();
+                let used = talk.context_used.unwrap_or(0);
+                d.child(
+                    div()
+                        .id("context")
+                        .test_support()
+                        .px_2()
+                        .rounded_md()
+                        .text_sm()
+                        .when(full, |d| d.bg(cx.theme().danger).text_color(rgb(0xffffff)).font_weight(FontWeight::SEMIBOLD))
+                        .when(!full, |d| d.text_color(faint))
+                        .tooltip(move |window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(format!("{} of {} tokens", thousands(used), thousands(size))).build(window, cx)
+                        })
+                        .child(format!("Context {:.0}%", (share * 100.).min(999.))),
+                )
             })
             .when(talk.background > 0, |d| {
                 d.child(div().text_sm().text_color(faint).child(format!("{} in the background", talk.background)))
@@ -2070,6 +2087,7 @@ impl SessionView {
         let off = phase == Phase::Waiting || self.handing_over;
         let effort = if talk.effort.is_empty() { "Effort".to_string() } else { capitalised(&talk.effort) };
         let model = if talk.model.is_empty() { "Model".to_string() } else { model_name(&talk.model) };
+        let week = talk.used;
         let ready_made_at = |key: (&'static str, usize), label: SharedString, text: SharedString, cx: &mut Context<Self>| {
             Button::new(key)
                 .label(label)
@@ -2182,6 +2200,17 @@ impl SessionView {
                         ready_made_at(("skill", ix), label.clone(), label, cx)
                     }))
                     .child(div().flex_1().min_w_0().pl_2().children(alive))
+                    .when_some(week, |d, used| {
+                        d.child(
+                            div()
+                                .id("week")
+                                .test_support()
+                                .flex_none()
+                                .text_xs()
+                                .text_color(cx.theme().muted_foreground)
+                                .child(format!("Week {:.0}%", used * 100.)),
+                        )
+                    })
                     .child(
                         Button::new("effort")
                             .label(effort)
@@ -2347,6 +2376,20 @@ fn bar_style(cx: &App) -> ButtonCustomVariant {
         .shadow(true)
 }
 
+/// From here on the conversation is nearly full, and the bar says so in red.
+const CONTEXT_FULL: f64 = 0.8;
+
+/// 152000 as 152k, 1000000 as 1M.
+fn thousands(n: u64) -> String {
+    if n >= 1_000_000 && n % 1_000_000 == 0 {
+        format!("{}M", n / 1_000_000)
+    } else if n >= 1000 {
+        format!("{}k", (n + 500) / 1000)
+    } else {
+        n.to_string()
+    }
+}
+
 const VERIFY: &str = "/k0-verify";
 const DONE: &str = "/k0-done";
 
@@ -2462,6 +2505,14 @@ mod tests {
         assert_eq!(super::clock(Duration::from_secs(34)), "34s");
         assert_eq!(super::clock(Duration::from_secs(72)), "1m 12s");
         assert_eq!(super::clock(Duration::from_secs(3780)), "1h 03m");
+    }
+
+    #[test]
+    fn tokens_are_said_shortly() {
+        assert_eq!(super::thousands(152_400), "152k");
+        assert_eq!(super::thousands(200_000), "200k");
+        assert_eq!(super::thousands(1_000_000), "1M");
+        assert_eq!(super::thousands(800), "800");
     }
 
     #[test]

@@ -61,6 +61,8 @@ fn remember(line: &Value, talk: &mut Conversation) {
     let content = &line["message"]["content"];
     match line["type"].as_str().unwrap_or_default() {
         "assistant" => {
+            // The last answer says how full the conversation was when it was left.
+            talk.read_usage(&line["message"]["usage"]);
             for block in content.as_array().into_iter().flatten() {
                 if let Some(answered) = asked_before(block) {
                     talk.items.push(answered);
