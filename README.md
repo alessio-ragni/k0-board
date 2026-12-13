@@ -84,11 +84,14 @@ already past two hundred thousand, two hundred thousand otherwise. On a story, t
   once the card has its answer; the card stays in sight over the box. Your messages sit on the
   right, Claude's on the left, folded to one line in the same letters as the rest; the 💬 at their
   end opens and folds them. Pictures can be pasted in a question's own-words box too.
-- The **context panel** on the right — **Files** (⌘F) beside Search opens and closes it; it starts
-  closed and stays as you leave it; it is as wide as you drag its edge. Its **Files** tab lists
-  what Claude wrote: a file opens beside the conversation, or full width. On a story, **Where it
-  sits** shows the story from its road: its epic and how far that has come, the stories before
-  and after it, what the epic decided not to do — each a click away — and **Open roadmap**.
+- The **side panel** on the right opens and closes with the panel icon at the end of the coloured
+  bar, or ⌘F; it starts closed and stays as you leave it, as wide as you drag its edge. On a story
+  its first tab is **Info**: the story from its road — its epic and how far that has come, the
+  stories before and after it, what the epic decided not to do, each a click away — and **Open
+  roadmap**. Then **Files**: what Claude changed here, with a search (fuzzy, as in the old k0) and
+  two switches, *Only modified* (on at first; off, the list and the search cover the whole
+  repository) and *Only documents* (pdf, html, md, txt and the like). A file opens beside the
+  conversation, or full width.
 - While Claude works, a moving signal beside Send says for how long and what it is doing, from
   the moment the message goes.
 - `/terminal` moves the conversation to a terminal, and **Bring here** brings it back.
