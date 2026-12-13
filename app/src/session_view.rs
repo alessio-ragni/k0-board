@@ -1374,7 +1374,7 @@ impl SessionView {
     }
 
     /// On to the next question, brought forward as a click would; after the last, the answers
-    /// go, if every question has one.
+    /// go by themselves if every question has one — otherwise Answer sends what there is.
     fn question_done(&mut self, id: &str, questions: &[k0_engine::conversation::Question], window: &mut Window, cx: &mut Context<Self>) {
         let Some(draft) = self.drafts.get_mut(id) else { return };
         draft.next_question(questions);
@@ -1386,7 +1386,7 @@ impl SessionView {
             if !in_words {
                 self.input.update(cx, |input, cx| input.focus(window, cx));
             }
-        } else if draft.answers(questions, cx).is_some() {
+        } else if draft.all_answered(questions, cx) {
             self.answer(id, window, cx);
         } else if let Some(row) = self.ask_row(id) {
             self.scroll.update(cx, |s, cx| s.remeasure_items(row..row + 1, cx));
