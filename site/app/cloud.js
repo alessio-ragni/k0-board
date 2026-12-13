@@ -156,8 +156,16 @@ export function header(person, extra) {
     right.append(avatar, el('span', { class: 'email' }, person.email || person.name || ''),
       el('button', { onclick: signOut }, 'Sign out'))
   }
+  // The pages a signed-in person can go to; the admin page only for admins.
+  const pages = [['./', 'Board'], ['projects.html', 'Projects']]
+  if (person && person.is_admin) pages.push(['admin.html', 'Admin'])
+  const page = location.pathname.split('/').pop() || './'
+  const nav = person && person.approved
+    ? el('nav', { class: 'nav' }, pages.map(([href, label]) =>
+      el('a', { href, class: (href === page || (href === './' && page === 'index.html')) ? 'here' : null }, label)))
+    : null
   return el('header', { class: 'top' },
-    el('a', { class: 'brand', href: './' }, 'k0', el('span', {}, ' Cloud')), extra || null, right)
+    el('a', { class: 'brand', href: './' }, 'k0', el('span', {}, ' Cloud')), nav, extra || null, right)
 }
 
 // Sign-in gate shared by both pages. Resolves to the person when signed in and approved;

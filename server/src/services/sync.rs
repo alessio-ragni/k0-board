@@ -80,6 +80,8 @@ pub struct State {
     peeked: Mutex<Option<(i64, i64, Value)>>,
     /// `known`: the repositories were named once this run.
     known: AtomicBool,
+    /// The repositories last sent up as `project` rows, and when the list was last read.
+    sent_projects: Mutex<(i64, String)>,
     /// `timer`: the generation of the loop running now, 0 when none.
     timer: AtomicU64,
     generation: AtomicU64,
@@ -541,6 +543,34 @@ fn local_path(app: &App, data: &Row) -> Value {
 /// anything the cloud sends back about the same row; a row whose owner has not arrived is left for
 /// a later round. Returns `(applied, skipped)`.
 pub fn apply(app: &App, db: &Db, records: &[Value]) -> k0_core::Result<(usize, usize)> {
+    let spaces = apply_spaces(db, records)?;
+    let (applied, skipped) = apply_board(app, db, records)?;
+    Ok((applied + spaces, skipped))
+}
+
+/// The projects among what came down. They are written on the portal, never here, so nothing on
+/// this machine can be newer and none of them goes back up.
+fn apply_spaces(db: &Db, records: &[Value]) -> k0_core::Result<usize> {
+    let mut n = 0;
+    for r in records.iter().filter(|r| r.get("kind").and_then(Value::as_str) == Some("space")) {
+        let uid = js::str_or_empty(r.get("uid"));
+        if uid.is_empty() {
+            continue;
+        }
+        if r.get("deleted").map(js::truthy).unwrap_or(false) {
+            db.drop_space(&uid)?;
+        } else {
+            let data = r.get("data").cloned().unwrap_or(Value::Null);
+            let name = js::str_or_empty(data.get("name"));
+            let changed = r.get("changed_at").map(js::to_number).filter(|n| n.is_finite()).unwrap_or(0.0) as i64;
+            db.put_space(&uid, &name, data.get("repos").unwrap_or(&Value::Null), data.get("modules").unwrap_or(&Value::Null), changed)?;
+        }
+        n += 1;
+    }
+    Ok(n)
+}
+
+fn apply_board(app: &App, db: &Db, records: &[Value]) -> k0_core::Result<(usize, usize)> {
     let waiting: HashSet<String> =
         outbox_batch(db, 100_000)?.iter().filter_map(|e| js::s(e, "uid").map(String::from)).collect();
     let order = |r: &Value| {
@@ -794,6 +824,86 @@ fn learn_projects(app: &App) {
     }
 }
 
+/// How often the list of repositories is read again to see whether it changed.
+const PROJECTS_EVERY: i64 = 60_000;
+
+/// The repositories on this machine, as the cloud names them: the folders the board lists that are
+/// git repositories. Runs `git`: never call it with the database held.
+pub fn repositories(app: &App) -> Vec<Project> {
+    let list = {
+        let db = app.db.lock().unwrap();
+        app.projects.list(&db)
+    };
+    let mut out: Vec<Project> = vec![];
+    for p in list.unwrap_or_default() {
+        if !std::path::Path::new(&p.path).join(".git").exists() {
+            continue;
+        }
+        let info = project_of(app, &p.path);
+        if !out.iter().any(|o| o.uid == info.uid) {
+            out.push(info);
+        }
+    }
+    out.sort_by(|a, b| a.uid.cmp(&b.uid));
+    out
+}
+
+/// `project` rows: one per repository, its name and its `origin` and nothing else — no path, no
+/// content — so the portal can offer them when somebody puts repositories in a project. Sent when
+/// the list changes, read again once a minute at most.
+fn send_projects(app: &App) -> CloudResult<()> {
+    {
+        let sent = app.svc.sync.sent_projects.lock().unwrap();
+        if sent.0 != 0 && js::now() - sent.0 < PROJECTS_EVERY {
+            return Ok(());
+        }
+    }
+    let repos = repositories(app);
+    let print = repos.iter().map(|p| format!("{}\t{}\t{}", p.uid, p.name, p.remote)).collect::<Vec<_>>().join("\n");
+    let unchanged = app.svc.sync.sent_projects.lock().unwrap().1 == print;
+    if !unchanged {
+        let now = js::now();
+        let docs: Vec<Value> = repos
+            .iter()
+            .map(|p| json!({"kind": "project", "uid": p.uid, "deleted": false, "changed_at": now,
+                            "data": {"name": p.name, "remote": p.remote}}))
+            .collect();
+        cloud::push(app, &docs)?;
+    }
+    *app.svc.sync.sent_projects.lock().unwrap() = (js::now(), print);
+    Ok(())
+}
+
+/// `GET /api/spaces`: the projects as they came down, each repository with the folder it is in
+/// on this machine, or `path: null` when this machine does not have it.
+pub fn spaces(app: &App) -> k0_core::Result<Value> {
+    let here = repositories(app);
+    let paths: Vec<(String, String)> =
+        app.svc.sync.project_ids.lock().unwrap().iter().map(|(path, p)| (p.uid.clone(), path.clone())).collect();
+    let rows = app.db.lock().unwrap().spaces()?;
+    let list: Vec<Value> = rows
+        .into_iter()
+        .map(|mut r| {
+            let repos: Vec<Value> = r
+                .get("repos")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default()
+                .iter()
+                .map(|u| {
+                    let uid = js::str_or_empty(Some(u));
+                    let known = here.iter().find(|p| p.uid == uid);
+                    let path = paths.iter().find(|(id, _)| *id == uid).map(|(_, p)| Value::String(p.clone()));
+                    json!({"uid": uid, "name": known.map(|p| p.name.clone()), "path": path.unwrap_or(Value::Null)})
+                })
+                .collect();
+            r.insert("repos".into(), Value::Array(repos));
+            Value::Object(r)
+        })
+        .collect();
+    Ok(Value::Array(list))
+}
+
 /// `bringDown()`: what other machines changed, five hundred rows at a time.
 fn bring_down(app: &App) -> CloudResult<()> {
     learn_projects(app);
@@ -832,6 +942,7 @@ fn round_body(app: &App) -> CloudResult<bool> {
     }
     give_real_keys(app)?;
     send_up(app)?;
+    send_projects(app)?;
     bring_down(app)?;
     Ok(true)
 }

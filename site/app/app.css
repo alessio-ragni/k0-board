@@ -240,6 +240,39 @@ table.list td { overflow-wrap: anywhere; }
 .tag.pending { background: var(--PLANNED); }
 .tag.approved { background: var(--COMPLETED); }
 
+/* ── Projects ───────────────────────────────────────────────────────────── */
+main.projects .head { display: flex; align-items: center; gap: 12px; }
+main.projects .head h2 { margin: 0; }
+main.projects .head button { margin-left: auto; }
+main.projects .lead { color: var(--muted); margin: 8px 0 16px; }
+.ok { color: var(--calm); }
+.project {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 16px;
+  margin-bottom: 16px;
+}
+.project input.name { width: 100%; font-size: 1.1rem; font-weight: 600; }
+.project h3 {
+  font-size: .75rem;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+  color: var(--muted);
+  margin: 18px 0 8px;
+}
+.repos { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px 16px; }
+.repo { display: flex; align-items: center; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.repo.taken { color: var(--muted); }
+.repo .meta { font-size: .78rem; }
+.modules { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.module { display: grid; grid-template-columns: minmax(140px, 1fr) minmax(0, 3fr) auto; gap: 8px; width: 100%; }
+.project .actions { display: flex; gap: 8px; margin-top: 18px; }
+.project .actions .danger { margin-left: auto; }
+.nav { display: flex; gap: 14px; }
+.nav a { color: var(--muted); text-decoration: none; font-size: .9rem; }
+.nav a:hover, .nav a.here { color: var(--ink); }
+
 /* ── Phone width ────────────────────────────────────────────────────────── */
 @media (max-width: 900px) {
   .board { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -251,6 +284,7 @@ table.list td { overflow-wrap: anywhere; }
   .board { grid-template-columns: minmax(0, 1fr); padding: 12px 16px 24px; }
   .panel { padding: 16px 16px 32px; }
   main.gate, main.admin { padding-left: 16px; padding-right: 16px; }
+  .module { grid-template-columns: minmax(0, 1fr); }
   /* A table has no room at this width: each row becomes a small block of its own. */
   table.list, table.list tbody, table.list tr, table.list td { display: block; }
   table.list thead { display: none; }

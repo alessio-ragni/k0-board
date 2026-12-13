@@ -338,6 +338,16 @@ static SCHEMA: LazyLock<String> = LazyLock::new(|| {
   CREATE INDEX IF NOT EXISTS idx_usage_hour_time ON usage_hour(hour);
   CREATE INDEX IF NOT EXISTS idx_usage_event_time ON usage_event(at);
   CREATE INDEX IF NOT EXISTS idx_usage_limit_session ON usage_limit(session_id, at);
+
+  -- A project: a client's bucket of repositories, with its modules. Written on the portal and
+  -- brought down by the sync; read here, never written by hand and never sent back up.
+  CREATE TABLE IF NOT EXISTS space (
+    uid        TEXT PRIMARY KEY,
+    name       TEXT NOT NULL DEFAULT '',
+    repos      TEXT NOT NULL DEFAULT '[]',
+    modules    TEXT NOT NULL DEFAULT '[]',
+    changed_at INTEGER NOT NULL DEFAULT 0
+  );
 "
     )
 });
@@ -2212,6 +2222,41 @@ impl Db {
     pub fn drop_pref(&self, key: &str) -> Result<()> {
         self.run("DELETE FROM pref WHERE \"key\" = ?", &[text(key)])?;
         Ok(())
+    }
+
+    // ── Projects (spaces) ────────────────────────────────────────────────────
+
+    /// A project as it came down from the cloud: `repos` are the cloud's uids for repositories,
+    /// `modules` the portal's list, both as JSON. A change older than the one kept is ignored.
+    pub fn put_space(&self, uid: &str, name: &str, repos: &Value, modules: &Value, changed_at: i64) -> Result<()> {
+        let list = |v: &Value| if v.is_array() { v.to_string() } else { "[]".to_string() };
+        self.run(
+            "
+    INSERT INTO space (uid, name, repos, modules, changed_at) VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT(uid) DO UPDATE SET name = excluded.name, repos = excluded.repos,
+      modules = excluded.modules, changed_at = excluded.changed_at
+    WHERE excluded.changed_at >= space.changed_at
+  ",
+            &[text(uid), text(name), text(&list(repos)), text(&list(modules)), SqlV::Integer(changed_at)],
+        )?;
+        Ok(())
+    }
+
+    pub fn drop_space(&self, uid: &str) -> Result<()> {
+        self.run("DELETE FROM space WHERE uid = ?", &[text(uid)])?;
+        Ok(())
+    }
+
+    /// Every project, by name, with `repos` and `modules` parsed.
+    pub fn spaces(&self) -> Result<Vec<Row>> {
+        let mut out = self.all("SELECT uid, name, repos, modules FROM space ORDER BY name COLLATE NOCASE, uid", &[])?;
+        for r in &mut out {
+            for k in ["repos", "modules"] {
+                let parsed = js::s(r, k).and_then(|t| serde_json::from_str::<Value>(t).ok()).filter(Value::is_array);
+                r.insert(k.into(), parsed.unwrap_or_else(|| Value::Array(vec![])));
+            }
+        }
+        Ok(out)
     }
 
     // ── Dev servers (the rows; the servers themselves are phase B) ──────────

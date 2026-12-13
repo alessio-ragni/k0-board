@@ -126,6 +126,26 @@ and the Dictate helper talk to — on the same database as the old k0 (`~/.k0/k0
 
 `cargo run -p k0-server` runs the server alone, without the window.
 
+## Projects, on k0 Cloud
+
+A project is one client: the repositories its requests can land in, and the areas of the
+application — the modules — it talks about. A repository belongs to one project only.
+
+Projects are made and changed on the web, at **k0-board.com/app/projects.html**, signed in with the
+same account as k0: **New project**, a name, the repositories ticked from the list, the modules
+(a name and, if you like, a line on what that area covers), **Save**. A repository another project
+already has is greyed out with that project's name beside it. Nothing about projects is edited in
+the app.
+
+The list of repositories comes from your computer: while k0 is signed in to k0 Cloud it sends up
+the name and git address of every git repository it lists — never a path, never a file — and
+again whenever that list changes. The projects come back down the same way the board's rows do,
+within a few seconds, and `GET /api/spaces` lists them with each repository's folder on this
+computer. The board does not show them yet; telling a story's type and module apart, and the
+requests clients write, are built on them next.
+
+In the code a project is a *space*, because *project* already means one repository.
+
 ## The menu bar, notifications, Dictate (Mac)
 
 - An icon in the menu bar, filled with the colour of the most urgent session, with the number of
@@ -175,6 +195,10 @@ app/      the window
   whereabouts   the context panel's Where it sits
   link, moving  the old k0's orders, and bringing its terminals here
 probe/    the scripts the first measurements were made with
+site/     k0-board.com: the feature pages, and app/ — k0 Cloud on the web (board, Projects, admin)
+supabase/ k0 Cloud's database: one `records` table of documents, written by the computers and,
+          for projects (`space` rows), by the web page; the sync (server/src/services/sync.rs)
+          moves rows both ways, and projects only ever come down
 ```
 
 Two rules hold it together. **One conversation is never open in two places**: before resuming, it

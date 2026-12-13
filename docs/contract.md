@@ -84,6 +84,7 @@ and `state_since`. `publicStory`, `publicEpic`, `storyView` etc. are the shapes 
 | `GET /api/board?since=<stamp>` | A (git, servers, machine, mode, update, platform are B hooks) | `{...settled, stamp, ...living}`; when `since` equals the sha1 (base64url) of `JSON.stringify(settled)`: `{same: true, stamp, ...living}` |
 | `GET /api/status` | A | `{urgent, waiting: [{id,title,project,status,window}], mode}` |
 | `GET /api/projects` | A | `listProjects()`: `[{name, path, last_used, known}]` |
+| `GET /api/spaces` | Rust only | the projects brought down from k0 Cloud: `[{uid, name, repos: [{uid, name, path}], modules: [{name, hint}]}]`; `name` and `path` are `null` for a repository this machine does not have |
 
 `settled` = `{columns, stories, projects, closeIdleAfterHours, platform, update, backlog, epics}`:
 
@@ -295,6 +296,10 @@ The schema, triggers and migrations are `db.js`'s, reproduced statement by state
     filled, unique indexes `idx_<t>_uid`, triggers `sync_<t>_insert|update|delete` — the SQL text
     is identical to Node's so `sqlite_master` is the same whichever program created the file.
 11. Missing keys allocated (`key_num = 0`, in `created_at, id` order).
+12. Rust only: `space (uid PRIMARY KEY, name, repos JSON, modules JSON, changed_at)` — the projects
+    as they came down from k0 Cloud. Not a synced table: no `uid` trigger, no outbox; a row is
+    replaced only by a change at least as recent (`changed_at`), and deleted when the cloud says
+    so.
 
 Keys: `K<n>`, `K~<n>` for provisional (negative) numbers. Without the cloud the next key is
 `max(key_seq[''], highest key + 1)`, and `key_seq['']` moves past it; never reused.
@@ -339,7 +344,7 @@ read back by `importRepo` into an empty repository.
 | — idle sweep, every minute (offset 30 s) | closes terminals idle past `closeIdleTerminalsAfterHours` | B |
 | — update check, hourly (asks npm at most daily) | | B |
 | Usage reader (`usage.start`) | reads transcripts into `usage_*` | B |
-| Cloud sync (`sync.start`, every 5 s) | outbox → Supabase, pull | B |
+| Cloud sync (`sync.start`, every 5 s) | outbox → Supabase, pull; in Rust also the repositories as `project` rows (read once a minute, sent when they change) and `space` rows brought down | B |
 | Machine and dev-server sampling (3–4 s while watched) | process table, listeners | B |
 | Writer jobs | `claude -p` for ChangeLog and What's New | B |
 | Desk long-poll | holds `GET /api/desk/next` up to 25 s | **A** |

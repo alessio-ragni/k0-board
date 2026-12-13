@@ -18,6 +18,12 @@ backwards.
   **Out** filter on the board.
 - **Where it sits**, a second tab in a session's side panel, now the context panel: the story's
   epic, the stories before and after it, what is not being done, and **Open roadmap**.
+- **Projects**, on k0 Cloud: on k0-board.com/app/projects.html you make a project for a client —
+  its name, the repositories its requests can land in (each repository in one project only) and
+  its modules, the areas of the application it talks about. k0 on your computer sends up the
+  names of its git repositories so the page can offer them, and brings the projects down within a
+  few seconds. Nothing changes on the board yet: they are the ground the client requests are
+  built on.
 - Discussing an epic now ends by going through costs, alarms and monitoring, and privacy and
   personal data, one at a time; and what is decided not to be done is written down as such, not
   left in the chat.
