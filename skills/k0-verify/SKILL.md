@@ -102,6 +102,18 @@ what gets checked.
 `na` is not an escape hatch. If you cannot find where a decision landed, that is `violated`,
 not `na` — "I could not find it" is a finding, not an exemption.
 
+**What the decision's `kind` changes:**
+
+- `rule` — the default — is checked exactly as above.
+- `out` says something was deliberately **not** done. It is checked in that sense only: `kept`
+  when you can see the thing was indeed not built, with the evidence of where it would have been;
+  `violated` when it was built after all; `na` when not being built is not something this work can
+  show either way — say why in one sentence.
+- `theme` — costs, alarms, privacy — is checked like a rule whenever it says something that can
+  be verified (*the logs never contain an email address*, *a failed import sends a message*). A
+  theme that cannot be — *Not relevant: …*, or a monthly figure nobody can see from the code —
+  is `na`, with why.
+
 Post the whole run in one call, all decisions together, once you have looked at all of them:
 
 ```bash

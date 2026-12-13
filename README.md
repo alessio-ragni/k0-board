@@ -18,6 +18,18 @@ and settings are all tabs or panels inside it.
   corner), Kanban or List, filters by status. A double click on a post-it opens its session; a
   note's next-step button (Discuss, Plan, Work, Ultracode) opens a session that sends
   `/k0-plan K42` at once and ties it to the story.
+- **Roadmap**, the third switch beside Kanban and List, is one repository's road: its open epics
+  in their order as a strip of stages, each as long as its stories and filling as they close;
+  then a band per epic with its stories as bricks in the colour of their state, ordered so that
+  what is waited on comes first, its *Not doing* decisions and the three themes every epic is
+  asked about (costs, alarms and monitoring, privacy and personal data — marked when never gone
+  through). Pointing at a brick lights the arrows to what it waits on and what waits on it; a
+  click opens the story beside, and its session from there. At the bottom, **Out**: what was
+  postponed or discarded, with its reason. Nothing is edited there, and nothing is estimated. An
+  epic's panel has a **Roadmap** button too.
+- Stories and epics can be **Postponed** or **Discarded**, always with a reason. They leave the
+  way of the work — *next*, Ultracode and the epic's progress skip them — and sit under the
+  **Out** filter, off until it is switched on.
 - **⌘1…⌘9 are the sessions**, in the order their tabs were opened: the order never changes
   under you. Every session has a tab; when they do not fit, the wheel scrolls the strip, and the
   one in front is always in sight. ⌘⇧← and ⌘⇧→ go to the session before and after.
@@ -60,9 +72,11 @@ and settings are all tabs or panels inside it.
   once the card has its answer; the card stays in sight over the box. Your messages sit on the
   right, Claude's on the left, folded to one line in the same letters as the rest; the 💬 at their
   end opens and folds them. Pictures can be pasted in a question's own-words box too.
-- What Claude wrote is listed in the **Files** panel on the right — **Files** (⌘F) beside Search
-  opens and closes it; it starts closed and stays as you leave it. A file opens beside the
-  conversation, or full width; the panel is as wide as you drag its edge.
+- The **context panel** on the right — **Files** (⌘F) beside Search opens and closes it; it starts
+  closed and stays as you leave it; it is as wide as you drag its edge. Its **Files** tab lists
+  what Claude wrote: a file opens beside the conversation, or full width. On a story, **Where it
+  sits** shows the story from its road: its epic and how far that has come, the stories before
+  and after it, what the epic decided not to do — each a click away — and **Open roadmap**.
 - While Claude works, a moving signal beside Send says for how long and what it is doing, from
   the moment the message goes.
 - `/terminal` moves the conversation to a terminal, and **Bring here** brings it back.
@@ -141,8 +155,11 @@ To remove it: delete the app and `~/.k0-desk` (`%LOCALAPPDATA%\k0-desk` on Windo
 ```
 engine/   Claude Code without a screen: the messages, the process, the conversation, the history
 core/     k0's rules in Rust: stories, epics, decisions, arrows, settings, the .k0/ copy
+          (a decision is a rule, out or theme; Postponed and Discarded need a reason; the roadmap
+          of a repository and where a story sits are read here)
 server/   k0's HTTP API on the loopback address, over core (docs/contract.md)
-board/    the board, drawn natively; it tells the window what was asked through BoardEvent
+board/    the board, drawn natively (Kanban, List, Roadmap); it tells the window what was asked
+          through BoardEvent
 mac/      the menu bar, notifications, Terminal helpers and k0 Dictate (docs/mac.md)
 app/      the window
   desk          the one window: tabs, ⌘ keys, the board's events, the switch
@@ -153,6 +170,7 @@ app/      the window
   menubar       the icon, its menu and the notifications, wired (macOS)
   settings      theme, font, size     viewer    a file inside the window
   lists         lists that write themselves         update    finding, fetching, installing a release
+  whereabouts   the context panel's Where it sits
   link, moving  the old k0's orders, and bringing its terminals here
 probe/    the scripts the first measurements were made with
 ```

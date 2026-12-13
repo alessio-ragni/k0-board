@@ -13,6 +13,8 @@ pub struct Prefs {
     pub hidden: HashSet<String>,
     pub folded: HashSet<String>,
     pub list: bool,
+    /// The Roadmap view, which stands over Kanban and List while it is on.
+    pub roadmap: bool,
     pub repo: String,
     /// `(key, repository path)` of the epic the board is standing in.
     pub lane: Option<(String, String)>,
@@ -24,9 +26,10 @@ pub struct Prefs {
 impl Default for Prefs {
     fn default() -> Self {
         Prefs {
-            hidden: HashSet::from(["COMPLETED".to_string()]),
+            hidden: HashSet::from(["COMPLETED".to_string(), "OUT".to_string()]),
             folded: HashSet::new(),
             list: false,
+            roadmap: false,
             repo: String::new(),
             lane: None,
             load: true,
@@ -52,11 +55,18 @@ impl Prefs {
         let read = std::fs::read(folder().join("board.json")).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok());
         let Some(v) = read else { return Prefs::default() };
         let d = Prefs::default();
+        // Postponed and discarded stories are put away like the finished ones, also on a board
+        // whose filters were saved before they existed.
+        let mut hidden = set(&v["hidden"]).unwrap_or(d.hidden);
+        if v["seen_out"] != true {
+            hidden.insert("OUT".to_string());
+        }
         let f = |k: &str| v["view"][k].as_f64().map(|n| n as f32);
         Prefs {
-            hidden: set(&v["hidden"]).unwrap_or(d.hidden),
+            hidden,
             folded: set(&v["folded"]).unwrap_or_default(),
             list: v["columns"] == "list",
+            roadmap: v["roadmap"] == true,
             repo: v["repo"].as_str().unwrap_or_default().to_string(),
             lane: v["lane"]["key"]
                 .as_str()
@@ -78,6 +88,8 @@ impl Prefs {
             "hidden": sorted(&self.hidden),
             "folded": sorted(&self.folded),
             "columns": if self.list { "list" } else { "kanban" },
+            "roadmap": self.roadmap,
+            "seen_out": true,
             "repo": self.repo,
             "lane": self.lane.as_ref().map(|(k, p)| json!({ "key": k, "path": p })),
             "load": self.load,

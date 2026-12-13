@@ -88,7 +88,7 @@ and `state_since`. `publicStory`, `publicEpic`, `storyView` etc. are the shapes 
 `settled` = `{columns, stories, projects, closeIdleAfterHours, platform, update, backlog, epics}`:
 
 - `stories`: every story whose `project_path` is a directory on disk, each as the **board story**:
-  `id, key, title, description, prompt, status, state, starred, keep_alive, sort_hint,
+  `id, key, title, description, prompt, status, state, state_reason, starred, keep_alive, sort_hint,
   parent_story_id, project_path, project_name, work_path, session_id, session_alive, auto_closed,
   close_asked (bool), close_asked_by, opened_with, completed_at, created_at, updated_at,
   status_since, git` and, only with the backlog on, `epic_key, epic_title, deps
@@ -100,7 +100,8 @@ and `state_since`. `publicStory`, `publicEpic`, `storyView` etc. are the shapes 
 - `platform`: `{name, capabilities, notes}` of the platform adapter (B).
 - `update`: `{version, jump, latest}` (B; `jump()` writes pref `update.last_seen` the first time).
 - `backlog`: the `backlog` setting.
-- `epics`: every epic whose repository is on disk, as `publicEpic` without `body` and `lang`.
+- `epics`: every epic whose repository is on disk, as `publicEpic` without `body` and `lang`
+  (`state_reason` included).
 
 `living` = `{loads, machine, k0, urgent, mode, lid, reason, now}` — all B except `urgent`
 (attention rule below) and `now`.
@@ -122,21 +123,23 @@ existing directory containing `.git` (file or folder). Else null.
 |---|---|---|
 | `GET /api/backlog?repo=&epic=` | | 400 `That is not a repository k0 can put a backlog in.` if not a repo. Else: `importRepo(repo)` (restore from `.k0/` when the repo has no work), once per server run `syncRepo(repo)`, then `listing` = `{enabled:true, repo, repo_name, epic: publicEpic|null, epics:[publicEpic], stories:[publicStory]}` (stories of the epic when `epic` is given, `-1` when that key is unknown); with `restored: {epics, stories, skipped, already, error}` added when anything was restored or failed |
 | `GET /api/backlog/next?repo=` | | 400 as above; `next(repo)` (§5) |
+| `GET /api/backlog/roadmap?repo=` | `repo` required | 400 `Say which repository: /api/backlog/roadmap?repo=<its path>.` when missing or empty, 400 `That is not a repository k0 can put a backlog in.` when not a repo; else `roadmap` (§5). Rust only |
 | `POST /api/backlog/finish` | `key`+`repo` \| `pid`; `session_id`, `when` (`now`/`idle`), `by`, `dry` | see *Finish* below. `pid` lookup walks the process table (B: today the pid path answers as if no session was found) |
 | `POST /api/backlog/epic` | `project_path, title, body?, lang?` | 400 `Title and a known repository are required`; creates (`cloud.nextKey()` first, null with the cloud off) → `publicEpic` *(mirrors epic)* |
 | `POST /api/backlog/epic/start` | `project_path` | **B** — opens a terminal with `/k0-epic` |
 | `GET /api/backlog/epic/:id` | | 404 `Epic not found`; `epicView` |
 | `GET /api/backlog/epic/:id/live` | | `epicLive` |
 | `POST /api/backlog/epic/:id/start` | `command` | **B** (launch) |
-| `PATCH /api/backlog/epic/:id` | `title, body, state (Open/Done only), lang, sort_hint` | `publicEpic` *(mirrors epic)* |
+| `PATCH /api/backlog/epic/:id` | `title, body, state (Open, Done, Postponed, Discarded; anything else ignored), reason` (alias `state_reason`), `lang, sort_hint` | 400 `A postponed or discarded epic needs a reason: send \`reason\` with the state.` when it would be left Postponed/Discarded with no reason (staying in the same one keeps the reason it has; a blank one is refused); leaving those states clears the reason; `publicEpic` *(mirrors epic)* |
 | `DELETE /api/backlog/epic/:id` | | deletes epic + its decisions, verdicts on them, rounds; stories lose `epic_id`. Removes the epic file, rewrites the orphaned stories' files. `{ok:true}` |
 | `POST /api/backlog/epic/:id/round` | `n` (int ≥1), `estimated_total, question, answer` | 400 `A round is numbered: send \`n\`, one or more.`; replaces round `n`; answers the round row *(mirrors epic)* |
-| `POST /api/backlog/epic/:id/decision` | `text, source?, at?, n?` | 400 `A decision has to say something`; answers the decision row *(mirrors epic)* |
+| `POST /api/backlog/epic/:id/decision` | `text, source?, at?, n?, kind?, theme?, later_key?` | 400 `A decision has to say something`; `kind` is `rule` (default), `out` or `theme`: 400 `A decision is a rule, out or theme, not "<x>".`; a theme decision needs `theme` = `costs`, `alarms` or `privacy`: 400 `A theme decision says which theme: costs, alarms or privacy.` (`…, not "<x>".` when it names another); 400 `Only a decision of kind theme has a theme.`; `later_key` (or a row id as `later_story_id`) only on `out`: 400 `Only a decision of kind out says which story it went to later.`; `later_key` is resolved in the owner's repository: 400 `There is no <key> here`. Answers the decision row *(mirrors epic)* |
 | `POST /api/backlog/story` | `project_path, title, description, body, prompt, lang, color, epic_key, parent_key` | 400 `Title and a known repository are required` / `There is no <key> here`; a task takes its parent's epic unless given one; `publicStory` *(mirrors)* |
 | `GET /api/backlog/story/:id` | | 404 `Story not found`; `storyView` |
 | `GET /api/backlog/story/:id/live` | | `liveView` |
 | `GET /api/backlog/story/:id/linked` | | `linkedView` |
-| `PATCH /api/backlog/story/:id` | any of the patchable columns, `state`, `auto_send`, `completed`, `epic_key`, `parent_key` | keys resolved in the story's repo (400 `There is no <key> here`); `state:"Done"` or truthy `completed` refused with `409 {error, violations}` while a decision stands violated; then `patchStory`, `setCompleted` if `completed` given; renames the sessions (B); removes the old file on a move; rewrites both epics' files; `publicStory` *(mirrors)* |
+| `GET /api/backlog/story/:id/whereabouts` | | 404 `Story not found`; `whereabouts` (§5). Rust only |
+| `PATCH /api/backlog/story/:id` | any of the patchable columns, `state`, `reason` (alias `state_reason`), `auto_send`, `completed`, `epic_key`, `parent_key` | keys resolved in the story's repo (400 `There is no <key> here`); 400 `A postponed or discarded story needs a reason: send \`reason\` with the state.` (same rule as the epic's); `state:"Done"` or truthy `completed` refused with `409 {error, violations}` while a decision stands violated; then `patchStory`, `setCompleted` if `completed` given; renames the sessions (B); removes the old file on a move; rewrites both epics' files; `publicStory` *(mirrors)* |
 | `DELETE /api/backlog/story/:id` | | deletes the story and its tasks, their files, rewrites their epics' files; `{ok:true}` |
 | `POST /api/backlog/story/:id/start` | `command, permission_mode, auto_send, prompt, terminal` | **B** (launch) — `command` checked first: 400 `k0 does not start "<x>". The commands it can start are /k0-story, …` |
 | `POST /api/backlog/story/:id/attach` | `session_id` (uuid), `command` (Rust: any `/slash-command`, first word kept; a bare word must be one of k0's ten) | 400 `session_id has to be the id of a Claude Code session.` / command refusal; 409 `That session is already on <key>.`; attaches, runs a round; `{ok:true, story: flat, session: row}` *(mirrors)* |
@@ -165,7 +168,7 @@ the ask, marks Done, logs `Closed by <by>.` when `by` was given → `{done:true}
 | Method, path | Phase | Answer |
 |---|---|---|
 | `POST /api/story` | A | 400 `Title and repository are required`; `createStory` → flat story *(mirrors)* |
-| `PATCH /api/story/:id` | A (terminal close is B) | same refusal as the backlog PATCH (only with the backlog on); `patchStory`; Done closes the terminal first; `completed` clears the ask and calls `setCompleted`; `downstream: true` finishes the stories it waits on too (`{done, skipped}` merged into the answer); flat story *(mirrors)* |
+| `PATCH /api/story/:id` | A (terminal close is B) | the reason refusal of the backlog PATCH (always), and its Done refusal (only with the backlog on); `patchStory`; Done closes the terminal first; `completed` clears the ask and calls `setCompleted`; `downstream: true` finishes the stories it waits on too (`{done, skipped}` merged into the answer); flat story *(mirrors)* |
 | `DELETE /api/story/:id` | A | `{ok:true}` |
 | `POST /api/story/:id/focus` | B | |
 | `POST /api/story/:id/close` | B | |
@@ -211,17 +214,26 @@ ended_at}]` → `{created, skipped, stories}`) is **A**: pure database.
 
 ## 5. Shapes (A)
 
-- **publicStory**: `id, key, title, description, body, prompt, state, starred (bool), keep_alive
+- **States**: a story is `Backlog, Discussed, Planned, Working, Review, Done, Postponed,
+  Discarded`; an epic `Open, Done, Postponed, Discarded`. `Postponed` and `Discarded` are *put
+  aside*: they carry `state_reason` (never empty; null in every other state), are never picked by
+  `next`, have no `next_step`, and count neither in `done` nor in `total` of an epic's progress.
+  Rust only.
+- **Decision kinds**: `kind` is `rule` (default), `out` (something deliberately not done;
+  `later_story_id` may point at the story it went to) or `theme` (`theme` is `costs`, `alarms` or
+  `privacy`). Every decision row the API answers carries `kind, theme, later_story_id` and the
+  resolved `later_key, later_state` (null without a later story). Rust only.
+- **publicStory**: `id, key, title, description, body, prompt, state, state_reason, starred (bool), keep_alive
   (bool), lang, color, epic_key, epic_title, parent_key, project_path, project_name, deps, blocked,
   decisions_total, decisions_open, checks_total, checks_passed, violations_open, session, git
   (null), sort_hint, created_at, updated_at, completed_at, status_since, state_since, next_step`.
 - **session (public)**: `id, session_id, alive, status, work_path, terminal_window_id, auto_send,
   auto_closed, started_at, ended_at, opened_with, close_asked_at, close_asked_by` or null.
-- **publicEpic**: `id, key, title, body, state, lang, project_path, project_name, sort_hint, round
-  {n, estimated_total}|null, decisions_total, decisions_open, progress {done, total}` (top-level
-  stories only).
+- **publicEpic**: `id, key, title, body, state, state_reason, lang, project_path, project_name,
+  sort_hint, round {n, estimated_total}|null, decisions_total, decisions_open, progress {done,
+  total}` (top-level stories only, put-aside ones not counted).
 - **storyView**: `story, epic, rounds [{n, estimated_total, question, answer, at}], decisions [{id,
-  n, label, owner, text, source, superseded_by, at}] (effective: epic's first, labelled
+  n, label, owner, text, source, kind, theme, later_key, later_state, superseded_by, at}] (effective: epic's first, labelled
   K7·D3), epic_rounds, checks (rows), runs [{run, at, kept, violated, na}] newest first,
   latest_run, violations [{decision_id, label, text, evidence}], blocks [{id,key,title,state}], plan,
   log [{at, session_id, text}], sessions (rows), session`.
@@ -230,10 +242,29 @@ ended_at}]` → `{created, skipped, stories}`) is **A**: pure database.
 - **liveView**: `state, round, decisions, checks_passed, latest_run, session, updated_at`.
 - **linkedView**: `story {id,key,title}, edges [{from: key, to: key}], stories [{id, key, title,
   repo, repo_name, state, status, session_alive, downstream, last_log}]`.
-- **next_step** (`nextStep`): null when the session is alive, the state is Done/Review, or Working
+- **roadmap**: `{repo, repo_name, epics [stage], out {epics [{id, key, title, state, reason}],
+  stories [{id, key, title, state, reason, epic_key|null}]}}`. `epics`: the repo's `Open` epics by
+  `sort_hint, id`, each `{id, key, title, why (body), state, sort_hint, progress {done, total},
+  stories [{id, key, title, tldr, state, deps [keys it waits on, any repo], blocked (a dep not
+  Done), session_status (null when it never had a session), session_alive}], out [{id, label
+  (K7·D3), text, later_key, later_state}], themes [{theme, decisions [{label, text}]}]}`.
+  `stories` are the epic's top-level ones not put aside, each after the stories of the same list it
+  waits on, otherwise in `sort_hint, id` order. `tldr`: the text after a leading `TLDR:` line of
+  the body (bold allowed), or the line under a `# TLDR` heading, else the body's first line that
+  is neither blank nor a heading (the description's when the body is empty), at most 200
+  characters. `out`/`themes`: the
+  epic's standing (not superseded) decisions of that kind; `themes` always lists `costs, alarms,
+  privacy` in that order, empty lists included. Top-level `out`: every Postponed/Discarded epic and
+  story of the repo, `reason` = `state_reason`.
+- **whereabouts**: `{story {id, key, title, state, state_reason, project_path}, repo_name, epic {id,
+  key, title, why, state, progress {done, total}}|null, before [stories it waits on], after
+  [stories waiting on it], out [as the roadmap's out, [] without an epic]}`; `before`/`after`
+  items are `{id, key, title, state, project_path, repo_name}` and may be in other repositories.
+- **next_step** (`nextStep`): null when the session is alive, the state is Done/Review/Postponed/Discarded, or Working
   with no session; `Resume` when a session id exists; Planned→`k0-work`; Discussed→`k0-plan`;
   Backlog→`k0-plan` if anything standing was decided (own or epic) else `k0-discuss`.
-- **next(repo)**: `{enabled, story, why, waiting_for, blocked}`; ranking: alive, Review (oldest
+- **next(repo)**: `{enabled, story, why, waiting_for, blocked}`; Done, Postponed and Discarded
+  stories are never candidates; ranking: alive, Review (oldest
   status first), not split, not blocked, starred, readiness (Planned, Discussed, Backlog), sort_hint,
   id. Empty repo: `{enabled:true, story:null, waiting_for:[], blocked:[], why:"There is nothing open
   in <name>."}`.
@@ -249,12 +280,15 @@ The schema, triggers and migrations are `db.js`'s, reproduced statement by state
 3. `CREATE TABLE IF NOT EXISTS` for `epic, story, session, decision, decision_check, check_item,
    dependency, round, story_log, key_seq, session_event, pref, dev_server, usage_file,
    usage_session, usage_hour, usage_event, usage_account, usage_limit` and their indexes.
-4. Additive columns on `story`, `session_event.kind`, `session.opened_with, pid, proc_start,
-   close_asked_at, close_asked_by`.
+4. Additive columns on `story` (`state_reason` among them, Rust only), `epic.state_reason`,
+   `session_event.kind`, `session.opened_with, pid, proc_start, close_asked_at, close_asked_by`.
 5. `pref(chiave, valore)` → `(key, value)`; colour `giallo` → `yellow`.
 6. `decision`/`round` rebuilt with `epic_id` and the owner CHECK, `decision_check` rebuilt with
    `story_id` (foreign keys off, `legacy_alter_table` on, one transaction).
-7. Indexes `idx_decision_story/epic`, `idx_round_story/epic`.
+7. Additive columns on `decision` (Rust only): `kind TEXT NOT NULL DEFAULT 'rule'`, `theme TEXT`,
+   `later_story_id INTEGER REFERENCES story(id) ON DELETE SET NULL`. Indexes
+   `idx_decision_story/epic`, `idx_round_story/epic`. The cloud keeps rows as documents, so the new
+   columns travel with no change there; `later_story_id` travels as `later_story_id_uid`.
 8. `sessions-split` (once, recorded as pref `schema.sessions-split`).
 9. `PRAGMA foreign_keys = ON`.
 10. Cloud: `uid` on the nine synced tables, `outbox`, `sync_flag` (applying reset to 0), uids
@@ -281,11 +315,15 @@ not a symbolic link: `README.md` (written once), `epics/K<n>-<slug>.md`, `storie
 order, epic, parent, state, color, starred, keep_alive (only when on), depends_on [..], sessions
 [..], lang, created, updated, completed`, then hand-written keys), `# K<n> · <title>`, the
 description, kept lead paragraphs, `## Why`, `## Prompt`, `## Discussion` (`### Round n of t`,
-`**Q**`, `**A**`), `## Decisions` (`- **D1** text *(from K7)* *(superseded by D3)*`), `## Plan`,
+`**Q**`, `**A**`), `## Decisions` (`- **D1** text *(from K7)* *(superseded by D3)*`; rules only), `## Out` (`- **D2**
+text *(later K12)*`), `## Themes` (`- **D3** costs — text`), `## Plan`,
 `## Verification` (`### Run n`, `- **D1** kept — evidence`, then the checklist `- [x] 1. text`),
 `## Log` (`- YYYY-MM-DD · session <id> — text`), then hand-written sections. Headings inside prose
-go one level down. Epic files: `key, order, state, lang, created, updated`, `## Why`,
-`## Discussion`, `## Decisions`, `## Stories` (`d/t done` and `- **K1** · title — State`). Files
+go one level down. Epic files: `key, order, state, reason, lang, created, updated`, `## Why`,
+`## Discussion`, `## Decisions`, `## Out`, `## Themes`, `## Stories` (`d/t done` without the
+put-aside stories, and `- **K1** · title — State`, `— Postponed: reason`). A story's front matter
+has `reason` after `state` when it is Postponed/Discarded (Rust only; Out, Themes and reason are
+read back too). Files
 are renamed when the title changes, removed when the item is deleted or moves repository, and
 read back by `importRepo` into an empty repository.
 

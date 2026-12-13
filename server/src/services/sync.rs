@@ -34,7 +34,7 @@ fn refs(kind: &str) -> Option<&'static [(&'static str, &'static str)]> {
         "epic" => &[],
         "story" => &[("epic_id", "epic"), ("parent_story_id", "story")],
         "session" => &[("story_id", "story")],
-        "decision" => &[("story_id", "story"), ("epic_id", "epic"), ("superseded_by", "decision")],
+        "decision" => &[("story_id", "story"), ("epic_id", "epic"), ("superseded_by", "decision"), ("later_story_id", "story")],
         "decision_check" => &[("story_id", "story"), ("decision_id", "decision")],
         "round" => &[("story_id", "story"), ("epic_id", "epic")],
         "check_item" => &[("story_id", "story")],
@@ -418,8 +418,8 @@ pub fn renumber_all(db: &Db, start: i64, apply: bool) -> k0_core::Result<(Vec<Re
         }
     };
     let texts: [(&str, &[&str], &str); 6] = [
-        ("story", &["title", "description", "body", "prompt", "plan"], "project_path"),
-        ("epic", &["title", "body"], "project_path"),
+        ("story", &["title", "description", "body", "prompt", "plan", "state_reason"], "project_path"),
+        ("epic", &["title", "body", "state_reason"], "project_path"),
         ("decision", &["text"], "COALESCE((SELECT project_path FROM story WHERE id = decision.story_id), (SELECT project_path FROM epic WHERE id = decision.epic_id))"),
         ("round", &["question", "answer"], "COALESCE((SELECT project_path FROM story WHERE id = round.story_id), (SELECT project_path FROM epic WHERE id = round.epic_id))"),
         ("story_log", &["text"], "(SELECT project_path FROM story WHERE id = story_log.story_id)"),

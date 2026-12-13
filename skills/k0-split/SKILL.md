@@ -39,7 +39,8 @@ that already apply to it — so the first thing a task does is not re-explain th
 
    Match the key the user gave, or the title he described. If two stories match, ask which one.
    A story that already has tasks can still be split further; a task itself cannot be split
-   again. If the user points at one, say so and offer its parent instead.
+   again. If the user points at one, say so and offer its parent instead. A story `Postponed` or
+   `Discarded` is not split: it was put aside on purpose — say so with its reason and stop.
 
 2. **Read everything the story holds.**
 

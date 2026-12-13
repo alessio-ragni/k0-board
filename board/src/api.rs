@@ -151,6 +151,14 @@ impl Client {
         self.call("PATCH", &format!("/api/backlog/check/{check}"), Some(&body))
     }
 
+    pub fn roadmap(&self, repo: &str) -> Reply {
+        self.call("GET", &format!("/api/backlog/roadmap?repo={}", encode(repo)), None)
+    }
+
+    pub fn whereabouts(&self, id: i64) -> Reply {
+        self.call("GET", &format!("/api/backlog/story/{id}/whereabouts"), None)
+    }
+
     pub fn listing(&self, repo: &str) -> Reply {
         self.call("GET", &format!("/api/backlog?repo={}", encode(repo)), None)
     }

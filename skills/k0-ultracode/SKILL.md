@@ -108,7 +108,10 @@ curl -sS --max-time 30 -X POST "http://127.0.0.1:$PORT/api/backlog/dependency" \
   -H 'content-type: application/json' -d '{"story_key": "<conductor key>", "depends_on_key": "K1271"}'
 ```
 
-Stories already `Done` are left out. The arrows between the stories themselves are the board's and
+Stories already `Done` are left out, and so are the ones `Postponed` or `Discarded`: they were put
+aside on purpose, with a reason, and a run does not pick them back up. A story of the epic that
+waits on a postponed or discarded one cannot start until the user says what to do about it — say
+so, by key, before anything starts. The arrows between the stories themselves are the board's and
 stay as they are: they are what decides the order.
 
 Last, the name other sessions reach this one by: the first line `ListAgents` returns ("This session
@@ -125,8 +128,9 @@ Monitor  command: node "<this skill's folder>/references/watch.mjs" <conductor i
 prints a line **only** when something needs acting on: a story changing column, a session starting
 or ending, a session waiting (`ASK`, `PLANNED` — a plan waiting for approval —, `IDLE`), and the
 `[ultracode]` lines of `references/conductor.md`. Its first lines are a roll call of where every
-story stands. When it expires, arm it again; when every driven story is in `Review` or `Done` it
-ends by itself, and so does the run.
+story stands. When it expires, arm it again; when every driven story is in `Review` or `Done` — or
+was put aside as `Postponed` or `Discarded` while the run went on — it ends by itself, and so does
+the run.
 
 It is the only way the conductor looks at the sessions. Never poll the board by hand, never ask a
 session whether it has finished, never read a session's transcript.

@@ -55,7 +55,11 @@ for any of it, and do not work it out yourself.
 - **A plan already stored** → say it exists, in one line say what it plans, and ask whether to
   replace it. A new plan overwrites the old one.
 - **A dependency that is not Done** → say which, before planning. The user decides whether to
-  carry on.
+  carry on. A dependency that is `Postponed` or `Discarded` will not get done at all: say that
+  too, with its reason.
+- **The story itself is `Postponed` or `Discarded`** → it was put aside on purpose. Say so with
+  its reason and **stop**; it is planned only if the user says to bring it back, and then he moves
+  it, not you.
 
 **Then say what the story is**, in two or three lines, before the first question — §0 of
 `../k0-discuss/references/rounds.md`.
@@ -106,6 +110,9 @@ The plan opens with these blocks, in this order, above anything technical, in th
 ## Constraints — already decided
 - **D1** <the decision, word for word as it is recorded>
 - **K7·D3** <one inherited from the epic, under the label the story shows it with>
+
+## Not doing
+- **K7·D5** <an out decision, word for word; with `→ K58` when it was postponed to that story>
 ```
 
 Then the plan itself. Rules that make it worth reading:
@@ -126,6 +133,11 @@ Then the plan itself. Rules that make it worth reading:
   `/k0-verify` will name them the other way round.
 - **Leave out the superseded ones.** A decision with `superseded_by` set lost; the one that beat
   it is already in the list.
+- **The decision's `kind` says which block it goes in.** `rule` and `theme` go under
+  *Constraints*; `out` — something deliberately not done — goes under **Not doing**, with the key
+  of the story it was postponed to when it has a `later_key`. With no out decisions the block says
+  so in one line. A step of the plan that builds something listed under *Not doing* is the same
+  collision as a step that breaks a rule.
 - **Every step of the plan names the decisions it serves** — by label, `(D2, K7·D3)` at the end of
   the line. A step that serves none is either scaffolding or something nobody asked for; say which.
 - **A decision the plan cannot satisfy stops the plan.** Do not plan around it and do not

@@ -51,6 +51,8 @@ which is why it could not go in the same block as the listing that gives it to y
 
 Then read the story file and obey what is in it:
 
+- **`Postponed` or `Discarded`** → stop. It was put aside on purpose; say so with its reason.
+  It is worked on only if the user brings it back first.
 - **No plan** → stop. Say the story has never been planned and point at `/k0-plan`. A worktree is
   never opened before there is a plan: work that starts without one is work that gets thrown away.
 - **No session** — `session` is `null` → start one, and say in one line that you did. A story
@@ -67,7 +69,8 @@ Then read the story file and obey what is in it:
 - **A Log with entries** → this is a handover, not a fresh start. Read it, say in one line where
   you are picking up, and carry on from there. Never redo what the last session recorded as done.
 - **The decisions that are still standing** are the constraints you work under. Keep that list in
-  front of you. **Leave out any decision with `superseded_by` set** — it was reversed, the one
+  front of you. Those with `"kind": "out"` say what is deliberately **not** built here — do not
+  build it, however obvious it looks while you are in the code. **Leave out any decision with `superseded_by` set** — it was reversed, the one
   that beat it is already in the list, and honouring a reversed rule is both wrong work and,
   worse, a false alarm in step 3 that teaches the user to ignore the real ones.
 - **Call each decision by its `label`, never by its number.** The list is the story's own

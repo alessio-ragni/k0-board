@@ -10,11 +10,16 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::LazyLock;
 
 const K0: &str = ".k0";
-const STORY_SECTIONS: [&str; 7] = ["Why", "Prompt", "Discussion", "Decisions", "Plan", "Verification", "Log"];
-const EPIC_SECTIONS: [&str; 4] = ["Why", "Discussion", "Decisions", "Stories"];
-const STORY_KEYS: [&str; 14] =
-    ["key", "order", "epic", "parent", "state", "color", "starred", "keep_alive", "depends_on", "sessions", "lang", "created", "updated", "completed"];
-const EPIC_KEYS: [&str; 6] = ["key", "order", "state", "lang", "created", "updated"];
+const STORY_SECTIONS: [&str; 9] = ["Why", "Prompt", "Discussion", "Decisions", "Out", "Themes", "Plan", "Verification", "Log"];
+const EPIC_SECTIONS: [&str; 6] = ["Why", "Discussion", "Decisions", "Out", "Themes", "Stories"];
+const STORY_KEYS: [&str; 15] = [
+    "key", "order", "epic", "parent", "state", "reason", "color", "starred", "keep_alive", "depends_on", "sessions", "lang", "created",
+    "updated", "completed",
+];
+const EPIC_KEYS: [&str; 7] = ["key", "order", "state", "reason", "lang", "created", "updated"];
+/// What a `.k0/` file says when it puts something aside and gives no reason: k0 never lets that
+/// happen, but a file written by hand can.
+const NO_REASON: &str = "No reason was written down.";
 
 type Fail = String;
 type Out<T> = std::result::Result<T, Fail>;
@@ -301,6 +306,17 @@ fn val(v: Option<&Value>) -> String {
     }
 }
 
+/// The reason a postponed or discarded story or epic was given, on one line; None for anything
+/// else.
+fn reason_line(row: &Row) -> Option<String> {
+    if !crate::db::is_parked(js::s(row, "state")) {
+        return None;
+    }
+    let r = NL_RUN.replace_all(&text_of(row.get("state_reason")), " ").to_string();
+    let r = js::trim(&r);
+    Some(if r.is_empty() { NO_REASON.to_string() } else { r.to_string() })
+}
+
 fn rounds_block(rounds: &[Row]) -> String {
     rounds
         .iter()
@@ -322,12 +338,20 @@ fn rounds_block(rounds: &[Row]) -> String {
         .join("\n\n")
 }
 
-fn decisions_block(decisions: &[Row]) -> String {
+fn kind_of(d: &Row) -> &str {
+    js::s(d, "kind").filter(|k| !k.is_empty()).unwrap_or("rule")
+}
+
+/// The decisions of one kind, each on its line: a rule as it is, something left out with the
+/// story it went to later, a theme with the theme's name in front. A decision superseded by one
+/// of another kind still names it, which is why the whole list comes in.
+fn decisions_block(decisions: &[Row], kind: &str) -> String {
     let label_of = |id: &Value| -> Option<String> {
         decisions.iter().find(|d| d.get("id") == Some(id)).and_then(|d| d.get("label")).map(js::to_string)
     };
     decisions
         .iter()
+        .filter(|d| kind_of(d) == kind)
         .map(|d| {
             let by = match d.get("superseded_by") {
                 Some(v) if js::truthy(v) => label_of(v),
@@ -338,7 +362,15 @@ fn decisions_block(decisions: &[Row]) -> String {
                 _ => String::new(),
             };
             let by = by.filter(|b| !b.is_empty()).map(|b| format!(" *(superseded by {b})*")).unwrap_or_default();
-            format!("- **{}** {}{from}{by}", val(d.get("label")), val(d.get("text")))
+            let later = match d.get("later_key") {
+                Some(v) if js::truthy(v) && kind == "out" => format!(" *(later {})*", js::to_string(v)),
+                _ => String::new(),
+            };
+            let theme = match d.get("theme") {
+                Some(v) if js::truthy(v) && kind == "theme" => format!("{} — ", js::to_string(v)),
+                _ => String::new(),
+            };
+            format!("- **{}** {theme}{}{later}{from}{by}", val(d.get("label")), val(d.get("text")))
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -622,6 +654,7 @@ fn story_file(db: &Db, story: &Row) -> Out<PathBuf> {
         ("epic".into(), epic.as_ref().map(|e| val(e.get("key")))),
         ("parent".into(), parent.as_ref().map(|p| val(p.get("key")))),
         ("state".into(), Some(val(story.get("state")))),
+        ("reason".into(), reason_line(story)),
         ("color".into(), Some(color)),
         ("starred".into(), Some(if js::t(story, "starred") { "true" } else { "false" }.into())),
         ("keep_alive".into(), if js::t(story, "keep_alive") { Some("true".into()) } else { None }),
@@ -642,7 +675,9 @@ fn story_file(db: &Db, story: &Row) -> Out<PathBuf> {
         Some(js::trim_end(&format!("## Why\n\n{}", deepen(js::trim(&text_of(story.get("body")))))).to_string()),
         prose("Prompt", story.get("prompt")),
         section("Discussion", &rounds_block(&db.list_rounds(Some(id), None).map_err(db_fail)?)),
-        section("Decisions", &decisions_block(&decisions)),
+        section("Decisions", &decisions_block(&decisions, "rule")),
+        section("Out", &decisions_block(&decisions, "out")),
+        section("Themes", &decisions_block(&decisions, "theme")),
         prose("Plan", story.get("plan")),
         section("Verification", &verification_block(db, id, &checks)?),
         section("Log", &log_block(&db.list_log(id).map_err(db_fail)?)),
@@ -667,7 +702,9 @@ fn epic_file(db: &Db, epic: &Row) -> Out<PathBuf> {
     let rel = place(&repo, "epics", &key, &text_of(epic.get("title")))?;
     let (prev_data, prev_body) = existing(&inside(&repo, &rel)?);
     let stories: Vec<Row> = db.stories_of_epic(id).map_err(db_fail)?.into_iter().filter(|s| !js::t(s, "parent_story_id")).collect();
-    let done = stories.iter().filter(|s| js::s(s, "state") == Some("Done")).count();
+    // Put aside on purpose counts neither way, as on the board.
+    let counted: Vec<&Row> = stories.iter().filter(|s| !crate::db::is_parked(js::s(s, "state"))).collect();
+    let done = counted.iter().filter(|s| js::s(s, "state") == Some("Done")).count();
     let decisions: Vec<Row> = db
         .list_epic_decisions(id)
         .map_err(db_fail)?
@@ -678,9 +715,10 @@ fn epic_file(db: &Db, epic: &Row) -> Out<PathBuf> {
             d
         })
         .collect();
-    let mut list = vec![format!("{done}/{} done", stories.len()), String::new()];
+    let mut list = vec![format!("{done}/{} done", counted.len()), String::new()];
     for s in &stories {
-        list.push(format!("- **{}** · {} — {}", val(s.get("key")), val(s.get("title")), val(s.get("state"))));
+        let why = reason_line(s).map(|r| format!(": {r}")).unwrap_or_default();
+        list.push(format!("- **{}** · {} — {}{why}", val(s.get("key")), val(s.get("title")), val(s.get("state"))));
     }
     let order = match epic.get("sort_hint") {
         None | Some(Value::Null) => "0".to_string(),
@@ -694,6 +732,7 @@ fn epic_file(db: &Db, epic: &Row) -> Out<PathBuf> {
         ("key".into(), Some(key.clone())),
         ("order".into(), Some(order)),
         ("state".into(), Some(val(epic.get("state")))),
+        ("reason".into(), reason_line(epic)),
         ("lang".into(), Some(lang)),
         ("created".into(), stamp(epic.get("created_at"))),
         ("updated".into(), stamp(epic.get("updated_at"))),
@@ -705,7 +744,9 @@ fn epic_file(db: &Db, epic: &Row) -> Out<PathBuf> {
         Some(kept_lead(&prev_body, false)),
         Some(js::trim_end(&format!("## Why\n\n{}", deepen(js::trim(&text_of(epic.get("body")))))).to_string()),
         section("Discussion", &rounds_block(&db.list_rounds(None, Some(id)).map_err(db_fail)?)),
-        section("Decisions", &decisions_block(&decisions)),
+        section("Decisions", &decisions_block(&decisions, "rule")),
+        section("Out", &decisions_block(&decisions, "out")),
+        section("Themes", &decisions_block(&decisions, "theme")),
         section("Stories", &list.join("\n")),
     ];
     blocks.extend(kept_sections(&prev_body, &EPIC_SECTIONS));
@@ -904,20 +945,58 @@ struct ParsedDecision {
     n: i64,
     text: String,
     superseded_by_n: Option<i64>,
+    kind: &'static str,
+    theme: Option<String>,
+    later_key: Option<i64>,
 }
 
-fn parse_decisions(lines: &[String]) -> Vec<ParsedDecision> {
+fn parse_decisions(lines: &[String], kind: &'static str) -> Vec<ParsedDecision> {
     static D: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"^-\s+\*\*D([0-9]+)\*\*\s+(.*?)(?:\s*\*\(superseded by D([0-9]+)\)\*)?\s*$").unwrap());
+    static THEME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(costs|alarms|privacy)\s+—\s+(.*)$").unwrap());
+    static LATER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(.*?)\s*\*\(later K([0-9]+)\)\*$").unwrap());
     lines
         .iter()
         .filter_map(|l| D.captures(l))
-        .map(|m| ParsedDecision {
-            n: m[1].parse().unwrap_or(0),
-            text: js::trim(&m[2]).to_string(),
-            superseded_by_n: m.get(3).and_then(|x| x.as_str().parse().ok()),
+        .map(|m| {
+            let mut text = js::trim(&m[2]).to_string();
+            let mut theme = None;
+            let mut later_key = None;
+            if kind == "theme" {
+                let found = THEME.captures(&text).map(|t| (t[1].to_string(), js::trim(&t[2]).to_string()));
+                if let Some((t, rest)) = found {
+                    theme = Some(t);
+                    text = rest;
+                }
+            }
+            if kind == "out" {
+                let found = LATER.captures(&text).map(|l| (l[2].parse::<i64>().ok(), js::trim(&l[1]).to_string()));
+                if let Some((k, rest)) = found {
+                    later_key = k;
+                    text = rest;
+                }
+            }
+            // A theme line that does not say which theme reads back as a rule, not as nothing.
+            let kind = if kind == "theme" && theme.is_none() { "rule" } else { kind };
+            ParsedDecision {
+                n: m[1].parse().unwrap_or(0),
+                text,
+                superseded_by_n: m.get(3).and_then(|x| x.as_str().parse().ok()),
+                kind,
+                theme,
+                later_key,
+            }
         })
         .collect()
+}
+
+/// Every decision of a file: the rules under Decisions, what was left out under Out, the themes
+/// under Themes. They share one numbering, as they do in the database.
+fn parse_all_decisions(sections: &[(String, Vec<String>)]) -> Vec<ParsedDecision> {
+    let mut all = parse_decisions(section_lines(sections, "Decisions"), "rule");
+    all.extend(parse_decisions(section_lines(sections, "Out"), "out"));
+    all.extend(parse_decisions(section_lines(sections, "Themes"), "theme"));
+    all
 }
 
 struct Verdict {
@@ -1123,6 +1202,10 @@ fn restore_decisions(parsed: &[ParsedDecision], add: impl Fn(&Row) -> crate::db:
         let mut b = Row::new();
         b.insert("n".into(), d.n.into());
         b.insert("text".into(), d.text.clone().into());
+        b.insert("kind".into(), d.kind.into());
+        if let Some(t) = &d.theme {
+            b.insert("theme".into(), t.clone().into());
+        }
         rows.insert(d.n, add(&b).map_err(db_fail)?);
     }
     for d in parsed {
@@ -1131,6 +1214,27 @@ fn restore_decisions(parsed: &[ParsedDecision], add: impl Fn(&Row) -> crate::db:
         }
     }
     Ok(rows)
+}
+
+/// The out decisions that name a later story, as `(decision id, key number)`: the story may only
+/// be read back after them, so they are pointed at it at the end.
+fn later_links(parsed: &[ParsedDecision], rows: &HashMap<i64, Row>) -> Vec<(i64, i64)> {
+    parsed
+        .iter()
+        .filter_map(|d| Some((js::i(rows.get(&d.n)?, "id")?, d.later_key?)))
+        .collect()
+}
+
+/// The state a file gives, with its reason when it is one that needs one.
+fn state_patch(f: &File, state: &str) -> Row {
+    let mut b = Row::new();
+    b.insert("state".into(), state.into());
+    if crate::db::is_parked(Some(state)) {
+        let r = js::str_or_empty(f.data.get("reason"));
+        let r = js::trim(&r);
+        b.insert("reason".into(), (if r.is_empty() { NO_REASON } else { r }).into());
+    }
+    b
 }
 
 fn round_body(r: &Round) -> Row {
@@ -1145,6 +1249,7 @@ fn round_body(r: &Round) -> Row {
 fn restore(db: &Db, repo: &str, skipped: &mut Vec<Value>) -> Out<(usize, usize)> {
     let mut epic_ids: HashMap<i64, i64> = HashMap::new();
     let mut epic_decisions: HashMap<i64, HashMap<i64, Row>> = HashMap::new();
+    let mut later: Vec<(i64, i64)> = vec![];
     let mut epic_files = usable(repo, "epics", skipped)?;
     epic_files.sort_by(by_order);
     let lang_of = |f: &File| match f.data.get("lang") {
@@ -1164,15 +1269,15 @@ fn restore(db: &Db, repo: &str, skipped: &mut Vec<Value>) -> Out<(usize, usize)>
             })
             .map_err(db_fail)?;
         let eid = js::i(&epic, "id").unwrap_or(0);
-        if js::s(&f.data, "state") == Some("Done") {
-            let mut b = Row::new();
-            b.insert("state".into(), "Done".into());
-            db.patch_epic(eid, &b).map_err(db_fail)?;
+        if let Some(state) = js::s(&f.data, "state").filter(|s| *s != "Open" && crate::db::EPIC_STATES.contains(s)) {
+            db.patch_epic(eid, &state_patch(f, state)).map_err(db_fail)?;
         }
         for r in parse_rounds(section_lines(&f.sections, "Discussion")) {
             db.add_epic_round(eid, &round_body(&r)).map_err(db_fail)?;
         }
-        let rows = restore_decisions(&parse_decisions(section_lines(&f.sections, "Decisions")), |b| db.add_epic_decision(eid, b), db)?;
+        let parsed = parse_all_decisions(&f.sections);
+        let rows = restore_decisions(&parsed, |b| db.add_epic_decision(eid, b), db)?;
+        later.extend(later_links(&parsed, &rows));
         epic_ids.insert(f.key, eid);
         epic_decisions.insert(f.key, rows);
     }
@@ -1209,13 +1314,16 @@ fn restore(db: &Db, repo: &str, skipped: &mut Vec<Value>) -> Out<(usize, usize)>
         db.patch_story(sid, &patch).map_err(db_fail)?;
         if let Some(state) = js::s(&f.data, "state") {
             if crate::db::STATES.contains(&state) && Some(state) != js::s(&story, "state") {
-                db.set_state_str(sid, state).map_err(db_fail)?;
+                let b = state_patch(f, state);
+                db.set_state_why(sid, &Value::from(state), js::s(&b, "reason")).map_err(db_fail)?;
             }
         }
         for r in parse_rounds(section_lines(&f.sections, "Discussion")) {
             db.add_round(sid, &round_body(&r)).map_err(db_fail)?;
         }
-        let own = restore_decisions(&parse_decisions(section_lines(&f.sections, "Decisions")), |b| db.add_decision(sid, b), db)?;
+        let parsed = parse_all_decisions(&f.sections);
+        let own = restore_decisions(&parsed, |b| db.add_decision(sid, b), db)?;
+        later.extend(later_links(&parsed, &own));
         let (runs, checks) = parse_verification(section_lines(&f.sections, "Verification"));
         db.set_check_items(sid, &checks).map_err(db_fail)?;
         let empty = HashMap::new();
@@ -1265,6 +1373,16 @@ fn restore(db: &Db, repo: &str, skipped: &mut Vec<Value>) -> Out<(usize, usize)>
             if !db.add_dependency(id, on).map_err(db_fail)? {
                 skipped.push(json!({"file": format!("stories/K{}", f.key), "why": format!("waiting on {dep} would close a ring of stories waiting on each other")}));
             }
+        }
+    }
+
+    for (decision, key) in later {
+        let to = match story_ids.get(&key) {
+            Some(&x) => Some(x),
+            None => db.get_story_by_key(repo, key as f64).map_err(db_fail)?.and_then(|s| js::i(&s, "id")),
+        };
+        if to.is_some() {
+            db.set_decision_later(decision, to).map_err(db_fail)?;
         }
     }
 

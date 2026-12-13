@@ -220,6 +220,16 @@ impl Story {
             }),
             load: None,
         }
+        .put_away()
+    }
+
+    /// A postponed or discarded story with no session at work is out of the way, like a
+    /// finished one: its own status, hidden until the filter is switched on.
+    fn put_away(mut self) -> Story {
+        if matches!(self.state.as_str(), "Postponed" | "Discarded") && !self.alive() && !self.done() {
+            self.status = "OUT".into();
+        }
+        self
     }
 
     pub fn done(&self) -> bool {

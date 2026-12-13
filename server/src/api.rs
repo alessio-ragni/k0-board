@@ -184,6 +184,7 @@ fn board_story(
         "prompt",
         "status",
         "state",
+        "state_reason",
         "starred",
         "keep_alive",
         "sort_hint",
@@ -508,6 +509,9 @@ fn route(app: &App, req: &Req) -> Res {
 /// `PATCH /api/story/:id`, the board's own door, Done button included.
 fn patch_flat_story(app: &App, db: &Db, story: Row, b: &Row) -> Res {
     let id = js::i(&story, "id").unwrap_or(0);
+    if let Some(why) = k0_core::db::reason_refusal("story", &story, b, &k0_core::db::STATES) {
+        return send(400, json!({"error": why}));
+    }
     let done = closing(b);
     let on = app.backlog_on();
     if (done || b.get("state").and_then(|v| v.as_str()) == Some("Done")) && on {
@@ -739,6 +743,16 @@ fn backlog_api(app: &App, db: &Db, req: &Req, seg: &[&str]) -> Res {
         return send(200, backlog::next(db, &repo).map_err(e)?);
     }
 
+    if kind == Some("roadmap") && second.is_none() && get {
+        if req.param("repo").map(|r| r.is_empty()).unwrap_or(true) {
+            return send(400, json!({"error": "Say which repository: /api/backlog/roadmap?repo=<its path>."}));
+        }
+        let Some(repo) = backlog::backlog_repo(db, req.param("repo").map(Value::from).as_ref()).map_err(e)? else {
+            return no_repo();
+        };
+        return send(200, backlog::roadmap(db, &repo).map_err(e)?);
+    }
+
     // ── Epics ──
     if kind == Some("epic") && second.is_none() && post {
         let body = body?;
@@ -771,7 +785,11 @@ fn backlog_api(app: &App, db: &Db, req: &Req, seg: &[&str]) -> Res {
             return send(200, backlog::epic_live(db, eid).map_err(e)?);
         }
         if third.is_none() && patch {
-            let after = db.patch_epic(eid, &body?).map_err(e)?;
+            let body = body?;
+            if let Some(why) = k0_core::db::reason_refusal("epic", &epic, &body, &k0_core::db::EPIC_STATES) {
+                return send(400, json!({"error": why}));
+            }
+            let after = db.patch_epic(eid, &body).map_err(e)?;
             let note = mirror_epic(app, db, eid);
             return wrote(backlog::public_epic(db, &after.unwrap_or_default()).map_err(e)?, note);
         }
@@ -793,9 +811,12 @@ fn backlog_api(app: &App, db: &Db, req: &Req, seg: &[&str]) -> Res {
             return wrote(row_or_null(r), note);
         }
         if third == Some("decision") && post {
-            let body = body?;
+            let mut body = body?;
             if js::trim(&js::str_or_empty(body.get("text"))).is_empty() {
                 return send(400, json!({"error": "A decision has to say something"}));
+            }
+            if let Some(why) = decision_input(db, js::s(&epic, "project_path").unwrap_or(""), &mut body)? {
+                return send(400, json!({"error": why}));
             }
             let d = db.add_epic_decision(eid, &body).map_err(e)?;
             let note = mirror_epic(app, db, eid);
@@ -851,6 +872,9 @@ fn backlog_api(app: &App, db: &Db, req: &Req, seg: &[&str]) -> Res {
         if third == Some("linked") && get {
             return send(200, backlog::linked_view(db, sid).map_err(e)?);
         }
+        if third == Some("whereabouts") && get {
+            return send(200, backlog::whereabouts(db, sid).map_err(e)?);
+        }
         if third.is_none() && patch {
             return patch_backlog_story(app, db, story, body?);
         }
@@ -885,9 +909,12 @@ fn backlog_api(app: &App, db: &Db, req: &Req, seg: &[&str]) -> Res {
             return wrote(row_or_null(r), note);
         }
         if third == Some("decision") && post {
-            let body = body?;
+            let mut body = body?;
             if js::trim(&js::str_or_empty(body.get("text"))).is_empty() {
                 return send(400, json!({"error": "A decision has to say something"}));
+            }
+            if let Some(why) = decision_input(db, js::s(&story, "project_path").unwrap_or(""), &mut body)? {
+                return send(400, json!({"error": why}));
             }
             let d = db.add_decision(sid, &body).map_err(e)?;
             let note = mirror_story(app, db, sid);
@@ -1023,6 +1050,23 @@ fn backlog_api(app: &App, db: &Db, req: &Req, seg: &[&str]) -> Res {
     send(404, json!({"error": "No such endpoint"}))
 }
 
+/// The `kind`, `theme` and `later_key` of a new decision, checked: the sentence that refuses them,
+/// or None with `later_key` turned into `later_story_id`. The later story is looked for in the
+/// repository of the story or epic the decision belongs to, as `epic_key` and `parent_key` are.
+fn decision_input(db: &Db, repo: &str, body: &mut Row) -> Result<Option<String>, String> {
+    if let Some(why) = k0_core::db::decision_refusal(body) {
+        return Ok(Some(why));
+    }
+    if let Some(k) = body.get("later_key").filter(|v| js::truthy(v)).cloned() {
+        let Some(later) = backlog::story_by_key(db, repo, Some(&k)).map_err(e)? else {
+            return Ok(Some(format!("There is no {} here", js::to_string(&k))));
+        };
+        body.insert("later_story_id".into(), js::or_null(&later, "id"));
+    }
+    body.shift_remove("later_key");
+    Ok(None)
+}
+
 fn round_number(body: &Row) -> Option<i64> {
     let n = js::opt_number(body.get("n"));
     if js::is_integer(n) && n > 0.0 { Some(n as i64) } else { None }
@@ -1050,6 +1094,9 @@ fn patch_backlog_story(app: &App, db: &Db, story: Row, body: Row) -> Res {
         }
         fields.insert("parent_story_id".into(), parent.as_ref().map(|x| js::or_null(x, "id")).unwrap_or(Value::Null));
         fields.shift_remove("parent_key");
+    }
+    if let Some(why) = k0_core::db::reason_refusal("story", &story, &fields, &k0_core::db::STATES) {
+        return send(400, json!({"error": why}));
     }
     let done = closing(&fields);
     if fields.get("state").and_then(|v| v.as_str()) == Some("Done") || done {

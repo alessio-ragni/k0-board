@@ -1,7 +1,7 @@
 //! Epics, stories, tasks, decisions, arrows, order: `server/backlog.js`. Everything a skill could
 //! work out for itself is worked out here instead, in the same words.
 
-use crate::db::{Db, Result};
+use crate::db::{Db, Result, THEMES, is_parked};
 use crate::finish::check_state;
 use crate::js::{self, Row};
 use crate::projects::project_name;
@@ -245,6 +245,7 @@ pub fn public_story(db: &Db, story: &Row) -> Result<Value> {
     m.insert("body".into(), or_empty(story, "body"));
     m.insert("prompt".into(), or_empty(story, "prompt"));
     m.insert("state".into(), js::or_null(story, "state"));
+    m.insert("state_reason".into(), js::or_null(story, "state_reason"));
     m.insert("starred".into(), js::t(story, "starred").into());
     m.insert("keep_alive".into(), js::t(story, "keep_alive").into());
     m.insert("lang".into(), or_empty(story, "lang"));
@@ -277,6 +278,13 @@ fn top_level(stories: Vec<Row>) -> Vec<Row> {
     stories.into_iter().filter(|s| !js::t(s, "parent_story_id")).collect()
 }
 
+/// An epic's progress over its stories: a postponed or discarded one is neither left to do nor
+/// done, so it is not counted at all.
+fn progress_of(stories: &[Row]) -> Value {
+    let counted: Vec<&Row> = stories.iter().filter(|s| !is_parked(js::s(s, "state"))).collect();
+    json!({"done": counted.iter().filter(|s| js::s(s, "state") == Some("Done")).count(), "total": counted.len()})
+}
+
 fn round_head(rounds: &[Row]) -> Value {
     match rounds.last() {
         Some(r) => json!({"n": js::or_null(r, "n"), "estimated_total": js::or_null(r, "estimated_total")}),
@@ -295,6 +303,7 @@ pub fn public_epic(db: &Db, epic: &Row) -> Result<Value> {
         "title": js::or_null(epic, "title"),
         "body": or_empty(epic, "body"),
         "state": js::or_null(epic, "state"),
+        "state_reason": js::or_null(epic, "state_reason"),
         "lang": or_empty(epic, "lang"),
         "project_path": js::or_null(epic, "project_path"),
         "project_name": project_name(js::s(epic, "project_path").unwrap_or("")),
@@ -302,7 +311,7 @@ pub fn public_epic(db: &Db, epic: &Row) -> Result<Value> {
         "round": round_head(&rounds),
         "decisions_total": decisions.len(),
         "decisions_open": decisions.iter().filter(|d| !js::t(d, "superseded_by")).count(),
-        "progress": {"done": stories.iter().filter(|s| js::s(s, "state") == Some("Done")).count(), "total": stories.len()},
+        "progress": progress_of(&stories),
     }))
 }
 
@@ -354,6 +363,10 @@ fn decision_view(d: &Row) -> Value {
         "owner": js::or_null(d, "owner"),
         "text": js::or_null(d, "text"),
         "source": js::or_null(d, "source"),
+        "kind": js::or_null(d, "kind"),
+        "theme": js::or_null(d, "theme"),
+        "later_key": js::or_null(d, "later_key"),
+        "later_state": js::or_null(d, "later_state"),
         "superseded_by": js::or_null(d, "superseded_by"),
         "at": js::or_null(d, "at"),
     })
@@ -465,6 +478,278 @@ pub fn live_view(db: &Db, id: i64) -> Result<Value> {
     }))
 }
 
+// ── The roadmap of a repository ──────────────────────────────────────────────
+
+const TLDR_LIMIT: usize = 200;
+
+/// What follows the word TLDR (or TL;DR) at the start of `s`, any case, or None.
+fn after_tldr(s: &str) -> Option<&str> {
+    for word in ["tl;dr", "tldr"] {
+        if s.get(..word.len()).map(|p| p.eq_ignore_ascii_case(word)).unwrap_or(false) {
+            return Some(&s[word.len()..]);
+        }
+    }
+    None
+}
+
+fn cut(s: &str) -> String {
+    let t = js::trim(s);
+    if t.chars().count() <= TLDR_LIMIT {
+        return t.to_string();
+    }
+    let short: String = t.chars().take(TLDR_LIMIT - 1).collect();
+    format!("{}…", js::trim_end(&short))
+}
+
+/// A story in one line: what a `TLDR:` line says (bold or not), or the line under a `## TLDR`
+/// heading, or else the first line of the text that is neither blank nor a heading (a heading
+/// says what a part is about, not what the story does).
+pub fn tldr(text: &str) -> String {
+    let lines: Vec<&str> = text.split('\n').map(js::trim).collect();
+    let next_line = |from: usize| lines.iter().skip(from).find(|l| !l.is_empty()).map(|l| cut(l));
+    for (i, line) in lines.iter().enumerate() {
+        if line.starts_with('#') {
+            let words = js::trim(line.trim_start_matches('#')).trim_matches(|c: char| c == '*' || c == '_' || c == ':');
+            if after_tldr(words) == Some("") {
+                if let Some(t) = next_line(i + 1) {
+                    return t;
+                }
+            }
+            continue;
+        }
+        let bare = line.trim_start_matches(|c: char| c == '*' || c == '_');
+        let Some(rest) = after_tldr(bare) else { continue };
+        let rest = rest.trim_start_matches(|c: char| c == '*' || c == '_');
+        let Some(said) = rest.strip_prefix(':') else { continue };
+        let said = js::trim(said.trim_start_matches(|c: char| c == '*' || c == '_'));
+        if !said.is_empty() {
+            return cut(said);
+        }
+        if let Some(t) = next_line(i + 1) {
+            return t;
+        }
+    }
+    lines.iter().find(|l| !l.is_empty() && !l.starts_with('#')).map(|l| cut(l)).or_else(|| next_line(0)).unwrap_or_default()
+}
+
+/// The keys of the stories `id` waits on, and whether any of them is not Done yet.
+fn waits_on(db: &Db, id: i64) -> Result<(Vec<Value>, bool)> {
+    let deps = db.dependencies_of(id)?;
+    let blocked = deps.iter().any(|d| js::s(d, "state") != Some("Done"));
+    Ok((deps.iter().map(|d| js::or_null(d, "key")).collect(), blocked))
+}
+
+/// The stories in an order that never puts one before a story it waits on, and otherwise keeps
+/// the order they came in (the board's: `sort_hint`, then id). Only arrows between these stories
+/// count. A ring cannot be drawn on the board; if one were there anyway, the first story left goes
+/// next rather than none.
+fn in_dependency_order(stories: Vec<Row>, edges: &[(i64, i64)]) -> Vec<Row> {
+    let ids: Vec<i64> = stories.iter().map(|s| js::i(s, "id").unwrap_or(0)).collect();
+    let inside: HashSet<i64> = ids.iter().copied().collect();
+    let mut waits: HashMap<i64, Vec<i64>> = HashMap::new();
+    for &(a, b) in edges {
+        if a != b && inside.contains(&a) && inside.contains(&b) {
+            waits.entry(a).or_default().push(b);
+        }
+    }
+    let mut placed: HashSet<i64> = HashSet::new();
+    let mut order: Vec<usize> = vec![];
+    while order.len() < ids.len() {
+        let free = |i: &usize| !placed.contains(&ids[*i]);
+        let ready = (0..ids.len())
+            .filter(free)
+            .find(|i| waits.get(&ids[*i]).map(|w| w.iter().all(|d| placed.contains(d))).unwrap_or(true));
+        let Some(i) = ready.or_else(|| (0..ids.len()).find(free)) else { break };
+        placed.insert(ids[i]);
+        order.push(i);
+    }
+    let mut slots: Vec<Option<Row>> = stories.into_iter().map(Some).collect();
+    order.into_iter().filter_map(|i| slots[i].take()).collect()
+}
+
+/// The standing decisions of an epic, labelled `K7·D3`, of one kind.
+fn standing_of_kind(decisions: &[Row], kind: &str) -> Vec<Row> {
+    decisions
+        .iter()
+        .filter(|d| !js::t(d, "superseded_by") && js::s(d, "kind").unwrap_or("rule") == kind)
+        .cloned()
+        .collect()
+}
+
+fn out_view(d: &Row) -> Value {
+    json!({
+        "id": js::or_null(d, "id"),
+        "label": js::or_null(d, "label"),
+        "text": js::or_null(d, "text"),
+        "later_key": js::or_null(d, "later_key"),
+        "later_state": js::or_null(d, "later_state"),
+    })
+}
+
+/// What an epic left out, as its standing out decisions say.
+fn epic_out(db: &Db, epic_id: i64) -> Result<Vec<Value>> {
+    Ok(standing_of_kind(&db.epic_decisions(epic_id)?, "out").iter().map(out_view).collect())
+}
+
+/// One stage of the roadmap: an open epic, its stories in the order they can be done, what it
+/// leaves out and what it decided about each theme.
+fn roadmap_epic(db: &Db, epic: &Row, edges: &[(i64, i64)]) -> Result<Value> {
+    let id = js::i(epic, "id").unwrap_or(0);
+    let all = top_level(db.stories_of_epic(id)?);
+    let progress = progress_of(&all);
+    let live: Vec<Row> = all.into_iter().filter(|s| !is_parked(js::s(s, "state"))).collect();
+    let mut stories = vec![];
+    for s in in_dependency_order(live, edges) {
+        let sid = js::i(&s, "id").unwrap_or(0);
+        let (deps, blocked) = waits_on(db, sid)?;
+        let body = js::str_or_empty(s.get("body"));
+        let line = if js::trim(&body).is_empty() { tldr(&js::str_or_empty(s.get("description"))) } else { tldr(&body) };
+        // The status of its session, or null when it has never had one.
+        let session_status = if js::t(&s, "session_id") { js::or_null(&s, "session_status") } else { Value::Null };
+        stories.push(json!({
+            "id": sid,
+            "key": js::or_null(&s, "key"),
+            "title": js::or_null(&s, "title"),
+            "tldr": line,
+            "state": js::or_null(&s, "state"),
+            "deps": deps,
+            "blocked": blocked,
+            "session_status": session_status,
+            "session_alive": js::t(&s, "session_alive"),
+        }));
+    }
+    let decisions = db.epic_decisions(id)?;
+    let theme_rows = standing_of_kind(&decisions, "theme");
+    let themes: Vec<Value> = THEMES
+        .iter()
+        .map(|t| {
+            let said: Vec<Value> = theme_rows
+                .iter()
+                .filter(|d| js::s(d, "theme") == Some(*t))
+                .map(|d| json!({"label": js::or_null(d, "label"), "text": js::or_null(d, "text")}))
+                .collect();
+            json!({"theme": t, "decisions": said})
+        })
+        .collect();
+    Ok(json!({
+        "id": js::or_null(epic, "id"),
+        "key": js::or_null(epic, "key"),
+        "title": js::or_null(epic, "title"),
+        "why": or_empty(epic, "body"),
+        "state": js::or_null(epic, "state"),
+        "sort_hint": js::or_null(epic, "sort_hint"),
+        "progress": progress,
+        "stories": stories,
+        "out": standing_of_kind(&decisions, "out").iter().map(out_view).collect::<Vec<_>>(),
+        "themes": themes,
+    }))
+}
+
+/// `GET /api/backlog/roadmap?repo=`: every open epic of a repository in the board's order, and
+/// everything in it that was postponed or discarded, with the reason.
+pub fn roadmap(db: &Db, repo: &str) -> Result<Value> {
+    let edges = db.all_dependencies()?;
+    let all_epics = db.list_epics(Some(repo))?;
+    let mut epics = vec![];
+    let mut out_epics = vec![];
+    for e in &all_epics {
+        let state = js::s(e, "state");
+        if state == Some("Open") {
+            epics.push(roadmap_epic(db, e, &edges)?);
+        } else if is_parked(state) {
+            out_epics.push(json!({
+                "id": js::or_null(e, "id"),
+                "key": js::or_null(e, "key"),
+                "title": js::or_null(e, "title"),
+                "state": js::or_null(e, "state"),
+                "reason": js::or_null(e, "state_reason"),
+            }));
+        }
+    }
+    let mut out_stories = vec![];
+    for s in db.stories_of_project(repo)? {
+        if !is_parked(js::s(&s, "state")) {
+            continue;
+        }
+        let epic_key = match js::i(&s, "epic_id").filter(|e| *e != 0) {
+            Some(e) => match all_epics.iter().find(|x| js::i(x, "id") == Some(e)) {
+                Some(x) => js::or_null(x, "key"),
+                None => db.get_epic(e)?.map(|x| js::or_null(&x, "key")).unwrap_or(Value::Null),
+            },
+            None => Value::Null,
+        };
+        out_stories.push(json!({
+            "id": js::or_null(&s, "id"),
+            "key": js::or_null(&s, "key"),
+            "title": js::or_null(&s, "title"),
+            "state": js::or_null(&s, "state"),
+            "reason": js::or_null(&s, "state_reason"),
+            "epic_key": epic_key,
+        }));
+    }
+    Ok(json!({
+        "repo": repo,
+        "repo_name": project_name(repo),
+        "epics": epics,
+        "out": {"epics": out_epics, "stories": out_stories},
+    }))
+}
+
+fn neighbour(d: &Row) -> Value {
+    let path = js::s(d, "project_path").unwrap_or("");
+    json!({
+        "id": js::or_null(d, "id"),
+        "key": js::or_null(d, "key"),
+        "title": js::or_null(d, "title"),
+        "state": js::or_null(d, "state"),
+        "project_path": js::or_null(d, "project_path"),
+        "repo_name": project_name(path),
+    })
+}
+
+/// `GET /api/backlog/story/:id/whereabouts`: where a story sits — its epic and how far that has
+/// got, the stories it waits on and the ones waiting on it (in any repository), and what its epic
+/// left out.
+pub fn whereabouts(db: &Db, id: i64) -> Result<Value> {
+    let Some(story) = db.get_story(id)? else { return Ok(Value::Null) };
+    let sid = js::i(&story, "id").unwrap_or(id);
+    let epic = match js::i(&story, "epic_id").filter(|e| *e != 0) {
+        Some(e) => db.get_epic(e)?,
+        None => None,
+    };
+    let (its_epic, out) = match &epic {
+        Some(e) => {
+            let eid = js::i(e, "id").unwrap_or(0);
+            let view = json!({
+                "id": eid,
+                "key": js::or_null(e, "key"),
+                "title": js::or_null(e, "title"),
+                "why": or_empty(e, "body"),
+                "state": js::or_null(e, "state"),
+                "progress": progress_of(&top_level(db.stories_of_epic(eid)?)),
+            });
+            (view, epic_out(db, eid)?)
+        }
+        None => (Value::Null, vec![]),
+    };
+    let path = js::s(&story, "project_path").unwrap_or("");
+    Ok(json!({
+        "story": {
+            "id": sid,
+            "key": js::or_null(&story, "key"),
+            "title": js::or_null(&story, "title"),
+            "state": js::or_null(&story, "state"),
+            "state_reason": js::or_null(&story, "state_reason"),
+            "project_path": js::or_null(&story, "project_path"),
+        },
+        "repo_name": project_name(path),
+        "epic": its_epic,
+        "before": db.dependencies_of(sid)?.iter().map(neighbour).collect::<Vec<_>>(),
+        "after": db.dependents_of(sid)?.iter().map(neighbour).collect::<Vec<_>>(),
+        "out": out,
+    }))
+}
+
 // ── What to do now ───────────────────────────────────────────────────────────
 
 /// `nextStep(story, {decided})`.
@@ -473,7 +758,7 @@ pub fn next_step(db: &Db, story: &Row, decided: Option<bool>) -> Result<Value> {
         return Ok(Value::Null);
     }
     let state = js::s(story, "state").unwrap_or("");
-    if state == "Done" || state == "Review" {
+    if state == "Done" || state == "Review" || is_parked(Some(state)) {
         return Ok(Value::Null);
     }
     if js::t(story, "session_id") {
@@ -582,7 +867,12 @@ fn days_since(at: f64) -> i64 {
 
 /// `next(repo)`; the caller has already checked the switch.
 pub fn next(db: &Db, repo: &str) -> Result<Value> {
-    let all: Vec<Row> = db.stories_of_project(repo)?.into_iter().filter(|s| js::s(s, "state") != Some("Done")).collect();
+    // Put aside on purpose is not open: a postponed or discarded story is never the next thing.
+    let all: Vec<Row> = db
+        .stories_of_project(repo)?
+        .into_iter()
+        .filter(|s| js::s(s, "state") != Some("Done") && !is_parked(js::s(s, "state")))
+        .collect();
     if all.is_empty() {
         return Ok(json!({"enabled": true, "story": null, "waiting_for": [], "blocked": [], "why": format!("There is nothing open in {}.", project_name(repo))}));
     }

@@ -19,3 +19,4 @@ pub mod settings;
 pub mod terminal;
 pub mod update;
 pub mod viewer;
+pub mod whereabouts;

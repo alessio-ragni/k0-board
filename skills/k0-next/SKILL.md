@@ -39,7 +39,8 @@ curl -sS --max-time 30 --get --data-urlencode "repo=$REPO" \
 
 `enabled` false → the feature is off, and that is what you say. An `error` and no `stories` key →
 the repository was not recognised, which is the answer above and not an empty board. Stories
-present but none ready → say what is blocking them. `stories: []` → say the board is empty for
+present but none ready → say what is blocking them; stories that are all `Postponed` or
+`Discarded` are not blocked, they were put aside, and that is what you say. `stories: []` → say the board is empty for
 this repository.
 "Nothing to pick up" and "the backlog is switched off" look identical from `/next` alone, and
 telling a man his backlog is empty when it is merely off is the one answer worse than no answer.
@@ -73,7 +74,9 @@ That opens a Claude Code session on the story, the same way the board's button d
 ## Rules
 
 - **One call.** The second one happens only when `/next` came back empty, or when he asks for a
-  shortlist rather than the next thing — and then show three rows, not the board.
+  shortlist rather than the next thing — and then show three rows, not the board, and never a
+  story `Postponed` or `Discarded`: those were put aside on purpose, and `/next` already skips
+  them.
 - **Never ask a question here.** The answer to "what now" is an answer, not a discussion, and a
   question box on a read-only lookup is the beat this skill exists to skip.
 - **Never invent an order.** If the server says nothing is ready — everything blocked, or the

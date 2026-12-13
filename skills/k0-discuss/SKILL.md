@@ -73,11 +73,13 @@ refuse the address outright, and one with a `#` in it quietly sends half.
    On a story with no rounds yet, say that instead and start at round 1.
 
 4. **Run the rounds** exactly as `references/rounds.md` describes. Every round POSTed before the
-   next question leaves your mouth, every decision POSTed the moment it is settled.
+   next question leaves your mouth, every decision POSTed the moment it is settled — what is left
+   out included, as `out` decisions (§9 of `references/rounds.md`).
 
 5. **Close the account.** The new decisions, by number, in his words — a short list, not a
    retelling of the conversation. Then, unless the story is already `Planned`, `Working`,
-   `Review` or `Done`, move it on:
+   `Review`, `Done`, `Postponed` or `Discarded`, move it on — a story put aside stays aside until
+   the user himself says to bring it back:
 
    ```bash
    curl -sS -X PATCH "http://127.0.0.1:$PORT/api/backlog/story/$STORY_ID" \

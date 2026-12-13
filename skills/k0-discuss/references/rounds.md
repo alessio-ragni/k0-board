@@ -84,6 +84,11 @@ it is stricter than it sounds. Apply it to each unknown still on your list:
 Do not run a last round to be thorough. Thoroughness here means one more question the user has
 to answer to get where he was already going.
 
+**An epic does not stop before its themes.** Costs, alarms and monitoring, privacy and personal
+data are gone through before the last round of an epic, the way §8 says. They are the one
+exception to the test above: they are asked even when nobody brought them up, because they are
+exactly the things nobody brings up.
+
 **The ceiling is 15 rounds.** At 15 you stop, whatever state the discussion is in. Post the
 last round, then show what is still open — a plain list of the unknowns you never got to,
 in the user's words — and say the story is recorded as it stands and can be picked up again
@@ -140,7 +145,10 @@ curl -sS --max-time 30 "http://127.0.0.1:$PORT/api/backlog/story/$STORY_ID" -o "
 
 Its `decisions` array is everything that binds this story: the decisions taken on it, and the
 ones taken on its epic before it existed, which it inherits. Each carries an `owner` — `story` or
-`epic` — and a `label`, `D3` or `K7·D3`. There is nowhere else to look: an epic's decisions are
+`epic` — a `label`, `D3` or `K7·D3`, and a `kind`: `rule` for what the work must do (the
+default), `out` for something deliberately not done (§9), `theme` for costs, alarms or privacy
+(§8). An out decision collides with an answer that asks for the very thing it left out, exactly
+like a rule. There is nowhere else to look: an epic's decisions are
 rows on the epic, never prose in its `body`, and `body` is only the Why.
 
 The inherited ones are the ones a later answer most often contradicts, because they were settled
@@ -296,3 +304,90 @@ attention you will need for the question that actually matters.
 
 Also never ask: something he has already answered in this session; the same unknown a second
 time in different words; permission to continue; or a question whose answer you would ignore.
+
+## 8. Before an epic's discussion closes: the themes
+
+Three things get forgotten in almost every piece of work, and they are forgotten the same way:
+nobody asks, so nobody decides, and the first anybody hears of them is the bill, the outage that
+went unnoticed for a week, or the personal data that was kept for ever. This is not about this
+user. It is there for anybody building something that touches money, things that can break, or
+people's data.
+
+So before you stop the rounds of an epic, go through them — **one at a time, one theme per
+question**, never bundled into a single "anything else?":
+
+- **Costs** — who pays, which service or API, roughly how much a month, and whether it runs on a
+  subscription or by usage.
+- **Alarms and monitoring** — how a breakage is noticed, by what, and who is told.
+- **Privacy and personal data** — what is kept, who can see it, when it is deleted, and whether
+  anybody has to consent.
+
+**Ask only the ones not already settled.** Read the decisions first (§4): a theme that already has
+a standing decision with `"kind": "theme"` for it — on the epic, or for a story, inherited from its
+epic — is settled, and asking it again is §7's second waste. Nor does a theme need a question when
+the discussion has made the answer plain; write it, and say in one line what you wrote, as §7 says
+for obvious defaults.
+
+**Every theme ends as a decision**, written the moment it is settled like any other (§6), with its
+kind and which theme it is:
+
+```json
+{ "text": "The map tiles come from the free tier of the provider and nothing here costs money.",
+  "source": "discussion", "kind": "theme", "theme": "costs" }
+```
+
+`theme` is `costs`, `alarms` or `privacy`. When a theme genuinely does not touch this work, that is
+a decision too, and it says why — **`Not relevant: <why>`**, in the user's language: *Not relevant:
+nothing here stores anything about a person.* A theme with no decision at all is one that was never
+gone through, and the board's Roadmap shows it as **missing** on the epic for as long as it stays
+that way.
+
+The same three apply to a story that stands alone, with no epic, when it plainly touches one of
+them: a new paid service, something that can fail silently, somebody's data.
+
+`/k0-verify` holds a theme decision up against the work like any rule, whenever it says something
+that can be checked.
+
+## 9. What is decided NOT to be done
+
+A discussion settles what will not be built as often as what will — *no export to Excel*, *not
+for the mobile app*, *the admin view comes later*. Those are decisions, and they are the ones most
+easily lost: they leave no trace in the code, so nothing reminds anybody they were taken, and six
+months on the same idea is discussed again from scratch, or built by a session that never heard it
+was turned down.
+
+So every such thing is written down as a decision with **`"kind": "out"`**:
+
+- **One per thing left out.** Two exclusions on one line cannot be reversed one at a time, exactly
+  as in §5.
+- **A full sentence with the why**: *Exporting to Excel is not done, because nobody downstream
+  opens the files and the CSV already covers it.* An exclusion without its reason is reopened the
+  first time somebody wonders.
+- **Postponed is not the same as dropped.** When the thing is wanted later, it gets a story of its
+  own — create one, or use the one that already exists — and that story is put in **`Postponed`**
+  with the reason, and its key goes on the out decision as **`later_key`**:
+
+```bash
+curl -sS --max-time 30 -X PATCH "http://127.0.0.1:$PORT/api/backlog/story/$LATER_ID" \
+  -H 'content-type: application/json' -d '{"state": "Postponed", "reason": "After the first release: it needs the new accounts."}'
+```
+
+```json
+{ "text": "The admin view is not built now; it comes after the first release.",
+  "source": "discussion", "kind": "out", "later_key": "K58" }
+```
+
+  `Postponed` and `Discarded` both refuse to be set without a `reason` — the server answers `400`.
+  A whole epic can be postponed or discarded the same way, on `/api/backlog/epic/:id`. Neither
+  state is picked by *next*, by Ultracode or by anything else that looks for work; an epic's
+  progress does not count them.
+
+**Never leave a left-out thing only in the chat, or only in a paragraph of the body.** The chat is
+gone the moment the terminal closes, and a sentence in prose is not something anybody can check or
+find. The Roadmap lists every out decision of an epic beside its stories, and every postponed or
+discarded story and epic, with its reason, in its *Out* band: what is written there is what the
+user sees later, and what is not written there, for him, was never decided.
+
+`/k0-verify` checks an out decision only in one sense — that the thing was indeed not built — and
+only when that can be verified; otherwise its verdict is `na`.
+

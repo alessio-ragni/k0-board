@@ -11,6 +11,7 @@ pub mod logic;
 mod look;
 pub mod model;
 pub mod prefs;
+pub mod roadmap;
 mod scaled;
 
 use std::cell::RefCell;
@@ -222,6 +223,13 @@ pub struct BoardView {
     pub(crate) ed_epic: Entity<InputState>,
     pub(crate) focus: FocusHandle,
     pub(crate) notice: Option<Notice>,
+    /// The repository's road as last read, for the Roadmap view.
+    pub(crate) road: Option<roadmap::Roadmap>,
+    pub(crate) road_asking: bool,
+    pub(crate) road_trouble: Option<String>,
+    /// The brick under the pointer, whose arrows are lit.
+    pub(crate) road_hover: Option<i64>,
+    pub(crate) road_places: roadmap::Places,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -354,6 +362,11 @@ impl BoardView {
             ed_epic,
             focus: cx.focus_handle(),
             notice: None,
+            road: None,
+            road_asking: false,
+            road_trouble: None,
+            road_hover: None,
+            road_places: Default::default(),
             _subscriptions: subscriptions,
         };
         this.focus.focus(window, cx);
@@ -445,12 +458,13 @@ impl BoardView {
     /// Kanban or List, as the switch on the bar does.
     pub fn set_list(&mut self, list: bool, cx: &mut Context<Self>) {
         self.prefs.list = list;
+        self.prefs.roadmap = false;
         self.prefs.save();
         cx.notify();
     }
 
     pub fn is_list(&self) -> bool {
-        self.backlog() && self.prefs.list
+        self.backlog() && self.prefs.list && !self.prefs.roadmap
     }
 
     pub fn zoom(&self) -> f32 {
@@ -517,6 +531,10 @@ impl BoardView {
                         this.take(read.board, same);
                         if this.is_list() {
                             this.ensure_counts(cx);
+                        }
+                        // The road is read again only when the board has moved.
+                        if this.is_roadmap() && !same {
+                            this.load_roadmap(cx);
                         }
                     }
                     Err(e) => {
@@ -1231,6 +1249,9 @@ impl BoardView {
         self.prefs.repo = path;
         self.prefs.save();
         self.repo_menu = false;
+        if self.is_roadmap() {
+            self.load_roadmap(cx);
+        }
         cx.notify();
     }
 

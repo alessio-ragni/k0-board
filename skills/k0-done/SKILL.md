@@ -32,6 +32,8 @@ and nothing to guess.
 - `"nothing": true` → this session is not on any story. Say so and **stop**; never close a story you
   picked yourself.
 - `"already": true` → it is already done. Say so and stop.
+- The story is `Postponed` or `Discarded` → it was put aside, not finished. Say so with its reason
+  and ask once whether he really means to close it as done; that is the only question here.
 - `"ok": false` → k0 would refuse: its `error` says which decision a counter-check found broken.
   Say it in the user's words and offer to put it right — **do not try to close**.
 

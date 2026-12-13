@@ -452,6 +452,89 @@ fn show_files(r: &mut Rig) {
     });
 }
 
+/// A k0 that answers only where story 42 sits, and says how often it was asked.
+fn whereabouts_k0() -> (u16, Arc<std::sync::atomic::AtomicUsize>) {
+    use std::io::{BufRead as _, BufReader, Write as _};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let count = asked.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut first = String::new();
+            let _ = reader.read_line(&mut first);
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                    break;
+                }
+            }
+            let body = if first.contains("/api/backlog/story/42/whereabouts") {
+                count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                serde_json::json!({
+                    "story": { "id": 42, "key": "K42", "title": "Trial", "state": "Working", "project_path": "/tmp/k0-road" },
+                    "repo_name": "k0-road",
+                    "epic": { "id": 3, "key": "K3", "title": "Rust-Port", "why": "", "progress": { "done": 1, "total": 4 } },
+                    "before": [{ "id": 40, "key": "K40", "title": "Engine", "state": "Done", "project_path": "/tmp/k0-road" }],
+                    "after": [{ "id": 44, "key": "K44", "title": "Window", "state": "Planned", "project_path": "/tmp/k0-road" }],
+                    "out": [{ "label": "K3·D5", "text": "No web view inside the app.", "later_key": "K47" }]
+                })
+                .to_string()
+            } else {
+                "{}".to_string()
+            };
+            let _ = write!(stream, "HTTP/1.0 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}", body.len());
+        }
+    });
+    (port, asked)
+}
+
+fn where_it_sits() {
+    // A session with no story has only Files.
+    let mut plain = rig(std::env::temp_dir(), stand_in(), Conversation::new(Mode::Edits), true);
+    show_files(&mut plain);
+    assert!(plain.on(|w, cx| {
+        w.render_frame(cx);
+        w.try_find("panel-where").is_none()
+    }), "Where it sits is for a story");
+    let (port, asked) = whereabouts_k0();
+    unsafe { std::env::set_var("K0_PORT", port.to_string()) };
+    let mut cx = app();
+    let mut o = opening(std::env::temp_dir(), stand_in(), Conversation::new(Mode::Edits), true, "K42-Trial");
+    o.story = Some(42);
+    let mut made = None;
+    let window = cx
+        .open_window(size(px(1440.), px(900.)), |window, cx| {
+            let view = cx.new(|cx| SessionView::new(o, window, cx));
+            made = Some(view.clone());
+            cx.new(|cx| base::Root::new(view, window, cx))
+        })
+        .unwrap();
+    let mut r = Rig { cx, window: window.into(), view: made.unwrap(), shots: 0 };
+    r.cx.simulate_window_scale_factor_change(r.window, 2.);
+    show_files(&mut r);
+    r.click("panel-where");
+    let end = Instant::now() + Duration::from_secs(10);
+    while !r.on(|w, cx| {
+        w.render_frame(cx);
+        w.try_find(("where-before", 0usize)).is_some()
+    }) {
+        assert!(Instant::now() < end, "where it sits was never shown");
+        r.settle();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(asked.load(std::sync::atomic::Ordering::SeqCst) >= 1);
+    assert!(r.on(|w, _| w.try_find(("where-after", 0usize)).is_some() && w.try_find("open-roadmap").is_some()));
+    r.shot("where it sits");
+    r.click("panel-files");
+    assert!(r.on(|w, cx| {
+        w.render_frame(cx);
+        w.try_find(("where-before", 0usize)).is_none()
+    }), "Files is in front again");
+}
+
 fn the_files_panel_is_dragged() {
     let mut past = Conversation::new(Mode::Edits);
     past.say("change it", 0);
@@ -1799,6 +1882,7 @@ fn main() {
             ("a message waits for the question", a_message_waits_for_the_question),
             ("the clock runs from the send", the_clock_runs_from_the_send),
             ("the files panel is dragged", the_files_panel_is_dragged),
+            ("where it sits", where_it_sits),
             ("your messages on the right", your_messages_on_the_right),
             ("one face and one size", one_face_and_one_size),
             ("the tabs are tabs", the_tabs_are_tabs),

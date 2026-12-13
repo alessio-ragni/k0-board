@@ -19,6 +19,7 @@ use serde_json::{Value, json};
 const BOARD: &str = include_str!("fixtures/board.json");
 const STORY: &str = include_str!("fixtures/story.json");
 const EPIC: &str = include_str!("fixtures/epic.json");
+const ROADMAP: &str = include_str!("fixtures/roadmap.json");
 const R: &str = "/tmp/k0-board-fixture/";
 
 #[derive(Default)]
@@ -64,6 +65,10 @@ fn stand_in() -> (u16, Arc<Mutex<Fake>>) {
                     ("GET", "/api/projects") => f.board["projects"].clone(),
                     ("GET", p) if p.starts_with("/api/backlog/story/") && p.ends_with("/live") => {
                         json!({ "state": "Working", "round": { "n": 2, "estimated_total": 3 }, "decisions": 4, "checks_passed": 2, "session": { "status": "ASK", "alive": true } })
+                    }
+                    ("GET", "/api/backlog/roadmap") => {
+                        f.asked.push((method.clone(), path.clone(), Value::Null));
+                        serde_json::from_str(ROADMAP).unwrap()
                     }
                     ("GET", p) if p.starts_with("/api/backlog/story/") => serde_json::from_str(STORY).unwrap(),
                     ("GET", p) if p.starts_with("/api/backlog/epic/") && p.ends_with("/live") => json!({ "state": "Open", "round": { "n": 4, "estimated_total": 6 } }),
@@ -460,6 +465,37 @@ fn the_list_and_its_panel(dark: bool) {
     r.click("kanban");
 }
 
+fn the_roadmap(dark: bool) {
+    let mut r = rig(dark);
+    r.click("roadmap");
+    assert!(r.with(|v, _, _| v.is_roadmap()));
+    // With every repository on the board, the road asks which one.
+    r.with(|v, _, cx| v.show_roadmap("", cx));
+    assert!(r.has(("road-repo", 0usize)), "a road is one repository's");
+    r.with(|v, _, cx| v.show_roadmap(&format!("{R}k0-desk"), cx));
+    r.until("the road", |v| v.is_roadmap());
+    r.frame();
+    r.until("the bricks", |_| true);
+    assert!(r.has(("brick", 2usize)), "a story is a brick");
+    assert!(r.has(("road-stage", 0usize)), "the strip of stages");
+    assert!(r.has("road-shelf"), "what is out has a band of its own");
+    assert!(r.has("shelved-K9") && r.has("shelved-K17"), "postponed epics and stories, with their reason");
+    let asked = r.asked();
+    assert!(asked.iter().any(|(m, p, _)| m == "GET" && p.starts_with("/api/backlog/roadmap?repo=")), "{asked:?}");
+    // Stories in order: what is waited on comes before what waits.
+    let (a, b) = (r.bounds(("brick", 2usize)), r.bounds(("brick", 1usize)));
+    assert!(a.origin.x < b.origin.x || a.origin.y < b.origin.y, "K14 before K12");
+    r.shot("roadmap");
+    r.click(("brick", 3usize));
+    r.frame();
+    assert!(r.has("panel-close"), "a brick opens its story beside the road");
+    r.shot("roadmap-story");
+    r.on(|w, cx| w.press("escape", cx));
+    r.settle();
+    r.click("kanban");
+    assert!(!r.with(|v, _, _| v.is_roadmap()), "Kanban takes the road away");
+}
+
 fn the_finder() {
     let mut r = rig(false);
     r.frame();
@@ -584,6 +620,8 @@ fn main() {
         ("filters, columns and the lane", Box::new(filters_columns_and_the_lane)),
         ("the list and its panel", Box::new(|| the_list_and_its_panel(false))),
         ("the list, dark", Box::new(|| the_list_and_its_panel(true))),
+        ("the roadmap", Box::new(|| the_roadmap(false))),
+        ("the roadmap, dark", Box::new(|| the_roadmap(true))),
         ("the finder", Box::new(the_finder)),
         ("the editor", Box::new(|| the_editor(false))),
         ("the bar, the globe and new things", Box::new(the_bar_the_globe_and_new_things)),

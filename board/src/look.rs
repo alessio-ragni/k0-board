@@ -105,6 +105,7 @@ impl Look {
             "WORKING" => 0xa9c9f5,
             "PLANNING" => 0xc9dbfb,
             "COMPLETED" => 0xb7e8c4,
+            "OUT" => 0xdcd3ee,
             _ => 0xe2dfd6,
         };
         let c: Hsla = rgb(hex).into();
@@ -113,6 +114,10 @@ impl Look {
 
     /// A story's state as a pill: the board's own colours.
     pub fn state(&self, state: &str) -> Hsla {
+        if state == "Postponed" || state == "Discarded" {
+            let c: Hsla = rgb(if state == "Postponed" { 0xd9cdf2 } else { 0xcfcac0 }).into();
+            return if self.dark { Hsla { l: c.l * 0.55, ..c } } else { c };
+        }
         self.status(match state {
             "Discussed" => "IDLE",
             "Planned" => "PLANNED",
