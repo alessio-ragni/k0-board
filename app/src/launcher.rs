@@ -104,9 +104,10 @@ pub fn bring_story(story: i64, cx: &mut App, then: impl FnOnce(Option<String>, &
     let moving = cx.background_executor().spawn(async move {
         let board = desk::board();
         let story = board.stories()?.into_iter().find(|s| s.id == story).ok_or("That story is closed.")?;
-        // A story at work in k0 stays there: k0 Dev opening it too would run it twice.
+        // A story at work in k0 is read here, not run: a second Claude on the same session would
+        // have a conversation of its own, apart from k0's.
         if crate::dev() && story.alive {
-            return Err("This story's session is open in k0: look at it there.".to_string());
+            return Ok(Wanted { watching: true, ..Wanted::story(&story) });
         }
         let wanted = Wanted::story(&story);
         let Some(id) = story.session_id.filter(|id| !mine.contains(id) && open_elsewhere(id, None).is_some()) else {

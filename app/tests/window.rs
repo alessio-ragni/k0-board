@@ -62,6 +62,7 @@ fn opening(cwd: PathBuf, claude: Option<PathBuf>, past: Conversation, resume: bo
         send: String::new(),
         attached: false,
         command: None,
+        watching: false,
     }
 }
 

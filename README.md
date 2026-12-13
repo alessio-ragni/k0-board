@@ -129,8 +129,12 @@ k0 offers it as **Update k0**, which reopens every tab. `--now` installs over th
 program as *k0 Dev* (`~/Applications/k0 Dev.app`, a *DEV* mark by its ⌘0 tab), closes the one
 open and starts it again. It shows k0's board — the same server, database and stories — and never
 runs a server of its own; it keeps its own tabs (`~/.k0-desk-dev`), has no Dictate, no updates,
-no menu bar and no notifications, takes no orders for the stories' sessions, and will not open a
-story whose session is alive in k0. Work goes on from k0's sessions as always; when the build in
+no menu bar and no notifications, and takes no orders for the stories' sessions. A story whose
+session is alive in k0 opens there read only: every Claude process has its own copy of the
+conversation, so a second one on the same session would go its own way (tried: two processes
+resumed together see nothing of each other, and the transcript forks). Its icon is the same key
+as k0's in sky blue; `scripts/icons.sh` makes both icons from `assets/icon.svg` and
+`assets/icon-dev.svg`. Work goes on from k0's sessions as always; when the build in
 k0 Dev is right, `scripts/mac-app.sh --promote` makes it into k0 and stages it for **Update k0**.
 
 ## k0's server, one at a time
