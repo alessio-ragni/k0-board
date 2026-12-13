@@ -166,6 +166,19 @@ pub fn serve_on(app: Arc<App>, server: &tiny_http::Server, port: u16) {
     }
 }
 
+/// `GET /api/session/<id>/stream`: the session whose stream is asked for.
+pub fn stream_of(method: &str, url: &str) -> Option<String> {
+    if !method.eq_ignore_ascii_case("GET") {
+        return None;
+    }
+    let path = url.split(['?', '#']).next().unwrap_or("");
+    let rest = path.strip_prefix("/api/session/")?;
+    let (id, tail) = rest.split_once('/')?;
+    let id = percent_decode(id, false);
+    let ok = !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    (tail == "stream" && ok).then_some(id)
+}
+
 fn header<'a>(r: &'a tiny_http::Request, name: &str) -> Option<&'a str> {
     r.headers().iter().find(|h| h.field.as_str().as_str().eq_ignore_ascii_case(name)).map(|h| h.value.as_str())
 }
@@ -177,6 +190,14 @@ fn handle(app: Arc<App>, mut request: tiny_http::Request, port: u16) {
         let r =
             Reply::text(403, Some("text/plain; charset=utf-8"), "k0 only answers to its own address on this machine.");
         respond(request, r, false);
+        return;
+    }
+    // A session's live stream holds its connection for as long as somebody listens: written
+    // straight to the socket, a line at a time, never through the answer below.
+    if let Some(session) = stream_of(request.method().as_str(), request.url()) {
+        let app2 = app.clone();
+        let stopping = move || app2.stopping.load(std::sync::atomic::Ordering::Relaxed);
+        crate::relay::stream(request.into_writer(), &session, stopping);
         return;
     }
     let may_zip = header(&request, "accept-encoding")
@@ -263,6 +284,16 @@ mod tests {
         assert!(!allowed(Some("127.0.0.1:4319"), Some("http://evil.com"), 4319));
         assert!(!allowed(Some("127.0.0.1:4319"), Some("https://127.0.0.1:4319"), 4319));
         assert!(!allowed(Some("127.0.0.1"), None, 4319));
+    }
+
+    #[test]
+    fn the_stream_route() {
+        assert_eq!(stream_of("GET", "/api/session/abc-123/stream"), Some("abc-123".into()));
+        assert_eq!(stream_of("GET", "/api/session/abc/stream?x=1"), Some("abc".into()));
+        assert_eq!(stream_of("POST", "/api/session/abc/stream"), None);
+        assert_eq!(stream_of("GET", "/api/session/abc/send"), None);
+        assert_eq!(stream_of("GET", "/api/session/../stream"), None);
+        assert_eq!(stream_of("GET", "/api/session//stream"), None);
     }
 
     #[test]

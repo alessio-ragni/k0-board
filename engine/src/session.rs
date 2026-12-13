@@ -13,6 +13,7 @@ use crate::conversation::{Change, Conversation, Phase};
 use crate::launch::{Launch, open_elsewhere};
 use crate::parking;
 use crate::process::{Claude, Incoming};
+use crate::relay::{self, Op, Tap};
 use crate::wire::{self, Mode, Picture};
 
 /// Called from another thread with what came out and the number of the process it came out of.
@@ -35,6 +36,12 @@ pub struct Session {
     /// the conversation it resumes was last left in.
     picked_mode: Option<Mode>,
     quiet_since: Instant,
+    /// Where what happens here is told to the apps connected through k0 (`relay`). None in an
+    /// app that runs nothing itself.
+    tap: Option<Arc<dyn Tap>>,
+    /// The questions, plans and permissions still waiting, as Claude asked them: told again to an
+    /// app that connects while they wait, so it can answer them too.
+    open_asks: Vec<Value>,
 }
 
 impl Session {
@@ -51,6 +58,31 @@ impl Session {
             held: Vec::new(),
             picked_mode: None,
             quiet_since: Instant::now(),
+            tap: None,
+            open_asks: Vec::new(),
+        }
+    }
+
+    /// What an app that just connected needs beyond the conversation on disk: the cards still
+    /// waiting, and where Claude stands.
+    pub fn catch_up(&self) {
+        for ask in &self.open_asks {
+            self.tell(|| relay::line(ask));
+        }
+        self.tell(|| relay::phase(self.talk.phase, self.talk.mode));
+    }
+
+    /// Tells everything that happens here to `tap` from now on.
+    pub fn tap(&mut self, tap: Arc<dyn Tap>) {
+        self.tap = Some(tap);
+    }
+
+    /// Hands an event to the listeners, built only when there are some.
+    fn tell(&self, event: impl FnOnce() -> Value) {
+        if let Some(tap) = &self.tap
+            && tap.listened(&self.launch.session_id)
+        {
+            tap.publish(&self.launch.session_id, event());
         }
     }
 
@@ -125,6 +157,7 @@ impl Session {
             return out;
         }
         self.write(&wire::user_message(text, pictures));
+        self.tell(|| relay::done(&Op::Say { text: text.to_string(), pictures: pictures.to_vec() }));
         self.launch.resume = true;
         out.extend([self.talk.say(text, pictures.len()), Change::Around]);
         out
@@ -133,6 +166,7 @@ impl Session {
     pub fn stop(&mut self) {
         let id = self.request_id();
         self.write(&wire::interrupt(&id));
+        self.tell(|| relay::done(&Op::Stop));
     }
 
     /// Another mode, the same way as the model and the effort: running, Claude Code is told at
@@ -140,6 +174,7 @@ impl Session {
     pub fn set_mode(&mut self, mode: Mode) -> Vec<Change> {
         self.talk.mode = mode;
         self.launch.mode = mode;
+        self.tell(|| relay::done(&Op::Mode(mode)));
         if self.claude.is_some() && !self.leaving {
             let id = self.request_id();
             self.write(&wire::set_mode(&id, mode));
@@ -154,6 +189,7 @@ impl Session {
     pub fn set_model(&mut self, model: &str) -> Vec<Change> {
         self.launch.model = Some(model.to_string());
         self.talk.model = model.to_string();
+        self.tell(|| relay::done(&Op::Model(model.to_string())));
         if self.claude.is_some() {
             let id = self.request_id();
             self.write(&wire::set_model(&id, model));
@@ -166,6 +202,7 @@ impl Session {
     pub fn set_effort(&mut self, effort: &str) -> Vec<Change> {
         self.launch.effort = Some(effort.to_string());
         self.talk.effort = effort.to_string();
+        self.tell(|| relay::done(&Op::Effort(effort.to_string())));
         if self.claude.is_some() {
             let id = self.request_id();
             self.write(&wire::set_effort(&id, effort));
@@ -182,17 +219,18 @@ impl Session {
 
     pub fn answer(&mut self, request_id: &str, answers: &[(String, String)]) -> Vec<Change> {
         let done = self.talk.answer(request_id, answers);
-        self.settle(done)
+        let op = || Op::Answer { id: request_id.to_string(), answers: answers.to_vec() };
+        self.settle(done, op)
     }
 
     pub fn approve(&mut self, request_id: &str, remember: bool) -> Vec<Change> {
         let done = self.talk.approve(request_id, remember);
-        self.settle(done)
+        self.settle(done, || Op::Approve { id: request_id.to_string(), remember })
     }
 
     pub fn reject(&mut self, request_id: &str, why: &str) -> Vec<Change> {
         let done = self.talk.reject(request_id, why);
-        self.settle(done)
+        self.settle(done, || Op::Reject { id: request_id.to_string(), why: why.to_string() })
     }
 
     /// Yes to a plan, and how much to ask while carrying it out.
@@ -206,10 +244,13 @@ impl Session {
         out
     }
 
-    fn settle(&mut self, done: Option<(Value, Vec<Change>)>) -> Vec<Change> {
+    fn settle(&mut self, done: Option<(Value, Vec<Change>)>, op: impl FnOnce() -> Op) -> Vec<Change> {
         self.quiet_since = Instant::now();
         let Some((message, changes)) = done else { return Vec::new() };
         self.write(&message);
+        let answered = &message["response"]["request_id"];
+        self.open_asks.retain(|a| &a["request_id"] != answered);
+        self.tell(|| relay::done(&op()));
         changes
     }
 
@@ -227,6 +268,14 @@ impl Session {
                     self.write(&yes);
                     self.quiet_since = Instant::now();
                     return Vec::new();
+                }
+                self.tell(|| relay::line(&line));
+                match line["type"].as_str() {
+                    Some("control_request") if line["request"]["subtype"] == "can_use_tool" => {
+                        self.open_asks.push(line.clone())
+                    }
+                    Some("control_cancel_request") => self.open_asks.retain(|a| a["request_id"] != line["request_id"]),
+                    _ => {}
                 }
                 let mut out = self.talk.apply(&line);
                 // `/clear`: the same process, another conversation. The next start has to open
@@ -246,6 +295,8 @@ impl Session {
             }
             Incoming::Closed { code, complaint } => {
                 self.claude = None;
+                self.open_asks.clear();
+                self.tell(|| relay::closed(code, &complaint));
                 // The two ways of being wrong about whether the conversation had been saved yet.
                 if complaint.contains("No conversation found") {
                     self.launch.resume = false;
@@ -321,5 +372,83 @@ mod plan_tests {
         assert!(allowed_in_plan(Mode::Plan, &asks("AskUserQuestion")).is_none());
         assert!(allowed_in_plan(Mode::Plan, &asks("ExitPlanMode")).is_none());
         assert!(allowed_in_plan(Mode::Ask, &asks("Bash")).is_none(), "Ask still asks");
+    }
+}
+
+#[cfg(test)]
+mod tap_tests {
+    use super::*;
+    use serde_json::json;
+    use std::sync::Mutex;
+
+    #[derive(Default)]
+    struct Heard {
+        on: std::sync::atomic::AtomicBool,
+        events: Mutex<Vec<Value>>,
+    }
+
+    impl Tap for Heard {
+        fn listened(&self, _: &str) -> bool {
+            self.on.load(std::sync::atomic::Ordering::Relaxed)
+        }
+        fn publish(&self, session: &str, event: Value) {
+            assert_eq!(session, "s1");
+            self.events.lock().unwrap().push(event);
+        }
+    }
+
+    fn session(heard: &Arc<Heard>) -> Session {
+        let launch = Launch {
+            cwd: "/tmp".into(),
+            session_id: "s1".into(),
+            name: "n".into(),
+            resume: false,
+            mode: Mode::Plan,
+            model: None,
+            effort: None,
+        };
+        let mut s = Session::new("claude".into(), launch, Arc::new(|_, _| {}));
+        s.tap(heard.clone());
+        s
+    }
+
+    #[test]
+    fn nobody_listening_nothing_is_built() {
+        let heard = Arc::new(Heard::default());
+        let mut s = session(&heard);
+        s.set_mode(Mode::Ask);
+        s.handle(0, Incoming::Line(json!({"type": "result"})));
+        assert!(heard.events.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn listeners_hear_lines_ops_and_the_cards_still_waiting() {
+        let heard = Arc::new(Heard::default());
+        heard.on.store(true, std::sync::atomic::Ordering::Relaxed);
+        let mut s = session(&heard);
+        s.set_mode(Mode::Ask);
+        let ask = json!({"type": "control_request", "request_id": "r1",
+            "request": {"subtype": "can_use_tool", "tool_name": "Bash", "input": {"command": "ls"}}});
+        s.handle(0, Incoming::Line(ask.clone()));
+        // Refused without being shown: nobody else hears it either.
+        s.handle(0, Incoming::Line(json!({"type": "control_request", "request_id": "x", "request": {"subtype": "mystery"}})));
+        let events = heard.events.lock().unwrap().clone();
+        assert_eq!(events.len(), 2, "{events:?}");
+        assert_eq!(events[0]["op"]["op"], "mode");
+        assert_eq!(events[1]["line"], ask);
+
+        heard.events.lock().unwrap().clear();
+        s.catch_up();
+        let events = heard.events.lock().unwrap().clone();
+        assert_eq!(events[0]["line"]["request_id"], "r1", "a newcomer is told the card still waiting");
+        assert_eq!(events[1]["k0"], "phase");
+
+        heard.events.lock().unwrap().clear();
+        s.approve("r1", false);
+        s.catch_up();
+        let events = heard.events.lock().unwrap().clone();
+        assert_eq!(events[0]["op"]["op"], "approve", "the answer is heard");
+        assert_eq!(events[1]["k0"], "phase", "and the card is no longer told to newcomers");
+        assert_eq!(events.len(), 2, "{events:?}");
     }
 }

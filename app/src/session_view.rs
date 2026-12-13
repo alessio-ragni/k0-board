@@ -1,6 +1,6 @@
 //! One conversation, in its window.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -17,8 +17,11 @@ use gpui_kit::*;
 use k0_engine::board::Held;
 use k0_engine::commands::{self, Typing};
 use k0_engine::conversation::{AskKind, Change, Item, Phase, ToolState};
+use k0_engine::history;
+use k0_engine::launch::claude_home;
 use k0_engine::links::{self, Destination};
 use k0_engine::parking;
+use k0_engine::relay::{self, Op};
 use k0_engine::session::Session;
 use k0_engine::wire::{self, Mode, Picture};
 
@@ -76,8 +79,18 @@ pub struct SessionView {
     pictures: Vec<(usize, Arc<Image>)>,
     next_picture: usize,
     files_shown: bool,
-    /// Read only: this conversation's Claude runs elsewhere (a story at work in k0, seen from k0 Dev).
+    /// Connected: this conversation's Claude runs in k0, and this window — k0 Dev — only shows it
+    /// and sends what is done here to k0 (`relay`). It never starts a Claude of its own.
     watching: bool,
+    /// k0 is answering: what is done here reaches its Claude. Off, the window is read only.
+    linked: bool,
+    /// The ids of the lines already shown from the conversation on disk: heard live as well, they
+    /// are not shown twice.
+    seen: HashSet<String>,
+    /// What the window was opened to send (a story's next step), held until k0 answers.
+    first_words: Option<String>,
+    /// The window has already said that k0 is not answering.
+    offline_said: bool,
     /// The run of steps on screen: only the last one in the conversation is shown.
     last_steps: Option<usize>,
     cut: bool,
@@ -185,7 +198,7 @@ impl SessionView {
         }
         let input = cx.new(|cx| {
             let hint = if opening.watching {
-                "Read only here: this session works in k0 — write to it there"
+                "Write to Claude — it runs in k0"
             } else {
                 "Write to Claude"
             };
@@ -222,6 +235,10 @@ impl SessionView {
             next_picture: 1,
             files_shown: memory::files_shown(),
             watching: opening.watching,
+            linked: false,
+            seen: HashSet::new(),
+            first_words: (opening.watching && !opening.send.is_empty()).then(|| opening.send.clone()),
+            offline_said: false,
             last_steps: None,
             cut: opening.cut,
             story: opening.story,
@@ -267,6 +284,12 @@ impl SessionView {
         // Info first: read as soon as the panel is open on it.
         if this.files_shown && this.panel_tab == whereabouts::PanelTab::Where {
             this.show_panel_tab(whereabouts::PanelTab::Where, cx);
+        }
+        if this.watching {
+            this.follow_k0(window, cx);
+        } else {
+            // Run here: every app connected to k0 hears it.
+            this.session.tap(Arc::new(crate::link::ToListeners));
         }
         this.listen(incoming, window, cx);
         this.park_when_quiet(window, cx);
@@ -687,6 +710,193 @@ impl SessionView {
         cx.notify();
     }
 
+    fn stop_claude(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.watching {
+            return self.remote(Op::Stop, window, cx);
+        }
+        self.session.stop();
+    }
+
+    /// Done from another app, here where the session's Claude runs: as if it had been done in
+    /// this window.
+    pub fn obey(&mut self, op: Op, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
+        if self.watching {
+            return Err("This window does not run the session either".into());
+        }
+        match op {
+            Op::Say { text, pictures } => match self.open_plan() {
+                Some(id) => {
+                    let changes = self.session.reject(&id, &text);
+                    self.answered(&id, changes, window, cx);
+                }
+                None => self.say(&text, &pictures, window, cx),
+            },
+            Op::Answer { id, answers } => {
+                let changes = self.session.answer(&id, &answers);
+                if changes.is_empty() {
+                    return Err("That has already been answered".into());
+                }
+                self.answered(&id, changes, window, cx);
+            }
+            Op::Approve { id, remember } => self.approve(&id, remember, window, cx),
+            Op::Reject { id, why } => {
+                let changes = self.session.reject(&id, &why);
+                if changes.is_empty() {
+                    return Err("That has already been answered".into());
+                }
+                self.answered(&id, changes, window, cx);
+            }
+            Op::ApprovePlan { id, then } => self.approve_plan(&id, then, window, cx),
+            Op::Stop => self.session.stop(),
+            Op::Mode(mode) => self.set_mode(mode, window, cx),
+            Op::Model(model) => self.set_model(&model, window, cx),
+            Op::Effort(effort) => self.set_effort(&effort, window, cx),
+        }
+        cx.notify();
+        Ok(())
+    }
+
+    /// Sends what was done here to k0, which does it on the session's Claude. What it changes
+    /// comes back through the stream, like everything else.
+    fn remote(&mut self, op: Op, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.linked {
+            return self.offline(window, cx);
+        }
+        let launch = &self.session.launch;
+        let (session, cwd, name, story) =
+            (launch.session_id.clone(), launch.cwd.to_string_lossy().into_owned(), launch.name.clone(), self.story);
+        let sending =
+            cx.background_executor().spawn(async move { desk::board().relay(&session, &op, &cwd, &name, story) });
+        cx.spawn_in(window, async move |this, cx| {
+            if let Err(why) = sending.await {
+                let _ = this.update_in(cx, |this, window, cx| {
+                    let change = this.session.talk.note(format!("k0 could not do it: {why}"), true);
+                    this.show(vec![change], window, cx);
+                });
+            }
+        })
+        .detach();
+    }
+
+    /// k0 is not answering: said once, and the window stays read only until it does.
+    fn offline(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if std::mem::replace(&mut self.offline_said, true) {
+            return;
+        }
+        let said = "k0 is not open on this Mac: open k0 to write to this session. Until then it is read only here.";
+        let change = self.session.talk.note(said, false);
+        self.show(vec![change], window, cx);
+    }
+
+    /// Listens to the session's Claude in k0, for as long as this window is open: when k0 answers,
+    /// the conversation is read again from disk, then every event is shown as it comes. When k0
+    /// goes away the window turns read only, and listens again every few seconds.
+    fn follow_k0(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        enum Heard {
+            Event(serde_json::Value),
+            Gone,
+        }
+        let (tx, rx) = mpsc::unbounded::<Heard>();
+        let session = self.session.launch.session_id.clone();
+        std::thread::spawn(move || {
+            let board = desk::board();
+            loop {
+                board.listen(&session, |event| tx.unbounded_send(Heard::Event(event)).is_ok());
+                if tx.unbounded_send(Heard::Gone).is_err() {
+                    return;
+                }
+                std::thread::sleep(Duration::from_secs(3));
+            }
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let mut rx = rx;
+            while let Some(heard) = rx.next().await {
+                let event = match heard {
+                    Heard::Gone => {
+                        let alive = this.update_in(cx, |this, window, cx| {
+                            this.linked = false;
+                            this.offline(window, cx);
+                        });
+                        if alive.is_err() {
+                            break;
+                        }
+                        continue;
+                    }
+                    Heard::Event(serde_json::Value::Null) => continue, // k0's beat
+                    Heard::Event(event) => event,
+                };
+                if event["k0"] == "hello" {
+                    // Whatever arrives while the file is read waits in the channel, and comes after.
+                    let Ok(id) = this.update(cx, |this, _| this.session.launch.session_id.clone()) else { break };
+                    let past = cx
+                        .background_executor()
+                        .spawn(async move {
+                            let file = history::transcript(&claude_home(), &id)?;
+                            let mut talk = k0_engine::conversation::Conversation::new(Mode::Plan);
+                            let (_, seen) = history::load_seen(&file, &mut talk).ok()?;
+                            Some((talk, seen))
+                        })
+                        .await;
+                    let alive = this.update_in(cx, |this, window, cx| {
+                        this.linked = true;
+                        this.offline_said = false;
+                        if let Some((talk, seen)) = past {
+                            this.seen = seen;
+                            this.reset_talk(talk, window, cx);
+                        }
+                        if let Some(words) = this.first_words.take() {
+                            this.remote(Op::Say { text: words, pictures: Vec::new() }, window, cx);
+                        }
+                        cx.notify();
+                    });
+                    if alive.is_err() {
+                        break;
+                    }
+                    continue;
+                }
+                let alive = this.update_in(cx, |this, window, cx| {
+                    let line = &event["line"];
+                    if line["uuid"].as_str().is_some_and(|id| this.seen.contains(id)) {
+                        return;
+                    }
+                    this.last_news = Instant::now();
+                    let changes = relay::mirror(&mut this.session.talk, &event);
+                    this.show(changes, window, cx);
+                    this.after_news(window, cx);
+                });
+                if alive.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// Another copy of the conversation in place of this one, drawn again from the top.
+    fn reset_talk(
+        &mut self,
+        mut talk: k0_engine::conversation::Conversation,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let old = &self.session.talk;
+        talk.commands = old.commands.clone();
+        talk.models = old.models.clone();
+        if talk.model.is_empty() {
+            talk.model = old.model.clone();
+        }
+        if talk.effort.is_empty() {
+            talk.effort = old.effort.clone();
+        }
+        self.session.talk = talk;
+        self.rows.clear();
+        self.drafts.clear();
+        self.last_steps = None;
+        self.scroll = cx.new(|cx| MessageScrollerState::new(0, cx));
+        self.show(vec![Change::Around], window, cx);
+        self.scroll.update(cx, |s, cx| s.scroll_to_end(cx));
+    }
+
     pub fn wake(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let changes = self.session.wake();
         self.show(changes, window, cx);
@@ -718,14 +928,23 @@ impl SessionView {
     }
 
     fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // Read only: a second Claude here would start a conversation apart from k0's.
-        if self.watching {
-            let change = self.session.talk.note("This session works in k0: write to it there. Here it is read only.", false);
-            return self.show(vec![change], window, cx);
-        }
         let text = self.input.read(cx).value().trim().to_string();
         if (text.is_empty() && self.pictures.is_empty()) || self.handing_over {
             return;
+        }
+        // Connected: what is written goes to k0's Claude, and comes back from there.
+        if self.watching {
+            if !self.linked {
+                return self.offline(window, cx);
+            }
+            let (text, pictures) = self.text_and_pictures(cx);
+            self.input.update(cx, |input, cx| input.set_value("", window, cx));
+            self.next_picture = 1;
+            let op = match self.open_plan() {
+                Some(id) => Op::Reject { id, why: text },
+                None => Op::Say { text, pictures },
+            };
+            return self.remote(op, window, cx);
         }
         if self.own_command(&text, window, cx) {
             self.input.update(cx, |input, cx| input.set_value("", window, cx));
@@ -918,8 +1137,8 @@ impl SessionView {
                     cx.stop_propagation();
                 }
             }
-            "escape" if self.is_busy() => {
-                self.session.stop();
+            "escape" if self.is_busy() || (self.watching && self.session.talk.phase == Phase::Working) => {
+                self.stop_claude(window, cx);
                 cx.stop_propagation();
             }
             _ => {}
@@ -981,6 +1200,9 @@ impl SessionView {
     }
 
     pub fn say(&mut self, text: &str, pictures: &[Picture], window: &mut Window, cx: &mut Context<Self>) {
+        if self.watching {
+            return self.remote(Op::Say { text: text.to_string(), pictures: pictures.to_vec() }, window, cx);
+        }
         // A card is waiting: what is written now is not its answer. It waits, in sight, and goes
         // once the card has one.
         if self.session.talk.open_ask().is_some() && self.session.is_running() {
@@ -1015,12 +1237,18 @@ impl SessionView {
 
     pub fn set_effort(&mut self, effort: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.menu = None;
+        if self.watching {
+            return self.remote(Op::Effort(effort.to_string()), window, cx);
+        }
         let changes = self.session.set_effort(effort);
         self.show(changes, window, cx);
     }
 
     pub fn set_model(&mut self, model: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.menu = None;
+        if self.watching {
+            return self.remote(Op::Model(model.to_string()), window, cx);
+        }
         let changes = self.session.set_model(model);
         self.show(changes, window, cx);
     }
@@ -1048,6 +1276,9 @@ impl SessionView {
 
     pub fn set_mode(&mut self, mode: Mode, window: &mut Window, cx: &mut Context<Self>) {
         self.menu = None;
+        if self.watching {
+            return self.remote(Op::Mode(mode), window, cx);
+        }
         let changes = self.session.set_mode(mode);
         self.show(changes, window, cx);
         if self.session.launch.resume {
@@ -1122,17 +1353,26 @@ impl SessionView {
         });
         let answers = questions.zip(self.drafts.get(id)).and_then(|(q, draft)| draft.answers(&q, cx));
         if let Some(answers) = answers {
+            if self.watching {
+                return self.remote(Op::Answer { id: id.to_string(), answers }, window, cx);
+            }
             let changes = self.session.answer(id, &answers);
             self.answered(id, changes, window, cx);
         }
     }
 
     pub fn approve(&mut self, id: &str, remember: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.watching {
+            return self.remote(Op::Approve { id: id.to_string(), remember }, window, cx);
+        }
         let changes = self.session.approve(id, remember);
         self.answered(id, changes, window, cx);
     }
 
     pub fn approve_plan(&mut self, id: &str, then: Mode, window: &mut Window, cx: &mut Context<Self>) {
+        if self.watching {
+            return self.remote(Op::ApprovePlan { id: id.to_string(), then }, window, cx);
+        }
         let changes = self.session.approve_plan(id, then);
         self.answered(id, changes, window, cx);
         self.keep();
@@ -1140,6 +1380,9 @@ impl SessionView {
 
     pub fn reject(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let why = self.drafts.get(id).map(|d| d.written(0, cx)).unwrap_or_default();
+        if self.watching {
+            return self.remote(Op::Reject { id: id.to_string(), why }, window, cx);
+        }
         let changes = self.session.reject(id, &why);
         self.answered(id, changes, window, cx);
     }
@@ -2380,7 +2623,7 @@ impl SessionView {
                                 .label("Stop")
                                 .small()
                                 .danger()
-                                .on_click(cx.listener(|this, _, _, _| this.session.stop())),
+                                .on_click(cx.listener(|this, _, window, cx| this.stop_claude(window, cx))),
                         )
                     })
                     .child(self.mode_button(cx))

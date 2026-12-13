@@ -11,5 +11,6 @@ pub mod launch;
 pub mod links;
 pub mod parking;
 pub mod process;
+pub mod relay;
 pub mod session;
 pub mod wire;

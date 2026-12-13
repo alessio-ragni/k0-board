@@ -130,10 +130,24 @@ k0 offers it as **Update k0**, which reopens every tab. `--now` installs over th
 program as *k0 Dev* (`~/Applications/k0 Dev.app`, a *DEV* mark by its ⌘0 tab), closes the one
 open and starts it again. It shows k0's board — the same server, database and stories — and never
 runs a server of its own; it keeps its own tabs (`~/.k0-desk-dev`), has no Dictate, no updates,
-no menu bar and no notifications, and takes no orders for the stories' sessions. A story whose
-session is alive in k0 opens there read only: every Claude process has its own copy of the
-conversation, so a second one on the same session would go its own way (tried: two processes
-resumed together see nothing of each other, and the transcript forks). Its icon is the same key
+no menu bar and no notifications, and takes no orders for the stories' sessions. **It never starts
+a Claude of its own**: every Claude process has its own copy of the conversation, so a second one on
+the same session would go its own way (tried: two processes resumed together see nothing of each
+other, and the transcript forks). Every session it opens is *connected* to k0's instead: it shows
+the conversation as k0 has it, live, line by line, and whatever is done in it — a message, an
+answer to a question, a permission or a plan, Stop, the mode, the model, the effort — is sent to
+k0, which does it on the session's tab as if it had been done there, opening and waking that tab
+first when it has none. With k0 not open, the session is read only and says so, and connects
+again by itself when k0 comes back.
+
+**One Claude per session, every other app connected to k0.** The session runs in one place: k0,
+on the Mac. Any other app — k0 Dev today, a phone or another computer one day — listens to
+`GET /api/session/:id/stream` and sends through `POST /api/session/:id/send` (see
+`docs/contract.md` §4.6). It is a thin relay: k0 passes on what Claude prints and what is done to
+the session, and keeps nothing. With no app connected each line costs k0 one look at a number;
+on connecting, an app reads the conversation from disk, is told the cards still waiting and
+where Claude stands, and from then on hears everything live. It answers only on this Mac for now:
+opening it to other devices is for the mobile app. Its icon is the same key
 as k0's in sky blue; `scripts/icons.sh` makes both icons from `assets/icon.svg` and
 `assets/icon-dev.svg`. Work goes on from k0's sessions as always; when the build in
 k0 Dev is right, `scripts/mac-app.sh --promote` makes it into k0 and stages it for **Update k0**.

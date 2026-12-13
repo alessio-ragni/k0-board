@@ -12,6 +12,7 @@ use futures_channel::mpsc;
 use futures_util::StreamExt as _;
 use gpui_kit::*;
 use k0_engine::board::{Held, Order};
+use k0_engine::relay::{Op, Tap};
 
 use crate::desk::{self, Wanted};
 
@@ -53,6 +54,33 @@ pub fn start(cx: &mut App) {
     })
     .detach();
     report(cx);
+    // An app that starts listening to a session here is told the cards still waiting in it.
+    let (joined, mut joins) = mpsc::unbounded::<String>();
+    k0_server::relay::on_join(move |session| drop(joined.unbounded_send(session.to_string())));
+    cx.spawn(async move |cx| {
+        while let Some(session) = joins.next().await {
+            cx.update(|cx| {
+                if let Some((_, view)) = desk::find(&session, cx) {
+                    view.read(cx).session().catch_up();
+                }
+            });
+        }
+    })
+    .detach();
+}
+
+/// The apps connected to k0 (k0 Dev, one day a phone), told what happens in the sessions run
+/// here. With none connected, each line costs one look at a number.
+pub struct ToListeners;
+
+impl Tap for ToListeners {
+    fn listened(&self, session: &str) -> bool {
+        k0_server::relay::listened(session)
+    }
+
+    fn publish(&self, session: &str, event: serde_json::Value) {
+        k0_server::relay::publish(session, &event);
+    }
 }
 
 fn reply(order: &Order, done: Result<(), String>) {
@@ -72,6 +100,23 @@ fn carry_out(order: Order, cx: &mut App) {
                     come_forward(cx);
                 }
                 reply(&order, done)
+            });
+        }
+        // Done from another app to a session whose Claude runs here: on its tab, opened and woken
+        // first when there is none.
+        "relay" => {
+            let Some(op) = Op::from_json(&order.op) else {
+                return reply(&order, Err("k0 does not know what to do with that".into()));
+            };
+            if desk::find(&order.session, cx).is_some() {
+                return reply(&order, obey(&order.session, op, cx));
+            }
+            if order.cwd.is_empty() {
+                return reply(&order, Err("k0 has no tab for it, and was not told where it works".into()));
+            }
+            let session = order.session.clone();
+            desk::open_then(Wanted::ordered(&order), cx, move |done, cx| {
+                reply(&order, done.and_then(|_| obey(&session, op, cx)));
             });
         }
         "focus" => {
@@ -115,6 +160,13 @@ fn carry_out(order: Order, cx: &mut App) {
             }
         }
     }
+}
+
+fn obey(session: &str, op: Op, cx: &mut App) -> Result<(), String> {
+    let (handle, view) = desk::find(session, cx).ok_or("k0 has no tab for it")?;
+    handle
+        .update(cx, |_, window, cx| view.update(cx, |v, cx| v.obey(op, window, cx)))
+        .map_err(|_| "That window is gone".to_string())?
 }
 
 /// Brings K0 Desk in front of the program the person is using — the board, in a browser.

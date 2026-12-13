@@ -415,3 +415,29 @@ fn relayout_and_the_knife_routes() {
     let (code, v) = s.call("POST", "/api/projects/close-terminals", Some(json!({"project_path": "/repo/none"})));
     assert_eq!((code, v), (200, json!({"closed": [], "skipped": []})));
 }
+
+// ── the relay: another app sends, k0 carries it out on the session's tab ─────
+
+#[test]
+fn another_app_sends_through_k0() {
+    let s = scratch("relay-send");
+    let say = json!({"op": {"op": "say", "text": "hello", "pictures": []}, "cwd": "/r", "name": "K9-Nine", "story": 9});
+    let (code, out) = s.call("POST", "/api/session/sid9/send", Some(say.clone()));
+    assert_eq!(code, 503, "with k0 not open, nothing can be sent: {out}");
+    assert_eq!(out["error"], "k0 is not open on this Mac");
+    let (code, _) = s.call("POST", "/api/session/sid9/send", Some(json!({"op": {"op": "format_disk"}})));
+    assert_eq!(code, 400, "only what k0 knows how to do");
+
+    let (stop, t) = fake_desk(&s);
+    let (code, out) = s.call("POST", "/api/session/sid9/send", Some(say));
+    assert_eq!(code, 200, "{out}");
+    stop.store(true, Ordering::SeqCst);
+    let orders = t.join().unwrap();
+    let o = orders.iter().find(|o| o["kind"] == "relay").expect("a relay order");
+    assert_eq!(o["session"], "sid9");
+    assert_eq!(o["op"]["text"], "hello", "the op goes as it came");
+    assert_eq!(o["cwd"], "/r", "with where the session works, for k0 to open its tab when it has none");
+    assert_eq!(o["name"], "K9-Nine");
+    assert_eq!(o["story"], 9);
+    assert!(s.fake.lines().is_empty(), "no process was asked for: {:?}", s.fake.lines());
+}
