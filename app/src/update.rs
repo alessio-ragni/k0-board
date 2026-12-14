@@ -487,6 +487,31 @@ pub fn restart(force: bool, cx: &mut App) {
     .detach();
 }
 
+/// The menu's "Check for Updates…": an update ready is the same as pressing Update k0; otherwise
+/// k0 looks now, and says what it found beside Settings.
+pub fn check_now(cx: &mut App) {
+    ensure(cx);
+    match state(cx) {
+        State::Ready { .. } => return update_pressed(cx),
+        State::Waiting { .. } | State::Asking { .. } | State::Fetching(_) => return,
+        _ => {}
+    }
+    if cx.global::<Updating>().app.is_none() {
+        return set(State::Note("Only the installed k0 can update itself.".into()), cx);
+    }
+    set(State::Note("Looking for a newer k0…".into()), cx);
+    let fx = cx.global::<Updating>().fx.clone();
+    cx.spawn(async move |cx| {
+        let looked = cx.background_executor().spawn(async move { look(fx.as_ref(), &api(), &repo(), VERSION, &folder()) }).await;
+        cx.update(|cx| match looked {
+            State::Current => set(State::Note(format!("k0 {VERSION} is the latest.")), cx),
+            State::Failed(why) => set(State::Note(format!("Could not look for an update: {why}")), cx),
+            other => set(other, cx),
+        });
+    })
+    .detach();
+}
+
 /// "Update k0": now, when nothing is at work; otherwise the person is asked.
 pub fn update_pressed(cx: &mut App) {
     let State::Ready { version, bundle } = state(cx) else { return };
