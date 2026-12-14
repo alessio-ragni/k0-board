@@ -33,20 +33,20 @@
       <a href="https://github.com/alessio-ragni/k0-board">GitHub</a>
       <a href="/app/">Sign in</a>
     </nav>
-    <a class="btn" href="#access">Get early access</a>
+    <a class="btn" href="#download">Download</a>
   </header>
 
   <main id="main">
     <section id="top" class="wrap hero">
       <div class="hero-copy">
-        <p class="kicker">for people who run ten Claude Code sessions at once</p>
+        <p class="kicker">a desktop app for macOS and Windows · for people who run ten Claude Code sessions at once</p>
         <h1>The board that knows which session needs you.</h1>
-        <p class="lede">Every Claude Code session is a sticky note. It turns red when it is waiting for an answer, orange when a plan needs your yes, and green when it is done. Double-click and you are in its terminal. Stories, epics and the decisions behind them live on the same board — and follow you to every machine.</p>
-        <div class="actions">
-          <a class="btn btn-big" href="#access">Get early access</a>
-          <code class="pill-code">npx k0-board</code>
+        <p class="lede">k0 is an app on your computer. Every Claude Code session is a sticky note on its board and a tab in its window: red when it is waiting for an answer, orange when a plan needs your yes, green when it is done. Stories, epics and the decisions behind them live on the same board, and k0's own actions — Discuss, Plan, Work, Ultrawork, Verify, Done — are one click or one key away.</p>
+        <div class="actions" id="download">
+          <a class="btn btn-big" href="https://github.com/alessio-ragni/k0-board/releases/latest">Download for macOS</a>
+          <span class="btn btn-big btn-outline" aria-disabled="true" title="The Windows app is on its way">Windows · coming soon</span>
         </div>
-        <p class="small">Source-available · runs on your machine · synced with k0 Cloud</p>
+        <p class="small">Free · runs on your computer, with the Claude Code you already have · k0 Cloud is optional</p>
       </div>
       <div class="notes" aria-hidden="true">
         <div class="note note-red">
@@ -74,17 +74,17 @@
 
     <section id="how" class="wrap section-tight" aria-labelledby="how-title">
       <h2 id="how-title">Three steps</h2>
-      <p class="intro">From nothing to a board full of sessions in about a minute.</p>
+      <p class="intro">From nothing to a window full of sessions in about a minute.</p>
       <ol class="steps">
         <li>
           <span class="step-num" aria-hidden="true">01</span>
-          <strong>Install it</strong>
-          <span class="step-text"><code>npx k0-board</code> — it runs on your machine, next to Claude Code.</span>
+          <strong>Download it</strong>
+          <span class="step-text"><a href="https://github.com/alessio-ragni/k0-board/releases/latest">The app for macOS</a> (Windows soon) — it runs on your computer, next to Claude Code.</span>
         </li>
         <li>
           <span class="step-num" aria-hidden="true">02</span>
-          <strong>Sign in</strong>
-          <span class="step-text">GitHub or Google. Your board syncs to k0 Cloud and keeps working offline.</span>
+          <strong>Open it</strong>
+          <span class="step-text">It uses the Claude Code already signed in on your computer. k0 Cloud, to see the board from another machine, is optional.</span>
         </li>
         <li>
           <span class="step-num" aria-hidden="true">03</span>
@@ -144,9 +144,21 @@
       <!-- features:end -->
     </section>
 
+    <section id="actions" class="wrap section-tight" aria-labelledby="actions-title">
+      <h2 id="actions-title">k0 actions</h2>
+      <p class="intro">What moves a story on is a button in its session, shown only when it applies, with a key of its own.</p>
+      <ul class="steps">
+        <li><strong>Discuss <kbd>⌘⇧S</kbd></strong><span class="step-text">Before anything is decided: rounds of questions until the decisions are written down.</span></li>
+        <li><strong>Plan <kbd>⌘⇧P</kbd></strong><span class="step-text">Once it is discussed: a plan that names the decision behind every step.</span></li>
+        <li><strong>Work <kbd>⌘⇧W</kbd> · Ultrawork <kbd>⌘⇧U</kbd></strong><span class="step-text">Once it is planned: do it in its own worktree, or hand it to a coordinator with agents under it.</span></li>
+        <li><strong>Verify <kbd>⌘⇧V</kbd> · Done <kbd>⌘⇧D</kbd></strong><span class="step-text">At the top of every story's session: check the work against each decision, then close it.</span></li>
+      </ul>
+      <p class="small">A command Claude writes in its answer — <code>/k0-verify K42</code> — is a link too: a click puts it in the box, <kbd>⌘</kbd>-click sends it.</p>
+    </section>
+
     <section id="pricing" class="wrap section" aria-labelledby="pricing-title">
       <h2 id="pricing-title">Pricing</h2>
-      <p class="intro">Nothing is charged during early access. These are the plans it is heading for.</p>
+      <p class="intro">The app is free. These are the plans k0 Cloud is heading for; nothing is charged during its early access.</p>
       <div class="grid">
         <div class="plan">
           <h3>Free</h3>
@@ -156,7 +168,7 @@
             <li>Epics, stories, decisions, counter-check</li>
             <li>k0 Cloud sync and the web view</li>
           </ul>
-          <a class="btn btn-outline" href="#access">Get early access</a>
+          <a class="btn btn-outline" href="https://github.com/alessio-ragni/k0-board/releases/latest">Download</a>
         </div>
         <div class="plan plan-featured">
           <h3>Solo</h3>
@@ -185,8 +197,8 @@
     <section id="access" class="wrap section" aria-labelledby="access-title">
       <div class="access">
         <div class="access-copy">
-          <h2 id="access-title">Get early access</h2>
-          <p>Accounts open one at a time while k0 Cloud grows. Leave your address and you will hear when yours is ready.</p>
+          <h2 id="access-title">k0 Cloud early access</h2>
+          <p>The app needs no account. k0 Cloud — your board on every machine — opens one account at a time while it grows. Leave your address and you will hear when yours is ready.</p>
         </div>
         <form class="access-form" id="waitlist" novalidate>
           <label for="a-email">Email</label>

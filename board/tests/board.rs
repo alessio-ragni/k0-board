@@ -452,14 +452,14 @@ fn the_list_and_its_panel(dark: bool) {
     r.until("the epic", |v| v.board().is_some());
     r.frame();
     r.shot("list-epic");
-    r.click("epic-ultracode");
+    r.click("epic-ultrawork");
     assert_eq!(
         r.events(),
         [BoardEvent::RunCommand {
             story_id: None,
             project: PathBuf::from(format!("{R}k0-desk")),
-            command: "k0-ultracode".into(),
-            line: "/k0-ultracode K3".into()
+            command: "k0-ultrawork".into(),
+            line: "/k0-ultrawork K3".into()
         }]
     );
     r.click("kanban");

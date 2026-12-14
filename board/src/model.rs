@@ -177,6 +177,8 @@ pub struct Story {
     pub blocked: bool,
     pub next_step: Option<NextStep>,
     pub load: Option<Load>,
+    /// The k0 action its own session offers beside Send (`k0-plan`), when one moves it on.
+    pub action: Option<String>,
 }
 
 impl Story {
@@ -212,6 +214,7 @@ impl Story {
             epic_title: opt_text(&v["epic_title"]),
             deps: list(&v["deps"], Dep::read),
             blocked: yes(&v["blocked"]),
+            action: opt_text(&v["action"]),
             next_step: step.is_object().then(|| NextStep {
                 command: opt_text(&step["command"]),
                 label: text(&step["label"]),

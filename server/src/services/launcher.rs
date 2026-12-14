@@ -806,7 +806,7 @@ fn epic_start(app: &App, req: &Req) -> Res {
     }
 }
 
-/// `POST /api/backlog/epic/:id/start`: a command on a whole epic, `/k0-ultracode K7`.
+/// `POST /api/backlog/epic/:id/start`: a command on a whole epic, `/k0-ultrawork K7`.
 fn epic_id_start(app: &App, req: &Req, id: f64) -> Res {
     let raw = req.body()?;
     let epic = app.db.lock().unwrap().get_epic_f(id).map_err(e)?;
@@ -823,7 +823,7 @@ fn epic_id_start(app: &App, req: &Req, id: f64) -> Res {
         ("prompt", prompt.clone().into()),
         ("auto_send", true.into()),
     ]);
-    let permission = if prompt.starts_with("/k0-ultracode") { "bypassPermissions" } else { "plan" };
+    let permission = if prompt.starts_with("/k0-ultrawork") || prompt.starts_with("/k0-ultracode") { "bypassPermissions" } else { "plan" };
     match launch(app, &stand_in, &random_uuid(), "start", permission, None) {
         Ok(out) => {
             let db = app.db.lock().unwrap();

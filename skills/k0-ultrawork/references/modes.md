@@ -1,6 +1,6 @@
 # How much rope, how hard, and when the plans are made
 
-Asked once, in §3 of `/k0-ultracode`. One `AskUserQuestion` with all of them in it, and no
+Asked once, in §3 of `/k0-ultrawork`. One `AskUserQuestion` with all of them in it, and no
 `preview` on any option — a single-choice question with a preview loses the free-text box, and
 this is the moment the user is most likely to want to type something of his own. The third
 question is only asked on an epic: a single story has one plan, and it is made where it is made.

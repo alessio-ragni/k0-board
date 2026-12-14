@@ -1,7 +1,7 @@
 # The lines the conductor and its sessions say to each other
 
 The conductor and the sessions it drives never share a conversation. What they share is the Log of
-each story, and a handful of lines in it that begin with `[ultracode]`. The conductor's watch
+each story, and a handful of lines in it that begin with `[ultrawork]`. The conductor's watch
 (`watch.mjs`) prints those lines and nothing else from the Log, so the protocol is exactly this
 list: a line that is not on it is a session talking to itself, and nobody acts on it.
 
@@ -9,17 +9,19 @@ Every line is written with the story's own Log call:
 
 ```bash
 curl -sS --max-time 30 -X POST "http://127.0.0.1:$PORT/api/backlog/story/$STORY_ID/log" \
-  -H 'content-type: application/json' -d @"$SCRATCH/k0-log.json"     # {"text": "[ultracode] …"}
+  -H 'content-type: application/json' -d @"$SCRATCH/k0-log.json"     # {"text": "[ultrawork] …"}
 ```
 
 ## Written by the conductor
 
+Ultrawork was called Ultracode before: a Log written then says `[ultracode]` where these lines say `[ultrawork]`, and is read the same way.
+
 | Line | When |
 |---|---|
-| `[ultracode] driven by <conductor session name> · <contract line>` | on the story, just before its session is started — it is what tells `/k0-plan` and `/k0-work` they are driven |
-| `[ultracode] merged <short sha> · tests <green\|red> · eyes: <one line>` | on the story, after §7 of the skill |
-| `[ultracode] closed · in Review` | on the story, after the counter-check |
-| `[ultracode] contract: <line>` · `[ultracode] launched K42 (plan\|work)` · `[ultracode] K42 closed …` · `[ultracode] assumption: …` | on the conductor's own post-it — its Log is the run |
+| `[ultrawork] driven by <conductor session name> · <contract line>` | on the story, just before its session is started — it is what tells `/k0-plan` and `/k0-work` they are driven |
+| `[ultrawork] merged <short sha> · tests <green\|red> · eyes: <one line>` | on the story, after §7 of the skill |
+| `[ultrawork] closed · in Review` | on the story, after the counter-check |
+| `[ultrawork] contract: <line>` · `[ultrawork] launched K42 (plan\|work)` · `[ultrawork] K42 closed …` · `[ultrawork] assumption: …` | on the conductor's own post-it — its Log is the run |
 
 The session name in the first line is the one `ListAgents` gives this session on its first line
 ("This session is …"): it is the address a driven session uses to write back with `SendMessage`.
@@ -28,11 +30,11 @@ The session name in the first line is the one `ListAgents` gives this session on
 
 | Line | Means | The conductor does |
 |---|---|---|
-| `[ultracode] planned` | the plan is approved and stored on the story | builds it now if it can start, or parks it |
-| `[ultracode] question: <the question>` | something only a person can settle, and the session is still waiting | tells the user which window; in `autonomous` may answer itself (see `modes.md`) |
-| `[ultracode] ready-to-merge · <files, briefly>` | the work is done in its worktree, nothing merged | merges it — §7 of the skill |
-| `[ultracode] repaired · <what>` | a repair the conductor asked for is committed | runs the tests again |
-| `[ultracode] blocked: <why>` | cannot go on | tells the user; spends a repair if one is left |
+| `[ultrawork] planned` | the plan is approved and stored on the story | builds it now if it can start, or parks it |
+| `[ultrawork] question: <the question>` | something only a person can settle, and the session is still waiting | tells the user which window; in `autonomous` may answer itself (see `modes.md`) |
+| `[ultrawork] ready-to-merge · <files, briefly>` | the work is done in its worktree, nothing merged | merges it — §7 of the skill |
+| `[ultrawork] repaired · <what>` | a repair the conductor asked for is committed | runs the tests again |
+| `[ultrawork] blocked: <why>` | cannot go on | tells the user; spends a repair if one is left |
 
 A driven session still talks to the user in its own window as it always does — questions,
 plan approval, anything. These lines are not a replacement for that; they are how the conductor

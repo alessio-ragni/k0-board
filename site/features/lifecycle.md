@@ -6,7 +6,7 @@ kicker: from idea to Done
 order: 115
 since: 0.15.0
 updated: 2026-12-02
-related: backlog, worktree, ultracode
+related: backlog, worktree, ultrawork
 ---
 
 ## One loop, five steps
@@ -45,4 +45,4 @@ Claude's — so a window you come back to hours later says what it is for withou
 ## Small print
 
 No step is compulsory. A story can go straight to Done, and `/k0-done now` skips the check. A whole
-epic can be driven through the loop by [a conductor](/features/ultracode/).
+epic can be driven through the loop by [a conductor](/features/ultrawork/).

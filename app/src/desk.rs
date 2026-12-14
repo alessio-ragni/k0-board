@@ -28,13 +28,14 @@ actions!(
     k0_desk,
     [
         ShowBoard, Tab1, Tab2, Tab3, Tab4, Tab5, Tab6, Tab7, Tab8, Tab9, Search, OpenSettings, Bigger, Smaller, ToggleFiles,
-        VerifyStory, DoneStory, NextMode, PrevSession, NextSession
+        VerifyStory, DoneStory, NextMode, PrevSession, NextSession, DiscussStory, PlanStory, WorkStory,
+        UltraworkStory
     ]
 );
 
 /// Every key of the window, as Settings lists them: the key after ⌘ (Ctrl on Windows), and what it
 /// does. The same strings are bound in [`bind`]; a test keeps the two together.
-pub const SHORTCUTS: [(&str, &str); 16] = [
+pub const SHORTCUTS: [(&str, &str); 20] = [
     ("0", "The board"),
     ("1", "The first session tab (2 … 9 for the next ones)"),
     ("shift-left", "The session before"),
@@ -44,13 +45,24 @@ pub const SHORTCUTS: [(&str, &str); 16] = [
     ("f", "Show or hide the side panel"),
     ("enter", "Send"),
     ("m", "Next mode"),
-    ("shift-d", "Verify the story"),
-    ("d", "Done: close the story"),
+    ("shift-s", "Discuss: talk the story through (k0 action, when it has no decisions yet)"),
+    ("shift-p", "Plan: plan the story (k0 action, once it has been discussed)"),
+    ("shift-w", "Work: do the planned story (k0 action, once it has a plan)"),
+    ("shift-u", "Ultrawork: hand the planned story to a coordinator with agents (k0 action)"),
+    ("shift-v", "Verify: check the story against its decisions (k0 action)"),
+    ("shift-d", "Done: close the story (k0 action)"),
     ("=", "Bigger text"),
     ("-", "Smaller text"),
     ("v", "Paste — pictures too"),
     ("c", "Copy"),
     ("z", "Undo"),
+];
+
+/// What a click does in a conversation, listed in Settings under the keys.
+pub const CLICKS: [(&str, &str); 3] = [
+    ("Click", "On a command Claude wrote (/k0-verify K42): put in the box, ready to send"),
+    ("⌘-click", "On a command: sent at once"),
+    ("Click", "On a story named in the conversation: its tab, or a session on it"),
 ];
 
 /// A key as the person reads it: ⌘⇧D on a Mac, Ctrl+Shift+D on Windows.
@@ -98,13 +110,44 @@ pub fn order<K: Copy>(all: &[(K, u8, u64)]) -> Vec<K> {
 /// Every story's whole name by its key, `K1700` → `K1700-Terminal-UI`, kept where any view can
 /// read it without asking the window, which may be busy.
 #[derive(Default)]
-pub struct StoryNames(pub HashMap<String, String>);
+pub struct StoryNames(pub HashMap<String, k0_engine::links::StoryRef>);
 
 impl Global for StoryNames {}
 
 /// The whole name of a story, by its key.
-pub fn story_name(key: &str, cx: &App) -> Option<String> {
+pub fn story_name(key: &str, cx: &App) -> Option<k0_engine::links::StoryRef> {
     cx.try_global::<StoryNames>().and_then(|n| n.0.get(key).cloned())
+}
+
+/// Every command a session here has said it knows (the skills among them): what may be clicked
+/// in a conversation.
+#[derive(Default)]
+pub struct KnownCommands(pub std::collections::HashSet<String>);
+
+impl Global for KnownCommands {}
+
+pub fn learn_commands(names: impl Iterator<Item = String>, cx: &mut App) {
+    let mut known = cx.try_global::<KnownCommands>().map(|k| k.0.clone()).unwrap_or_default();
+    let before = known.len();
+    known.extend(names);
+    if known.len() != before || cx.try_global::<KnownCommands>().is_none() {
+        cx.set_global(KnownCommands(known));
+    }
+}
+
+pub fn known_command(name: &str, cx: &App) -> bool {
+    k0_engine::commands::own().iter().any(|c| c.name == name)
+        || cx.try_global::<KnownCommands>().is_some_and(|k| k.0.contains(name))
+}
+
+/// A command clicked in a conversation, for the session on screen.
+pub fn command_clicked(command: String, send: bool, cx: &mut App) {
+    on_session(cx, move |s, w, cx| s.command_clicked(&command, send, w, cx));
+}
+
+/// A story as the board knows it, by its id.
+pub fn story_by_id(id: i64, cx: &App) -> Option<k0_engine::links::StoryRef> {
+    cx.try_global::<StoryNames>().and_then(|n| n.0.values().find(|s| s.id == id).cloned())
 }
 
 /// How many sessions have a number to go to them with.
@@ -153,8 +196,12 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new(cmd!("shift-="), Bigger, None),
         KeyBinding::new(cmd!("-"), Smaller, None),
         KeyBinding::new(cmd!("f"), ToggleFiles, None),
-        KeyBinding::new(cmd!("shift-d"), VerifyStory, None),
-        KeyBinding::new(cmd!("d"), DoneStory, None),
+        KeyBinding::new(cmd!("shift-v"), VerifyStory, None),
+        KeyBinding::new(cmd!("shift-d"), DoneStory, None),
+        KeyBinding::new(cmd!("shift-s"), DiscussStory, None),
+        KeyBinding::new(cmd!("shift-p"), PlanStory, None),
+        KeyBinding::new(cmd!("shift-w"), WorkStory, None),
+        KeyBinding::new(cmd!("shift-u"), UltraworkStory, None),
         KeyBinding::new(cmd!("m"), NextMode, None),
         KeyBinding::new(cmd!("shift-left"), PrevSession, None),
         KeyBinding::new(cmd!("shift-right"), NextSession, None),
@@ -182,6 +229,10 @@ pub fn bind(cx: &mut App) {
     cx.on_action(|_: &ToggleFiles, cx| on_desk(cx, |d, _, cx| d.toggle_files(cx)));
     cx.on_action(|_: &VerifyStory, cx| on_session(cx, |s, w, cx| s.verify(w, cx)));
     cx.on_action(|_: &DoneStory, cx| on_session(cx, |s, w, cx| s.done(w, cx)));
+    cx.on_action(|_: &DiscussStory, cx| on_session(cx, |s, w, cx| s.k0_action("k0-discuss", w, cx)));
+    cx.on_action(|_: &PlanStory, cx| on_session(cx, |s, w, cx| s.k0_action("k0-plan", w, cx)));
+    cx.on_action(|_: &WorkStory, cx| on_session(cx, |s, w, cx| s.k0_action("k0-work", w, cx)));
+    cx.on_action(|_: &UltraworkStory, cx| on_session(cx, |s, w, cx| s.k0_action("k0-ultrawork", w, cx)));
     cx.on_action(|_: &NextMode, cx| on_session(cx, |s, w, cx| s.next_mode(w, cx)));
 }
 
@@ -974,8 +1025,8 @@ impl DeskView {
             let title = s.title.split_whitespace().collect::<Vec<_>>().join("-");
             wanted.name = if s.key.is_empty() { title } else { format!("{}-{title}", s.key) };
         }
-        // `/k0-ultracode` drives sessions without asking, as k0 opens it.
-        wanted.mode = if command == "k0-ultracode" { Mode::Free } else { Mode::Plan };
+        // `/k0-ultrawork` drives sessions without asking, as k0 opens it.
+        wanted.mode = if matches!(command.as_str(), "k0-ultrawork" | "k0-ultracode") { Mode::Free } else { Mode::Plan };
         wanted.story = story;
         wanted.send = line;
         wanted.command = Some(command);
@@ -1266,6 +1317,14 @@ impl DeskView {
                                 .flex()
                                 .gap_4()
                                 .child(div().w(px(120.)).flex_none().font_weight(FontWeight::MEDIUM).child(shown_key(key)))
+                                .child(div().child(*what))
+                        }))
+                        .children(CLICKS.iter().map(|(how, what)| {
+                            let how = how.replace("⌘", if cfg!(target_os = "macos") { "⌘" } else { "Ctrl+" });
+                            div()
+                                .flex()
+                                .gap_4()
+                                .child(div().w(px(120.)).flex_none().font_weight(FontWeight::MEDIUM).child(how))
                                 .child(div().child(*what))
                         })),
                     ))

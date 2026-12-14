@@ -290,7 +290,7 @@ fn a_story_starts_in_terminal_app() {
     assert_eq!(code, 400, "{v}");
     let (code, _) = s.call("POST", "/api/backlog/story/999/start", Some(json!({})));
     assert_eq!(code, 404);
-    let (code, v) = s.call("POST", "/api/backlog/epic/999/start", Some(json!({"command": "k0-ultracode"})));
+    let (code, v) = s.call("POST", "/api/backlog/epic/999/start", Some(json!({"command": "k0-ultrawork"})));
     assert_eq!((code, v), (404, json!({"error": "Epic not found"})));
     let (code, v) = s.call("POST", "/api/backlog/epic/start", Some(json!({"project_path": "/nowhere"})));
     assert_eq!((code, v), (400, json!({"error": "That is not a repository k0 can put a backlog in."})));
@@ -440,4 +440,24 @@ fn another_app_sends_through_k0() {
     assert_eq!(o["name"], "K9-Nine");
     assert_eq!(o["story"], 9);
     assert!(s.fake.lines().is_empty(), "no process was asked for: {:?}", s.fake.lines());
+}
+
+#[test]
+fn a_tab_opened_by_another_app_is_known_to_the_board() {
+    let s = scratch("relay-window");
+    let id = story(&s, "/r", json!({}));
+    {
+        let db = s.app.db.lock().unwrap();
+        db.attach_session(id, "sid-w", None).unwrap();
+        db.set_terminal_window(id, None).unwrap();
+    }
+    let (stop, t) = fake_desk(&s);
+    let say = json!({"op": {"op": "say", "text": "hi", "pictures": []}, "cwd": "/r", "name": "N", "story": id});
+    let (code, out) = s.call("POST", "/api/session/sid-w/send", Some(say));
+    assert_eq!(code, 200, "{out}");
+    stop.store(true, Ordering::SeqCst);
+    t.join().unwrap();
+    let db = s.app.db.lock().unwrap();
+    let row = db.get_session_by_claude_id("sid-w").unwrap().unwrap();
+    assert_eq!(row["terminal_window_id"], "desk:sid-w", "closing from the board finds the tab");
 }

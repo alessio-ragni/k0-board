@@ -1751,15 +1751,15 @@ impl BoardView {
             .child(div().mt(px(14.)).h(px(4.)).rounded(px(2.)).bg(l.bg).overflow_hidden().child(div().h_full().w(relative(pct)).bg(l.calm)))
             .child(h3("THE WHOLE THING AT ONCE", l))
             .child(div().text_size(l.t(14.)).text_color(l.muted).child(format!(
-                "A session on /k0-ultracode {}: a conductor that opens a window for every story, drives each from plan to merge in the order the arrows allow, and tests and counter-checks each one before it is called done.",
+                "A session on /k0-ultrawork {}: a conductor that opens a window for every story, drives each from plan to merge in the order the arrows allow, and tests and counter-checks each one before it is called done.",
                 e.key
             )))
             .child(
                 div()
                     .flex()
                     .gap(px(8.))
-                    .child(button("epic-ultracode", "Ultracode", l).mt(px(10.)).w(px(110.)).on_click(cx.listener(move |this, _, _, cx| {
-                        this.epic_command(&run, "k0-ultracode", cx);
+                    .child(button("epic-ultrawork", "Ultrawork", l).mt(px(10.)).w(px(110.)).on_click(cx.listener(move |this, _, _, cx| {
+                        this.epic_command(&run, "k0-ultrawork", cx);
                     })))
                     .when(!self.is_roadmap(), |d| {
                         let repo = e.project_path.clone();

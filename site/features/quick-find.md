@@ -7,7 +7,7 @@ home: yes
 order: 65
 since: 0.9.0
 updated: 2026-12-11
-related: terminal, views, ultracode
+related: terminal, views, ultrawork
 ---
 
 ## One box over the whole board
@@ -42,7 +42,7 @@ answer: Enter takes you to that session's terminal, the same as a
 - Both are also buttons on the row of every open story.
 - **An epic** is found the same way, by number or by name, even when all of its stories are in a
   backlog you have hidden. Enter opens it over the board: why it exists, its decisions, its stories,
-  and the button that hands it all to [a conductor](/features/ultracode/).
+  and the button that hands it all to [a conductor](/features/ultrawork/).
 - With nothing typed, it lists the open stories you touched last — so ⌘K and Enter is the way back
   to whatever you were just on.
 

@@ -96,7 +96,6 @@ pub fn matching<'a>(all: &'a [Command], typed: &str) -> Vec<&'a Command> {
 pub enum Typing {
     Command(String),
     Model(String),
-    File { start: usize, typed: String },
 }
 
 pub fn typing(text: &str) -> Option<Typing> {
@@ -110,13 +109,7 @@ pub fn typing(text: &str) -> Option<Typing> {
             return Some(Typing::Model(model.to_string()));
         }
     }
-    // `@` starting a word, at the end of what is written: a file is being named.
-    let at = text.rfind('@')?;
-    let before = text[..at].chars().last();
-    let typed = &text[at + 1..];
-    if before.is_none_or(char::is_whitespace) && !typed.contains(char::is_whitespace) {
-        return Some(Typing::File { start: at, typed: typed.to_string() });
-    }
+    // `@` names nothing here: no list of files opens under it.
     None
 }
 
@@ -215,7 +208,7 @@ mod tests {
         assert_eq!(typing("/"), Some(Typing::Command(String::new())));
         assert_eq!(typing("/model op"), Some(Typing::Model("op".into())));
         assert_eq!(typing("/k0-work K42"), None);
-        assert_eq!(typing("look at @src/ma"), Some(Typing::File { start: 8, typed: "src/ma".into() }));
+        assert_eq!(typing("look at @src/ma"), None, "@ opens no list of files");
         assert_eq!(typing("mail me@home"), None);
         assert_eq!(typing("plain words"), None);
     }

@@ -787,7 +787,7 @@ impl BoardView {
                                 .child("closes when finished"),
                         )
                     })
-                    .when(backlog && s.opened_with.as_deref() == Some("k0-ultracode"), |d| {
+                    .when(backlog && matches!(s.opened_with.as_deref(), Some("k0-ultrawork" | "k0-ultracode")), |d| {
                         d.child(
                             div()
                                 .id(SharedString::from(format!("conductor-{id}"))).test_support()
@@ -945,10 +945,10 @@ impl BoardView {
             if suggested && step.as_ref().and_then(|s| s.command.as_deref()) == Some("k0-work") {
                 let story = s.clone();
                 buttons.push(
-                    btn("ultracode", "Ultracode".into(), true, Some("hand it to a manager with agents under it".into()))
+                    btn("ultrawork", "Ultrawork".into(), true, Some("hand it to a manager with agents under it".into()))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             cx.stop_propagation();
-                            this.ultracode(&story, window, cx)
+                            this.ultrawork(&story, window, cx)
                         }))
                         .into_any_element(),
                 );

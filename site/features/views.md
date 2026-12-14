@@ -47,7 +47,7 @@ in what order*, and that wants everything at once, in rows you can run your eye 
   bar, `4 of 11 done`, and the way back out. It survives a reload.
 - At the top of a column, `7 epics` is how many that repository still has to finish. Click it, choose
   one, and it opens over the board with its decisions, its stories and the
-  [Ultracode](/features/ultracode/) button. [⌘K](/features/quick-find/) finds them too.
+  [Ultrawork](/features/ultrawork/) button. [⌘K](/features/quick-find/) finds them too.
 - In List, click a row and the story opens **beside it** — its rounds, decisions, plan, checklist
   and log — so the rows you were comparing stay on screen.
 - Drag a row to reorder it, or onto another epic to move it there.

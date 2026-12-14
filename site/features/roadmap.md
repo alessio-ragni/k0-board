@@ -55,7 +55,7 @@ of them clickable — and an **Open roadmap** button for the whole picture.
 
 - **Postponed** and **Discarded** are two new states for stories and epics, and neither can be set
   without a reason. What is put aside is skipped by `/k0-next` and by
-  [Ultracode](/features/ultracode/), and does not count in an epic's progress.
+  [Ultrawork](/features/ultrawork/), and does not count in an epic's progress.
 - `/k0-verify` checks a decision of what was left out in the one sense it can — that the thing was
   indeed not built — and a theme like any rule, when it says something that can be checked.
 - **There are no dates and no estimates anywhere.** A model asked how long something takes says

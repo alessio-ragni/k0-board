@@ -1,7 +1,7 @@
 ---
 title: Work next door, merge back
 card: /k0-work builds a planned story in its own git worktree, keeps a log as it goes, and merges back into the branch it came from.
-summary: /k0-work runs a planned story in Claude Code inside its own git worktree, logs as it goes, and merges back into your branch. /k0-ultracode conducts a whole epic.
+summary: /k0-work runs a planned story in Claude Code inside its own git worktree, logs as it goes, and merges back into your branch. /k0-ultrawork conducts a whole epic.
 kicker: a copy of its own
 order: 130
 since: 0.5.0
@@ -40,8 +40,8 @@ never does, each of which has already cost somebody a day:
 
 ## A whole epic, conducted
 
-Next to **Work** sits a quieter word: **Ultracode**. On an epic, `/k0-ultracode` makes one session a
-[conductor](/features/ultracode/) that opens a window like this one for every story, merges them
+Next to **Work** sits a quieter word: **Ultrawork**. On an epic, `/k0-ultrawork` makes one session a
+[conductor](/features/ultrawork/) that opens a window like this one for every story, merges them
 one at a time and tells you which window needs you. On a single story it cuts the plan into
 assignments for agents in copies of their own instead, then tests and counter-checks the result on
 your branch. Either way it never pushes and never presses **Done**.

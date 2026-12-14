@@ -79,7 +79,8 @@ pub fn gb(bytes: f64) -> String {
     format!("{:.1} GB", bytes / GB)
 }
 
-pub const TITLE_MAX: usize = 60;
+/// A title is a handful of words: at most this many.
+pub const TITLE_WORDS: usize = 4;
 
 /// The title rule: every word takes a capital and keeps the rest as written; spaces become dashes.
 pub fn title_case(raw: &str) -> String {
@@ -131,7 +132,13 @@ pub fn title_case(raw: &str) -> String {
         })
         .collect::<Vec<_>>()
         .join("-");
-    out.chars().take(TITLE_MAX).collect()
+    // The word being typed is always finished; it is the next one that does not start.
+    let words: Vec<&str> = out.split('-').collect();
+    let full = words.iter().filter(|w| !w.is_empty()).count();
+    if full >= TITLE_WORDS && out.ends_with('-') || full > TITLE_WORDS {
+        return words.into_iter().filter(|w| !w.is_empty()).take(TITLE_WORDS).collect::<Vec<_>>().join("-");
+    }
+    out
 }
 
 /// The notes, as a list: a dash in front of every line, blank lines gone.
@@ -919,7 +926,11 @@ mod tests {
         assert_eq!(title_case("this and that"), "This-And-That");
         assert_eq!(title_case("perché sì"), "Perche-Si");
         assert_eq!(title_case("fix "), "Fix-");
-        assert_eq!(title_case(&"a".repeat(80)).len(), TITLE_MAX);
+        assert_eq!(title_case(&"a".repeat(80)).len(), 80, "a long word is never cut");
+        assert_eq!(title_case("one two three four"), "One-Two-Three-Four", "four words");
+        assert_eq!(title_case("one two three four "), "One-Two-Three-Four", "the fifth does not start");
+        assert_eq!(title_case("one two three four five"), "One-Two-Three-Four");
+        assert_eq!(title_case("one two thr"), "One-Two-Thr", "the word being typed goes on");
     }
 
     #[test]

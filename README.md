@@ -16,7 +16,7 @@ and settings are all tabs or panels inside it.
 - **⌘0 is always the board.** Columns per repository, post-its in their status colour, epics,
   arrows between stories (drawn, flipped, removed), zoom and pan (pinch or the buttons in the
   corner), Kanban or List, filters by status. A double click on a post-it opens its session; a
-  note's next-step button (Discuss, Plan, Work, Ultracode) opens a session that sends
+  note's next-step button (Discuss, Plan, Work, Ultrawork) opens a session that sends
   `/k0-plan K42` at once and ties it to the story.
 - **Roadmap**, the third switch beside Kanban and List, is one repository's road: its open epics
   in their order as a strip of stages, each as long as its stories and filling as they close;
@@ -28,7 +28,7 @@ and settings are all tabs or panels inside it.
   postponed or discarded, with its reason. Nothing is edited there, and nothing is estimated. An
   epic's panel has a **Roadmap** button too.
 - Stories and epics can be **Postponed** or **Discarded**, always with a reason. They leave the
-  way of the work — *next*, Ultracode and the epic's progress skip them — and sit under the
+  way of the work — *next*, Ultrawork and the epic's progress skip them — and sit under the
   **Out** filter, off until it is switched on.
 - **⌘1…⌘9 are the sessions**, in the order shown, by colour: red first (waiting for you: a
   question, a plan, a permission — in the order they started waiting), then yellow (your turn),
@@ -60,17 +60,28 @@ and settings are all tabs or panels inside it.
   the week's allowance used is at the bottom right, by the model (*Week 52%*). The share is of the
 window Claude Code names at the end of a turn; until it does, a million tokens for a conversation
 already past two hundred thousand, two hundred thousand otherwise. On a story, the bar's right
-  has two buttons: **Verify** (⌘⇧D) and **Done** (⌘D).
+  has two buttons: **Verify** (⌘⇧V) and **Done** (⌘⇧D).
 - At the bottom left, **Send** (⌘↵), then the **Mode** (a click, or ⌘M, goes on to the next of
-  the four, coloured as Claude Code colours them), then the skills recently used in that project,
-  each a button that sends it — Mode, the skills, Verify and Done are filled buttons, always in
+  the four, coloured as Claude Code colours them), then the **k0 actions** that move the story on,
+  only when they apply: **Discuss** (⌘⇧S) before anything is decided, **Plan** (⌘⇧P) once it is,
+  **Work** (⌘⇧W) and **Ultrawork** (⌘⇧U) once it is planned; then the skills recently used in
+  that project, each a button that sends it, in a lighter grey. Verify, Done and the other k0
+  actions are never among the skills. Mode, the actions, Verify and Done are filled buttons, always in
   their colour (Verify and Done a shade darker than the bar);
   at the bottom right *Effort: Medium* and *Model: Opus 5.5*. The three
   buttons on the left are the same height. The box you write in wears the state's colour too. A mode picked
   while the session sleeps is the one it wakes in.
-- Files and links in an answer can be clicked, and so can a story's key (`K1700`), in Claude's
-  answers and in your messages: shown by its whole name (*K1700-Terminal-UI*), it opens that
-  story's tab, or starts a session on it.
+- Files and links in an answer can be clicked, and so can a story, in Claude's answers and in your
+  messages: written as its key (`K1700`) or as its whole name, it is one link, shown by its whole
+  name and a dot in the colour of its state (*K1700-Terminal-UI 🔵*); it opens that story's tab, or
+  starts a session on it. A key inside another story's name is part of that name. A command Claude
+  writes (`/k0-verify K1702`, `/branch-commit-push`) is a link too, when the session knows it: a
+  click puts it in the box, ⌘-click sends it.
+- A story's title is a few words with capitals, joined by dashes (*Fix-The-Login*), four words at
+  most — wherever it is written, and whoever writes it. In the title box a space becomes a dash as
+  you type; the word you are typing is always finished, and only a fifth one does not start. Older
+  titles were put in this form once, keeping their words (a copy of the board was left beside it,
+  `k0.db.before-dash-titles`).
 - Of Claude's steps (*✓ Bash …*) only the last line stays in the conversation; a run of several
   opens into its steps, a step alone opens into what it gave back. Questions, plans and permissions are cards with
   buttons, edged in the red of *Needs an answer*; answering one moves on to the next by itself,
@@ -100,8 +111,8 @@ question has something: the ones left empty go as *not answered*. Once answered,
   waits for its answer, a message is what should change: the plan is turned down with it and
   Claude writes it again. While a question waits, a message waits too, in sight.
 - A session left alone for five minutes gives its memory back and wakes when you write in it.
-- Typing `/` lists the commands, with what each one does; after `/model `, the models; after `@`,
-  the files of the folder. `/login` signs in again, and the sessions follow.
+- Typing `/` lists the commands, with what each one does; after `/model `, the models. `@` opens
+  no list. `/login` signs in again, and the sessions follow.
 - **Settings → Shortcuts** lists every key of the window: ⌘ on a Mac, Ctrl on Windows. They
   cannot be changed yet; the scheme they follow is in `docs/shortcuts.md`.
 - Every block of code in an answer, in a plan or in your messages has a **Copy** in its corner.
