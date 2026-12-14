@@ -28,14 +28,14 @@ actions!(
     k0_desk,
     [
         ShowBoard, Tab1, Tab2, Tab3, Tab4, Tab5, Tab6, Tab7, Tab8, Tab9, Search, OpenSettings, Bigger, Smaller, ToggleFiles,
-        VerifyStory, DoneStory, NextMode, PrevSession, NextSession, DiscussStory, PlanStory, WorkStory,
+        VerifyStory, DoneStory, NextMode, PrevSession, NextSession, DiscussStory, PlanStory, WorkStory, EveryMode,
         UltraworkStory
     ]
 );
 
 /// Every key of the window, as Settings lists them: the key after ⌘ (Ctrl on Windows), and what it
 /// does. The same strings are bound in [`bind`]; a test keeps the two together.
-pub const SHORTCUTS: [(&str, &str); 20] = [
+pub const SHORTCUTS: [(&str, &str); 21] = [
     ("0", "The board"),
     ("1", "The first session tab (2 … 9 for the next ones)"),
     ("shift-left", "The session before"),
@@ -44,7 +44,8 @@ pub const SHORTCUTS: [(&str, &str); 20] = [
     (",", "Settings"),
     ("f", "Show or hide the side panel"),
     ("enter", "Send"),
-    ("m", "Next mode"),
+    ("m", "Mode: Plan and Don't ask, back and forth (from the others, Plan)"),
+    ("shift-m", "Mode: every one in turn, Ask and Edits allowed too"),
     ("shift-s", "Discuss: talk the story through (k0 action, when it has no decisions yet)"),
     ("shift-p", "Plan: plan the story (k0 action, once it has been discussed)"),
     ("shift-w", "Work: do the planned story (k0 action, once it has a plan)"),
@@ -203,6 +204,7 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new(cmd!("shift-w"), WorkStory, None),
         KeyBinding::new(cmd!("shift-u"), UltraworkStory, None),
         KeyBinding::new(cmd!("m"), NextMode, None),
+        KeyBinding::new(cmd!("shift-m"), EveryMode, None),
         KeyBinding::new(cmd!("shift-left"), PrevSession, None),
         KeyBinding::new(cmd!("shift-right"), NextSession, None),
         // The box binds these to its own keys: ours win there too, as the scheme says.
@@ -234,6 +236,7 @@ pub fn bind(cx: &mut App) {
     cx.on_action(|_: &WorkStory, cx| on_session(cx, |s, w, cx| s.k0_action("k0-work", w, cx)));
     cx.on_action(|_: &UltraworkStory, cx| on_session(cx, |s, w, cx| s.k0_action("k0-ultrawork", w, cx)));
     cx.on_action(|_: &NextMode, cx| on_session(cx, |s, w, cx| s.next_mode(w, cx)));
+    cx.on_action(|_: &EveryMode, cx| on_session(cx, |s, w, cx| s.every_mode(w, cx)));
 }
 
 /// A story's key clicked in a conversation (`K1700`): its tab, or a session started on it.
@@ -1525,6 +1528,23 @@ impl Render for DeskView {
             .flex_col()
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
+            // k0 Dev says so across the top, so it is never taken for k0.
+            .when(crate::dev(), |d| {
+                d.child(
+                    div()
+                        .id("dev-bar")
+                        .test_support()
+                        .w_full()
+                        .flex_none()
+                        .py_1()
+                        .px_4()
+                        .bg(gpui_kit::rgb(0xfde68a))
+                        .text_color(gpui_kit::rgb(0x5c4400))
+                        .text_sm()
+                        .font_weight(FontWeight::MEDIUM)
+                        .child("k0 Dev — the development version, to try a build. The sessions' Claude runs in k0."),
+                )
+            })
             .child(self.tab_bar(cx))
             .child(
                 div().relative().flex_1().min_h_0().child(content).when(self.confirm_switch, |d| d.child(self.switch_sheet(cx))).when_some(self.search.clone(), |d, search| {

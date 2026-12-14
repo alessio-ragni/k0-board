@@ -101,12 +101,57 @@ pub fn keep_commands(cwd: &std::path::Path, known: &[Command], models: &[(String
         std::fs::read(commands_file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     let list: Vec<Value> =
         known.iter().map(|c| json!({ "name": c.name, "description": c.description, "hint": c.hint })).collect();
-    all.insert(cwd.to_string_lossy().into_owned(), json!({ "commands": list, "models": models }));
+    let key = cwd.to_string_lossy().into_owned();
+    let mut here = all.get(&key).and_then(Value::as_object).cloned().unwrap_or_default();
+    here.insert("commands".into(), Value::Array(list));
+    here.insert("models".into(), json!(models));
+    all.insert(key, Value::Object(here));
     // A folder a hundred openings ago is forgotten.
     while all.len() > 100 {
         let first = all.keys().next().cloned().expect("not empty");
         all.remove(&first);
     }
+    let file = commands_file();
+    std::fs::create_dir_all(file.parent().expect("the file is in a folder"))?;
+    let fresh = file.with_extension("new");
+    std::fs::write(&fresh, Value::Object(all).to_string())?;
+    std::fs::rename(fresh, file)
+}
+
+/// The model and the effort Claude last said it was using in a folder: shown on a session there
+/// before its Claude has started and said so itself.
+pub fn settings_for(cwd: &std::path::Path) -> (String, String) {
+    let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
+    // This app's own memory first; k0 Dev, which runs no Claude, reads k0's.
+    let k0 = k0_engine::launch::home().join(".k0-desk/commands.json");
+    let (mut model, mut effort) = (String::new(), String::new());
+    for file in [commands_file(), k0] {
+        let all: Value = std::fs::read(file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let here = &all[cwd.to_string_lossy().as_ref()];
+        if model.is_empty() {
+            model = text(&here["model"]);
+        }
+        if effort.is_empty() {
+            effort = text(&here["effort"]);
+        }
+    }
+    if model.is_empty() {
+        // Never seen here: the model Claude Code is set to use, from its own settings.
+        let settings = k0_engine::launch::claude_home().join("settings.json");
+        let read: Value = std::fs::read(settings).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        model = text(&read["model"]);
+    }
+    (model, effort)
+}
+
+pub fn keep_settings(cwd: &std::path::Path, model: &str, effort: &str) -> std::io::Result<()> {
+    let mut all: serde_json::Map<String, Value> =
+        std::fs::read(commands_file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let key = cwd.to_string_lossy().into_owned();
+    let mut here = all.get(&key).and_then(Value::as_object).cloned().unwrap_or_default();
+    here.insert("model".into(), model.into());
+    here.insert("effort".into(), effort.into());
+    all.insert(key, Value::Object(here));
     let file = commands_file();
     std::fs::create_dir_all(file.parent().expect("the file is in a folder"))?;
     let fresh = file.with_extension("new");

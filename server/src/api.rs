@@ -228,6 +228,7 @@ fn board_story(
         m.insert("deps".into(), Value::Array(d.iter().cloned().map(Value::Object).collect()));
         m.insert("blocked".into(), d.iter().any(|x| js::s(x, "state") != Some("Done")).into());
         m.insert("next_step".into(), backlog::next_step(db, s, Some(decided.contains(&id))).map_err(e)?);
+        m.insert("action".into(), backlog::session_action(s, decided.contains(&id)));
     }
     Ok(Value::Object(m))
 }

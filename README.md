@@ -61,8 +61,8 @@ and settings are all tabs or panels inside it.
 window Claude Code names at the end of a turn; until it does, a million tokens for a conversation
 already past two hundred thousand, two hundred thousand otherwise. On a story, the bar's right
   has two buttons: **Verify** (⌘⇧V) and **Done** (⌘⇧D).
-- At the bottom left, **Send** (⌘↵), then the **Mode** (a click, or ⌘M, goes on to the next of
-  the four, coloured as Claude Code colours them), then the **k0 actions** that move the story on,
+- At the bottom left, **Send** (⌘↵), then the **Mode** (a click, or ⌘M, goes between Plan and Don't ask, the two in use; ⌘⇧M goes
+  through all four, coloured as Claude Code colours them), then the **k0 actions** that move the story on,
   only when they apply: **Discuss** (⌘⇧S) before anything is decided, **Plan** (⌘⇧P) once it is,
   **Work** (⌘⇧W) and **Ultrawork** (⌘⇧U) once it is planned; then the skills recently used in
   that project, each a button that sends it, in a lighter grey. Verify, Done and the other k0
@@ -137,7 +137,8 @@ A build of your own goes the same way: `scripts/mac-app.sh --install` with k0 ru
 touch the app in use, it leaves the build in `~/.k0-desk/updates/local/`, and within ten seconds
 k0 offers it as **Update k0**, which reopens every tab. `--now` installs over the running app anyway.
 
-**k0 Dev** is for trying a build before k0 gets it. `scripts/mac-app.sh --dev` builds the same
+**k0 Dev** is for trying a build before k0 gets it. A yellow bar across its top says so, so it is
+never taken for k0. `scripts/mac-app.sh --dev` builds the same
 program as *k0 Dev* (`~/Applications/k0 Dev.app`, a *DEV* mark by its ⌘0 tab), closes the one
 open and starts it again. It shows k0's board — the same server, database and stories — and never
 runs a server of its own; it keeps its own tabs (`~/.k0-desk-dev`), has no Dictate, no updates,

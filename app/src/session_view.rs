@@ -113,6 +113,8 @@ pub struct SessionView {
     names: Option<Arc<Vec<String>>>,
     looking_for_names: bool,
     commands_kept: usize,
+    /// The model and effort last written down for this folder.
+    settings_kept: (String, String),
     /// The id the tab was opened with: k0 knows it by that one even after a `/clear`.
     opened_as: String,
     /// The skills used in this project, the most recent first: a button each.
@@ -201,6 +203,17 @@ impl SessionView {
             session.talk.models = models;
         }
         let commands_kept = session.talk.commands.len();
+        // Until Claude starts and says it: the model and effort last used here.
+        if session.talk.model.is_empty() || session.talk.effort.is_empty() {
+            let (model, effort) = memory::settings_for(&session.launch.cwd);
+            if session.talk.model.is_empty() {
+                session.talk.model = model;
+            }
+            if session.talk.effort.is_empty() {
+                session.talk.effort = effort;
+            }
+        }
+        let settings_kept = (session.talk.model.clone(), session.talk.effort.clone());
         desk::learn_commands(session.talk.commands.iter().map(|c| c.name.clone()), cx);
         if missing {
             session.talk.note("Claude Code is not on this computer. Install it from claude.com/claude-code, sign in, and open this window again.", true);
@@ -265,6 +278,7 @@ impl SessionView {
             names: None,
             looking_for_names: false,
             commands_kept,
+            settings_kept,
             opened_as: session.launch.session_id.clone(),
             recent,
             skills_seen,
@@ -653,6 +667,12 @@ impl SessionView {
             let (cwd, known, models) =
                 (self.cwd().clone(), self.session.talk.commands.clone(), self.session.talk.models.clone());
             std::thread::spawn(move || drop(memory::keep_commands(&cwd, &known, &models)));
+        }
+        let settings = (self.session.talk.model.clone(), self.session.talk.effort.clone());
+        if self.session.is_running() && settings != self.settings_kept && !settings.0.is_empty() {
+            self.settings_kept = settings.clone();
+            let cwd = self.cwd().clone();
+            std::thread::spawn(move || drop(memory::keep_settings(&cwd, &settings.0, &settings.1)));
         }
         if self.handing_over && !self.session.is_running() {
             self.handing_over = false;
@@ -2155,6 +2175,13 @@ impl SessionView {
 
     /// ⌘M, or a click on Mode: the next mode, round and round.
     pub fn next_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // The two that get used: Plan and Don't ask, back and forth; from either of the others, Plan.
+        let next = if self.session.talk.mode == Mode::Plan { Mode::Free } else { Mode::Plan };
+        self.set_mode(next, window, cx);
+    }
+
+    /// ⌘⇧M: every mode in turn, Ask and Edits allowed included.
+    pub fn every_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let now = self.session.talk.mode;
         let at = Mode::ALL.iter().position(|m| *m == now).unwrap_or(0);
         self.set_mode(Mode::ALL[(at + 1) % Mode::ALL.len()], window, cx);

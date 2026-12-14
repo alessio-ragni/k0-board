@@ -1045,8 +1045,8 @@ fn the_header_and_its_buttons() {
     r.click("model");
     r.click(("model-option", 1usize));
     r.until("haiku, as Claude Code says it", |v| v.session().talk.model == "claude-haiku-5-5");
-    // A click on Mode goes on to the next one, the last back to the first; no list opens.
-    for (mode, name) in [(Mode::Ask, "ask me"), (Mode::Edits, "edits allowed"), (Mode::Free, "don't ask"), (Mode::Plan, "plan")] {
+    // A click on Mode goes between Plan and Don't ask, the two in use; no list opens.
+    for (mode, name) in [(Mode::Free, "don't ask"), (Mode::Plan, "plan")] {
         r.click("mode");
         r.until("mode", move |v| v.session().talk.mode == mode);
         assert_eq!(r.view.read_with(&r.cx, |v, _| v.menu()), None);
