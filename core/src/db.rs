@@ -519,7 +519,8 @@ const EPIC_PATCHABLE: [&str; 5] = ["title", "body", "state", "lang", "sort_hint"
 const SESSION_PATCHABLE: [&str; 5] = ["terminal_window_id", "work_path", "head_at_start", "auto_send", "auto_closed"];
 const CHECK_PATCHABLE: [&str; 4] = ["state", "evidence", "by", "text"];
 const NOT_YET_STARTED: [&str; 3] = ["Backlog", "Discussed", "Planned"];
-const STARTS_THE_WORK: [&str; 2] = ["k0-work", "k0-ultracode"];
+/// `k0-ultracode` is Ultrawork's old name, still on sessions opened before the rename.
+const STARTS_THE_WORK: [&str; 3] = ["k0-work", "k0-ultrawork", "k0-ultracode"];
 const VERDICTS: [&str; 3] = ["kept", "violated", "na"];
 
 const ACCOUNT: &str = "";
@@ -563,6 +564,12 @@ pub struct Db {
 impl Db {
     /// Opens the board and runs every migration `db.js` runs, in the same order.
     pub fn open(path: &str) -> Result<Db> {
+        let db = Db::open_only(path)?;
+        db.dash_titles(path)?;
+        Ok(db)
+    }
+
+    fn open_only(path: &str) -> Result<Db> {
         if let Some(parent) = std::path::Path::new(path).parent() {
             if !parent.as_os_str().is_empty() {
                 let _ = std::fs::create_dir_all(parent);
@@ -704,6 +711,43 @@ impl Db {
             }
         }
         Ok(())
+    }
+
+    /// Once: every title in the one form titles have (`Fix-The-Login`), words kept as they were —
+    /// a long title stays long until somebody edits it. A copy of the board is made beside it
+    /// first, `<db>.before-dash-titles`.
+    fn dash_titles(&self, path: &str) -> Result<()> {
+        if self.migrated("dash-titles")? {
+            return Ok(());
+        }
+        let mut changes = Vec::new();
+        for table in ["story", "epic"] {
+            if !self.table_exists(table)? {
+                continue;
+            }
+            for row in self.all(&format!("SELECT id, title FROM {table}"), &[])? {
+                let title = js::s(&row, "title").unwrap_or("").to_string();
+                let fixed = crate::names::dashed(&title).trim_matches('-').to_string();
+                if !fixed.is_empty() && fixed != title {
+                    changes.push((table, js::i(&row, "id").unwrap_or(0), fixed));
+                }
+            }
+        }
+        if !changes.is_empty() && path != ":memory:" && !path.is_empty() {
+            let copy = format!("{path}.before-dash-titles");
+            let _ = std::fs::remove_file(&copy);
+            self.exec(&format!("VACUUM INTO '{}'", copy.replace('\'', "''")))?;
+        }
+        self.atomically(|| {
+            for (table, id, title) in &changes {
+                self.run(&format!("UPDATE {table} SET title = ? WHERE id = ?"), &[text(title), int(*id)])?;
+            }
+            self.run(
+                "INSERT INTO pref (\"key\", \"value\") VALUES (?, '1') ON CONFLICT(\"key\") DO NOTHING",
+                &[text("schema.dash-titles")],
+            )?;
+            Ok(())
+        })
     }
 
     fn migrated(&self, name: &str) -> Result<bool> {

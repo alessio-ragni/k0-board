@@ -205,8 +205,8 @@ before a single file is touched, so the work can always be held up against it af
 
 ## Driven by a conductor
 
-A story whose Log has a line beginning `[ultracode] driven by` — the latest such line counts — is
-one of the sessions `/k0-ultracode` is driving across an epic. The line names the conductor's
+A story whose Log has a line beginning `[ultrawork] driven by` (or `[ultracode] driven by`, Ultrawork's old name, on stories driven before the rename) — the latest such line counts — is
+one of the sessions `/k0-ultrawork` is driving across an epic. The line names the conductor's
 session and the contract the user chose. Everything above still holds — the user is in this window
 and talks to you here, the questions are his — with these differences:
 
@@ -214,12 +214,12 @@ and talks to you here, the questions are his — with these differences:
   it in one line and plan.
 - **The last question is not asked.** Whether the work starts now is the conductor's to decide,
   because it is the one that knows what else is running. Approve, store (§4), then write
-  `[ultracode] planned` in the Log and stop. The conductor will tell you, in this session, when to
+  `[ultrawork] planned` in the Log and stop. The conductor will tell you, in this session, when to
   build it — a message asking for `/k0-work`.
 - **In `autonomous`** (the contract says so) nobody is there to approve a plan: do not enter plan
   mode. Write the plan with the same constraints block, store it, write each choice you took alone
-  as `[ultracode] assumption: …`, then `[ultracode] planned`, and stop.
-- **A question you cannot settle** in `autonomous` goes into the Log as `[ultracode] question: …`
+  as `[ultrawork] assumption: …`, then `[ultrawork] planned`, and stop.
+- **A question you cannot settle** in `autonomous` goes into the Log as `[ultrawork] question: …`
   before you wait for the answer, so the conductor can tell the user which window is waiting.
 
-The lines and what the conductor does with them are in `../k0-ultracode/references/conductor.md`.
+The lines and what the conductor does with them are in `../k0-ultrawork/references/conductor.md`.

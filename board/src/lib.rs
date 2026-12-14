@@ -58,10 +58,10 @@ pub enum BoardEvent {
     /// Show this file in the window's file viewer.
     OpenFile { path: PathBuf },
     /// Added: start a fresh session that opens by SENDING `line` — `/k0-plan K42` from a note's
-    /// next-step button (Discuss, Plan, Work, Ultracode), `/k0-epic` from New epic, and
-    /// `/k0-ultracode K7` from an epic's panel. `command` is the bare name (`k0-plan`), the one
+    /// next-step button (Discuss, Plan, Work, Ultrawork), `/k0-epic` from New epic, and
+    /// `/k0-ultrawork K7` from an epic's panel. `command` is the bare name (`k0-plan`), the one
     /// k0's `POST /api/backlog/story/:id/attach` takes; `story_id` is the story the session is
-    /// for, when there is one, and the window ties the session to it. `k0-ultracode` is the one
+    /// for, when there is one, and the window ties the session to it. `k0-ultrawork` is the one
     /// command that runs without asking permission (k0 opens it in `bypassPermissions`).
     RunCommand { story_id: Option<i64>, project: PathBuf, command: String, line: String },
     /// Added: the files of this folder, the web board's file viewer — the git mark on a note or
@@ -447,14 +447,18 @@ impl BoardView {
     }
 
     /// Every story's whole name by its key: `K1700` → `K1700-Terminal-UI`, the name its sessions go by.
-    pub fn story_names(&self) -> HashMap<String, String> {
+    pub fn story_names(&self) -> HashMap<String, k0_engine::links::StoryRef> {
         self.board
             .as_ref()
             .map(|b| {
                 b.stories()
                     .iter()
                     .filter(|s| !s.key.is_empty())
-                    .map(|s| (s.key.clone(), format!("{}-{}", s.key, s.title.split_whitespace().collect::<Vec<_>>().join("-"))))
+                    .map(|s| {
+                        let name = format!("{}-{}", s.key, s.title.split_whitespace().collect::<Vec<_>>().join("-"));
+                        let story = k0_engine::links::StoryRef { name, state: s.state.clone(), id: s.id, action: s.action.clone() };
+                        (s.key.clone(), story)
+                    })
                     .collect()
             })
             .unwrap_or_default()
@@ -705,9 +709,9 @@ impl BoardView {
         self.run_command(s, &command, cx);
     }
 
-    pub(crate) fn ultracode(&mut self, s: &Story, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn ultrawork(&mut self, s: &Story, window: &mut Window, cx: &mut Context<Self>) {
         let st = s.clone();
-        self.may_start(s, move |this, _, cx| this.run_command(&st, "k0-ultracode", cx), window, cx);
+        self.may_start(s, move |this, _, cx| this.run_command(&st, "k0-ultrawork", cx), window, cx);
     }
 
     pub(crate) fn run_command(&mut self, s: &Story, command: &str, cx: &mut Context<Self>) {

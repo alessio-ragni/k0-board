@@ -134,8 +134,8 @@ Only when the rounds have stopped. One message, in his language:
 
 - the epic, one line;
 - the stories, in the order they would be done — **title, then one line saying what it is**.
-  The title is 2 to 4 short words with capitals, joined by dashes (`Export-Retries`), 40
-  characters at most, no accents — the shape of every other note on the board; the line after
+  The title is 2 to 4 short words with capitals, joined by dashes (`Export-Retries`) — k0
+  refuses more than four — no accents — the shape of every other note on the board; the line after
   it is the story's TLDR;
 - under each, the dependency when there is one: *needs the first one done*;
 - **what you have deliberately left out**, one line per thing, each with its why — and for each,

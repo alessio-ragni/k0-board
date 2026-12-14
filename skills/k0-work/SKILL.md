@@ -235,23 +235,23 @@ it.
 
 ## Driven by a conductor
 
-A story whose Log has a line beginning `[ultracode] driven by` — the latest such line counts — is
-being driven by `/k0-ultracode` across an epic, and other stories are being built in other windows
+A story whose Log has a line beginning `[ultrawork] driven by` (or `[ultracode] driven by`, Ultrawork's old name, on stories driven before the rename) — the latest such line counts — is
+being driven by `/k0-ultrawork` across an epic, and other stories are being built in other windows
 at the same time. Everything above holds, with these differences:
 
 - **No merge.** §6 is the conductor's: it merges one story at a time so two windows never land on
   the base branch together. When the work is done in the worktree, write
-  `[ultracode] ready-to-merge · <the files, briefly>` in the Log and stop. Leave the worktree
+  `[ultrawork] ready-to-merge · <the files, briefly>` in the Log and stop. Leave the worktree
   standing.
 - **When the conductor writes to you** — a message, arriving as a request from another session —
   it is one of three things: *bring the base branch into your worktree and resolve the conflict*
   (do it in the worktree, then `ready-to-merge` again); *repair this* (the work is merged by then:
-  fix it on the base branch in the repository, commit `fix: …`, write `[ultracode] repaired · <what>`);
+  fix it on the base branch in the repository, commit `fix: …`, write `[ultrawork] repaired · <what>`);
   or *you can stop here*.
 - **Stuck** — something only a person can settle, or a step you cannot do — write
-  `[ultracode] question: …` or `[ultracode] blocked: …` before you wait. The user may be in another
+  `[ultrawork] question: …` or `[ultrawork] blocked: …` before you wait. The user may be in another
   window; that line is how the conductor finds out to send him here.
 - **§7 is not yours either**: the conductor runs the tests and the counter-check after the merge.
   Your last word is the `ready-to-merge` line.
 
-The lines and what the conductor does with them are in `../k0-ultracode/references/conductor.md`.
+The lines and what the conductor does with them are in `../k0-ultrawork/references/conductor.md`.

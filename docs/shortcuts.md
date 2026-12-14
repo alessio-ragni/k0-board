@@ -6,9 +6,11 @@ it is. They cannot be changed yet.
 
 ## The scheme
 
-- **⌘ + a letter is an action**: the first letter of what it does when it is free (⌘F Files,
-  ⌘D Done, ⌘M Mode, ⌘K search as in most apps).
-- **⌘⇧ + the same key is its variant**: ⌘⇧D is Verify, the step before Done.
+- **⌘ + a letter is an action of the window**: the first letter of what it does when it is free
+  (⌘F Files, ⌘M Mode, ⌘K search as in most apps).
+- **⌘⇧ + a letter is a k0 action** on the story of the session in front, by its first letter:
+  ⌘⇧S Discuss, ⌘⇧P Plan, ⌘⇧W Work, ⌘⇧U Ultrawork, ⌘⇧V Verify, ⌘⇧D Done. Each works only when
+  its button is there.
 - **⌘⇧ + an arrow moves you**: ⌘⇧← and ⌘⇧→ go to the session before and after.
 - **⌘ + a number goes to a place**: ⌘0 the board, ⌘1 … ⌘9 the session tabs as they are shown —
   red, yellow, blue, white, and within a colour the order they were opened.
@@ -29,10 +31,17 @@ it is. They cannot be changed yet.
 | ⌘F | Ctrl+F | Show or hide the side panel (Info, Files) |
 | ⌘↵ | Ctrl+Enter | Send |
 | ⌘M | Ctrl+M | The next mode |
-| ⌘⇧D | Ctrl+Shift+D | Verify the story |
-| ⌘D | Ctrl+D | Done: close the story |
+| ⌘⇧S | Ctrl+Shift+S | Discuss the story (k0 action, before anything is decided) |
+| ⌘⇧P | Ctrl+Shift+P | Plan the story (k0 action, once it is discussed) |
+| ⌘⇧W | Ctrl+Shift+W | Work: do the planned story (k0 action) |
+| ⌘⇧U | Ctrl+Shift+U | Ultrawork: hand the planned story to a coordinator with agents (k0 action) |
+| ⌘⇧V | Ctrl+Shift+V | Verify the story against its decisions (k0 action) |
+| ⌘⇧D | Ctrl+Shift+D | Done: close the story (k0 action) |
 | ⌘+ / ⌘− | Ctrl++ / Ctrl+− | Bigger or smaller text |
 | ⌘V | Ctrl+V | Paste — pictures too, in the box and in a question's own words |
+
+With the mouse: a click on a story named in the conversation opens it; a click on a command
+(`/k0-verify K42`) puts it in the box, and ⌘-click (Ctrl-click on Windows) sends it at once.
 
 In the box you write in, Enter sends; on a line of a list Enter and Shift+Enter both go on with
 the list, and Tab / Shift+Tab move the line in and out. On a question, ↑ ↓ move between the
@@ -44,4 +53,6 @@ choices and Enter picks one, even when the box does not have the cursor.
   between sessions everywhere, the box included: chosen on purpose, so the arrows mean one thing.
 - **⌘F** finds text in a text box elsewhere; k0 has no find in its box, so ⌘F is the side panel.
 - **⌘M** minimizes the window in most Mac apps; in k0 it is the mode.
-- **⌘V** stays Paste, which is why Verify is ⌘⇧D and not ⌘V.
+- **⌘V** stays Paste; Verify is ⌘⇧V, which in some apps pastes without the formatting — k0's box
+  has no formatting to drop.
+- **⌘⇧W** closes a window in some apps; k0 has one window, and ⌘⇧W is Work.

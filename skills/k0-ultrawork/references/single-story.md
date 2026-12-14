@@ -1,6 +1,6 @@
 # One story, with agents under it
 
-`/k0-ultracode K42` on a single story. There is nothing to conduct — one story is one session's
+`/k0-ultrawork K42` on a single story. There is nothing to conduct — one story is one session's
 work — so the run stays inside this session: the plan is cut into assignments, each assignment
 goes to an agent in a copy of the repository of its own, and the pieces come back one at a time.
 An epic is the other road, in `SKILL.md`: there every story gets a window of its own.

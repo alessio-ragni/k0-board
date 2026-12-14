@@ -42,7 +42,7 @@ and a description saying what it was about and where it got to.
 4. **Write a title and a description for each session**, by reading the digest — not by
    copying the first prompt.
 
-   - `title` — 2 to 5 words, 60 characters at most, saying what it is about. Write it
+   - `title` — 2 to 4 words, saying what it is about. Write it
      readably ("Reply to the vendor"): the server normalises it into the shape k0 uses for
      session names. If the digest is not enough to make sense of it, use `title_hint`.
    - `description` — one or two lines: what the session was about and where it got to.

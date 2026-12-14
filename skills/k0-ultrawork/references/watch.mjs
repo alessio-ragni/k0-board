@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The conductor's eyes. `/k0-ultracode` runs this under Claude Code's Monitor, and every line it
+// The conductor's eyes. `/k0-ultrawork` runs this under Claude Code's Monitor, and every line it
 // prints arrives in the conductor's conversation as an event — so it prints a line only when
 // something the conductor has to act on has changed, and stays silent while the sessions work.
 // Silence is the point: a conductor that read every status of every window would fill its own
@@ -23,7 +23,7 @@ const base = `http://127.0.0.1:${process.env.K0_PORT || 4319}`
 const NEEDS = new Set(['ASK', 'PLANNED', 'IDLE'])
 // The conductor writes its own protocol into each story's Log, and so do the sessions it drives;
 // every other Log line is the session talking to itself and stays out of here.
-const OURS = /^\[ultracode\]/
+const OURS = /^\[ultrawork\]/
 
 const seen = new Map()
 let unreachable = false

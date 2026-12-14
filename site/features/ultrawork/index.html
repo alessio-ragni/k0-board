@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>A conductor for the whole epic — k0</title>
-  <meta name="description" content="/k0-ultracode turns one Claude Code session into a conductor: a window per story, driven from plan to merged work in order, tested and counter-checked.">
-  <link rel="canonical" href="https://k0-board.com/features/ultracode/">
+  <meta name="description" content="/k0-ultrawork turns one Claude Code session into a conductor: a window per story, driven from plan to merged work in order, tested and counter-checked.">
+  <link rel="canonical" href="https://k0-board.com/features/ultrawork/">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="k0">
-  <meta property="og:url" content="https://k0-board.com/features/ultracode/">
+  <meta property="og:url" content="https://k0-board.com/features/ultrawork/">
   <meta property="og:title" content="A conductor for the whole epic — k0">
-  <meta property="og:description" content="/k0-ultracode turns one Claude Code session into a conductor: a window per story, driven from plan to merged work in order, tested and counter-checked.">
+  <meta property="og:description" content="/k0-ultrawork turns one Claude Code session into a conductor: a window per story, driven from plan to merged work in order, tested and counter-checked.">
   <meta name="twitter:card" content="summary">
   <meta name="theme-color" content="#f3f1ea" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#1b1a17" media="(prefers-color-scheme: dark)">
@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
   <link rel="stylesheet" href="/site.css">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"A conductor for the whole epic","description":"/k0-ultracode turns one Claude Code session into a conductor: a window per story, driven from plan to merged work in order, tested and counter-checked.","url":"https://k0-board.com/features/ultracode/","dateModified":"2026-12-10","isPartOf":{"@type":"WebSite","name":"k0","url":"https://k0-board.com/"},"about":{"@type":"SoftwareApplication","name":"k0","applicationCategory":"DeveloperApplication"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"A conductor for the whole epic","description":"/k0-ultrawork turns one Claude Code session into a conductor: a window per story, driven from plan to merged work in order, tested and counter-checked.","url":"https://k0-board.com/features/ultrawork/","dateModified":"2026-12-10","isPartOf":{"@type":"WebSite","name":"k0","url":"https://k0-board.com/"},"about":{"@type":"SoftwareApplication","name":"k0","applicationCategory":"DeveloperApplication"}}</script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -42,18 +42,18 @@
       <div class="feature-copy">
         <p class="kicker">one window conducts</p>
         <h1>A conductor for the whole epic</h1>
-        <p class="lede">/k0-ultracode turns one Claude Code session into a conductor: a window per story, driven from plan to merged work in order, tested and counter-checked.</p>
+        <p class="lede">/k0-ultrawork turns one Claude Code session into a conductor: a window per story, driven from plan to merged work in order, tested and counter-checked.</p>
         <p class="small">Since k0 0.13.0</p>
       </div>
       <figure class="art" aria-hidden="true">
 <div class="art-stage">
-          <div class="mini sky"><b>K90 · Conductor</b><i>Ultracode · K7</i><small>3 windows · 1 needs you</small></div>
+          <div class="mini sky"><b>K90 · Conductor</b><i>Ultrawork · K7</i><small>3 windows · 1 needs you</small></div>
           <svg class="art-arrow" viewBox="0 0 44 104" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 66C12 40 28 36 40 50"/><path d="M30 51l10-1-2-10"/></svg>
           <div class="mini yellow"><b>K151 · invoices</b><i>Export filters</i><small>Your turn</small></div>
           <div class="mini blue"><b>K152 · invoices</b><i>Totals per month</i><small>Working</small></div>
           <div class="mini green"><b>K150 · invoices</b><i>CSV totals</i><small>Review</small></div>
           <div class="screen">
-            <div class="bar"><i></i><i></i><i></i><span>/k0-ultracode K7</span></div>
+            <div class="bar"><i></i><i></i><i></i><span>/k0-ultrawork K7</span></div>
             <div class="body"><span class="dim">where are we?</span>
 K150  Review     <span class="ok">merged · tests green</span>
 K151  Planning   <span class="hi">waiting for you in K151-Export-Filters</span>
@@ -69,7 +69,7 @@ K153  Backlog    <span class="dim">waits on K151</span></div>
 <p>An epic of eight stories is eight Claude Code sessions, each asking you things at its own moment.
 Knowing which one is waiting, which is ready to merge and which can start now is work in itself —
 the kind that gets lost between windows.</p>
-<p><code>/k0-ultracode</code> on an epic makes one session the <strong>conductor</strong>. It does not plan and it does not
+<p><code>/k0-ultrawork</code> on an epic makes one session the <strong>conductor</strong>. It does not plan and it does not
 write code. It opens an ordinary session for every story — a real window, its note going live and
 moving through the columns on its own — and drives each one through its plan and its work, in the
 order the <a href="/features/arrows/">arrows</a> between the stories allow.</p>
@@ -85,7 +85,7 @@ merges it, runs the tests on your branch, has the change read by an agent that w
 sends repairs back to the session that knows the code, and checks the story against every
 decision. The story goes to Review, and whatever was waiting on it starts.</p>
 <h2>How to use it</h2>
-<ol><li>Open the epic — find it with <a href="/features/quick-find/">⌘K</a>, or click <code>7 epics</code> at the top of its column — and press <strong>Ultracode</strong>. Or type <code>/k0-ultracode K7</code> in a new terminal.</li><li>Answer once: <strong>how much rope</strong> (<em>interactive</em>, <em>checkpoint</em> or <em>autonomous</em>), <strong>how hard</strong> (two, three or five sessions at once) and <strong>when the plans are made</strong> (<em>as they come</em>, or <em>all first</em> so every question is asked in one sitting).</li><li>Answer the windows it sends you to. Ask it <em>where are we?</em> whenever you like.</li><li>Press <strong>Done</strong> on the stories in Review when you are happy with them.</li></ol>
+<ol><li>Open the epic — find it with <a href="/features/quick-find/">⌘K</a>, or click <code>7 epics</code> at the top of its column — and press <strong>Ultrawork</strong>. Or type <code>/k0-ultrawork K7</code> in a new terminal.</li><li>Answer once: <strong>how much rope</strong> (<em>interactive</em>, <em>checkpoint</em> or <em>autonomous</em>), <strong>how hard</strong> (two, three or five sessions at once) and <strong>when the plans are made</strong> (<em>as they come</em>, or <em>all first</em> so every question is asked in one sitting).</li><li>Answer the windows it sends you to. Ask it <em>where are we?</em> whenever you like.</li><li>Press <strong>Done</strong> on the stories in Review when you are happy with them.</li></ol>
 <h2>Small print</h2>
 <p>It never pushes and never presses Done, and it stops when its repair attempts are spent, saying
 what is still broken. Everything it does is written in its note's Log, so a conductor whose

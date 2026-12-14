@@ -164,7 +164,14 @@ type LinkHandler = dyn Fn(&SharedString, &ClickEvent, &mut Window, &mut App) + S
 
 /// What a click on a link in an answer does.
 pub fn follow(cwd: PathBuf) -> Box<LinkHandler> {
-    Box::new(move |url, _, _, cx| go(links::destination(url, &cwd), cx))
+    Box::new(move |url, event, _, cx| match links::destination(url, &cwd) {
+        // A command: into the box, or with ⌘ (Ctrl on Windows) sent there and then.
+        Destination::Command(command) => {
+            let send = gpui_kit::Modifiers::secondary(&event.modifiers(), cx);
+            desk::command_clicked(command, send, cx)
+        }
+        to => go(to, cx),
+    })
 }
 
 fn go(to: Destination, cx: &mut App) {
@@ -173,6 +180,7 @@ fn go(to: Destination, cx: &mut App) {
         Destination::Open(path) => cx.open_with_system(&path),
         Destination::Reveal(path) => cx.reveal_path(&path),
         Destination::Story(key) => desk::open_story_key(key, cx),
+        Destination::Command(command) => desk::command_clicked(command, false, cx),
         Destination::Nowhere => {}
     }
 }
@@ -193,6 +201,7 @@ impl SessionView {
             session.talk.models = models;
         }
         let commands_kept = session.talk.commands.len();
+        desk::learn_commands(session.talk.commands.iter().map(|c| c.name.clone()), cx);
         if missing {
             session.talk.note("Claude Code is not on this computer. Install it from claude.com/claude-code, sign in, and open this window again.", true);
         }
@@ -640,6 +649,7 @@ impl SessionView {
         // A fresh list under `/`: kept for the next window in this folder, and for this one asleep.
         if self.session.talk.commands.len() != self.commands_kept {
             self.commands_kept = self.session.talk.commands.len();
+            desk::learn_commands(self.session.talk.commands.iter().map(|c| c.name.clone()), cx);
             let (cwd, known, models) =
                 (self.cwd().clone(), self.session.talk.commands.clone(), self.session.talk.models.clone());
             std::thread::spawn(move || drop(memory::keep_commands(&cwd, &known, &models)));
@@ -707,6 +717,16 @@ impl SessionView {
         if self.input.read(cx).value().trim().is_empty() {
             put(&self.input, &text, window, cx);
         }
+        cx.notify();
+    }
+
+    /// A command clicked in the conversation: put in the box to be read and sent, or sent at once.
+    pub fn command_clicked(&mut self, command: &str, send: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if send {
+            return self.say(command, &[], window, cx);
+        }
+        put(&self.input, command, window, cx);
+        self.input.update(cx, |input, cx| input.focus(window, cx));
         cx.notify();
     }
 
@@ -1046,21 +1066,6 @@ impl SessionView {
                     sends: true,
                 })
                 .collect(),
-            Some(Typing::File { start, typed }) => {
-                let Some(names) = self.names.clone() else {
-                    self.look_for_names(cx);
-                    return Vec::new();
-                };
-                commands::matching_files(&names, &typed)
-                    .into_iter()
-                    .map(|f| Suggestion {
-                        label: f.clone(),
-                        about: String::new(),
-                        becomes: format!("{}@{f} ", &text[..start]),
-                        sends: false,
-                    })
-                    .collect()
-            }
             None => Vec::new(),
         }
     }
@@ -2014,8 +2019,8 @@ impl SessionView {
                 let sends = |id: &'static str, label: String, text: &'static str, cx: &mut Context<Self>| {
                     pill(id.into(), label, fill, look::ink(), look::ink().opacity(0.25), !off, cx.listener(move |this, _, window, cx| this.say(text, &[], window, cx)))
                 };
-                d.child(sends("verify", format!("Verify  {}", crate::desk::shown_key("shift-d")), VERIFY, cx))
-                    .child(sends("done", format!("Done  {}", crate::desk::shown_key("d")), DONE, cx))
+                d.child(sends("verify", format!("Verify  {}", crate::desk::shown_key("shift-v")), VERIFY, cx))
+                    .child(sends("done", format!("Done  {}", crate::desk::shown_key("shift-d")), DONE, cx))
             })
             // Last on the right, in every session: the side panel, opened and closed (⌘F too).
             .child({
@@ -2119,6 +2124,29 @@ impl SessionView {
         if self.story.is_some() && !self.cannot_say() {
             self.say(DONE, &[], window, cx);
         }
+    }
+
+    /// The k0 actions that move this session's story on now, with their keys: Discuss, Plan, or
+    /// Work and Ultrawork. None on a session with no story, or once the story is being worked on.
+    fn k0_actions(&self, cx: &App) -> Vec<(&'static str, &'static str, &'static str)> {
+        let action = self.story.and_then(|id| desk::story_by_id(id, cx)).and_then(|s| s.action);
+        match action.as_deref() {
+            Some("k0-discuss") => vec![("Discuss", "k0-discuss", "shift-s")],
+            Some("k0-plan") => vec![("Plan", "k0-plan", "shift-p")],
+            Some("k0-work") => vec![("Work", "k0-work", "shift-w"), ("Ultrawork", "k0-ultrawork", "shift-u")],
+            _ => Vec::new(),
+        }
+    }
+
+    /// A k0 action, from its button or its key: sent with the story's key, when it applies now.
+    pub fn k0_action(&mut self, command: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.cannot_say() || !self.k0_actions(cx).iter().any(|(_, c, _)| *c == command) {
+            return;
+        }
+        let Some(key) = self.story.and_then(|id| desk::story_by_id(id, cx)).and_then(|s| s.name.split('-').next().map(str::to_string)) else {
+            return;
+        };
+        self.say(&format!("/{command} {key}"), &[], window, cx);
     }
 
     fn cannot_say(&self) -> bool {
@@ -2526,7 +2554,8 @@ impl SessionView {
         let model = if talk.model.is_empty() { "Model".to_string() } else { format!("Model: {}", model_name(&talk.model)) };
         let week = talk.used;
         let ready_made_at = |key: (&'static str, usize), label: SharedString, text: SharedString, cx: &mut Context<Self>| {
-            let (bg, fg, edge) = (cx.theme().secondary, cx.theme().foreground, cx.theme().border);
+            // The skills: buttons too, a lighter grey than Mode and the k0 actions before them.
+            let (bg, fg, edge) = (cx.theme().secondary.opacity(0.5), cx.theme().foreground, cx.theme().border.opacity(0.6));
             pill(key.into(), label.to_string(), bg, fg, edge, !off, cx.listener(move |this, _, window, cx| this.say(&text, &[], window, cx)))
         };
         let alive = self.alive(cx);
@@ -2627,10 +2656,30 @@ impl SessionView {
                         )
                     })
                     .child(self.mode_button(cx))
-                    .children(self.recent.clone().into_iter().enumerate().map(|(ix, skill)| {
-                        let label: SharedString = format!("/{skill}").into();
-                        ready_made_at(("skill", ix), label.clone(), label, cx)
+                    .children(self.k0_actions(cx).into_iter().map(|(label, command, key)| {
+                        let (bg, fg) = (cx.theme().foreground, cx.theme().background);
+                        let command = command.to_string();
+                        pill(
+                            command.clone().into(),
+                            format!("{label}  {}", crate::desk::shown_key(key)),
+                            bg,
+                            fg,
+                            bg,
+                            !off,
+                            cx.listener(move |this, _, window, cx| this.k0_action(&command, window, cx)),
+                        )
                     }))
+                    .children(
+                        self.recent
+                            .clone()
+                            .into_iter()
+                            .filter(|skill| !K0_ACTIONS.contains(&skill.as_str()))
+                            .enumerate()
+                            .map(|(ix, skill)| {
+                                let label: SharedString = format!("/{skill}").into();
+                                ready_made_at(("skill", ix), label.clone(), label, cx)
+                            }),
+                    )
                     .child(div().flex_1().min_w_0().pl_2().children(alive))
                     .when_some(week, |d, used| {
                         d.child(
@@ -2764,7 +2813,7 @@ impl Render for SessionView {
 /// Files, addresses and stories made links; a story's key with its whole name, `K1700-Terminal-UI`,
 /// as the board knows it.
 pub fn linkified(text: &str, cwd: &std::path::Path, cx: &App) -> String {
-    links::linkify_named(text, cwd, &|key| desk::story_name(key, cx))
+    links::linkify_named(text, cwd, &|key| desk::story_name(key, cx), &|name| desk::known_command(name, cx))
 }
 
 /// A Copy in the corner of every block of code: what is in the block goes to the clipboard.
@@ -2858,6 +2907,10 @@ fn thousands(n: u64) -> String {
 }
 
 const VERIFY: &str = "/k0-verify";
+
+/// k0's own actions: they have buttons of their own (Verify and Done above, the rest beside Send),
+/// so they are never among the skills at the bottom.
+const K0_ACTIONS: [&str; 7] = ["k0-verify", "k0-done", "k0-discuss", "k0-plan", "k0-work", "k0-ultrawork", "k0-ultracode"];
 const DONE: &str = "/k0-done";
 
 /// "medium" as the button says it: "Medium".
