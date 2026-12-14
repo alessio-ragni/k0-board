@@ -41,7 +41,7 @@ impl Kind {
         match self {
             Kind::Changelog => "Changelog".into(),
             Kind::Usage => "Usage".into(),
-            Kind::WhatsNew => "What's New".into(),
+            Kind::WhatsNew => format!("What's New · k0 {}", crate::update::VERSION),
             Kind::Files { project, .. } => format!("Files · {}", name_of(project)),
         }
     }

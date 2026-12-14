@@ -3,11 +3,8 @@
 
 use std::path::PathBuf;
 
-use gpui_kit::*;
-use k0_desk::desk::{self, OpenSettings, Search, ShowBoard};
+use k0_desk::desk;
 use k0_desk::settings;
-
-actions!(k0_desk, [Quit, CheckForUpdates]);
 
 fn main() {
     // `k0-desk <folder> [what to write in the box]`
@@ -44,21 +41,7 @@ fn main() {
                 k0_desk::menubar::start(cx);
             }
         }
-        cx.on_action(|_: &Quit, cx| desk::quit(cx));
-        cx.on_action(|_: &CheckForUpdates, cx| k0_desk::update::check_now(cx));
-        let quit = if cfg!(target_os = "macos") { "cmd-q" } else { "ctrl-q" };
-        cx.bind_keys([KeyBinding::new(quit, Quit, None)]);
-        let mut items = vec![
-            MenuItem::action("Board", ShowBoard),
-            MenuItem::action("Search", Search),
-            MenuItem::action("Settings…", OpenSettings),
-        ];
-        // k0 Dev is updated by hand: it has nothing to look for.
-        if !k0_desk::dev() {
-            items.push(MenuItem::action("Check for Updates…", CheckForUpdates));
-        }
-        items.extend([MenuItem::separator(), MenuItem::action("Quit", Quit)]);
-        cx.set_menus([Menu { name: "k0".into(), items, disabled: false }]);
+        desk::bind_menu(cx);
         match folder {
             Some(cwd) => desk::open(desk::Wanted { draft, ..desk::Wanted::fresh(cwd) }, cx),
             None => desk::open_window(cx),

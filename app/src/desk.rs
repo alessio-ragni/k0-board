@@ -28,7 +28,7 @@ actions!(
     k0_desk,
     [
         ShowBoard, Tab1, Tab2, Tab3, Tab4, Tab5, Tab6, Tab7, Tab8, Tab9, Search, OpenSettings, Bigger, Smaller, ToggleFiles,
-        VerifyStory, DoneStory, NextMode, PrevSession, NextSession, DiscussStory, PlanStory, WorkStory, EveryMode,
+        VerifyStory, DoneStory, NextMode, PrevSession, NextSession, DiscussStory, PlanStory, WorkStory, EveryMode, Quit, CheckForUpdates, RestartToUpdate, AboutK0,
         UltraworkStory
     ]
 );
@@ -144,6 +144,41 @@ pub fn known_command(name: &str, cx: &App) -> bool {
 /// A command clicked in a conversation, for the session on screen.
 pub fn command_clicked(command: String, send: bool, cx: &mut App) {
     on_session(cx, move |s, w, cx| s.command_clicked(&command, send, w, cx));
+}
+
+/// The k0 menu, as things stand: About, the update (looked for, or ready to restart into),
+/// Settings, Quit. Set again whenever the update changes, so the menu says what is waiting.
+pub fn set_menus(cx: &mut App) {
+    let mut items = vec![MenuItem::action("About k0", AboutK0), MenuItem::separator()];
+    // k0 Dev is updated by hand: it has nothing to look for.
+    if !crate::dev() {
+        let ready = matches!(crate::update::state(cx), crate::update::State::Ready { .. });
+        items.push(if ready {
+            MenuItem::action("Restart to Update", RestartToUpdate)
+        } else {
+            MenuItem::action("Check for Updates…", CheckForUpdates)
+        });
+    }
+    items.extend([
+        MenuItem::action("Settings…", OpenSettings),
+        MenuItem::separator(),
+        MenuItem::action("Board", ShowBoard),
+        MenuItem::action("Search", Search),
+        MenuItem::separator(),
+        MenuItem::action("Quit", Quit),
+    ]);
+    cx.set_menus([Menu { name: "k0".into(), items, disabled: false }]);
+}
+
+/// The menu's own actions and Quit's key.
+pub fn bind_menu(cx: &mut App) {
+    cx.on_action(|_: &Quit, cx| quit(cx));
+    cx.on_action(|_: &CheckForUpdates, cx| crate::update::check_now(cx));
+    cx.on_action(|_: &RestartToUpdate, cx| crate::update::update_pressed(cx));
+    cx.on_action(|_: &AboutK0, cx| on_desk(cx, |d, _, cx| d.open_page(Kind::WhatsNew, cx)));
+    let key = if cfg!(target_os = "macos") { "cmd-q" } else { "ctrl-q" };
+    cx.bind_keys([KeyBinding::new(key, Quit, None)]);
+    set_menus(cx);
 }
 
 /// A story as the board knows it, by its id.
@@ -642,9 +677,8 @@ fn update_notice(cx: &mut Context<DeskView>) -> Option<AnyElement> {
 
 /// A session's tab, always this wide: its name is cut to fit.
 pub const TAB_WIDTH: f32 = 200.;
-/// What the bar keeps for the board's tab, Settings and "+N more" (with the gaps and margins).
+/// What the bar keeps for the board's tab and "+N more" (with the gaps and margins).
 const TAB_ROOM_BOARD: f32 = 150.;
-const TAB_ROOM_SETTINGS: f32 = 110.;
 const TAB_ROOM_MORE: f32 = 120.;
 /// The update's words and buttons are never wider than this.
 const UPDATE_WIDEST: f32 = 380.;
@@ -1076,7 +1110,6 @@ impl DeskView {
         let fixed = TAB_ROOM_BOARD
             + if self.extra.is_some() { TAB_WIDTH + 8. } else { 0. }
             + update_room(cx)
-            + TAB_ROOM_SETTINGS
             + TAB_ROOM_MORE;
         let active = tabs.iter().position(|v| self.page == Page::Session(v.entity_id()));
         let shown = shown_tabs(tabs.len(), active, ((width - fixed) / (TAB_WIDTH + 4.)).floor().max(1.) as usize);
@@ -1232,12 +1265,8 @@ impl DeskView {
                 .gap_2()
                 .child(bar)
                 // Fixed on the right, whatever the tabs do: the update, when there is one, and Settings.
-                .child(div().flex().flex_none().items_center().gap_2().children(update_notice(cx).map(|n| div().max_w(px(UPDATE_WIDEST)).overflow_hidden().child(n))).child(
-                    tab("tab-settings".into(), self.page == Page::Settings, cx)
-                        .aria_label("Settings")
-                        .child("Settings")
-                        .on_click(cx.listener(|this, _, _, cx| this.toggle_settings(cx))),
-                )),
+                // On the right only the update, when there is one; Settings is in the k0 menu and on ⌘,.
+                .child(div().flex().flex_none().items_center().gap_2().children(update_notice(cx).map(|n| div().max_w(px(UPDATE_WIDEST)).overflow_hidden().child(n)))),
         )
     }
 
