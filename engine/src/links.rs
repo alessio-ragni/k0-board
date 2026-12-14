@@ -203,8 +203,12 @@ fn linkify_line(
         let end = at + ticks + len + ticks;
         bare(&rest[..at], cwd, names, commands, out);
         let in_link = out.ends_with('[') && rest[end..].starts_with(']');
-        let is_path =
-            code.contains(['/', '.', '\\']) && !code.contains([' ', '<', '>', '*', '(', '{']) && code.len() < 300;
+        // A path names something: never `/`, `~` or `.` alone, which would open the whole disk.
+        let names_something = !code.trim_matches(['/', '~', '.', '\\']).is_empty();
+        let is_path = names_something
+            && code.contains(['/', '.', '\\'])
+            && !code.contains([' ', '<', '>', '*', '(', '{'])
+            && code.len() < 300;
         let command = command_name(code).is_some_and(commands) && !code.contains(['`', '\n']);
         if ticks == 1 && !in_link && command {
             out.push_str(&format!("[`{code}`](<{}>)", command_link(code)));
@@ -357,6 +361,7 @@ mod tests {
         );
         assert_eq!(linkify_named("lancia /unknown-thing", &d, &none, &known), "lancia /unknown-thing", "only the ones it knows");
         assert_eq!(linkify_named("see /Users/x", &d, &none, &known), "see /Users/x", "a path is not a command");
+        assert_eq!(linkify_named("compare sia dopo `/` sia dopo `~`", &d, &none, &known), "compare sia dopo `/` sia dopo `~`", "a slash alone is never a link");
         assert_eq!(destination("k0:command//k0-verify%20K1702", &d), Destination::Command("/k0-verify K1702".into()));
     }
 

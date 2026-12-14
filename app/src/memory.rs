@@ -79,8 +79,14 @@ fn commands_file() -> PathBuf {
 pub type Known = (Vec<Command>, Vec<(String, String)>);
 
 pub fn commands_for(cwd: &std::path::Path) -> Option<Known> {
-    let all: Value = serde_json::from_slice(&std::fs::read(commands_file()).ok()?).ok()?;
-    let here = &all[cwd.to_string_lossy().as_ref()];
+    let key = cwd.to_string_lossy().to_string();
+    // This app's own memory, or — for k0 Dev, which runs no Claude to learn them — k0's.
+    let k0 = k0_engine::launch::home().join(".k0-desk/commands.json");
+    let all: Value = [commands_file(), k0]
+        .into_iter()
+        .filter_map(|f| std::fs::read(f).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()))
+        .find(|all| all[key.as_str()]["commands"].as_array().is_some_and(|c| !c.is_empty()))?;
+    let here = &all[key.as_str()];
     let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
     let known: Vec<Command> = here["commands"]
         .as_array()?

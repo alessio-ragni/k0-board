@@ -1537,7 +1537,9 @@ impl Render for DeskView {
                         .w_full()
                         .flex_none()
                         .py_1()
-                        .px_4()
+                        // Clear of the window's three buttons, which sit over this bar on a Mac.
+                        .pl(px(if cfg!(target_os = "macos") { 84. } else { 16. }))
+                        .pr_4()
                         .bg(gpui_kit::rgb(0xfde68a))
                         .text_color(gpui_kit::rgb(0x5c4400))
                         .text_sm()

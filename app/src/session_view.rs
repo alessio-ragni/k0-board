@@ -2684,14 +2684,15 @@ impl SessionView {
                     })
                     .child(self.mode_button(cx))
                     .children(self.k0_actions(cx).into_iter().map(|(label, command, key)| {
-                        let (bg, fg) = (cx.theme().foreground, cx.theme().background);
+                        // Grey, as buttons are; the skills after them a lighter grey.
+                        let (bg, fg) = (cx.theme().secondary, cx.theme().foreground);
                         let command = command.to_string();
                         pill(
                             command.clone().into(),
                             format!("{label}  {}", crate::desk::shown_key(key)),
                             bg,
                             fg,
-                            bg,
+                            cx.theme().border,
                             !off,
                             cx.listener(move |this, _, window, cx| this.k0_action(&command, window, cx)),
                         )
