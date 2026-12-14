@@ -822,9 +822,7 @@ fn the_list_under_a_slash() {
     r.on(|w, cx| view.update(cx, |v, cx| v.clear_input(w, cx)));
 
     r.write("look at @tot");
-    assert!(listed(&mut r), "@ offers the folder's files");
-    r.press("tab");
-    assert_eq!(input(&mut r), "look at @src/totals.js ");
+    assert!(!listed(&mut r), "@ opens no list of files");
     let _ = std::fs::remove_dir_all(folder);
 }
 

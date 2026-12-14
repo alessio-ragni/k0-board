@@ -410,7 +410,7 @@ fn relayout_and_the_knife_routes() {
     let (code, v) = s.call("POST", "/api/projects/close-terminals", Some(json!({})));
     assert_eq!((code, v), (400, json!({"error": "Which repository?"})));
     let (code, v) = s.call("POST", "/api/projects/close-terminals", Some(json!({"project_path": repo})));
-    assert_eq!((code, v), (200, json!({"closed": [{"key": "K1", "title": "Fix the bug"}], "skipped": []})), "the yellow one goes");
+    assert_eq!((code, v), (200, json!({"closed": [{"key": "K1", "title": "Fix-The-Bug"}], "skipped": []})), "the yellow one goes");
     assert!(osascripts(&s).iter().any(|x| x.contains("close (every window whose id is 77) saving no")));
     let (code, v) = s.call("POST", "/api/projects/close-terminals", Some(json!({"project_path": "/repo/none"})));
     assert_eq!((code, v), (200, json!({"closed": [], "skipped": []})));

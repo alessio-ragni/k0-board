@@ -70,7 +70,7 @@ fn over_a_socket() {
     let repo = std::env::temp_dir().join(format!("k0-http-{}/home/repo", std::process::id()));
     for i in 0..12 {
         let b = format!(
-            r#"{{"project_path": "{}", "title": "Story number {i} with a long enough title to grow the answer past four kilobytes"}}"#,
+            r#"{{"project_path": "{}", "title": "Story {i}", "description": "A description long enough to grow the answer past four kilobytes, so that it goes out zipped"}}"#,
             repo.display()
         );
         let (code, _, _) = ask(port, "POST", "/api/backlog/story", &[host()], &b);
