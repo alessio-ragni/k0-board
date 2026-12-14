@@ -53,6 +53,13 @@ while nothing is waiting, **Restart to Update** once something is (k0 only; k0 D
 hand) — Settings… (⌘,), Board, Search, **Quit** (just Quit, never "Quit k0"). The menu is rebuilt
 whenever the update changes, so it always says what is waiting.
 
+## Pages
+
+A page opens as a white tab with × and has no button of its own to leave it. What's New shows the
+latest version first, as plain readable text (never the raw `**` marks of the changelog), the
+earlier ones behind a button; Claude's write-up starts only from **Explain the differences**.
+A block of code carries a **Copy** button that looks like one: outline, icon, word.
+
 ## Settings
 
 A page like the others (white tab, ×), opened by ⌘, or the menu. Its first section is the update,
