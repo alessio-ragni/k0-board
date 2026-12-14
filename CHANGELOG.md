@@ -6,7 +6,25 @@ backwards.
 
 ## [Unreleased]
 
+## [1.1.0] — 2026-12-14
+
+One Claude per session, and the session window reworked around the way it is used. A session's
+Claude now runs only in k0: other apps connect to it instead of starting their own. The window
+shows k0's own actions where they apply, and keeps everything else out of the way.
+
 ### Added
+
+- **One Claude per session, every other app connected to k0.** k0 Dev no longer starts a Claude of
+  its own: it shows the conversation as k0 has it, live, and whatever is done in it — a message,
+  an answer, a permission, a plan, Stop, the mode, the model, the effort — is done by k0 on the
+  session's tab, opened and woken first when it has none. With k0 closed, k0 Dev is read only and
+  says so. With nothing connected, k0 does no extra work. Tried on this Mac: a message sent from
+  outside, a tab reopened by it, a question answered from outside, one Claude throughout.
+- **k0 actions beside Send**, only when they apply: **Discuss** (⌘⇧S) before anything is decided,
+  **Plan** (⌘⇧P) once something is, **Work** (⌘⇧W) and **Ultrawork** (⌘⇧U) once it is planned.
+- **Commands in a conversation can be clicked**: `/k0-verify K42` goes into the box with a click,
+  and is sent with ⌘-click.
+- **A yellow bar across the top of k0 Dev**, so it is never taken for k0.
 
 - **Roadmap**, beside Kanban and List: one repository's road, drawn from the board itself and
   always up to date. Its open epics in order as stages, their stories as bricks in the colour of
@@ -27,6 +45,38 @@ backwards.
 - Discussing an epic now ends by going through costs, alarms and monitoring, and privacy and
   personal data, one at a time; and what is decided not to be done is written down as such, not
   left in the chat.
+
+### Changed
+
+- **Verify is ⌘⇧V and Done is ⌘⇧D** (they were ⌘⇧D and ⌘D). Neither appears any more among the
+  skill buttons at the bottom; the skills there are a lighter grey.
+- **Ultracode is called Ultrawork**, everywhere: its button, its command (`/k0-ultrawork`) and the
+  site. Stories started under the old name go on working.
+- **Mode, with a click or ⌘M, goes between Plan and Don't ask**, the two in use; ⌘⇧M still goes
+  through all four.
+- **A story's title is a few words joined by dashes, four at most** (`Fix-The-Login`), whoever
+  writes it. A space becomes a dash as you type; the word being typed is never cut, a fifth one
+  does not start. Older titles were put in this form once, keeping every word, with a copy of the
+  board left beside it.
+- **A story named in a conversation is one link**, its whole name with a dot in the colour of its
+  state, and a wavy line under it. Every link now has the colour of the text, with a faint line
+  under it, and takes its colour only under the pointer.
+- **Effort and Model are shown as soon as a session opens**: the ones last used in that folder.
+- **The session window, round by round**: tabs ordered by colour — red, yellow, blue, white — and
+  by opening within one, ⌘1…⌘9 and ⌘⇧←/→ between them, *+N more* for live sessions without a tab;
+  how full the conversation is in the bar, red from 80%, and the week's share by the model; a side
+  panel on ⌘F with Info and Files; Settings listing every key; Copy on every block of code; only
+  the last line of Claude's steps; an answered card keeps only its answers; **Answer** sends as
+  soon as one question has one.
+
+### Removed
+
+- **Typing `@` no longer opens a list of files.**
+
+### Fixed
+
+- **Closing a session from the board closes its tab** even when the tab was reopened from k0 Dev.
+- **A `/` on its own is no longer a link** (it opened the whole disk).
 
 ## [1.0.0] — 2026-12-12
 
