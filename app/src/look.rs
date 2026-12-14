@@ -54,7 +54,10 @@ pub fn paint(cx: &mut App) {
             c.title_bar = rgb(0xf1eee5).into();
             c.title_bar_border = rgb(0xddd8cb).into();
         }
-        c.link = if dark { rgb(0x9cc0f5) } else { rgb(0x1d4ed8) }.into();
+        // A link is read far more than it is clicked: the colour of the text, with a faint line
+        // under it (wavy for a story), and its colour only under the pointer.
+        c.link = c.foreground;
+        c.link_hover = if dark { rgb(0x9cc0f5) } else { rgb(0x1d4ed8) }.into();
     });
     // Everything drawn again in the new size and face, the board included.
     cx.refresh_windows();
