@@ -387,7 +387,30 @@ pub fn whats_new(v: &Value) -> WhatsNewView {
                 .collect(),
         })
         .collect();
-    WhatsNewView { span, latest: v["latest"].as_str().filter(|l| Some(*l) != to).map(|l| format!("{l} is out")), releases }
+    // A newer release than this one, said only when it is one: a build of this Mac's own is not.
+    let latest = v["latest"]
+        .as_str()
+        .filter(|l| Some(*l) != to && l.chars().next().is_some_and(|c| c.is_ascii_digit()))
+        .map(|l| format!("k0 {l} is out: Update k0 brings it."));
+    WhatsNewView { span, latest, releases }
+}
+
+/// A changelog line as it reads, without the marks it is written with: `**bold**`, `*this*`, `code`.
+pub fn plain(text: &str) -> String {
+    let mut out = text.replace("**", "").replace('`', "");
+    // A lone `*` around words is emphasis; one between spaces (`a * b`) stays.
+    let chars: Vec<char> = out.chars().collect();
+    let mut kept = String::with_capacity(out.len());
+    for (i, c) in chars.iter().enumerate() {
+        let prev = i.checked_sub(1).map(|j| chars[j]);
+        let next = chars.get(i + 1).copied();
+        let emphasis = *c == '*' && (prev.is_none_or(|p| !p.is_whitespace()) != next.is_none_or(|n| !n.is_whitespace()));
+        if !emphasis {
+            kept.push(*c);
+        }
+    }
+    out = kept;
+    out
 }
 
 /// The changed files: k0's answer, `changed: [path]`.
@@ -447,6 +470,8 @@ pub struct PageView {
     written: Option<Entity<TextViewState>>,
     /// Files: the list is git's own, because k0 cannot list them yet.
     from_git: bool,
+    /// What's New: the versions before the latest shown too.
+    earlier: bool,
     file: Option<Entity<Viewer>>,
     _poll: Option<Task<()>>,
 }
@@ -455,7 +480,7 @@ impl PageView {
     pub fn new(kind: Kind, port: u16, cx: &mut Context<Self>) -> Self {
         let choice = kind.choices().first().map(|(k, _)| k.to_string()).unwrap_or_default();
         let mut this =
-            PageView { kind, port, choice, loaded: Loaded::Loading, writing: Writing::Idle, written: None, from_git: false, file: None, _poll: None };
+            PageView { kind, port, choice, loaded: Loaded::Loading, writing: Writing::Idle, written: None, from_git: false, earlier: false, file: None, _poll: None };
         this.load(cx);
         this
     }
@@ -648,10 +673,27 @@ impl PageView {
                 .flex()
                 .items_center()
                 .gap_3()
-                .child(div().flex_1().text_sm().text_color(muted).child("Claude can write this up in a few paragraphs. It takes about half a minute."))
-                .child(Button::new("page-write").label("Write it up").small().on_click(cx.listener(|this, _, _, cx| this.write(cx))))
+                .child(div().flex_1().text_sm().text_color(muted).child(if self.kind == Kind::WhatsNew {
+                    "Claude can read what changed between your version and the latest, and tell you in a few lines what is different for you."
+                } else {
+                    "Claude can write this up in a few paragraphs. It takes about half a minute."
+                }))
+                .child(
+                    Button::new("page-write")
+                        .label(if self.kind == Kind::WhatsNew { "Explain the differences" } else { "Write it up" })
+                        .small()
+                        .on_click(cx.listener(|this, _, _, cx| this.write(cx))),
+                )
                 .into_any_element(),
-            Writing::Running => card.text_sm().text_color(muted).child("Claude is writing it up…").into_any_element(),
+            Writing::Running => card
+                .text_sm()
+                .text_color(muted)
+                .child(if self.kind == Kind::WhatsNew {
+                    "Claude is comparing your version with the latest…"
+                } else {
+                    "Claude is writing it up…"
+                })
+                .into_any_element(),
             Writing::Failed(why) => card.text_sm().text_color(muted).child(format!("It could not be written: {why}")).into_any_element(),
             Writing::Done(_) => match &self.written {
                 Some(text) => card.child(TextView::new(text).selectable(true)).into_any_element(),
@@ -776,7 +818,7 @@ impl PageView {
             .child(div().text_sm().text_color(muted).child(view.span.clone()))
             .when_some(view.latest.clone(), |d, l| d.child(div().text_sm().text_color(muted).child(l)))
             .children(self.writer_box(cx))
-            .children(view.releases.iter().enumerate().map(|(i, r)| {
+            .children(view.releases.iter().enumerate().take(if self.earlier { usize::MAX } else { 1 }).map(|(i, r)| {
                 div()
                     .id(("release", i))
                     .mt_6()
@@ -788,14 +830,25 @@ impl PageView {
                             .child(div().text_xl().font_weight(FontWeight::SEMIBOLD).child(r.version.clone()))
                             .child(div().text_sm().text_color(muted).child(r.date.clone())),
                     )
-                    .children(r.intro.iter().map(|p| div().mt_2().child(p.clone())))
+                    .children(r.intro.iter().map(|p| div().mt_2().child(plain(p))))
                     .children(r.sections.iter().map(|(h, items)| {
                         div()
                             .mt_3()
                             .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(h.clone()))
-                            .children(items.iter().map(|it| div().mt_1().pl_4().text_sm().child(format!("• {it}"))))
+                            .children(items.iter().map(|it| div().mt_1().pl_4().text_sm().child(format!("• {}", plain(it)))))
                     }))
             }))
+            .when(view.releases.len() > 1, |d| {
+                let label = if self.earlier { "Hide earlier versions".to_string() } else { format!("Show the {} earlier versions", view.releases.len() - 1) };
+                d.child(
+                    div().mt_6().child(
+                        Button::new("page-earlier").label(label).small().ghost().on_click(cx.listener(|this, _, _, cx| {
+                            this.earlier = !this.earlier;
+                            cx.notify();
+                        })),
+                    ),
+                )
+            })
             .into_any_element()
     }
 
@@ -849,12 +902,8 @@ impl Render for PageView {
                     .min_w_0()
                     .child(div().text_2xl().font_weight(FontWeight::SEMIBOLD).child(self.kind.title()))
                     .child(div().text_sm().text_color(muted).child(self.kind.about())),
-            )
-            .child(
-                Button::new("page-close")
-                    .label("Back to the board")
-                    .on_click(cx.listener(|_, _, _, cx| cx.emit(PageEvent::Close))),
             );
+        // No button to leave a page: its tab's × closes it, as every page.
         let picks = div().flex().gap_2().mt_4().children(choices.iter().map(|(key, label)| {
             let on = *key == chosen;
             let b = Button::new(SharedString::from(format!("page-choice-{key}"))).label(*label).small();

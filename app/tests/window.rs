@@ -1650,7 +1650,7 @@ fn the_board_in_the_window(dark: bool) {
         k0.asked.lock().unwrap().iter().any(|(m, p, _)| m == "POST" && p == "/api/whatsnew/seen"),
         "What's New read is What's New seen"
     );
-    r.click("page-close");
+    r.click("tab-page-close");
     assert_eq!(page(&mut r), Page::Board);
     assert!(r.cx.update(|cx| d.read(cx).extra().is_none()));
     assert_eq!(r.cx.update(|cx| cx.windows().len()), 1, "never a second window");
@@ -1712,7 +1712,7 @@ fn the_live_board(port: u16, dark: bool) {
         let got = r.cx.update(|cx| extra.read(cx).loaded().clone());
         assert!(matches!(got, k0_desk::pages::Loaded::Data(_)), "{page_name} from the Rust server: {got:?}");
         r.shot(&format!("live {page_name}{sfx}"));
-        r.click("page-close");
+        r.click("tab-page-close");
     }
     r.press("cmd-,");
     r.shot(&format!("live settings{sfx}"));

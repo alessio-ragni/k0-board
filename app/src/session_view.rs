@@ -2848,10 +2848,12 @@ pub fn linkified(text: &str, cwd: &std::path::Path, cx: &App) -> String {
 pub fn with_copy(view: TextView) -> TextView {
     view.code_block_actions(|block, _, _| {
         let code = block.code();
+        // A button that looks like one: its outline, the copy icon and the word.
         Button::new("copy")
+            .icon(gpui_kit::component::IconName::Copy)
             .label("Copy")
             .xsmall()
-            .ghost()
+            .outline()
             .tooltip("Copies what is in the block")
             .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(code.to_string())))
     })
