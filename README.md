@@ -35,7 +35,9 @@ and settings are all tabs or panels inside it.
   then blue (Claude at work), then white (asleep); within a colour, the order their tabs were
   opened. A tab moves only when its colour changes, never when you go from one to another. Every session has a tab, all of the same width;
   only those that fit are shown, the one in front always among them, and the update on the right is
-  never pushed out. Settings is not in the tab bar: it is ⌘, and **k0 → Settings…** in the menu. At the end, *+N more* counts the tabs not shown and the live
+  never pushed out. Settings is a page like the others — a white tab with its ×, after the board's — opened
+  with ⌘, or **k0 → Settings…**; its first section is the version and **Check for Updates** (or
+  **Restart to Update**). The window's rules are in `.claude/skills/k0-ui-window/SKILL.md`. At the end, *+N more* counts the tabs not shown and the live
   sessions with no tab here (in a terminal, say), and opens the search, where they all are. ⌘⇧← and
   ⌘⇧→ go to the session before and after.
 - **⌘K is the one search**, from anywhere, the board included. It lists the sessions open in a

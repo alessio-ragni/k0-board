@@ -1,0 +1,98 @@
+---
+name: k0-ui-window
+description: The rules of k0's one window — the title bar that is the tab strip, the kinds of tab (the board, pages, sessions), what sits on the right, the k0 menu, a session's bar and its composer, links and commands, and the keys. Read it BEFORE changing anything a person sees in the window (app/src/desk.rs, app/src/session_view.rs, app/src/pages.rs, app/src/look.rs, app/src/main.rs), adding a page, a tab, a button, a menu item or a shortcut. Triggers — "tab", "header", "title bar", "Settings", "menu", "Update button", "composer", "k0 action", "shortcut", "link style", "new page", "coerenza dell'interfaccia", "testata", "scheda".
+---
+
+# k0's window
+
+One window. Everything is a tab in it; nothing opens on top of it. These rules are what keep it
+one thing: break one and the window starts to feel like several apps glued together.
+
+## The skeleton
+
+```
+┌──────────────────────────────────────────────────────────────────────────────────────┐
+│ ● ● ●  [k0 ⌘0] [Settings ×] [What's New ×] [● K42-Name ⌘1] [● K7-Other ⌘2] +3 more   [Update k0] │  ← title bar = tab strip
+├──────────────────────────────────────────────────────────────────────────────────────┤
+│ Your turn · repo · Context 37%                                        [Verify ⌘⇧V] [Done ⌘⇧D] [▮] │  ← a session's bar (sessions only)
+│                                                                                      │
+│  the conversation / the board / the page                                             │
+│                                                                                      │
+│ [ box you write in ]                                                                 │
+│ [Send ⌘↵] [Mode: Plan ⌘M] [Discuss ⌘⇧S] /skill /skill            Effort · Model      │  ← composer
+└──────────────────────────────────────────────────────────────────────────────────────┘
+k0 menu: About k0 · Check for Updates… / Restart to Update · Settings… · Board · Search · Quit
+```
+
+k0 Dev adds one yellow line above it all, clear of the window's three buttons, saying it is the
+development version.
+
+## The tab strip
+
+- **It is the title bar.** One bar: no second row of tabs under it.
+- **The board** is always first, never closes, ⌘0.
+- **Pages** come next: Settings, then the page open (What's New, Changelog, Usage, Files). A page
+  is a **white tab with ×**. It stays open while other tabs are in front, until its × is pressed;
+  closing it brings back the tab that was in front before.
+- **Sessions** follow, in the order of their colour (red, yellow, blue, white) and of opening
+  within one; each tab carries its state's dot, its name cut to the tab's width, and ⌘1…⌘9.
+- **Only the tabs that fit are drawn**, all of the same width; the one in front is always among
+  them. The rest, with the live sessions that have no tab here, are counted in **+N more**, which
+  opens the search. Nothing scrolls sideways.
+- **On the right, only the update**: the Update button when one is downloaded, or what it is
+  doing. It never gets pushed out. Settings is not there: it is a page.
+
+## The k0 menu
+
+About k0 (opens What's New, which carries the version), the update item — **Check for Updates…**
+while nothing is waiting, **Restart to Update** once something is (k0 only; k0 Dev is updated by
+hand) — Settings… (⌘,), Board, Search, **Quit** (just Quit, never "Quit k0"). The menu is rebuilt
+whenever the update changes, so it always says what is waiting.
+
+## Settings
+
+A page like the others (white tab, ×), opened by ⌘, or the menu. Its first section is the update,
+as Cursor has it: the version in use and one button — Check for Updates, or Restart to Update.
+There is no Done button anywhere: a page closes with its ×.
+
+## A session
+
+- **The bar**: its state (coloured), the repository, how full the context is; on a story, the k0
+  actions that are always there — **Verify ⌘⇧V** and **Done ⌘⇧D** — and the side panel's icon.
+- **The composer**, left to right: **Send ⌘↵**, **Mode ⌘M** (Plan ⇄ Don't ask; ⌘⇧M goes through all
+  four), the **k0 actions** that move the story on, only when they apply (Discuss ⌘⇧S, Plan ⌘⇧P,
+  Work ⌘⇧W and Ultrawork ⌘⇧U), grey; then the **skills** recently used in the folder, a lighter
+  grey. A k0 action never appears again among the skills. Effort and Model on the right, filled in
+  from the first frame.
+
+## Links and commands in the text
+
+Every link has the colour of the text and a faint line under it, and takes its colour only under
+the pointer. A story is one link — its whole name and the dot of its state — with a **wavy** line;
+everything else has a straight one. A `/command` the session knows is a link: a click puts it in
+the box, ⌘-click sends it. `/` alone, or a path that names nothing, is never a link.
+
+## Keys
+
+⌘ + a letter is an action of the window (⌘F, ⌘K, ⌘M, ⌘,); ⌘⇧ + a letter is a k0 action on the
+story in front, by its first letter; ⌘ + a number is a place; ⌘⇧ + an arrow moves between
+sessions. Every key is listed in Settings → Shortcuts and in `docs/shortcuts.md`, from the same
+table (`SHORTCUTS` in `app/src/desk.rs`).
+
+## Golden rules
+
+1. Nothing opens on top of the window: a new screen is a page, with a tab and a ×.
+2. No Done, Close or Back buttons inside pages: the tab's × is the one way out.
+3. Nothing pushes the update off the title bar; tabs give way first.
+4. Buttons look the same everywhere: filled for what acts on the session (Send, Mode, Verify,
+   Done), grey for k0 actions, lighter grey for skills.
+5. A new key follows the scheme above and goes into `SHORTCUTS`; a new menu item goes into
+   `set_menus`.
+
+## Checklist before a change to the window
+
+- [ ] Which part of the skeleton does it touch, and does it keep the order above?
+- [ ] If it is a new screen: is it a page with a white tab and ×, opened from the menu or a key?
+- [ ] Does the title bar still fit at a narrow width, the update still in sight?
+- [ ] Is its key in the scheme, in `SHORTCUTS`, and in `docs/shortcuts.md`?
+- [ ] Is it in the README's description of the window?
