@@ -675,6 +675,36 @@ fn update_notice(cx: &mut Context<DeskView>) -> Option<AnyElement> {
     )
 }
 
+/// Settings' line about the version: which one this is, and the one button that goes with where
+/// the update stands — look now, or restart into the one downloaded.
+fn updates_row(cx: &mut Context<DeskView>) -> AnyElement {
+    use crate::update::State;
+    let muted = cx.theme().muted_foreground;
+    let version = div().id("app-version").test_support().font_weight(FontWeight::MEDIUM).child(format!("k0 {}", crate::update::VERSION));
+    let line = div().flex().items_center().gap_3().child(version);
+    if crate::dev() {
+        return line.child(div().text_sm().text_color(muted).child("k0 Dev is updated by hand.")).into_any_element();
+    }
+    let (said, button): (Option<String>, Option<AnyElement>) = match crate::update::state(cx) {
+        State::Ready { version, .. } => (
+            Some(format!("k0 {version} is downloaded.")),
+            Some(Button::new("settings-restart").label("Restart to Update").primary().on_click(|_, _, cx| crate::update::update_pressed(cx)).into_any_element()),
+        ),
+        State::Fetching(version) => (Some(format!("Downloading k0 {version}…")), None),
+        State::Waiting { busy, .. } => (Some(format!("Updating when {busy} session{} finish.", if busy == 1 { "" } else { "s" })), None),
+        State::Note(note) => (
+            Some(note),
+            Some(Button::new("settings-check").label("Check for Updates").outline().on_click(|_, _, cx| crate::update::check_now(cx)).into_any_element()),
+        ),
+        State::Failed(why) => (
+            Some(why),
+            Some(Button::new("settings-check").label("Check for Updates").outline().on_click(|_, _, cx| crate::update::check_now(cx)).into_any_element()),
+        ),
+        _ => (None, Some(Button::new("settings-check").label("Check for Updates").outline().on_click(|_, _, cx| crate::update::check_now(cx)).into_any_element())),
+    };
+    line.children(button).children(said.map(|s| div().id("updates-said").test_support().text_sm().text_color(muted).child(s))).into_any_element()
+}
+
 /// A session's tab, always this wide: its name is cut to fit.
 pub const TAB_WIDTH: f32 = 200.;
 /// What the bar keeps for the board's tab and "+N more" (with the gaps and margins).
@@ -731,6 +761,8 @@ pub struct DeskView {
     page: Page,
     /// Where Done on the settings goes back to.
     back: Page,
+    /// Settings has a tab: open until its × is pressed, whatever tab is in front meanwhile.
+    settings_open: bool,
     search: Option<Entity<Launcher>>,
     /// A file the board asked to show.
     file: Option<Entity<Viewer>>,
@@ -785,6 +817,7 @@ impl DeskView {
             clock: 0,
             page: Page::Board,
             back: Page::Board,
+            settings_open: false,
             search: None,
             file: None,
             extra: None,
@@ -983,15 +1016,26 @@ impl DeskView {
         }
     }
 
+    /// ⌘, and the menu's Settings…: its tab opened, or brought in front.
     pub fn toggle_settings(&mut self, cx: &mut Context<Self>) {
+        self.settings_open = true;
+        self.search = None;
+        self.page = Page::Settings;
+        cx.notify();
+    }
+
+    /// Settings' ×: the tab goes, and the one before it comes back.
+    pub fn close_settings(&mut self, cx: &mut Context<Self>) {
+        self.settings_open = false;
         if self.page == Page::Settings {
             let back = self.back;
             self.show(back, cx);
-        } else {
-            self.search = None;
-            self.page = Page::Settings;
-            cx.notify();
         }
+        cx.notify();
+    }
+
+    pub fn settings_open(&self) -> bool {
+        self.settings_open
     }
 
     /// ⌘F: the files of the session on screen, shown or hidden — and remembered for the next ones.
@@ -1109,6 +1153,7 @@ impl DeskView {
         let width = f32::from(window.viewport_size().width);
         let fixed = TAB_ROOM_BOARD
             + if self.extra.is_some() { TAB_WIDTH + 8. } else { 0. }
+            + if self.settings_open { TAB_WIDTH + 8. } else { 0. }
             + update_room(cx)
             + TAB_ROOM_MORE;
         let active = tabs.iter().position(|v| self.page == Page::Session(v.entity_id()));
@@ -1168,6 +1213,33 @@ impl DeskView {
                     .child(div().text_xs().text_color(muted).child(key("0")))
                     .on_click(cx.listener(|this, _, _, cx| this.show(Page::Board, cx))),
             );
+        // Settings is a page like the others: a white tab with its ×, right after the board's.
+        if self.settings_open {
+            bar = bar.child(
+                tab("tab-settings".into(), self.page == Page::Settings, cx)
+                    .aria_label("Settings")
+                    .flex_none()
+                    .child(div().min_w_0().truncate().child("Settings"))
+                    .child(
+                        div()
+                            .id("tab-settings-close")
+                            .role(Role::Button)
+                            .aria_label("Close Settings")
+                            .test_support()
+                            .flex_none()
+                            .px_1()
+                            .rounded_sm()
+                            .text_color(muted)
+                            .hover(|s| s.bg(cx.theme().accent))
+                            .child("×")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.close_settings(cx);
+                            })),
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_settings(cx))),
+            );
+        }
         if let Some(extra) = self.extra.clone() {
             let active = self.page == Page::Other;
             bar = bar.child(
@@ -1335,18 +1407,9 @@ impl DeskView {
                     .flex()
                     .flex_col()
                     .gap_8()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .child(div().flex_1().text_2xl().font_weight(FontWeight::SEMIBOLD).child("Settings"))
-                            .child(div().id("app-version").test_support().text_sm().text_color(muted).child(format!("k0 {}", crate::update::VERSION)))
-                            .child(
-                                Button::new("settings-done")
-                                    .label("Done")
-                                    .on_click(cx.listener(|this, _, _, cx| this.toggle_settings(cx))),
-                            ),
-                    )
+                    .child(div().text_2xl().font_weight(FontWeight::SEMIBOLD).child("Settings"))
+                    // The version and its update, as Cursor has them: one line, one button.
+                    .child(row("Updates", "k0 looks for a newer version when it starts and every hour, and downloads it by itself.").child(updates_row(cx)))
                     .child(row("Theme", "Light, dark, or as the Mac is.").child(div().flex().gap_2().children(
                         ThemeChoice::ALL.map(|choice| {
                             pick(format!("theme-{}", choice.key()).into(), choice.label().into(), now.theme == choice)
