@@ -984,8 +984,13 @@ fn tabs_and_keys() {
     r.press("cmd-,");
     assert_eq!(page(&mut r), Page::Settings, "⌘, is the settings");
     r.shot("settings");
+    assert!(r.cx.update(|cx| d.read(cx).settings_open()), "Settings is a tab");
+    r.press("cmd-1");
+    assert!(r.cx.update(|cx| d.read(cx).settings_open()), "which stays while another is in front");
     r.press("cmd-,");
-    assert_eq!(page(&mut r), Page::Session(asking.entity_id()), "and ⌘, again goes back");
+    r.click("tab-settings-close");
+    assert!(!r.cx.update(|cx| d.read(cx).settings_open()), "until its × is pressed");
+    assert_eq!(page(&mut r), Page::Session(asking.entity_id()), "and the tab in front before comes back");
 
     let third = r.cx.update(|cx| d.read(cx).tabs(cx)[2].entity_id());
     r.click(("tab", 3usize));

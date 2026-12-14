@@ -1173,18 +1173,18 @@ impl DeskView {
                 .px_3()
                 .cursor_pointer()
                 .text_sm();
+            // Every tab has the same shape, in front or not: one behind shows its outline under the
+            // pointer, as a tab does, never the fill of a button.
+            let shaped = base.self_end().h(px(31.)).rounded_t(px(8.)).border_t_1().border_l_1().border_r_1();
             match look {
-                TabLook::Plain => base.h(px(28.)).rounded_md().hover(|s| s.bg(cx.theme().accent)),
+                TabLook::Plain => shaped
+                    .border_color(gpui_kit::transparent_black())
+                    .hover(|s| s.border_color(cx.theme().title_bar_border)),
                 TabLook::Front(fill) => {
                     let fill = fill.unwrap_or(cx.theme().background);
-                    base.self_end()
-                        .h(px(31.))
-                        .rounded_t(px(8.))
+                    shaped
                         .bg(fill)
                         .font_weight(FontWeight::SEMIBOLD)
-                        .border_t_1()
-                        .border_l_1()
-                        .border_r_1()
                         .border_color(cx.theme().title_bar_border)
                         .when(look.inked(), |d| d.text_color(look::ink()))
                 }
@@ -1286,7 +1286,8 @@ impl DeskView {
                     .aria_label(name.clone())
                     .flex_none()
                     .w(px(TAB_WIDTH))
-                    .child(div().size(px(9.)).flex_none().rounded_full().bg(look::state(phase)))
+                    // The dot says a tab's state; the one in front is all that colour already.
+                    .when(!active, |d| d.child(div().size(px(9.)).flex_none().rounded_full().bg(look::state(phase))))
                     .child(div().min_w_0().truncate().child(name))
                     .when(ix < TABS, |d| {
                         d.child(div().flex_none().text_xs().text_color(if inked { look::ink().opacity(0.6) } else { muted }).child(key(&(ix + 1).to_string())))
