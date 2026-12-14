@@ -33,9 +33,10 @@ and settings are all tabs or panels inside it.
 - **⌘1…⌘9 are the sessions**, in the order shown, by colour: red first (waiting for you: a
   question, a plan, a permission — in the order they started waiting), then yellow (your turn),
   then blue (Claude at work), then white (asleep); within a colour, the order their tabs were
-  opened. A tab moves only when its colour changes, never when you go from one to another. Every session has a tab; when they do not fit,
-  the wheel scrolls the strip, and the one in front is always in sight. At the end, *+N more*
-  counts the live sessions with no tab here (in a terminal, say) and opens the search. ⌘⇧← and
+  opened. A tab moves only when its colour changes, never when you go from one to another. Every session has a tab, all of the same width;
+  only those that fit are shown, the one in front always among them, and the update and Settings on
+  the right are never pushed out. At the end, *+N more* counts the tabs not shown and the live
+  sessions with no tab here (in a terminal, say), and opens the search, where they all are. ⌘⇧← and
   ⌘⇧→ go to the session before and after.
 - **⌘K is the one search**, from anywhere, the board included. It lists the sessions open in a
   tab, then what the board's finder finds (a story by `K42`, by a word of its title or its notes;
@@ -127,7 +128,7 @@ The version is in the workspace's `Cargo.toml` and is shown in the settings; `CH
 what each one changed. k0 looks for the latest release of the repository it is built for
 (`K0_UPDATE_REPO`, by default `alessio-ragni/k0-board`) when it starts and every hour, downloads a
 newer one (`k0-X.Y.Z-macos.zip`) into `~/.k0-desk/updates/`, checks its signature, and says
-**Update k0** in the tab bar: with no session at work it updates at once; with some, it asks —
+**Update k0** in the tab bar, or **Check for Updates…** in the k0 menu (which also looks at once when nothing is waiting): with no session at work it updates at once; with some, it asks —
 *Wait* (until they finish) or *Update now*. Either way the running app is kept in `~/.k0-desk/updates/previous/`,
 the new one takes its place — `~/Applications/k0.app` once installed — starts, and reopens every
 tab on its conversation. A tag `vX.Y.Z`

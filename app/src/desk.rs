@@ -640,6 +640,36 @@ fn update_notice(cx: &mut Context<DeskView>) -> Option<AnyElement> {
     )
 }
 
+/// A session's tab, always this wide: its name is cut to fit.
+pub const TAB_WIDTH: f32 = 200.;
+/// What the bar keeps for the board's tab, Settings and "+N more" (with the gaps and margins).
+const TAB_ROOM_BOARD: f32 = 150.;
+const TAB_ROOM_SETTINGS: f32 = 110.;
+const TAB_ROOM_MORE: f32 = 120.;
+/// The update's words and buttons are never wider than this.
+const UPDATE_WIDEST: f32 = 380.;
+
+/// The room the update takes on the right, as it stands now.
+fn update_room(cx: &App) -> f32 {
+    use crate::update::State;
+    match crate::update::state(cx) {
+        State::Ready { .. } => 120.,
+        State::Current | State::Fetching(_) | State::Failed(_) => 0.,
+        _ => UPDATE_WIDEST + 8.,
+    }
+}
+
+/// Which of `count` tabs are shown when `fit` of them fit: the first ones, in their order, and the
+/// one in front always among them, in place of the last that would have been.
+pub fn shown_tabs(count: usize, front: Option<usize>, fit: usize) -> Vec<usize> {
+    let mut shown: Vec<usize> = (0..count.min(fit)).collect();
+    if let Some(front) = front.filter(|f| *f >= shown.len() && !shown.is_empty()) {
+        shown.pop();
+        shown.push(front);
+    }
+    shown
+}
+
 /// A tab: one among the others, or the one in front — filled with its session's state, the colour
 /// of the bar under it, or with the page's own paper for the board and the other pages.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -676,7 +706,6 @@ pub struct DeskView {
     confirm_switch: bool,
     title: String,
     /// The strip of tabs, which scrolls sideways when they do not all fit.
-    tab_scroll: ScrollHandle,
     /// The sessions waiting for the person, with the moment they started to.
     waiting_since: HashMap<EntityId, u64>,
     _subscriptions: Vec<Subscription>,
@@ -715,7 +744,6 @@ impl DeskView {
             false
         });
         DeskView {
-            tab_scroll: ScrollHandle::new(),
             board,
             sessions: Vec::new(),
             used: HashMap::new(),
@@ -904,10 +932,6 @@ impl DeskView {
         if let Page::Session(id) = page {
             self.clock += 1;
             self.used.insert(id, self.clock);
-            // The tab in front is in sight: the board's tab, the page's if there is one, then these.
-            if let Some(at) = self.tabs(cx).iter().position(|s| s.entity_id() == id) {
-                self.tab_scroll.scroll_to_item(at + 1 + usize::from(self.extra.is_some()));
-            }
         }
         if page != Page::Settings {
             self.back = page;
@@ -1044,8 +1068,19 @@ impl DeskView {
         cx.notify();
     }
 
-    fn tab_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn tab_bar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let tabs = self.tabs(cx);
+        // Only the tabs there is room for; the rest are counted in "+N more". The right-hand side
+        // — the update, Settings — never gives way.
+        let width = f32::from(window.viewport_size().width);
+        let fixed = TAB_ROOM_BOARD
+            + if self.extra.is_some() { TAB_WIDTH + 8. } else { 0. }
+            + update_room(cx)
+            + TAB_ROOM_SETTINGS
+            + TAB_ROOM_MORE;
+        let active = tabs.iter().position(|v| self.page == Page::Session(v.entity_id()));
+        let shown = shown_tabs(tabs.len(), active, ((width - fixed) / (TAB_WIDTH + 4.)).floor().max(1.) as usize);
+        let hidden = tabs.len() - shown.len();
         let muted = cx.theme().muted_foreground;
         let key = |n: &str| if cfg!(target_os = "macos") { format!("⌘{n}") } else { format!("Ctrl {n}") };
         // The tab in front is a tab: it reaches down and joins what it shows, in that one's colour.
@@ -1079,11 +1114,10 @@ impl DeskView {
         };
         let tab = |id: ElementId, active: bool, cx: &App| tab_in(id, tab_look(active, None), cx);
         let on_board = self.page == Page::Board;
-        // Every tab, in the order they were opened; more than fit, and the wheel scrolls them.
+        // The tabs that fit, in their order; none is cut and nothing scrolls.
         let mut bar = div()
             .id("tab-strip")
-            .track_scroll(&self.tab_scroll)
-            .overflow_x_scroll()
+            .overflow_hidden()
             .flex()
             .items_center()
             .h_full()
@@ -1133,6 +1167,9 @@ impl DeskView {
             );
         }
         for (ix, view) in tabs.iter().enumerate() {
+            if !shown.contains(&ix) {
+                continue;
+            }
             let id = view.entity_id();
             let session = view.read(cx);
             let phase = session.session().talk.phase;
@@ -1143,7 +1180,7 @@ impl DeskView {
                 tab_in(("tab", ix + 1).into(), tab_look(active, Some(phase)), cx)
                     .aria_label(name.clone())
                     .flex_none()
-                    .max_w(px(240.))
+                    .w(px(TAB_WIDTH))
                     .child(div().size(px(9.)).flex_none().rounded_full().bg(look::state(phase)))
                     .child(div().min_w_0().truncate().child(name))
                     .when(ix < TABS, |d| {
@@ -1173,7 +1210,7 @@ impl DeskView {
         }
         // Live sessions without a tab here — in a terminal, say: one click away, in the search.
         let open = self.sessions.iter().map(|s| s.read(cx).session().launch.session_id.clone()).collect::<Vec<_>>();
-        let elsewhere = self.board.read(cx).live_elsewhere(&open);
+        let elsewhere = self.board.read(cx).live_elsewhere(&open) + hidden;
         if elsewhere > 0 {
             bar = bar.child(
                 tab("tab-more".into(), false, cx)
@@ -1195,7 +1232,7 @@ impl DeskView {
                 .gap_2()
                 .child(bar)
                 // Fixed on the right, whatever the tabs do: the update, when there is one, and Settings.
-                .child(div().flex().flex_none().items_center().gap_2().children(update_notice(cx)).child(
+                .child(div().flex().flex_none().items_center().gap_2().children(update_notice(cx).map(|n| div().max_w(px(UPDATE_WIDEST)).overflow_hidden().child(n))).child(
                     tab("tab-settings".into(), self.page == Page::Settings, cx)
                         .aria_label("Settings")
                         .child("Settings")
@@ -1547,7 +1584,7 @@ impl Render for DeskView {
                         .child("k0 Dev — the development version, to try a build. The sessions' Claude runs in k0."),
                 )
             })
-            .child(self.tab_bar(cx))
+            .child(self.tab_bar(window, cx))
             .child(
                 div().relative().flex_1().min_h_0().child(content).when(self.confirm_switch, |d| d.child(self.switch_sheet(cx))).when_some(self.search.clone(), |d, search| {
                     d.child(
@@ -1596,6 +1633,15 @@ mod tests {
         let all = [('d', 2, 0), ('b', 3, 0), ('f', 2, 0)];
         assert_eq!(order(&all), ['d', 'f', 'b']);
         assert_eq!(order(&[('a', 3, 0), ('b', 3, 0)]), ['a', 'b'], "one colour, nothing moves");
+    }
+
+    #[::core::prelude::v1::test]
+    fn only_the_tabs_that_fit_and_the_one_in_front_among_them() {
+        assert_eq!(shown_tabs(3, Some(0), 10), vec![0, 1, 2], "room for all");
+        assert_eq!(shown_tabs(8, Some(1), 3), vec![0, 1, 2]);
+        assert_eq!(shown_tabs(8, Some(6), 3), vec![0, 1, 6], "the one in front takes the last place");
+        assert_eq!(shown_tabs(8, None, 3), vec![0, 1, 2], "on the board");
+        assert_eq!(shown_tabs(5, Some(4), 1), vec![4], "one place: the one in front");
     }
 
     #[::core::prelude::v1::test]
