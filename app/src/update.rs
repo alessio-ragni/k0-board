@@ -382,7 +382,11 @@ pub fn set(state: State, cx: &mut App) {
     };
     let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
     k0_server::services::update::tell(latest.as_deref(), ready, at);
+    let menu_changes = matches!(state, State::Ready { .. }) != matches!(cx.global::<Updating>().state, State::Ready { .. });
     cx.global_mut::<Updating>().state = state;
+    if menu_changes {
+        crate::desk::set_menus(cx);
+    }
     cx.refresh_windows();
 }
 
