@@ -36,6 +36,10 @@ development version.
   closing it brings back the tab that was in front before.
 - **Sessions** follow, in the order of their colour (red, yellow, blue, white) and of opening
   within one; each tab carries its state's dot, its name cut to the tab's width, and ⌘1…⌘9.
+- **Every tab has the same shape**: rounded on top, the same height and width. The one in front is
+  filled (with its session's state colour, or white for the board and pages) and has no dot, since
+  it is all that colour; one behind shows its dot, and its outline only under the pointer — never
+  the fill of a button.
 - **Only the tabs that fit are drawn**, all of the same width; the one in front is always among
   them. The rest, with the live sessions that have no tab here, are counted in **+N more**, which
   opens the search. Nothing scrolls sideways.
