@@ -300,6 +300,24 @@ impl TextViewState {
         self.parsed_content.document.source.clone()
     }
 
+    /// k0: make every line of every list clickable.
+    ///
+    /// The line's number (or bullet) looks like a button under the pointer, with `tooltip` over
+    /// it; a click anywhere on the line counts, except on a link, which does its own thing, and
+    /// except when the press was dragged to select text. Without a handler, lines are plain text.
+    /// It is the state's and not the view's so that a wrapper of `TextView` need not know of it.
+    pub fn on_list_item_click<T, F>(mut self, tooltip: T, handler: F) -> Self
+    where
+        T: Fn(&mut Window, &mut App) -> gpui::AnyView + Send + Sync + 'static,
+        F: Fn(&super::ListItemClickEvent, &mut Window, &mut App) + Send + Sync + 'static,
+    {
+        self.list_item_click = Some(std::sync::Arc::new(ListItemClick {
+            handler: Box::new(handler),
+            tooltip: Box::new(tooltip),
+        }));
+        self
+    }
+
     /// Set whether the text is selectable, default false.
     pub fn selectable(mut self, selectable: bool) -> Self {
         self.selectable = selectable;

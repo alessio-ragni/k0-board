@@ -587,11 +587,11 @@ fn your_messages_on_the_right() {
 
 fn a_line_is_quoted_with_a_click() {
     let said = "**What I did**\n\n1. Wrote the page.\n2. Checked the address.\n\n\
-                **What's left for you**\n\n3. Say `publish` and it goes online.\n4. Read it first.\n\n- A bullet\n";
+                **What's left for you**\n\n3. Say `publish` and it goes online.\n4. Read it first.\n\n- A bullet\n  - Inside it\n- [gone](nowhere/gone.md)\n";
     let mut past = Conversation::new(Mode::Plan);
     past.items.push(Item::Claude { live: false, text: said.into() });
     past.phase = Phase::Idle;
-    let mut r = rig(std::env::temp_dir(), stand_in(), past, true);
+    let mut r = desk_rig(vec![opening(std::env::temp_dir(), stand_in(), past, true, "K5-Lines")]);
     let line = |start: &str| ElementId::from(("list-item", said.find(start).unwrap()));
     let marker = |r: &mut Rig, start: &str| {
         let line = line(start);
@@ -619,6 +619,20 @@ fn a_line_is_quoted_with_a_click() {
     assert!(input(&mut r).ends_with("done\n\n> A bullet\n\n"), "a bullet has no number");
     assert_eq!(r.items().len(), 1, "and nothing was sent");
     r.shot("three lines quoted");
+
+    // What is not a click on the line: a link in it, and text dragged over to select it.
+    let before = input(&mut r);
+    r.on(|w, cx| w.click_at(line("- [gone]"), point(px(40.), px(10.)), cx));
+    assert_eq!(input(&mut r), before, "the link's own click");
+    let at = r.on(|w, cx| {
+        w.render_frame(cx);
+        w.find(line("4. ")).bounds().origin
+    });
+    r.on(|w, cx| w.drag(at + point(px(30.), px(10.)), at + point(px(90.), px(10.)), cx));
+    assert_eq!(input(&mut r), before, "selected, not quoted");
+    // The text stays selected, and the next plain click is a click again: the line inside alone.
+    r.on(|w, cx| w.within(line("- Inside")).click("list-marker", cx));
+    assert_eq!(input(&mut r), format!("{}\n\n> Inside it\n\n", before.trim_end()));
 }
 
 fn one_face_and_one_size() {
@@ -1253,6 +1267,12 @@ fn settings_and_sizes() {
     r.click("handover-autostart-off");
     assert!(!settings::read().0.handover_autostart);
     assert!(settings::read().0.closing_summary, "the closing summary is on until switched off");
+    // Further down the page: scrolled to, as a person would.
+    r.on(|w, cx| {
+        w.render_frame(cx);
+        w.scroll("handover-autostart-on", ScrollDelta::Pixels(point(px(0.), px(-300.))), cx);
+    });
+    r.shot("settings, the closing summary");
     r.click("closing-summary-off");
     assert!(!settings::read().0.closing_summary);
     r.click("closing-summary-on");

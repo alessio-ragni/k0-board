@@ -155,7 +155,8 @@ pub(crate) type LinkTooltipFn =
     dyn Fn(&SharedString, &mut Window, &mut App) -> AnyView + Send + Sync;
 pub(crate) type TaskToggleHandlerFn = dyn Fn(&TaskToggleEvent, &mut Window, &mut App) + Send + Sync;
 
-/// k0: a click on a line of a list, passed to the [`TextView::on_list_item_click`] handler.
+/// k0: a click on a line of a list, passed to the
+/// [`TextViewState::on_list_item_click`] handler.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ListItemClickEvent {
     pub(crate) number: Option<SharedString>,
@@ -302,7 +303,6 @@ pub struct TextView {
     link_hook: Option<Arc<LinkFn>>,
     link_tooltip: Option<Arc<LinkTooltipFn>>,
     task_toggle_handler: Option<Arc<TaskToggleHandlerFn>>,
-    list_item_click: Option<Arc<ListItemClick>>,
     image_source: Option<Arc<ImageSourceFn>>,
     reveal_handler: Option<Rc<RevealHandlerFn>>,
     markdown_extensions: Arc<MarkdownExtensions>,
@@ -356,7 +356,6 @@ impl TextView {
             link_hook: None,
             link_tooltip: None,
             task_toggle_handler: None,
-            list_item_click: None,
             image_source: None,
             reveal_handler: None,
             markdown_extensions: Arc::default(),
@@ -387,7 +386,6 @@ impl TextView {
             link_hook: None,
             link_tooltip: None,
             task_toggle_handler: None,
-            list_item_click: None,
             image_source: None,
             reveal_handler: None,
             markdown_extensions: Arc::default(),
@@ -418,7 +416,6 @@ impl TextView {
             link_hook: None,
             link_tooltip: None,
             task_toggle_handler: None,
-            list_item_click: None,
             image_source: None,
             reveal_handler: None,
             markdown_extensions: Arc::default(),
@@ -655,23 +652,6 @@ impl TextView {
         F: Fn(&TaskToggleEvent, &mut Window, &mut App) + Send + Sync + 'static,
     {
         self.task_toggle_handler = Some(Arc::new(handler));
-        self
-    }
-
-    /// k0: make every line of every list clickable.
-    ///
-    /// The line's number (or bullet) looks like a button under the pointer, with `tooltip` over
-    /// it; a click anywhere on the line counts, except on a link, which does its own thing, and
-    /// except when the press was dragged to select text. Without a handler, lines are plain text.
-    pub fn on_list_item_click<T, F>(mut self, tooltip: T, handler: F) -> Self
-    where
-        T: Fn(&mut Window, &mut App) -> AnyView + Send + Sync + 'static,
-        F: Fn(&ListItemClickEvent, &mut Window, &mut App) + Send + Sync + 'static,
-    {
-        self.list_item_click = Some(Arc::new(ListItemClick {
-            handler: Box::new(handler),
-            tooltip: Box::new(tooltip),
-        }));
         self
     }
 
@@ -1003,7 +983,6 @@ impl Element for TextView {
             state.link_hook = self.link_hook.clone();
             state.link_tooltip = self.link_tooltip.clone();
             state.task_toggle_handler = self.task_toggle_handler.clone();
-            state.list_item_click = self.list_item_click.clone();
             state.image_source = self.image_source.clone();
             state.set_markdown_extensions(self.markdown_extensions.clone(), cx);
             if let Some(motion) = &self.motion {
@@ -3155,75 +3134,6 @@ mod tests {
             container_clicks, 1,
             "only the click on the text reaches the container"
         );
-    }
-
-    /// Clicks and drags on lists whose lines are clickable, and the lines reported. The numbers of
-    /// the second list go on from the first; a line has a link, another a list inside it.
-    #[gpui::test]
-    fn list_lines_report_their_number_and_text(cx: &mut TestAppContext) {
-        const LISTS: &str =
-            "1. First\n\nThen\n\n5. Fifth **bold**\n   - Inner\n6. [link](https://example.com)\n7. Last one here\n";
-        struct Nothing;
-        impl Render for Nothing {
-            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-                div()
-            }
-        }
-        struct Root {
-            text_view: Entity<TextViewState>,
-            heard: Arc<std::sync::Mutex<Vec<String>>>,
-        }
-        impl Render for Root {
-            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-                let heard = self.heard.clone();
-                let links = self.heard.clone();
-                div().w(px(400.)).text_size(px(16.)).child(crate::TextSelectionLayer).child(
-                    TextView::new(&self.text_view)
-                        .selectable(true)
-                        .on_link_click(move |url, _, _, _| links.lock().unwrap().push(url.to_string()))
-                        .on_list_item_click(
-                            |_, cx| cx.new(|_| Nothing).into(),
-                            move |line, _, _| {
-                                let number = line.number().map(|n| format!("{n} ")).unwrap_or_default();
-                                heard.lock().unwrap().push(format!("{number}{}", line.text()));
-                            },
-                        ),
-                )
-            }
-        }
-
-        cx.update(crate::init);
-        let heard = Arc::new(std::sync::Mutex::new(Vec::new()));
-        let (root, cx) = cx.add_window_view({
-            let heard = heard.clone();
-            move |_, cx| Root { text_view: cx.new(|cx| TextViewState::markdown(LISTS, cx)), heard }
-        });
-        cx.run_until_parked();
-        cx.update(|window, cx| window.draw(cx).clear(cx));
-        let text = |label: &str, cx: &mut VisualTestContext| {
-            root.read_with(cx, |root, cx| root.text_view.read(cx).selection_adapter.text_position(label, 0))
-        };
-        let take = || std::mem::take(&mut *heard.lock().unwrap());
-        let number = point(px(14.), px(0.));
-        for (label, off, says) in [
-            ("First", number, "1. First"),
-            ("First", point(px(0.), px(0.)), "1. First"),
-            ("Fifth bold", number, "5. Fifth bold"),
-            ("Inner", number, "Inner"),
-            ("link", number, "6. link"),
-            ("link", point(px(0.), px(0.)), "https://example.com"),
-        ] {
-            let at = text(label, cx) - off;
-            cx.simulate_click(at, Modifiers::default());
-            cx.update(|window, cx| window.draw(cx).clear(cx));
-            assert_eq!(take(), [says], "a click on {label}, {off:?} to its left");
-        }
-        let from = text("Last one here", cx);
-        let to = from + point(px(60.), px(0.));
-        cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::default());
-        cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::default());
-        cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::default());
-        assert_eq!(take(), Vec::<String>::new(), "text dragged over is selected, not quoted");
     }
 
     #[gpui::test]

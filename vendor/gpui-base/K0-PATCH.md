@@ -16,12 +16,13 @@ are all there is.
 
 ## 2. Lines of a list that can be clicked
 
-**What:** `TextView::on_list_item_click(tooltip, handler)`, carried to the nodes the way
-`on_task_toggle` is (`list_item_click` in `text_view.rs`, `state.rs` and `NodeContext`). With a
+**What:** `TextViewState::on_list_item_click(tooltip, handler)`, carried to the nodes in
+`NodeContext::list_item_click`. It is on the state and not on `TextView`, because gpui-component
+wraps `TextView` in one of its own and would have to be patched too. With a
 handler, `render_list_item_row` in `src/text/node.rs` draws the marker as a button
 (`list_marker_button`) and the whole line takes the click; `ListItemClickEvent` says the number
 shown and the line's text, without the lists inside it. Without a handler nothing changes. It is
-tested by `list_lines_report_their_number_and_text` in `text_view.rs`.
+tested by `a_line_is_quoted_with_a_click` in `app/tests/window.rs`.
 
 **Why:** a line of Claude's answer is quoted in the box with a click, to be commented on.
 

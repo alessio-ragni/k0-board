@@ -1956,15 +1956,9 @@ impl SessionView {
             }
             Item::Claude { text, live } => {
                 let text = if live { text } else { linkified(&text, self.cwd(), cx) };
-                with_copy(TextView::new(&self.text(ix, &text, cx)))
+                with_copy(TextView::new(&self.answer_text(ix, &text, cx)))
                     .selectable(true)
                     .on_link_click(follow(self.cwd().clone()))
-                    .on_list_item_click(
-                        |window, cx| gpui_kit::component::tooltip::Tooltip::new("Quote in your reply").build(window, cx),
-                        |line, _, cx| {
-                            desk::line_clicked(links::quote(line.text(), line.number().map(|n| n.as_ref())), cx)
-                        },
-                    )
                     .into_any_element()
             }
             Item::Tool { .. } => self.steps_row(ix, cx),
@@ -1976,6 +1970,17 @@ impl SessionView {
         // Steps sit close together, like the list they are; everything else has room around it.
         let step = matches!(self.session.talk.items[ix], Item::Tool { .. } | Item::You { .. }) && !self.rows[ix].unfolded;
         div().w_full().px_6().map(|d| if step { d.py_0p5() } else { d.py_3() }).child(body).into_any_element()
+    }
+
+    /// As [`Self::text`], for what Claude wrote: a click on a line of a list quotes it in the box.
+    fn answer_text(&mut self, ix: usize, text: &str, cx: &mut Context<Self>) -> Entity<TextViewState> {
+        let view = |cx: &mut Context<TextViewState>| {
+            TextViewState::markdown(text, cx).on_list_item_click(
+                |window, cx| gpui_kit::component::tooltip::Tooltip::new("Quote in your reply").build(window, cx),
+                |line, _, cx| desk::line_clicked(links::quote(line.text(), line.number().map(|n| n.as_ref())), cx),
+            )
+        };
+        self.rows[ix].text.get_or_insert_with(|| cx.new(view)).clone()
     }
 
     fn text(&mut self, ix: usize, text: &str, cx: &mut Context<Self>) -> Entity<TextViewState> {
@@ -3068,6 +3073,8 @@ fn model_name(id: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::first_line;
+
     #[test]
     fn alive_and_saying_so() {
         use std::time::Duration;
