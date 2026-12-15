@@ -77,7 +77,8 @@ and settings are all tabs or panels inside it.
   for the files Claude Code protects in every mode; only a question, a plan, or a command that would
   delete the home folder or the disk waits for you. The box you write in wears the state's colour too. A mode picked
   while the session sleeps is the one it wakes in.
-- Files and links in an answer can be clicked, and so can a story, in Claude's answers and in your
+- Files and web addresses in an answer can be clicked, in code or not, and an address without its
+  `https://` too (`localhost:8084/admin`, `k0-board.com`). So can a story, in Claude's answers and in your
   messages: written as its key (`K1700`) or as its whole name, it is one link, shown by its whole
   name and a dot in the colour of its state (*K1700-Terminal-UI 🔵*); it opens that story's tab, or
   starts a session on it. A key inside another story's name is part of that name. A command Claude

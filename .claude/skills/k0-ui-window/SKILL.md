@@ -94,7 +94,9 @@ There is no Done button anywhere: a page closes with its ×.
 
 Every link has the colour of the text and a faint line under it, and takes its colour only under
 the pointer. A story is one link — its whole name and the dot of its state — with a **wavy** line;
-everything else has a straight one. A `/command` the session knows is a link: a click puts it in
+everything else has a straight one. A web address is a link wherever it is written, in code too and
+without its `https://` (`localhost:8084/admin`, `k0-board.com`); only a block of code is left alone.
+A `/command` the session knows is a link: a click puts it in
 the box with a space after it, ⌘-click sends it. `/` alone, or a path that names nothing, is never a link.
 
 **A line of a list** in Claude's answers is something to answer. At rest it looks like any list;

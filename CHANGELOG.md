@@ -41,6 +41,8 @@ backwards.
 
 ### Fixed
 
+- **Every web address can be clicked**, also when Claude writes it in code, and without its
+  `https://`: `localhost:8084/admin`, `k0-board.com`.
 - **The list of commands opens wherever a `/` is written**, not only at the start of the message: it
   stands on the `/`, and the skill picked goes there, with the rest of the message left as it was.
 - **Don't ask no longer asks.** Claude Code still wanted a yes for some files it protects (those
