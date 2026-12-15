@@ -60,7 +60,8 @@ pub const SHORTCUTS: [(&str, &str); 21] = [
 ];
 
 /// What a click does in a conversation, listed in Settings under the keys.
-pub const CLICKS: [(&str, &str); 3] = [
+pub const CLICKS: [(&str, &str); 4] = [
+    ("Click", "On a line of a list Claude wrote, or on its number: quoted in the box, ready for your comment"),
     ("Click", "On a command Claude wrote (/k0-verify K42): put in the box, ready to send"),
     ("⌘-click", "On a command: sent at once"),
     ("Click", "On a story named in the conversation: its tab, or a session on it"),
@@ -144,6 +145,11 @@ pub fn known_command(name: &str, cx: &App) -> bool {
 /// A command clicked in a conversation, for the session on screen.
 pub fn command_clicked(command: String, send: bool, cx: &mut App) {
     on_session(cx, move |s, w, cx| s.command_clicked(&command, send, w, cx));
+}
+
+/// A line of a list clicked in a conversation, for the session on screen.
+pub fn line_clicked(quote: String, cx: &mut App) {
+    on_session(cx, move |s, w, cx| s.quote_line(&quote, w, cx));
 }
 
 /// The k0 menu, as things stand: About, the update (looked for, or ready to restart into),
@@ -424,7 +430,16 @@ impl Opening {
         let mode = if resume { past.mode } else { wanted.mode };
         past.mode = mode;
         Opening {
-            launch: Launch { cwd: wanted.cwd, session_id, name: wanted.name, resume, mode, model: None, effort: None },
+            launch: Launch {
+                cwd: wanted.cwd,
+                session_id,
+                name: wanted.name,
+                resume,
+                mode,
+                model: None,
+                effort: None,
+                closing: settings::read().0.closing_summary,
+            },
             claude: find_claude(),
             past,
             cut,
@@ -1448,6 +1463,12 @@ impl DeskView {
                         div().flex().gap_2().children([(true, "On"), (false, "Off")].map(|(on, label)| {
                             pick(format!("handover-autostart-{}", label.to_lowercase()).into(), label.into(), now.handover_autostart == on)
                                 .on_click(move |_, _, cx| settings::change(cx, |s| s.handover_autostart = on))
+                        })),
+                    ))
+                    .child(row("Closing summary", "When a piece of work ends, Claude says what it did and what is left for you, in numbered lines you can click to answer. A change counts from the next new conversation.").child(
+                        div().flex().gap_2().children([(true, "On"), (false, "Off")].map(|(on, label)| {
+                            pick(format!("closing-summary-{}", label.to_lowercase()).into(), label.into(), now.closing_summary == on)
+                                .on_click(move |_, _, cx| settings::change(cx, |s| s.closing_summary = on))
                         })),
                     ))
                     .child(row("Shortcuts", "The keys of the window. They cannot be changed yet.").child(

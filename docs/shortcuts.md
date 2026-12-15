@@ -42,7 +42,9 @@ it is. They cannot be changed yet.
 | ⌘V | Ctrl+V | Paste — pictures too, in the box and in a question's own words |
 
 With the mouse: a click on a story named in the conversation opens it; a click on a command
-(`/k0-verify K42`) puts it in the box, and ⌘-click (Ctrl-click on Windows) sends it at once.
+(`/k0-verify K42`) puts it in the box, and ⌘-click (Ctrl-click on Windows) sends it at once. A
+click on a line of a list Claude wrote, or on its number, quotes it in the box, ready for your
+comment.
 
 In the box you write in, Enter sends; on a line of a list Enter and Shift+Enter both go on with
 the list, and Tab / Shift+Tab move the line in and out. On a question, ↑ ↓ move between the

@@ -359,7 +359,9 @@ A story handed over from another repository (`/k0-handover`) is an ordinary stor
 carries a `## Handover` section (`- From: <folder> · <key> · session <name>`), one level down in
 the file like any heading in prose, plus an arrow from the sender's story to it. The server knows
 nothing of it; the skills read it. The k0 app's `settings.json` has `handover_autostart` (default
-`false`): when true, `/k0-handover` starts the new story's session in Plan.
+`false`): when true, `/k0-handover` starts the new story's session in Plan. The same file has
+`closing_summary` (default `true`): new conversations are started with the closing rule
+(`engine/src/closing.rs`).
 
 ## 9. Background loops
 

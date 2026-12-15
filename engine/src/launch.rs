@@ -112,11 +112,13 @@ pub struct Launch {
     pub model: Option<String>,
     /// The effort the person picked here, likewise.
     pub effort: Option<String>,
+    /// Claude is told how a piece of work ends here (`closing::CLOSING`): the settings' switch.
+    pub closing: bool,
 }
 
 impl Launch {
     pub fn new(cwd: PathBuf, session_id: String, name: String, resume: bool, mode: Mode) -> Self {
-        Launch { cwd, session_id, name, resume, mode, model: None, effort: None }
+        Launch { cwd, session_id, name, resume, mode, model: None, effort: None, closing: true }
     }
 
     /// The same flags k0 opens a terminal with, behind the ones that replace the terminal.
@@ -147,6 +149,9 @@ impl Launch {
         }
         if let Some(effort) = &self.effort {
             args.extend(["--effort", effort]);
+        }
+        if self.closing {
+            args.extend(["--append-system-prompt", crate::closing::CLOSING]);
         }
         args.into_iter().map(str::to_string).collect()
     }
