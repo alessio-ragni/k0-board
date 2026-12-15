@@ -730,6 +730,27 @@ fn a_line_is_quoted_with_a_click() {
     assert_eq!(input(&mut r), format!("{}\n\n> Inside it\n\n", before.trim_end()));
 }
 
+/// Every way an answer writes a web address is a link in its line: the click is the link's own, and
+/// the rest of the line is still there to be quoted.
+fn an_address_is_a_link_wherever_it_is_written() {
+    let said = "**Cosa resta a te**\n\n- `localhost:8084/crm/utente/e09f5ae5-dcad-42c0` (il tuo profilo da cliente) e premi «Invia Incarico»\n\
+                - `https://asterealtime.com` in code\n- localhost:8084/admin with no code\n- k0-board.com with no scheme\n- `logger.info` is code\n";
+    let mut past = Conversation::new(Mode::Plan);
+    past.items.push(Item::Claude { live: false, text: said.into() });
+    past.phase = Phase::Idle;
+    let mut r = desk_rig(vec![opening(std::env::temp_dir(), stand_in(), past, true, "K5-Addresses")]);
+    r.shot("addresses in an answer");
+    // A line is known by where it starts in the text shown, links made.
+    let shown = k0_engine::links::linkify(said, &std::env::temp_dir());
+    let line = |start: &str| ElementId::from(("list-item", shown.find(start).unwrap()));
+    for address in ["- [`localhost", "- [`https", "- [localhost", "- [k0-board"] {
+        r.on(|w, cx| w.click_at(line(address), point(px(50.), px(10.)), cx));
+        assert_eq!(input(&mut r), "", "{address}: the link's own click, not a line quoted");
+    }
+    r.on(|w, cx| w.click_at(line("- `logger"), point(px(50.), px(10.)), cx));
+    assert_eq!(input(&mut r), "> logger.info is code\n\n", "what is not an address is the line's");
+}
+
 fn one_face_and_one_size() {
     let mut r = rig(std::env::temp_dir(), None, Conversation::new(Mode::Plan), false);
     let ((box_face, box_size), (talk_face, talk_size)) = r.cx.update(|cx| r.view.read(cx).text_faces(cx));
@@ -2139,6 +2160,7 @@ fn main() {
             ("context and the next step", context_and_the_next_step),
             ("your messages on the right", your_messages_on_the_right),
             ("a line is quoted with a click", a_line_is_quoted_with_a_click),
+            ("an address is a link wherever it is written", an_address_is_a_link_wherever_it_is_written),
             ("one face and one size", one_face_and_one_size),
             ("the tabs are tabs", the_tabs_are_tabs),
             ("updating and restarting", updating_and_restarting),
