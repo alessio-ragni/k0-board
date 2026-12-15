@@ -143,7 +143,9 @@ pub fn destination(target: &str, cwd: &Path) -> Destination {
     if path.is_empty() || scheme {
         return Destination::Nowhere;
     }
-    let Some(path) = existing(path, cwd) else { return Destination::Nowhere };
+    let Some(path) = existing(path, cwd) else {
+        return web_address(target).map_or(Destination::Nowhere, Destination::Web);
+    };
     if path.is_dir() {
         return Destination::Reveal(path);
     }
@@ -153,6 +155,56 @@ pub fn destination(target: &str, cwd: &Path) -> Destination {
     } else {
         Destination::Reveal(path)
     }
+}
+
+/// Endings that make an address of a domain with more to it: `k0-board.com/app`, `www.a.it`,
+/// `a.dev:8080`. Never one that is a file's extension too (`rs`, `md`, `py`, `sh`).
+const ENDINGS: [&str; 27] = [
+    "com", "it", "org", "net", "eu", "io", "ai", "gov", "edu", "dev", "app", "co", "info", "cloud", "me", "tv", "uk",
+    "de", "fr", "es", "ch", "at", "nl", "be", "us", "ca", "biz",
+];
+
+/// Those of [`ENDINGS`] that are enough with the domain alone: `logger.info` and `config.dev` are code.
+const SURE_ENDINGS: usize = 9;
+
+/// The whole address a piece of text means, when all of it is one, with the scheme added where it
+/// was left out: `http` for this computer and for bare numbers, `https` for a domain.
+pub fn web_address(text: &str) -> Option<String> {
+    if text.contains(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '*' | '{' | '}' | '`' | '|' | '"' | '…')) {
+        return None;
+    }
+    if let Some(rest) = text.strip_prefix("https://").or_else(|| text.strip_prefix("http://")) {
+        return (!rest.is_empty()).then(|| text.to_string());
+    }
+    let (place, path) = text.split_at(text.find(['/', '?', '#']).unwrap_or(text.len()));
+    let (host, port) = match place.split_once(':') {
+        Some((host, port)) => {
+            port.parse::<u16>().ok().filter(|_| port.bytes().all(|b| b.is_ascii_digit()))?;
+            (host, true)
+        }
+        None => (place, false),
+    };
+    let more = port || !path.is_empty();
+    let numbers = host.split('.').count() == 4 && host.split('.').all(|n| n.parse::<u8>().is_ok());
+    // `10.0.0.0/8` is a range of addresses, not a page.
+    let range = numbers && !port && path.len() > 1 && path[1..].bytes().all(|b| b.is_ascii_digit());
+    if host == "localhost" || numbers {
+        return (more && !range).then(|| format!("http://{text}"));
+    }
+    let (_, ending) = host.rsplit_once('.')?;
+    let labels = host.split('.').all(|label| {
+        !label.is_empty()
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+    });
+    let endings = if more || host.starts_with("www.") { &ENDINGS[..] } else { &ENDINGS[..SURE_ENDINGS] };
+    (labels && endings.contains(&ending)).then(|| format!("https://{text}"))
+}
+
+/// Whether what follows says we are inside a link's own text: `[see ‸ here](…)`.
+fn in_link_text(after: &str) -> bool {
+    after.find(['[', ']']).is_some_and(|at| after[at..].starts_with("]("))
 }
 
 /// The file a piece of text names, if it is there: `server/index.js`, `server/index.js:12`.
@@ -174,7 +226,8 @@ fn existing(text: &str, cwd: &Path) -> Option<PathBuf> {
     }
 }
 
-/// Turns the files named in `code` into links, when they exist. Blocks of code are left alone.
+/// Turns the files named in `code` into links, when they exist, and web addresses, in code or not,
+/// with their `https://` or without. Blocks of code are left alone.
 pub fn linkify(markdown: &str, cwd: &Path) -> String {
     linkify_named(markdown, cwd, &|_| None, &|_| false)
 }
@@ -238,6 +291,12 @@ fn linkify_line(
             out.push_str(&format!("[`{code}`](<{}>)", command_link(code)));
         } else if ticks == 1 && !in_link && is_path && existing(code, cwd).is_some() {
             out.push_str(&format!("[`{code}`](<{code}>)"));
+        } else if ticks == 1
+            && !in_link
+            && !in_link_text(&rest[end..])
+            && let Some(address) = web_address(code)
+        {
+            out.push_str(&format!("[`{code}`](<{address}>)"));
         } else {
             out.push_str(&rest[at..end]);
         }
@@ -246,7 +305,8 @@ fn linkify_line(
     bare(rest, cwd, names, commands, out);
 }
 
-/// Addresses and full paths written as they are, outside `code`: `https://…`, `/Users/…`, `~/…`.
+/// Addresses and full paths written as they are, outside `code`: `https://…`, `localhost:8084/…`,
+/// `k0-board.com`, `/Users/…`, `~/…`.
 /// They become links where they stand. One already inside a link is left as it is.
 fn bare(
     text: &str,
@@ -259,8 +319,9 @@ fn bare(
     let mut ix = 0;
     while ix < text.len() {
         let here = &text[ix..];
-        let starts_word = ix == 0 || text[..ix].ends_with(|c: char| c.is_whitespace() || c == '(' || c == '*' || c == '_');
-        let url = here.starts_with("https://") || here.starts_with("http://");
+        let starts_word = ix == 0
+            || text[..ix].ends_with(|c: char| c.is_whitespace() || matches!(c, '(' | '*' | '_' | '«' | '“'))
+            || (text[..ix].ends_with('"') && !text[..ix].ends_with("=\""));
         let path = here.starts_with('/') || here.starts_with("~/");
         // A story's key, as a word of its own or the head of a name (`K1700-Terminal-UI`). After a
         // hyphen it is part of another story's name.
@@ -300,14 +361,14 @@ fn bare(
                 continue;
             }
         }
-        if !(starts_word && (url || path)) {
+        if !starts_word {
             ix += here.chars().next().map_or(1, char::len_utf8);
             continue;
         }
         let before = &text[..ix];
         // Already a link: `[x](https://…)`, `<https://…>`, or the text of one.
         let linked = before.ends_with("](") || before.ends_with('<') || before.ends_with('[');
-        let mut len = here.find(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"' | '`' | '[' | ']')).unwrap_or(here.len());
+        let mut len = here.find(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"' | '”' | '»' | '`' | '[' | ']')).unwrap_or(here.len());
         let mut word = &here[..len];
         // Closing punctuation belongs to the sentence, a closing bracket to the sentence unless it opened inside.
         loop {
@@ -323,14 +384,26 @@ fn bare(
             word = trimmed;
         }
         len = word.len();
+        let schemed = word.starts_with("https://") || word.starts_with("http://");
+        // `my_site.com` is one word: the `_` there opens no italics.
+        let inside_word = !schemed && text[..ix].trim_end_matches(['*', '_']).len() < ix && {
+            text[..ix].trim_end_matches(['*', '_']).ends_with(char::is_alphanumeric)
+        };
+        let address = if path || inside_word { None } else { web_address(word) };
+        if !path && address.is_none() {
+            ix += here.chars().next().map_or(1, char::len_utf8);
+            continue;
+        }
         let after_is_link_text = here[len..].starts_with(']');
         let good = !linked
             && !after_is_link_text
-            && if url { word.len() > "https://".len() } else { word.len() > 2 && existing(word, cwd).is_some() };
+            && if address.is_some() { !in_link_text(&here[len..]) } else { word.len() > 2 && existing(word, cwd).is_some() };
         if good {
             out.push_str(&text[from..ix]);
-            if url {
-                out.push_str(&format!("[{word}](<{word}>)"));
+            if let Some(address) = address {
+                // A folder here that has a domain's name is the folder.
+                let target = if !schemed && existing(word, cwd).is_some() { word } else { &address };
+                out.push_str(&format!("[{word}](<{target}>)"));
             } else {
                 out.push_str(&format!("[`{word}`](<{word}>)"));
             }
@@ -480,9 +553,51 @@ mod tests {
         );
         assert_eq!(linkify(&text, &d), want);
         // Links already made are left alone, and so is code.
-        for same in ["[here](https://a.it)", "<https://a.it>", "[https://a.it](https://a.it)", "`https://a.it`", "a/b and 1/2"] {
+        for same in ["[here](https://a.it)", "<https://a.it>", "[https://a.it](https://a.it)", "a/b and 1/2"] {
             assert_eq!(linkify(same, &d), same, "{same}");
         }
         assert_eq!(linkify("```\nhttps://a.it\n```\n", &d), "```\nhttps://a.it\n```\n");
+    }
+
+    #[test]
+    fn addresses_in_code_and_without_their_scheme_become_links() {
+        let d = dir();
+        for (written, address) in [
+            ("localhost:8084/crm/utente/e09f5ae5-dcad", "http://localhost:8084/crm/utente/e09f5ae5-dcad"),
+            ("https://asterealtime.com", "https://asterealtime.com"),
+            ("http://localhost:8084", "http://localhost:8084"),
+            ("localhost:8084", "http://localhost:8084"),
+            ("127.0.0.1:4319/x?a=1", "http://127.0.0.1:4319/x?a=1"),
+            ("asterealtime.com", "https://asterealtime.com"),
+            ("www.k0.dev", "https://www.k0.dev"),
+            ("k0-board.com/app/keys.html", "https://k0-board.com/app/keys.html"),
+        ] {
+            assert_eq!(linkify(&format!("Open `{written}` now"), &d), format!("Open [`{written}`](<{address}>) now"));
+            assert_eq!(linkify(&format!("Open {written}, now"), &d), format!("Open [{written}](<{address}>), now"));
+            assert_eq!(linkify(&format!("È «{written}»."), &d), format!("È «[{written}](<{address}>)»."));
+            assert_eq!(linkify(&format!("(**{written}**)"), &d), format!("(**[{written}](<{address}>)**)"));
+            assert_eq!(destination(written, &d), Destination::Web(address.into()));
+        }
+        for text in [
+            "main.rs", "main.rs:12", "README.md", "logger.info", "config.dev", "1.2.3", "1.2.3.4", "10.0.0.0/8", "localhost",
+            "localhost:port", "a@gmail.com", "npm run dev", "curl localhost:8084", "https://a.it/{id}", "https://",
+        ] {
+            assert_eq!(web_address(text), None, "{text}");
+            assert_eq!(linkify(&format!("`{text}`"), &d), format!("`{text}`"));
+        }
+        for same in [
+            "a@gmail.com", "my_site.com/x", "in main.rs and README.md", "[here](localhost:80)", "[`a.it`](x)",
+            "[see a.it now](x)", "[see `a.it` now](x)", "<a href=\"https://a.it\">", "```\nlocalhost:8084\n```\n",
+        ] {
+            assert_eq!(linkify(same, &d), same, "{same}");
+        }
+    }
+
+    #[test]
+    fn a_folder_with_the_name_of_a_domain_is_the_folder() {
+        let d = dir();
+        std::fs::create_dir_all(d.join("mysite.com")).unwrap();
+        assert_eq!(linkify("`mysite.com` and mysite.com", &d), "[`mysite.com`](<mysite.com>) and [mysite.com](<mysite.com>)");
+        assert_eq!(destination("mysite.com", &d), Destination::Reveal(d.join("mysite.com")));
     }
 }
