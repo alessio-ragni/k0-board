@@ -124,6 +124,19 @@ question has something: the ones left empty go as *not answered*. Once answered,
 - On a question, ↑ ↓ and Enter work as soon as the tab is in front, even when the box does not
   have the cursor.
 
+## Handover between repositories
+
+When a session finds work that belongs to another repository, it does not write a file for it:
+`/k0-handover` creates a story on that repository's board with everything the other side needs
+(who sends it and why, what is needed, what is already done and decided, how to verify it, what
+must not be touched), and draws an arrow from the sender's story to it — the sender waits on it.
+The answer is the story itself. You start it from the board, in Plan; **Settings → Handovers**
+lets handover stories start their own session as soon as they are created. The session there asks
+its questions about the context to the sender's session while that is open, and brings you only
+the choices that are yours; at the end it tells the sender what it did, in a message and in the
+sender story's Log. k0 has to be running: without it nothing is handed over. The old
+`docs/backlog/handover/` files and the `handover-write` / `handover-from-repo` skills are retired.
+
 ## Versions and updates
 
 The version is in the workspace's `Cargo.toml` and is shown in the settings; `CHANGELOG.md` says

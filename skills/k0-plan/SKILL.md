@@ -203,6 +203,14 @@ which asks no last question: see *Driven by a conductor* below.
 What keeps a plan a plan is the order, not the session: it is approved and stored on the story
 before a single file is touched, so the work can always be held up against it afterwards.
 
+## A handover from another repository
+
+When the story's body has a `## Handover` section, it is work another repository's session handed
+over, and the sender may still be open. Follow *Receive* in `/k0-handover`: questions about
+context go first to the sender session (`SendMessage`, found through the story's arrows), only the
+user's own choices — or everything, when the sender is closed — go to the user, in as many rounds
+as the work needs. Each exchange is one `[handover]` line in this story's Log.
+
 ## Driven by a conductor
 
 A story whose Log has a line beginning `[ultrawork] driven by` (or `[ultracode] driven by`, Ultrawork's old name, on stories driven before the rename) — the latest such line counts — is

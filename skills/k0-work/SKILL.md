@@ -233,6 +233,13 @@ Do not set the story to `Review` — `/k0-verify` does that when it starts a run
 `Done` under any circumstances: `Done` is the button the user presses, and nothing else may press
 it.
 
+## A handover from another repository
+
+When the story's body has a `## Handover` section, it is work another repository's session handed
+over, and the sender may still be open. Follow *Receive* in `/k0-handover`: questions that come up while building go first to the sender session (`SendMessage`, found through the story's arrows), only the
+user's own choices — or everything, when the sender is closed — go to the user, in as many rounds
+as the work needs. Each exchange is one `[handover]` line in this story's Log.
+
 ## Driven by a conductor
 
 A story whose Log has a line beginning `[ultrawork] driven by` (or `[ultracode] driven by`, Ultrawork's old name, on stories driven before the rename) — the latest such line counts — is

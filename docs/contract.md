@@ -355,6 +355,12 @@ read back too). Files
 are renamed when the title changes, removed when the item is deleted or moves repository, and
 read back by `importRepo` into an empty repository.
 
+A story handed over from another repository (`/k0-handover`) is an ordinary story whose `body`
+carries a `## Handover` section (`- From: <folder> · <key> · session <name>`), one level down in
+the file like any heading in prose, plus an arrow from the sender's story to it. The server knows
+nothing of it; the skills read it. The k0 app's `settings.json` has `handover_autostart` (default
+`false`): when true, `/k0-handover` starts the new story's session in Plan.
+
 ## 9. Background loops
 
 | Loop | What it does | Phase |
