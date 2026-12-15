@@ -24,6 +24,7 @@ fn rig() -> Rig {
         mode: Mode::Plan,
         model: None,
         effort: None,
+        closing: true,
     };
     let sink = Arc::new(move |run, what| drop(tx.send((run, what))));
     Rig { s: Session::new(PathBuf::from(env!("CARGO_BIN_EXE_fake-claude")), launch, sink), rx }
@@ -127,6 +128,15 @@ fn writing_while_a_card_is_open_is_not_an_answer() {
     // The card is still open: the message is a message, not a "No".
     assert_eq!(r.s.talk.open_ask().map(|ix| matches!(&r.s.talk.items[ix], k0_engine::conversation::Item::Ask(a) if a.request_id == id)), Some(true));
     assert!(matches!(r.s.talk.items.last(), Some(Item::You { text, .. }) if text == "something else"));
+}
+
+#[test]
+fn claude_is_told_how_to_close_unless_switched_off() {
+    let mut launch = Launch::new("/tmp".into(), "s1".into(), "n".into(), false, Mode::Plan);
+    let told = |l: &Launch| l.args().windows(2).any(|w| w == ["--append-system-prompt", k0_engine::closing::CLOSING]);
+    assert!(told(&launch));
+    launch.closing = false;
+    assert!(!told(&launch) && !launch.args().iter().any(|a| a == "--append-system-prompt"));
 }
 
 #[test]

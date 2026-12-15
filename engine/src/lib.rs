@@ -4,6 +4,7 @@
 //! against a recorded exchange, on a machine with no screen and no Claude account.
 
 pub mod board;
+pub mod closing;
 pub mod commands;
 pub mod conversation;
 pub mod history;

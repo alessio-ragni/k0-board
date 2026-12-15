@@ -25,7 +25,7 @@ use crate::{
     text::{
         CodeBlockActionsFn, CodeBlockHighlighterFn, LinkClickHandlerFn, LinkFn, MarkdownExtensions,
         RangeHighlight, RangeHighlightError, RenderedText, SourceHit, TableActionsFn,
-        TaskToggleHandlerFn, TextViewStyle,
+        TaskToggleHandlerFn, TextViewStyle, text_view::ListItemClick,
         document::ParsedDocument,
         editor_host::CaretAffinity,
         format, hit_test,
@@ -147,6 +147,7 @@ pub struct TextViewState {
     /// tell them apart; their bounds do.
     pub(super) link_tooltip_target: Option<((usize, Bounds<gpui::Pixels>), SharedString)>,
     pub(super) task_toggle_handler: Option<std::sync::Arc<TaskToggleHandlerFn>>,
+    pub(super) list_item_click: Option<std::sync::Arc<ListItemClick>>,
     pub(super) markdown_extensions: Arc<MarkdownExtensions>,
 
     pub(super) is_selecting: bool,
@@ -263,6 +264,7 @@ impl TextViewState {
             hovered_link_tooltip: None,
             link_tooltip_target: None,
             task_toggle_handler: None,
+            list_item_click: None,
             image_source: None,
             markdown_extensions: Arc::default(),
             is_selecting: false,
@@ -1330,6 +1332,7 @@ impl Render for TextViewState {
             link_click_handler: self.link_click_handler.clone(),
             link_hook: self.link_hook.clone(),
             task_toggle_handler: self.task_toggle_handler.clone(),
+            list_item_click: self.list_item_click.clone(),
             image_source: self.image_source.clone(),
             markdown_extensions: self.markdown_extensions.clone(),
             stream_fade,

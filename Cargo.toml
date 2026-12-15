@@ -21,7 +21,7 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 debug = false
 
-# k0's one change to the text library: a link to a story has a wavy line, every other link a
+# k0's two changes to the text library: a line of a list can be clicked, and a link to a story has a wavy line, every other link a
 # straight one. What changed, and how to carry it to a newer version: vendor/gpui-base/K0-PATCH.md.
 [patch.crates-io]
 gpui-base = { path = "vendor/gpui-base" }

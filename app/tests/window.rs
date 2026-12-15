@@ -51,6 +51,7 @@ fn opening(cwd: PathBuf, claude: Option<PathBuf>, past: Conversation, resume: bo
         mode: Mode::Plan,
         model: None,
         effort: None,
+        closing: true,
     };
     Opening {
         launch,
@@ -582,6 +583,42 @@ fn your_messages_on_the_right() {
     });
     assert!(open.right() > talk_right - px(40.), "opened, still on the right");
     r.shot("your message opened, on the right");
+}
+
+fn a_line_is_quoted_with_a_click() {
+    let said = "**What I did**\n\n1. Wrote the page.\n2. Checked the address.\n\n\
+                **What's left for you**\n\n3. Say `publish` and it goes online.\n4. Read it first.\n\n- A bullet\n";
+    let mut past = Conversation::new(Mode::Plan);
+    past.items.push(Item::Claude { live: false, text: said.into() });
+    past.phase = Phase::Idle;
+    let mut r = rig(std::env::temp_dir(), stand_in(), past, true);
+    let line = |start: &str| ElementId::from(("list-item", said.find(start).unwrap()));
+    let marker = |r: &mut Rig, start: &str| {
+        let line = line(start);
+        r.on(|w, cx| {
+            w.render_frame(cx);
+            w.within(line).find("list-marker").bounds()
+        })
+    };
+    r.shot("lists at rest");
+    let at_rest = marker(&mut r, "3. ");
+    r.on(|w, cx| w.within(line("3. ")).hover("list-marker", cx));
+    assert_eq!(marker(&mut r, "3. "), at_rest, "nothing moves under the pointer");
+    r.shot("a number under the pointer");
+    r.on(|w, cx| w.hover(line("- A"), cx));
+    r.shot("a bullet under the pointer");
+
+    // The number first, words of yours, then the text of another line.
+    r.on(|w, cx| w.within(line("3. ")).click("list-marker", cx));
+    assert_eq!(input(&mut r), "> 3. Say publish and it goes online.\n\n");
+    r.write("publish");
+    r.on(|w, cx| w.click_at(line("4. "), point(px(60.), px(8.)), cx));
+    r.write("done");
+    assert_eq!(input(&mut r), "> 3. Say publish and it goes online.\n\npublish\n\n> 4. Read it first.\n\ndone");
+    r.on(|w, cx| w.within(line("- A")).click("list-marker", cx));
+    assert!(input(&mut r).ends_with("done\n\n> A bullet\n\n"), "a bullet has no number");
+    assert_eq!(r.items().len(), 1, "and nothing was sent");
+    r.shot("three lines quoted");
 }
 
 fn one_face_and_one_size() {
@@ -1215,6 +1252,10 @@ fn settings_and_sizes() {
     assert!(settings::read().0.handover_autostart, "handovers start by themselves once switched on");
     r.click("handover-autostart-off");
     assert!(!settings::read().0.handover_autostart);
+    assert!(settings::read().0.closing_summary, "the closing summary is on until switched off");
+    r.click("closing-summary-off");
+    assert!(!settings::read().0.closing_summary);
+    r.click("closing-summary-on");
     assert!(settings::read().0.notifications);
     r.shot("settings dark");
 
@@ -1899,6 +1940,7 @@ fn main() {
             ("the files panel is dragged", the_files_panel_is_dragged),
             ("where it sits", where_it_sits),
             ("your messages on the right", your_messages_on_the_right),
+            ("a line is quoted with a click", a_line_is_quoted_with_a_click),
             ("one face and one size", one_face_and_one_size),
             ("the tabs are tabs", the_tabs_are_tabs),
             ("updating and restarting", updating_and_restarting),

@@ -40,6 +40,32 @@ pub fn state_mark(state: &str) -> &'static str {
     }
 }
 
+/// A line of a list as it goes in the box when it is clicked, with its number if it has one:
+/// `> 5. Say “publish”`. The dot [`linkify_named`] put after a story's name comes off: sent, the
+/// name becomes a link again and gets it back.
+pub fn quote(text: &str, number: Option<&str>) -> String {
+    let mut said = String::with_capacity(text.len() + 8);
+    if let Some(number) = number {
+        said.push_str(number);
+        said.push(' ');
+    }
+    let mut rest = text.trim();
+    while let Some((at, mark)) = STATES.iter().filter_map(|m| rest.find(m).map(|at| (at, m))).min() {
+        let before = &rest[..at];
+        let word = before.trim_end().rsplit(char::is_whitespace).next().unwrap_or_default();
+        let story = before.ends_with(' ') && story_key(word.split('-').next().unwrap_or_default());
+        said.push_str(if story { before.trim_end() } else { &rest[..at + mark.len()] });
+        rest = &rest[at + mark.len()..];
+    }
+    said.push_str(rest);
+    let lines: Vec<String> =
+        said.lines().map(str::trim).filter(|l| !l.is_empty()).map(|l| format!("> {l}")).collect();
+    lines.join("\n")
+}
+
+/// Every dot [`state_mark`] gives.
+const STATES: [&str; 8] = ["🟡", "🟠", "🔵", "🔴", "🟢", "🟣", "🟤", "⚪"];
+
 /// What a command becomes as a link: `k0:command//k0-verify%20K1702`.
 const COMMAND: &str = "k0:command/";
 
@@ -369,6 +395,20 @@ mod tests {
     fn documents_are_told_by_their_extension() {
         assert!(is_document("docs/Plan.MD") && is_document("a/report.pdf") && is_document("index.html"));
         assert!(!is_document("src/main.rs") && !is_document("Makefile") && !is_document("a.tar.gz"));
+    }
+
+    #[test]
+    fn a_line_is_quoted_as_it_reads() {
+        assert_eq!(quote("Say publish.", Some("5.")), "> 5. Say publish.");
+        assert_eq!(quote(" Say publish.\n", None), "> Say publish.");
+        assert_eq!(quote("One\n\ntwo", Some("1.")), "> 1. One\n> two", "every line of it is quoted");
+        assert_eq!(quote("", None), "");
+        assert_eq!(
+            quote("Close K1712-Handover 🔵 with /k0-done, then K7 ⚪.", Some("7.")),
+            "> 7. Close K1712-Handover with /k0-done, then K7.",
+            "the dots k0 added come off"
+        );
+        assert_eq!(quote("The 🔴 light, or Kite 🔵", None), "> The 🔴 light, or Kite 🔵", "any other dot was written");
     }
 
     #[test]

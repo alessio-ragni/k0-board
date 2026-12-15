@@ -44,7 +44,7 @@ and settings are all tabs or panels inside it.
   tab, then what the board's finder finds (a story by `K42`, by a word of its title or its notes;
   an epic; a repository), ranked the way the board ranks them, then the conversations opened here
   before. ↵ goes to the story's session, ⌘↵ shows it on the board, ↑↓ move, Esc closes.
-- **⌘, is the settings**: light, dark or as the Mac is; the font; its size; notifications on or off. **⌘+ and ⌘−** change
+- **⌘, is the settings**: light, dark or as the Mac is; the font; its size; notifications on or off; the closing summary on or off. **⌘+ and ⌘−** change
   the size of the text everywhere (the board's zoom stays on pinch and its buttons). Claude can
   change them too: ask it for "a dark theme" or "a bigger font" (the `k0-settings` skill).
 - **Changelog, Usage and What's New**, from the board's top bar, open as a tab of their own: what
@@ -80,6 +80,21 @@ already past two hundred thousand, two hundred thousand otherwise. On a story, t
   starts a session on it. A key inside another story's name is part of that name. A command Claude
   writes (`/k0-verify K1702`, `/branch-commit-push`) is a link too, when the session knows it: a
   click puts it in the box, ⌘-click sends it.
+- **When a piece of work ends, Claude says so in the same way every time**: *What I did* and
+  *What's left for you* (*Cosa ho fatto* and *Cosa resta a te*, in the language you write in), as
+  numbered lines whose numbers run on from the first list to the second, so "1, 2 and 4" means
+  one thing only. It comes when something was changed or after a long investigation, not after a
+  plain question. k0 hands Claude Code this rule when it starts it (`--append-system-prompt`,
+  the text is `engine/src/closing.rs`), so it needs nothing in your own `~/.claude`.
+  **Settings → Closing summary** switches it off. Claude Code keeps the instructions a
+  conversation started with until it is compacted, so the rule and the switch count from the next
+  new conversation.
+- **Every line of every list Claude writes can be clicked**, to answer it: its number lights up as
+  a button under the pointer (a bullet becomes ↩), and a click on it, or on the line, quotes it in
+  the box (`> 5. …`) under what is already there, with the cursor two lines below for your comment.
+  Click another for the next one; nothing is sent until you send it. A link in the line still
+  opens, and text dragged over is selected. Your own message, folded, is shown by your first words
+  and not by the line it quotes.
 - A story's title is a few words with capitals, joined by dashes (*Fix-The-Login*), four words at
   most — wherever it is written, and whoever writes it. In the title box a space becomes a dash as
   you type; the word you are typing is always finished, and only a fifth one does not start. Older

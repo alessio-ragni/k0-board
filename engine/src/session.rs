@@ -406,6 +406,7 @@ mod tap_tests {
             mode: Mode::Plan,
             model: None,
             effort: None,
+            closing: true,
         };
         let mut s = Session::new("claude".into(), launch, Arc::new(|_, _| {}));
         s.tap(heard.clone());

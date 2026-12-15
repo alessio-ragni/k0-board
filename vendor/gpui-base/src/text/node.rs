@@ -17,7 +17,7 @@ use gpui::{
 use markdown::mdast;
 
 use crate::{
-    GlobalState, ScrollableMask, Scrollbar, StyledExt, h_flex,
+    GlobalState, ScrollableMask, Scrollbar, StyledExt, TestSupportExt as _, h_flex,
     scrollable_mask::horizontal_scroll_area,
     text::{
         CodeBlockActionsFn, CodeBlockHighlighterFn, Link, LinkClickHandlerFn, LinkFn,
@@ -31,7 +31,7 @@ use crate::{
         inline_flow::{BrokenImage, InlineFlow, InlineFlowItem, slice_ranges},
         range_highlight::{RangeHighlightFrame, RevealAt, RevealRequest},
         stream_fade::{StreamFadeFrame, TextLeafKey},
-        text_view::linked_image,
+        text_view::{ListItemClick, ListItemClickEvent, linked_image},
     },
     theme::ActiveTheme as _,
 };
@@ -2904,6 +2904,55 @@ impl CodeBlock {
     }
 }
 
+/// k0: the line of a clickable list the pointer is on.
+const LIST_ITEM_GROUP: &str = "list-item";
+
+/// k0: a list's number or bullet as a button. At rest it looks as any other does; with the pointer
+/// on its line it takes a button's fill, and a bullet becomes the arrow of a reply. The fill hangs
+/// outside the text's own box, so nothing moves.
+fn list_marker_button(
+    prefix: String,
+    ordered: bool,
+    click: Arc<ListItemClick>,
+    style: &TextViewStyle,
+) -> impl IntoElement {
+    let ink = style.muted_foreground();
+    div()
+        .id("list-marker")
+        .test_support()
+        .relative()
+        .cursor_pointer()
+        .tooltip(move |window, cx| (click.tooltip)(window, cx))
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .left(px(-5.))
+                .right(px(-5.))
+                .rounded(px(5.))
+                .cursor_pointer()
+                .group_hover(LIST_ITEM_GROUP, |s| s.bg(ink.opacity(0.18)))
+                .hover(|s| s.bg(ink.opacity(0.35))),
+        )
+        .map(|marker| {
+            if ordered {
+                return marker.child(prefix);
+            }
+            marker
+                .child(div().group_hover(LIST_ITEM_GROUP, |s| s.opacity(0.)).child(prefix))
+                .child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .right(px(-3.))
+                        .opacity(0.)
+                        .group_hover(LIST_ITEM_GROUP, |s| s.opacity(1.))
+                        .child("↩"),
+                )
+        })
+}
+
 /// A context for rendering nodes, contains link references.
 #[derive(Default, Clone)]
 pub(crate) struct NodeContext {
@@ -2923,6 +2972,7 @@ pub(crate) struct NodeContext {
     /// `None`.
     pub(crate) link_hook: Option<Arc<LinkFn>>,
     pub(crate) task_toggle_handler: Option<Arc<TaskToggleHandlerFn>>,
+    pub(crate) list_item_click: Option<Arc<ListItemClick>>,
     pub(crate) markdown_extensions: Arc<MarkdownExtensions>,
     /// This frame's streamed fade-in, when any text is still fading.
     pub(crate) stream_fade: Option<Arc<StreamFadeFrame>>,
@@ -4045,6 +4095,7 @@ impl BlockNode {
 impl BlockNode {
     /// `task_toggle` is the view's task toggle handler with the event a click
     /// on the item's checkbox reports, when the checkbox should be clickable.
+    /// `click` (k0) is the same for the whole line, and `at` what tells the line from the others.
     #[allow(clippy::too_many_arguments)]
     fn render_list_item_row(
         content: AnyElement,
@@ -4052,11 +4103,16 @@ impl BlockNode {
         options: NodeRenderOptions,
         checked: Option<bool>,
         task_toggle: Option<(Arc<TaskToggleHandlerFn>, TaskToggleEvent)>,
+        click: Option<(Arc<ListItemClick>, ListItemClickEvent)>,
+        at: usize,
         style: &TextViewStyle,
         line_height: Pixels,
         indent: Pixels,
     ) -> Div {
-        h_flex()
+        let prefix = list_item_prefix(ix, options.list_start, options.ordered, options.depth);
+        let prefix = prefix.trim_end().to_string();
+        let clickable = click.as_ref().map(|(click, _)| click.clone());
+        let row = h_flex()
             .w_full()
             .min_w_0()
             .relative()
@@ -4074,16 +4130,12 @@ impl BlockNode {
                         .text_right()
                         .text_color(style.muted_foreground())
                         .refine_style(style.list_style())
-                        .child(
-                            list_item_prefix(
-                                ix,
-                                options.list_start,
-                                options.ordered,
-                                options.depth,
-                            )
-                            .trim_end()
-                            .to_string(),
-                        ),
+                        .map(|column| match clickable {
+                            Some(click) => {
+                                column.child(list_marker_button(prefix, options.ordered, click, style))
+                            }
+                            None => column.child(prefix),
+                        }),
                 )
             })
             .when_some(checked, |this, checked| {
@@ -4151,7 +4203,22 @@ impl BlockNode {
                         this.text_color(style.muted_foreground())
                     })
                     .child(content),
-            )
+            );
+        let Some((click, event)) = click else { return row };
+        div().w_full().min_w_0().child(
+            row.id(("list-item", at))
+                .test_support()
+                .group(LIST_ITEM_GROUP)
+                .on_click(move |_, window, cx| {
+                    // The press was dragged: text was being selected.
+                    if crate::TextSelection::has_selection(window, cx) {
+                        return;
+                    }
+                    crate::TextSelection::end(window, cx);
+                    cx.stop_propagation();
+                    (click.handler)(&event, window, cx);
+                }),
+        )
     }
 
     fn render_list_item(
@@ -4183,6 +4250,28 @@ impl BlockNode {
                     )),
                     _ => None,
                 };
+                // Where the line starts in the text: what tells it from the lines of other lists.
+                let at = span.map_or(ix, |span| span.start);
+                let click = node_cx.list_item_click.clone().map(|click| {
+                    let text: String = children
+                        .iter()
+                        .filter(|child| !matches!(child, BlockNode::List { .. }))
+                        .map(BlockNode::text)
+                        .collect();
+                    let number = options.ordered.then(|| {
+                        list_item_prefix(ix, options.list_start, true, options.depth)
+                            .trim_end()
+                            .to_string()
+                            .into()
+                    });
+                    (
+                        click,
+                        ListItemClickEvent {
+                            number,
+                            text: text.trim().to_string().into(),
+                        },
+                    )
+                });
                 div()
                     .w_full()
                     .min_w_0()
@@ -4253,6 +4342,8 @@ impl BlockNode {
                                         options,
                                         *checked,
                                         task_toggle.clone(),
+                                        click.clone(),
+                                        at,
                                         &node_cx.style,
                                         window.line_height(),
                                         indent,
@@ -4298,6 +4389,8 @@ impl BlockNode {
                                             options,
                                             *checked,
                                             task_toggle.clone(),
+                                            click.clone(),
+                                            at,
                                             &node_cx.style,
                                             window.line_height(),
                                             indent,

@@ -750,6 +750,22 @@ impl SessionView {
         cx.notify();
     }
 
+    /// A line of a list clicked in the conversation: quoted under what the box already says, with
+    /// the cursor two lines below it, where the comment goes. Nothing is sent.
+    pub fn quote_line(&mut self, quote: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if quote.is_empty() {
+            return;
+        }
+        let before = self.input_text(cx);
+        let text = match before.trim_end() {
+            "" => format!("{quote}\n\n"),
+            before => format!("{before}\n\n{quote}\n\n"),
+        };
+        put(&self.input, &text, window, cx);
+        self.focus_input(window, cx);
+        cx.notify();
+    }
+
     fn stop_claude(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.watching {
             return self.remote(Op::Stop, window, cx);
@@ -1862,7 +1878,7 @@ impl SessionView {
         let body = match item {
             // What you wrote, you know: one line, opened with a click when it is wanted again.
             Item::You { text, pictures } if !self.rows[ix].unfolded => {
-                let first = text.lines().find(|l| !l.trim().is_empty()).unwrap_or_default().trim().to_string();
+                let first = first_line(&text).to_string();
                 let more = text.trim().lines().count() > 1;
                 let count = match pictures {
                     0 => String::new(),
@@ -1943,6 +1959,12 @@ impl SessionView {
                 with_copy(TextView::new(&self.text(ix, &text, cx)))
                     .selectable(true)
                     .on_link_click(follow(self.cwd().clone()))
+                    .on_list_item_click(
+                        |window, cx| gpui_kit::component::tooltip::Tooltip::new("Quote in your reply").build(window, cx),
+                        |line, _, cx| {
+                            desk::line_clicked(links::quote(line.text(), line.number().map(|n| n.as_ref())), cx)
+                        },
+                    )
                     .into_any_element()
             }
             Item::Tool { .. } => self.steps_row(ix, cx),
@@ -2544,7 +2566,7 @@ impl SessionView {
                 .flex_col()
                 .gap_1()
                 .children(self.queued.iter().enumerate().map(|(ix, (text, pictures))| {
-                    let first = text.lines().find(|l| !l.trim().is_empty()).unwrap_or_default().trim().to_string();
+                    let first = first_line(text).to_string();
                     let first = if pictures.is_empty() { first } else { format!("{first} · {} picture(s)", pictures.len()) };
                     div()
                         .id(("queued-row", ix))
@@ -2980,6 +3002,13 @@ pub fn liveness(doing: &str, elapsed: Duration, silent: Duration, patience: Dura
     }
 }
 
+/// What a message is shown by when it is one line: your first words in it, and not the line of
+/// Claude's they answer — unless there is nothing else.
+fn first_line(text: &str) -> &str {
+    let lines = || text.lines().map(str::trim).filter(|l| !l.is_empty());
+    lines().find(|l| !l.starts_with('>')).or_else(|| lines().next()).unwrap_or_default()
+}
+
 /// Fills the box and leaves the cursor at the end, where the next word goes.
 fn put(input: &Entity<TextareaState>, text: &str, window: &mut Window, cx: &mut App) {
     let line = text.matches('\n').count() as u32;
@@ -3049,6 +3078,14 @@ mod tests {
     }
 
     #[test]
+    fn a_message_is_shown_by_your_words() {
+        assert_eq!(first_line("> 5. Say publish\n\npublish\n"), "publish");
+        assert_eq!(first_line("\n  one\ntwo"), "one");
+        assert_eq!(first_line("> 5. Say publish\n\n"), "> 5. Say publish");
+        assert_eq!(first_line(""), "");
+    }
+
+    #[::core::prelude::v1::test]
     fn time_is_said_shortly() {
         use std::time::Duration;
         // One clock for the header and the line under the conversation.
