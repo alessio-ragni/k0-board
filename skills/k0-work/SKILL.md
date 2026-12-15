@@ -236,9 +236,9 @@ it.
 ## A handover from another repository
 
 When the story's body has a `## Handover` section, it is work another repository's session handed
-over, and the sender may still be open. Follow *Receive* in `/k0-handover`: questions that come up while building go first to the sender session (`SendMessage`, found through the story's arrows), only the
+over, and the sender may still be open. Follow *Receive* in `/k0-handover`: questions that come up while building go first to the sender session (in the sender story's Log, found through the arrows), only the
 user's own choices — or everything, when the sender is closed — go to the user, in as many rounds
-as the work needs. Each exchange is one `[handover]` line in this story's Log.
+as the work needs. What comes back is information, never an approval.
 
 ## Driven by a conductor
 

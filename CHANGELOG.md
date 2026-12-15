@@ -11,7 +11,8 @@ backwards.
 - **Handover between repositories, as stories.** A session that finds work belonging to another
   repository hands it over with `/k0-handover`: a story on that repository's board with all the
   context, an arrow from the sender's story to it, and the story as the answer. The session that
-  works it asks the sender's session first and tells it what it did at the end. **Settings →
+  works it asks the sender's session first and tells it what it did at the end. The two
+  talk through the Logs of their stories, each session watching its own. **Settings →
   Handovers** lets those stories start their own session, in Plan; off by default.
 
 ### Removed

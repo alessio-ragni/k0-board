@@ -53,9 +53,8 @@ decisions, or one checked and unchanged since, is closed without ceremony.
 
 When the story's body has a `## Handover` section, report to the sender before closing, as
 *Receive → At the end* in `/k0-handover` says: what was done, how to verify it from the sender's
-side, what is left — always as a `[handover]` line in the **sender story's** Log, and with
-`SendMessage` too when the sender's session is alive. Sender closed: the Log is all, and you stop
-there.
+side, what is left — as one `[handover] from <THIS_KEY> · done: …` line in the
+**sender story's** Log, whether the sender's session is open (its watch wakes it) or closed.
 
 ## 3. Close it
 
