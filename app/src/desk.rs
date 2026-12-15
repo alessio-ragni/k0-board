@@ -38,8 +38,8 @@ actions!(
 pub const SHORTCUTS: [(&str, &str); 21] = [
     ("0", "The board"),
     ("1", "The first session tab (2 … 9 for the next ones)"),
-    ("shift-left", "The session before"),
-    ("shift-right", "The session after"),
+    ("alt-left", "The session before"),
+    ("alt-right", "The session after"),
     ("k", "Search"),
     (",", "Settings"),
     ("f", "Show or hide the side panel"),
@@ -70,9 +70,12 @@ pub const CLICKS: [(&str, &str); 4] = [
 /// A key as the person reads it: ⌘⇧D on a Mac, Ctrl+Shift+D on Windows.
 pub fn shown_key(key: &str) -> String {
     let mac = cfg!(target_os = "macos");
-    let (shift, rest) = match key.strip_prefix("shift-") {
-        Some(rest) => (true, rest),
-        None => (false, key),
+    let (held, rest) = if let Some(rest) = key.strip_prefix("shift-") {
+        (if mac { "⇧" } else { "Shift+" }, rest)
+    } else if let Some(rest) = key.strip_prefix("alt-") {
+        (if mac { "⌥" } else { "Alt+" }, rest)
+    } else {
+        ("", key)
     };
     let name = match rest {
         "enter" => if mac { "↵".to_string() } else { "Enter".to_string() },
@@ -81,12 +84,7 @@ pub fn shown_key(key: &str) -> String {
         "-" => "−".to_string(),
         other => other.to_uppercase(),
     };
-    match (mac, shift) {
-        (true, true) => format!("⌘⇧{name}"),
-        (true, false) => format!("⌘{name}"),
-        (false, true) => format!("Ctrl+Shift+{name}"),
-        (false, false) => format!("Ctrl+{name}"),
-    }
+    format!("{}{held}{name}", if mac { "⌘" } else { "Ctrl+" })
 }
 
 /// Where a tab goes by its colour: red (waiting for the person), then yellow (their turn), then
@@ -246,12 +244,11 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new(cmd!("shift-u"), UltraworkStory, None),
         KeyBinding::new(cmd!("m"), NextMode, None),
         KeyBinding::new(cmd!("shift-m"), EveryMode, None),
-        KeyBinding::new(cmd!("shift-left"), PrevSession, None),
-        KeyBinding::new(cmd!("shift-right"), NextSession, None),
-        // The box binds these to its own keys: ours win there too, as the scheme says.
+        // Not ⌘⇧ and an arrow: in a text box that selects to the end of the line, as everywhere.
+        KeyBinding::new(cmd!("alt-left"), PrevSession, None),
+        KeyBinding::new(cmd!("alt-right"), NextSession, None),
+        // The box binds this to a key of its own: ours wins there too, as the scheme says.
         KeyBinding::new(cmd!("f"), ToggleFiles, Some("Input")),
-        KeyBinding::new(cmd!("shift-left"), PrevSession, Some("Input")),
-        KeyBinding::new(cmd!("shift-right"), NextSession, Some("Input")),
     ]);
     cx.on_action(|_: &ShowBoard, cx| on_desk(cx, |d, _, cx| d.show(Page::Board, cx)));
     cx.on_action(|_: &Tab1, cx| on_desk(cx, |d, w, cx| d.show_number(1, w, cx)));
@@ -964,7 +961,7 @@ impl DeskView {
         }
     }
 
-    /// ⌘⇧← and ⌘⇧→: the session before or after the one on screen, round and round. From a
+    /// ⌘⌥← and ⌘⌥→: the session before or after the one on screen, round and round. From a
     /// page that is not a session, the last or the first.
     pub fn step_session(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
         let n = self.sessions.len();
@@ -1776,10 +1773,12 @@ mod tests {
     fn keys_are_said_as_the_platform_says_them() {
         if cfg!(target_os = "macos") {
             assert_eq!(shown_key("shift-d"), "⌘⇧D");
+            assert_eq!(shown_key("alt-left"), "⌘⌥←");
             assert_eq!(shown_key("enter"), "⌘↵");
             assert_eq!(shown_key("f"), "⌘F");
         } else {
             assert_eq!(shown_key("shift-d"), "Ctrl+Shift+D");
+            assert_eq!(shown_key("alt-left"), "Ctrl+Alt+←");
             assert_eq!(shown_key("enter"), "Ctrl+Enter");
         }
     }

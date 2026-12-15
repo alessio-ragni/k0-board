@@ -38,8 +38,8 @@ and settings are all tabs or panels inside it.
   never pushed out. Settings is a page like the others — a white tab with its ×, after the board's — opened
   with ⌘, or **k0 → Settings…**; its first section is the version and **Check for Updates** (or
   **Restart to Update**). The window's rules are in `.claude/skills/k0-ui-window/SKILL.md`. At the end, *+N more* counts the tabs not shown and the live
-  sessions with no tab here (in a terminal, say), and opens the search, where they all are. ⌘⇧← and
-  ⌘⇧→ go to the session before and after.
+  sessions with no tab here (in a terminal, say), and opens the search, where they all are. ⌘⌥← and
+  ⌘⌥→ go to the session before and after.
 - **⌘K is the one search**, from anywhere, the board included. It lists the sessions open in a
   tab, then what the board's finder finds (a story by `K42`, by a word of its title or its notes;
   an epic; a repository), ranked the way the board ranks them, then the conversations opened here
@@ -58,9 +58,12 @@ and settings are all tabs or panels inside it.
 ### A session
 
 - The bar at the top takes the colour of the session's state, and so does the tab in front, which
-  joins it, with no line between them; the board's tab is neutral. How full the conversation is and how the
+  joins it, with no line between them; the board's tab is neutral. It says the repository and the branch the
+  session works on, `k0/main`, and follows the branch when it changes. How full the conversation is and how the
   week is going are in the side panel, under **Context**. On a story, the bar's right
   has two buttons: **Verify** (⌘⇧V) and **Done** (⌘⇧D).
+- A `/` opens the list of commands and skills wherever in the message it is written, right where the
+  `/` is; the one picked goes there and the rest of the message stays as it was.
 - At the bottom left, **Send** (⌘↵), then the **Mode** (a click, or ⌘M, goes between Plan and Don't ask, the two in use; ⌘⇧M goes
   through all four, coloured as Claude Code colours them), then, on a story, its **next step**: *Next: Plan* until it
   has a plan, *Next: Work* after. A click does it; the ▾ beside it lists every step in order with a

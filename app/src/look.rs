@@ -102,7 +102,8 @@ pub fn mode(mode: k0_engine::wire::Mode) -> Option<Hsla> {
 }
 
 /// The one face and the one size everything written in the window uses, as the settings say:
-/// what is typed, what Claude answers, the tabs, the bars. Monospace is only for code.
+/// what is typed, what Claude answers, the tabs, the bars. Monospace is only for code, and for the repository
+/// and the branch in a session's bar.
 pub fn body(cx: &App) -> (SharedString, Pixels) {
     let theme = cx.global::<Theme>();
     (theme.font_family.clone(), theme.font_size)

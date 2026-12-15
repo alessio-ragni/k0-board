@@ -14,7 +14,7 @@ one thing: break one and the window starts to feel like several apps glued toget
 ┌──────────────────────────────────────────────────────────────────────────────────────┐
 │ ● ● ●  [k0 ⌘0] [Settings ×] [What's New ×] [● K42-Name ⌘1] [● K7-Other ⌘2] +3 more   [Update k0] │  ← title bar = tab strip
 ├──────────────────────────────────────────────────────────────────────────────────────┤
-│ Your turn · repo                                                      [Verify ⌘⇧V] [Done ⌘⇧D] [▮] │  ← a session's bar (sessions only)
+│ Your turn · repo/branch                                               [Verify ⌘⇧V] [Done ⌘⇧D] [▮] │  ← a session's bar (sessions only)
 │                                                                                      │
 │  the conversation / the board / the page                                             │
 │                                                                                      │
@@ -68,7 +68,8 @@ There is no Done button anywhere: a page closes with its ×.
 
 ## A session
 
-- **The bar**: its state (coloured) and the repository; on a story, the k0
+- **The bar**: its state (coloured), the repository and the branch — `k0/main`, in the fixed-width
+  face, the branch followed as it changes; on a story, the k0
   actions that are always there — **Verify ⌘⇧V** and **Done ⌘⇧D** — and the side panel's icon.
 - **The composer**, left to right: **Send ⌘↵**, **Mode ⌘M** (Plan ⇄ Don't ask; ⌘⇧M goes through all
   four), on a story its **next step**, grey: *Next: Plan* until it has a plan, *Next: Work* after,
@@ -77,11 +78,17 @@ There is no Done button anywhere: a page closes with its ×.
   for skills. Effort and Model on the right, filled in
   from the first frame.
 
+- **The list under `/`** opens wherever in the message a `/` begins a word, and stands on that `/`,
+  above its line. What is picked goes there and nothing else in the box moves; it is sent at once
+  only when it is the whole message. What k0 does itself (`/login`, `/exit`) and `/model` are
+  offered only at the start. It opens for what is being typed, never for a command the cursor
+  goes by.
+
 - **The side panel**: Context, Story (on a story), Files, in that order, always opening on Context.
   Context holds every figure about the session — the tokens, the week day by day — and Claude's
   task list; none of them is repeated in the bar or by the box. It has to read well at its
   narrowest, 230 px.
-- **Going to a session** — its tab, ⌘1…⌘9, ⌘⇧← ⌘⇧→ — puts the cursor in its box.
+- **Going to a session** — its tab, ⌘1…⌘9, ⌘⌥← ⌘⌥→ — puts the cursor in its box.
 
 ## Links and commands in the text
 
@@ -99,8 +106,8 @@ over the line, and a drag selects text. This goes for every list, not only the c
 ## Keys
 
 ⌘ + a letter is an action of the window (⌘F, ⌘K, ⌘M, ⌘,); ⌘⇧ + a letter is a k0 action on the
-story in front, by its first letter; ⌘ + a number is a place; ⌘⇧ + an arrow moves between
-sessions. Every key is listed in Settings → Shortcuts and in `docs/shortcuts.md`, from the same
+story in front, by its first letter; ⌘ + a number is a place; ⌘⌥ + an arrow moves between
+sessions (⌘⇧ + an arrow is the box's own: it selects). Every key is listed in Settings → Shortcuts and in `docs/shortcuts.md`, from the same
 table (`SHORTCUTS` in `app/src/desk.rs`).
 
 ## Golden rules

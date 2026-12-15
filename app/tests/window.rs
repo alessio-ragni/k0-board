@@ -969,7 +969,64 @@ fn the_list_under_a_slash() {
 
     r.write("look at @tot");
     assert!(!listed(&mut r), "@ opens no list of files");
+    let view = r.view.clone();
+    r.on(|w, cx| view.update(cx, |v, cx| v.clear_input(w, cx)));
+
+    // In the middle of a message: the list opens on the `/`, and what is picked goes there.
+    let said_before = r.items().len();
+    r.write("perché non va? ");
+    r.write("/k0");
+    assert!(listed(&mut r), "a slash opens the list wherever it is written");
+    let (list, boxed) = r.on(|w, cx| {
+        w.render_frame(cx);
+        (w.find("suggestions").bounds(), w.find("composer-box").bounds())
+    });
+    assert!(list.left() > boxed.left() + px(60.), "on the slash, not at the start of the box: {list:?} in {boxed:?}");
+    assert!(list.bottom() <= boxed.top() + px(20.), "above the line being written: {list:?} over {boxed:?}");
+    r.shot("the list in the middle of a message");
+    r.press("enter");
+    assert_eq!(input(&mut r), "perché non va? /k0-work ", "put where it was being written");
+    assert!(!listed(&mut r));
+    assert_eq!(r.items().len(), said_before, "and nothing is sent");
+    r.write("K42 and then /login");
+    assert!(!listed(&mut r), "what k0 does itself is only for the start of a message");
+    r.write(" 15/12 /Users/me");
+    assert!(!listed(&mut r), "nor is a date or a path a command");
+    // Written before what is already there: the rest stays as it was.
+    let view = r.view.clone();
+    r.on(|w, cx| view.update(cx, |v, cx| v.clear_input(w, cx)));
+    r.write("use  now");
+    for _ in 0..4 {
+        r.press("left");
+    }
+    r.write("/k0");
+    r.press("tab");
+    assert_eq!(input(&mut r), "use /k0-work now");
+    r.press("left");
+    assert!(!listed(&mut r), "going by a command opens nothing");
     let _ = std::fs::remove_dir_all(folder);
+}
+
+/// The bar says the repository and the branch, and follows a branch changed elsewhere.
+fn the_repository_and_the_branch() {
+    let scratch = std::env::temp_dir().join(format!("k0-desk-branch-{}", std::process::id()));
+    let repo = scratch.join("shop");
+    std::fs::create_dir_all(&repo).unwrap();
+    let git = |args: &[&str]| {
+        assert!(std::process::Command::new("git").arg("-C").arg(&repo).args(args).status().unwrap().success(), "git {args:?}");
+    };
+    git(&["init", "-q", "-b", "main"]);
+    let mut r = desk_rig(vec![opening(repo.clone(), stand_in(), Conversation::new(Mode::Plan), false, "K1-Shop")]);
+    r.until("the branch", |v| v.working_on() == "shop/main");
+    let drawn = r.on(|w, cx| {
+        w.render_frame(cx);
+        w.find("working-on").bounds().size.width
+    });
+    assert!(drawn > px(0.), "in the bar");
+    r.shot("the repository and the branch in the bar");
+    git(&["checkout", "-q", "-b", "fix/totals"]);
+    r.until("the branch it moved to", |v| v.working_on() == "shop/fix/totals");
+    let _ = std::fs::remove_dir_all(scratch);
 }
 
 fn signing_in_again() {
@@ -1108,11 +1165,13 @@ fn tabs_and_keys() {
     assert_eq!(page(&mut r), Page::Session(asking.entity_id()));
     r.shot("tabs, the one asking first");
 
-    // ⌘⇧← and ⌘⇧→ go round the tabs in the order they are shown.
+    // ⌘⌥← and ⌘⌥→ go round the tabs in the order they are shown; ⌘⇧ and an arrow stay the box's.
     r.press("cmd-shift-left");
+    assert_eq!(page(&mut r), Page::Session(asking.entity_id()), "⌘⇧← selects, and goes nowhere");
+    r.press("cmd-alt-left");
     let last = r.cx.update(|cx| d.read(cx).tabs(cx)[2].entity_id());
     assert_eq!(page(&mut r), Page::Session(last), "before the first, the last");
-    r.press("cmd-shift-right");
+    r.press("cmd-alt-right");
     assert_eq!(page(&mut r), Page::Session(asking.entity_id()), "after the last, the first");
 
     // Answered: back in its place.
@@ -2073,6 +2132,7 @@ fn main() {
             ("the tabs are tabs", the_tabs_are_tabs),
             ("updating and restarting", updating_and_restarting),
             ("the list under a slash", the_list_under_a_slash),
+            ("the repository and the branch", the_repository_and_the_branch),
             ("signing in again", signing_in_again),
             ("bringing everything here", bringing_everything_here),
             ("no claude here", no_claude_here),

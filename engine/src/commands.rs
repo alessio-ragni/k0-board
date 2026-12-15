@@ -1,10 +1,12 @@
-//! What can be typed after a `/`.
+//! What can be typed after a `/`, wherever in the message it is.
 //!
 //! Claude Code answers the first message of every process with the commands it accepts there,
 //! each with a line saying what it does: the skills, and the built-in commands that work without
 //! a terminal. Everything else — `/help`, `/login`, `/resume` and the rest of the interactive
 //! ones — it answers with "isn't available in this environment". Three of those K0 Desk does
 //! itself, and they are added to the list here.
+
+use std::ops::Range;
 
 use serde_json::Value;
 
@@ -90,27 +92,51 @@ pub fn matching<'a>(all: &'a [Command], typed: &str) -> Vec<&'a Command> {
     starts
 }
 
-/// The part of the box a list is offered for: the command being typed, or the model after
-/// `/model `. None once the line has moved on to arguments.
+/// What a list is offered for: the command being typed, or the model after `/model `.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Typing {
     Command(String),
     Model(String),
 }
 
-pub fn typing(text: &str) -> Option<Typing> {
-    if let Some(rest) = text.strip_prefix('/') {
-        if !rest.contains(char::is_whitespace) {
-            return Some(Typing::Command(rest.to_string()));
-        }
-        if let Some(model) = rest.strip_prefix("model ")
-            && !model.contains(char::is_whitespace)
-        {
-            return Some(Typing::Model(model.to_string()));
-        }
+/// What is being typed, and where in the text it is.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Typed {
+    pub what: Typing,
+    /// The bytes a line picked from the list takes the place of.
+    pub range: Range<usize>,
+    /// Nothing is written before it: here alone Claude Code — and k0 — run a command as such.
+    pub leads: bool,
+    /// It is the whole message.
+    pub alone: bool,
+}
+
+/// What is being typed where the cursor is, at the start of the message or in the middle of it.
+/// A command is a `/` that begins a word, up to the cursor: `15/12`, `and/or` and a path are not.
+/// None once the word is over.
+pub fn typing(text: &str, cursor: usize) -> Option<Typed> {
+    let (before, after) = (text.get(..cursor)?, text.get(cursor..)?);
+    if after.is_empty()
+        && let Some(model) = before.strip_prefix("/model ")
+        && !model.contains(char::is_whitespace)
+    {
+        return Some(Typed { what: Typing::Model(model.into()), range: 0..cursor, leads: true, alone: true });
     }
+    // Inside a word, or with the rest of a path after it, nothing is being finished.
+    if after.starts_with(|c: char| c.is_alphanumeric() || matches!(c, '-' | '_' | ':' | '/')) {
+        return None;
+    }
+    let opens = |c: char| c.is_whitespace() || matches!(c, '(' | '[' | '{' | '"' | '\'' | '`' | '«' | '“' | '‘');
+    let start = before.char_indices().rev().find(|(_, c)| opens(*c)).map_or(0, |(i, c)| i + c.len_utf8());
+    let name = before[start..].strip_prefix('/').filter(|n| !n.contains('/'))?;
     // `@` names nothing here: no list of files opens under it.
-    None
+    let leads = before[..start].trim().is_empty();
+    Some(Typed {
+        what: Typing::Command(name.to_string()),
+        range: start..cursor,
+        leads,
+        alone: leads && after.trim().is_empty(),
+    })
 }
 
 /// The files of a folder worth naming: what git tracks, or — outside a repository — a shallow
@@ -202,15 +228,42 @@ mod tests {
         assert_eq!(names("").len(), 5);
     }
 
+    /// What is typed at the `|`, and the word it takes the place of.
+    fn at(marked: &str) -> Option<(Typing, String, bool, bool)> {
+        let cursor = marked.find('|').unwrap();
+        let text = marked.replacen('|', "", 1);
+        typing(&text, cursor).map(|t| (t.what, text[t.range].to_string(), t.leads, t.alone))
+    }
+
+    fn command(name: &str, leads: bool, alone: bool) -> Option<(Typing, String, bool, bool)> {
+        Some((Typing::Command(name.into()), format!("/{name}"), leads, alone))
+    }
+
     #[test]
-    fn where_the_cursor_is() {
-        assert_eq!(typing("/k0"), Some(Typing::Command("k0".into())));
-        assert_eq!(typing("/"), Some(Typing::Command(String::new())));
-        assert_eq!(typing("/model op"), Some(Typing::Model("op".into())));
-        assert_eq!(typing("/k0-work K42"), None);
-        assert_eq!(typing("look at @src/ma"), None, "@ opens no list of files");
-        assert_eq!(typing("mail me@home"), None);
-        assert_eq!(typing("plain words"), None);
+    fn at_the_start_of_the_message() {
+        assert_eq!(at("/k0|"), command("k0", true, true));
+        assert_eq!(at("/|"), command("", true, true));
+        assert_eq!(at("/model op|"), Some((Typing::Model("op".into()), "/model op".into(), true, true)));
+        assert_eq!(at("/k0-work K42|"), None);
+        assert_eq!(at("/k0| and the rest"), command("k0", true, false), "gone back to it");
+    }
+
+    #[test]
+    fn in_the_middle_of_the_message() {
+        assert_eq!(at("fix this with /k0|"), command("k0", false, false));
+        assert_eq!(at("perché è così /|"), command("", false, false), "accents before it");
+        assert_eq!(at("first line\n/ver|\nlast"), command("ver", false, false));
+        assert_eq!(at("then (/k0|)"), command("k0", false, false));
+        assert_eq!(at("use /k0-work| now"), command("k0-work", false, false));
+        assert_eq!(at("use /model op|"), None, "a model only as a message of its own");
+    }
+
+    #[test]
+    fn what_is_not_a_command() {
+        for text in ["15/12|", "and/or|", "open /Users/me|", "https://k0|", "look at @src/ma|", "mail me@home|", "plain words|", "/k0-|work", "/|Users", "|"] {
+            assert_eq!(at(text), None, "{text}");
+        }
+        assert_eq!(typing("è", 1), None, "a cursor inside a letter is nowhere");
     }
 
     #[test]
