@@ -130,6 +130,33 @@ pub struct Touched {
     pub created: bool,
 }
 
+/// Where one of the things Claude set itself to do stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TaskState {
+    Todo,
+    Doing,
+    Done,
+}
+
+/// One line of the list Claude keeps of what it is doing.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TaskItem {
+    pub id: String,
+    pub subject: String,
+    /// How it is said while it is being done: "Running the tests". Empty when Claude gave none.
+    pub doing: String,
+    pub state: TaskState,
+}
+
+/// What Claude Code says of the plan's limits, as the last answer from the service had them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Limits {
+    /// The weekly allowance gone, from 0 to 1, and when it starts again (seconds since 1970).
+    pub week: (f64, i64),
+    /// The same for the five hours.
+    pub five_hours: Option<(f64, i64)>,
+}
+
 #[derive(Debug)]
 pub struct Conversation {
     pub items: Vec<Item>,
@@ -141,8 +168,11 @@ pub struct Conversation {
     pub background: usize,
     /// Something in here is due to wake the session up by itself.
     pub has_timers: bool,
-    /// How much of the plan's weekly allowance is gone, from 0 to 1, when Claude Code says.
-    pub used: Option<f64>,
+    /// The plan's limits, when Claude Code says, and how many times it has said them.
+    pub limits: Option<Limits>,
+    pub limits_heard: usize,
+    /// The list Claude keeps of what it is doing, in its order.
+    pub tasks: Vec<TaskItem>,
     /// What can be typed after `/` here, as the last process said.
     pub commands: Vec<crate::commands::Command>,
     pub models: Vec<(String, String)>,
@@ -156,8 +186,6 @@ pub struct Conversation {
     pub effort: String,
     /// What it is doing now, while it works.
     pub activity: Activity,
-    /// The skills Claude invoked here, in order, most recent last.
-    pub skills: Vec<String>,
     /// Claude is thinking before it answers or acts: nothing to show yet but that.
     pub thinking: bool,
     /// How many tokens the conversation fills now: what the last answer was given to read.
@@ -165,6 +193,8 @@ pub struct Conversation {
     /// How many it can hold, when Claude Code says; see [`Conversation::context_share`].
     pub context_window: Option<u64>,
     streaming: Option<usize>,
+    /// Changes to the list asked for and not yet answered: one that fails changes nothing.
+    asked_tasks: std::collections::HashMap<String, (String, Value)>,
 }
 
 /// The window of a model that does not hold a million tokens.
@@ -184,7 +214,9 @@ impl Conversation {
             files: Vec::new(),
             background: 0,
             has_timers: false,
-            used: None,
+            limits: None,
+            limits_heard: 0,
+            tasks: Vec::new(),
             commands: Vec::new(),
             models: Vec::new(),
             cwd: String::new(),
@@ -192,11 +224,11 @@ impl Conversation {
             session_id: String::new(),
             effort: String::new(),
             activity: Activity::Thinking,
-            skills: Vec::new(),
             thinking: false,
             context_used: None,
             context_window: None,
             streaming: None,
+            asked_tasks: Default::default(),
         }
     }
 
@@ -290,7 +322,14 @@ impl Conversation {
             }
             "rate_limit_event" => {
                 let info = &line["rate_limit_info"];
-                self.used = info["unifiedWindows"]["seven_day"]["utilization"].as_f64().or(self.used);
+                let window = |name: &str| {
+                    let w = &info["unifiedWindows"][name];
+                    Some((w["utilization"].as_f64()?, w["resetsAt"].as_f64()? as i64))
+                };
+                if let Some(week) = window("seven_day") {
+                    self.limits = Some(Limits { week, five_hours: window("five_hour") });
+                    self.limits_heard += 1;
+                }
                 if info["status"] == "rejected" {
                     out.push(self.note("Your Claude plan has reached its limit for now.", true));
                 }
@@ -334,6 +373,7 @@ impl Conversation {
                 if let Some(id) = line["session_id"].as_str() {
                     if !self.session_id.is_empty() && self.session_id != id {
                         self.context_used = None;
+                        self.tasks.clear();
                         out.push(self.note("A new conversation starts here.", false));
                     }
                     self.session_id = id.to_string();
@@ -452,10 +492,9 @@ impl Conversation {
         if !matches!(name, "AskUserQuestion" | "ExitPlanMode") {
             self.activity = Activity::Tool { name: name.to_string(), about: about(name, input) };
         }
-        if name == "Skill"
-            && let Some(skill) = input["skill"].as_str().filter(|s| !s.is_empty())
-        {
-            self.skills.push(skill.trim_start_matches('/').to_string());
+        if matches!(name, "TaskCreate" | "TaskUpdate" | "TodoWrite") {
+            let id = block["id"].as_str().unwrap_or_default().to_string();
+            self.asked_tasks.insert(id, (name.to_string(), input.clone()));
         }
         // These two are shown as the question and the plan they are, when the request arrives.
         if matches!(name, "AskUserQuestion" | "ExitPlanMode") {
@@ -498,8 +537,15 @@ impl Conversation {
             if block["type"] != "tool_result" {
                 continue;
             }
-            let Some(ix) = self.tool(block["tool_use_id"].as_str().unwrap_or_default()) else { continue };
+            let tool = block["tool_use_id"].as_str().unwrap_or_default();
+            let Some(ix) = self.tool(tool) else { continue };
             let said = plain(&block["content"]);
+            if let Some((name, input)) = self.asked_tasks.remove(tool)
+                && block["is_error"] != true
+            {
+                self.task_changed(&name, &input, &said);
+                out.push(Change::Around);
+            }
             for link in published(&said) {
                 self.touch(&link, true, true);
                 out.push(Change::Around);
@@ -509,6 +555,57 @@ impl Conversation {
                 *output = shorten(&said, OUTPUT_LIMIT);
                 *state = if block["is_error"] == true { ToolState::Failed } else { ToolState::Done };
                 out.push(Change::Changed(ix));
+            }
+        }
+    }
+
+    /// One change to Claude's list, once Claude Code has made it. A task never heard of — its
+    /// beginning is in a part of the conversation too old to be read — is left alone.
+    fn task_changed(&mut self, name: &str, input: &Value, said: &str) {
+        let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
+        match name {
+            "TaskCreate" => {
+                // "Task #3 created successfully: …": the number is only in the answer.
+                let id: String = said.split_once('#').map(|(_, r)| r.chars().take_while(char::is_ascii_digit).collect()).unwrap_or_default();
+                if id.is_empty() {
+                    return;
+                }
+                // A number used again: Claude Code has started a new list.
+                if self.tasks.iter().any(|t| t.id == id) {
+                    self.tasks.clear();
+                }
+                self.tasks.push(TaskItem { id, subject: text(&input["subject"]), doing: text(&input["activeForm"]), state: TaskState::Todo });
+            }
+            "TaskUpdate" => {
+                let id = input["taskId"].as_str().map(str::to_string).unwrap_or_else(|| input["taskId"].to_string());
+                if input["status"] == "deleted" {
+                    return self.tasks.retain(|t| t.id != id);
+                }
+                let Some(task) = self.tasks.iter_mut().find(|t| t.id == id) else { return };
+                if let Some(state) = task_state(&input["status"]) {
+                    task.state = state;
+                }
+                if let Some(subject) = input["subject"].as_str() {
+                    task.subject = subject.to_string();
+                }
+                if let Some(doing) = input["activeForm"].as_str() {
+                    task.doing = doing.to_string();
+                }
+            }
+            // The older tool gives the whole list every time.
+            _ => {
+                self.tasks = input["todos"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .enumerate()
+                    .map(|(n, t)| TaskItem {
+                        id: (n + 1).to_string(),
+                        subject: text(&t["content"]),
+                        doing: text(&t["activeForm"]),
+                        state: task_state(&t["status"]).unwrap_or(TaskState::Todo),
+                    })
+                    .collect();
             }
         }
     }
@@ -603,6 +700,15 @@ impl Conversation {
         let said = if why.trim().is_empty() { "No".to_string() } else { format!("No: {}", why.trim()) };
         self.settle(request_id, &said, &mut out)?;
         Some((wire::deny(request_id, why), out))
+    }
+}
+
+fn task_state(status: &Value) -> Option<TaskState> {
+    match status.as_str()? {
+        "pending" => Some(TaskState::Todo),
+        "in_progress" => Some(TaskState::Doing),
+        "completed" => Some(TaskState::Done),
+        _ => None,
     }
 }
 

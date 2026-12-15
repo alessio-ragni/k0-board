@@ -41,12 +41,32 @@ pub enum SessionEvent {
     Changed,
 }
 
-/// The little list under a button of the header.
+/// The little list over a button beside the box.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Menu {
     Effort,
     Model,
+    Next,
 }
+
+/// A step of a story's road, as the list over Next says it.
+#[derive(Debug, PartialEq)]
+pub struct Step {
+    /// Its place in the order; the two ways of doing the work share theirs.
+    number: &'static str,
+    pub name: &'static str,
+    pub command: &'static str,
+    key: &'static str,
+    optional: bool,
+    about: &'static str,
+}
+
+pub const STEPS: [Step; 4] = [
+    Step { number: "1", name: "Discuss", command: "k0-discuss", key: "shift-s", optional: true, about: "Talk it through first, when the idea is still vague." },
+    Step { number: "2", name: "Plan", command: "k0-plan", key: "shift-p", optional: false, about: "Asks you what it needs to know, then writes the plan. It can go straight on to the work." },
+    Step { number: "3", name: "Work", command: "k0-work", key: "shift-w", optional: false, about: "Does what the plan says, in this session." },
+    Step { number: "3", name: "Ultrawork", command: "k0-ultrawork", key: "shift-u", optional: true, about: "The same for something complex: this session leads, agents do the work. Writes the plan if there is none." },
+];
 
 /// The files panel: as wide as it was left, within these.
 pub const FILES_WIDTH: f32 = 280.;
@@ -117,10 +137,10 @@ pub struct SessionView {
     settings_kept: (String, String),
     /// The id the tab was opened with: k0 knows it by that one even after a `/clear`.
     opened_as: String,
-    /// The skills used in this project, the most recent first: a button each.
-    recent: Vec<String>,
-    /// How many of Claude's own skill calls have been counted.
-    skills_seen: usize,
+    /// How many times Claude had said how full the week is, when last looked at.
+    limits_heard: usize,
+    /// Whether the story has a plan: what the next step is hangs on it. Not known until k0 says.
+    planned: Option<bool>,
     menu: Option<Menu>,
     /// A file being read beside the conversation, and whether it takes the whole width.
     viewer: Option<Entity<Viewer>>,
@@ -141,7 +161,10 @@ pub struct SessionView {
     only_modified: bool,
     only_documents: bool,
     sits: Option<Result<serde_json::Value, String>>,
-    sits_reading: Option<Task<()>>,
+    /// The week's allowance, as last read.
+    week: Option<Result<crate::week::Week, String>>,
+    /// Keeps what the tab in front shows fresh, while the panel is open.
+    panel_reading: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -245,8 +268,6 @@ impl SessionView {
                 }
             }),
         ];
-        let recent = memory::recent_skills(&session.launch.cwd);
-        let skills_seen = session.talk.skills.len();
         let items = session.talk.items.len();
         let mut this = SessionView {
             rows: (0..items).map(|_| Row::default()).collect(),
@@ -280,8 +301,8 @@ impl SessionView {
             commands_kept,
             settings_kept,
             opened_as: session.launch.session_id.clone(),
-            recent,
-            skills_seen,
+            limits_heard: 0,
+            planned: None,
             menu: None,
             viewer: None,
             viewer_wide: false,
@@ -294,19 +315,21 @@ impl SessionView {
             queued: Vec::new(),
             files_width: memory::files_width().unwrap_or(FILES_WIDTH),
             resizing: None,
-            panel_tab: if opening.story.is_some() { whereabouts::PanelTab::Where } else { whereabouts::PanelTab::Files },
+            panel_tab: whereabouts::PanelTab::Context,
             files_query,
             only_modified: true,
             only_documents: false,
             sits: None,
-            sits_reading: None,
+            week: None,
+            panel_reading: None,
             session,
             _subscriptions: subscriptions,
         };
         input.update(cx, |input, cx| input.focus(window, cx));
-        // Info first: read as soon as the panel is open on it.
-        if this.files_shown && this.panel_tab == whereabouts::PanelTab::Where {
-            this.show_panel_tab(whereabouts::PanelTab::Where, cx);
+        this.look_for_plan(cx);
+        // Context first: read as soon as the panel is open on it.
+        if this.files_shown {
+            this.show_panel_tab(whereabouts::PanelTab::Context, cx);
         }
         if this.watching {
             this.follow_k0(window, cx);
@@ -648,17 +671,26 @@ impl SessionView {
             self.last_phase = self.session.talk.phase;
             self.since = now_ms();
             cx.emit(SessionEvent::Changed);
+            // A turn over: it may have left a plan on the story.
+            if self.last_phase == Phase::Idle {
+                self.look_for_plan(cx);
+            }
         }
         self.follow_the_clock();
         // A card answered, or taken back by Claude: what was written meanwhile goes now.
         if self.session.talk.open_ask().is_none() && !self.queued.is_empty() {
             self.send_queued(window, cx);
         }
-        // The skills Claude reached for by itself become buttons too.
-        while self.skills_seen < self.session.talk.skills.len() {
-            let name = self.session.talk.skills[self.skills_seen].clone();
-            self.skills_seen += 1;
-            self.used_skill(&name);
+        // How full the week is, said with every answer: written down by k0, shown by the panel.
+        if self.session.talk.limits_heard != self.limits_heard {
+            self.limits_heard = self.session.talk.limits_heard;
+            if let Some(limits) = &self.session.talk.limits {
+                let keep = !self.watching && !crate::dev();
+                let news = crate::week::heard(limits, &self.session.talk.session_id, &self.session.talk.model, keep);
+                if news && self.files_shown && self.panel_tab == whereabouts::PanelTab::Context {
+                    self.show_panel_tab(whereabouts::PanelTab::Context, cx);
+                }
+            }
         }
         // A fresh list under `/`: kept for the next window in this folder, and for this one asleep.
         if self.session.talk.commands.len() != self.commands_kept {
@@ -745,7 +777,8 @@ impl SessionView {
         if send {
             return self.say(command, &[], window, cx);
         }
-        put(&self.input, command, window, cx);
+        // The space after it says the name is whole: the list under `/` stays shut.
+        put(&self.input, &format!("{} ", command.trim_end()), window, cx);
         self.input.update(cx, |input, cx| input.focus(window, cx));
         cx.notify();
     }
@@ -1006,11 +1039,6 @@ impl SessionView {
             self.input.update(cx, |input, cx| input.set_value("", window, cx));
             return;
         }
-        if text.starts_with('/')
-            && let Some(name) = memory::skill_name(&text)
-        {
-            self.used_skill(&name);
-        }
         let (text, pictures) = self.text_and_pictures(cx);
         self.input.update(cx, |input, cx| input.set_value("", window, cx));
         self.next_picture = 1;
@@ -1224,20 +1252,6 @@ impl SessionView {
                 }))
                 .into_any_element(),
         )
-    }
-
-    /// A skill used here, by the person or by Claude: it goes to the front of the buttons.
-    fn used_skill(&mut self, name: &str) {
-        self.recent.retain(|s| s != name);
-        self.recent.insert(0, name.to_string());
-        self.recent.truncate(memory::RECENT_SKILLS);
-        let (cwd, name) = (self.cwd().clone(), name.to_string());
-        std::thread::spawn(move || drop(memory::used_skill(&cwd, &name)));
-    }
-
-    /// The skills that have a button here, the most recent first.
-    pub fn recent_skills(&self) -> &[String] {
-        &self.recent
     }
 
     pub fn say(&mut self, text: &str, pictures: &[Picture], window: &mut Window, cx: &mut Context<Self>) {
@@ -2036,26 +2050,6 @@ impl SessionView {
                         .child(format!("worktree: {name}")),
                 )
             })
-            .when_some(talk.context_share(), |d, share| {
-                // How full the conversation is; from 80% on it says so in red.
-                let full = share >= CONTEXT_FULL;
-                let size = talk.context_size();
-                let used = talk.context_used.unwrap_or(0);
-                d.child(
-                    div()
-                        .id("context")
-                        .test_support()
-                        .px_2()
-                        .rounded_md()
-                        .text_sm()
-                        .when(full, |d| d.bg(cx.theme().danger).text_color(rgb(0xffffff)).font_weight(FontWeight::SEMIBOLD))
-                        .when(!full, |d| d.text_color(faint))
-                        .tooltip(move |window, cx| {
-                            gpui_kit::component::tooltip::Tooltip::new(format!("{} of {} tokens", thousands(used), thousands(size))).build(window, cx)
-                        })
-                        .child(format!("Context {:.0}%", (share * 100.).min(999.))),
-                )
-            })
             .when(talk.background > 0, |d| {
                 d.child(div().text_sm().text_color(faint).child(format!("{} in the background", talk.background)))
             })
@@ -2092,7 +2086,7 @@ impl SessionView {
             })
     }
 
-    /// The context panel's head: Files, and — on a story — Where it sits.
+    /// The side panel's head: Context, Story — on a story — and Files.
     fn panel_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let tab = |id: &'static str, label: &'static str, which: whereabouts::PanelTab, cx: &mut Context<Self>| {
             let on = self.panel_tab == which;
@@ -2113,34 +2107,53 @@ impl SessionView {
             .pb_2()
             .flex()
             .gap_1()
-            .when(self.story.is_some(), |d| d.child(tab("panel-where", "Info", whereabouts::PanelTab::Where, cx)))
+            .child(tab("panel-context", "Context", whereabouts::PanelTab::Context, cx))
+            .when(self.story.is_some(), |d| d.child(tab("panel-story", "Story", whereabouts::PanelTab::Story, cx)))
             .child(tab("panel-files", "Files", whereabouts::PanelTab::Files, cx))
     }
 
-    /// A tab of the context panel brought to the front; Where it sits is read again, and kept
-    /// fresh while it is in front, because stories move while one works.
+    /// A tab of the side panel brought to the front. What it shows is read again, and kept fresh
+    /// while it is there: stories move while one works, and so does the week.
     pub fn show_panel_tab(&mut self, which: whereabouts::PanelTab, cx: &mut Context<Self>) {
+        use whereabouts::PanelTab;
         self.panel_tab = which;
-        self.sits_reading = None;
-        if let (whereabouts::PanelTab::Where, Some(story)) = (which, self.story) {
-            self.sits_reading = Some(cx.spawn(async move |this, cx| {
-                loop {
-                    let answer = cx.background_executor().spawn(async move { whereabouts::read(story) }).await;
-                    let more = this
-                        .update(cx, |this, cx| {
-                            this.sits = Some(answer);
-                            cx.notify();
-                            this.panel_tab == whereabouts::PanelTab::Where && this.files_shown
-                        })
-                        .unwrap_or(false);
-                    if !more {
-                        break;
-                    }
-                    cx.background_executor().timer(Duration::from_secs(5)).await;
-                }
-            }));
-        }
+        self.panel_reading = match (which, self.story) {
+            (PanelTab::Story, Some(story)) => {
+                Some(Self::keep_reading(which, Duration::from_secs(5), move || whereabouts::read(story), |this, answer| this.sits = Some(answer), cx))
+            }
+            (PanelTab::Context, _) => {
+                Some(Self::keep_reading(which, Duration::from_secs(60), crate::week::read, |this, answer| this.week = Some(answer), cx))
+            }
+            _ => None,
+        };
         cx.notify();
+    }
+
+    /// Reads something away from the window, over and over, for as long as its tab is in sight.
+    fn keep_reading<T: Send + 'static>(
+        tab: whereabouts::PanelTab,
+        every: Duration,
+        read: impl Fn() -> T + Clone + Send + 'static,
+        keep: impl Fn(&mut Self, T) + 'static,
+        cx: &mut Context<Self>,
+    ) -> Task<()> {
+        cx.spawn(async move |this, cx| {
+            loop {
+                let read = read.clone();
+                let answer = cx.background_executor().spawn(async move { read() }).await;
+                let more = this
+                    .update(cx, |this, cx| {
+                        keep(this, answer);
+                        cx.notify();
+                        this.panel_tab == tab && this.files_shown
+                    })
+                    .unwrap_or(false);
+                if !more {
+                    break;
+                }
+                cx.background_executor().timer(every).await;
+            }
+        })
     }
 
     /// Whether the files panel is open.
@@ -2153,8 +2166,8 @@ impl SessionView {
         self.files_shown = !self.files_shown;
         let shown = self.files_shown;
         std::thread::spawn(move || drop(memory::keep_files_shown(shown)));
-        if shown && self.panel_tab == whereabouts::PanelTab::Where {
-            return self.show_panel_tab(whereabouts::PanelTab::Where, cx);
+        if shown {
+            return self.show_panel_tab(self.panel_tab, cx);
         }
         cx.notify();
     }
@@ -2173,27 +2186,121 @@ impl SessionView {
         }
     }
 
-    /// The k0 actions that move this session's story on now, with their keys: Discuss, Plan, or
-    /// Work and Ultrawork. None on a session with no story, or once the story is being worked on.
-    fn k0_actions(&self, cx: &App) -> Vec<(&'static str, &'static str, &'static str)> {
-        let action = self.story.and_then(|id| desk::story_by_id(id, cx)).and_then(|s| s.action);
-        match action.as_deref() {
-            Some("k0-discuss") => vec![("Discuss", "k0-discuss", "shift-s")],
-            Some("k0-plan") => vec![("Plan", "k0-plan", "shift-p")],
-            Some("k0-work") => vec![("Work", "k0-work", "shift-w"), ("Ultrawork", "k0-ultrawork", "shift-u")],
-            _ => Vec::new(),
-        }
+    /// Whether the story has a plan, asked of k0 away from the window.
+    fn look_for_plan(&mut self, cx: &mut Context<Self>) {
+        let Some(story) = self.story else { return };
+        let asking = cx.background_executor().spawn(async move { whereabouts::has_plan(story) });
+        cx.spawn(async move |this, cx| {
+            if let Some(planned) = asking.await {
+                let _ = this.update(cx, |this, cx| {
+                    this.planned = Some(planned);
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
     }
 
-    /// A k0 action, from its button or its key: sent with the story's key, when it applies now.
+    /// The step the story is at: Plan until it has a plan, then Work. Nothing on a session with
+    /// no story, nor on one that is closed or put aside.
+    pub fn next_step(&self, cx: &App) -> Option<&'static Step> {
+        let story = desk::story_by_id(self.story?, cx)?;
+        if matches!(story.state.as_str(), "Done" | "Postponed" | "Discarded") {
+            return None;
+        }
+        // Until k0 has said whether there is a plan, the state tells.
+        let planned = self.planned.unwrap_or(story.state == "Planned");
+        let wanted = if planned { "k0-work" } else { "k0-plan" };
+        STEPS.iter().find(|s| s.command == wanted)
+    }
+
+    /// A k0 action, from the button, its list or its key: sent with the story's key. Any of them
+    /// can be asked for at any time; the button only says which one comes next.
     pub fn k0_action(&mut self, command: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if self.cannot_say() || !self.k0_actions(cx).iter().any(|(_, c, _)| *c == command) {
-            return;
+        self.menu = None;
+        if self.cannot_say() || self.next_step(cx).is_none() {
+            return cx.notify();
         }
         let Some(key) = self.story.and_then(|id| desk::story_by_id(id, cx)).and_then(|s| s.name.split('-').next().map(str::to_string)) else {
             return;
         };
         self.say(&format!("/{command} {key}"), &[], window, cx);
+    }
+
+    /// The button of the story's next step, beside Mode: a click does it, the arrow on its right
+    /// lists every step in order.
+    fn next_button(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let step = self.next_step(cx)?;
+        let enabled = !self.cannot_say();
+        let (bg, fg, edge) = (cx.theme().secondary, cx.theme().foreground, cx.theme().border);
+        let label = format!("Next: {}  {}", step.name, desk::shown_key(step.key));
+        Some(
+            div()
+                .flex()
+                .flex_none()
+                .gap(px(2.))
+                .child(pill("next".into(), label, bg, fg, edge, enabled, cx.listener(move |this, _, window, cx| this.k0_action(step.command, window, cx))))
+                .child(pill("next-list".into(), "▾".into(), bg, fg, edge, enabled, cx.listener(|this, _, _, cx| this.toggle_menu(Menu::Next, cx))))
+                .into_any_element(),
+        )
+    }
+
+    /// The steps of a story in their order, one line each, the next one marked.
+    fn steps_panel(&self, cx: &mut Context<Self>) -> AnyElement {
+        let next = self.next_step(cx).map(|s| s.command);
+        let muted = cx.theme().muted_foreground;
+        div()
+            .id("steps-menu")
+            .absolute()
+            .bottom(px(56.))
+            .left(px(24.))
+            .w(px(460.))
+            .flex()
+            .flex_col()
+            .py_1()
+            .rounded_lg()
+            .border_1()
+            .border_color(cx.theme().border)
+            .bg(cx.theme().popover)
+            .shadow_lg()
+            .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                this.menu = None;
+                cx.notify();
+            }))
+            .children(STEPS.iter().enumerate().map(|(ix, step)| {
+                let on = next == Some(step.command);
+                div()
+                    .id(("step", ix))
+                    .role(Role::Button)
+                    .aria_label(step.name)
+                    .test_support()
+                    .flex()
+                    .gap_3()
+                    .px_3()
+                    .py_1p5()
+                    .cursor_pointer()
+                    .hover(|s| s.bg(cx.theme().accent))
+                    .when(on, |d| d.bg(cx.theme().accent))
+                    .child(div().w(px(14.)).flex_none().text_color(muted).child(step.number))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .flex()
+                                    .gap_2()
+                                    .child(div().font_weight(FontWeight::MEDIUM).child(step.name))
+                                    .when(on, |d| d.child(div().text_sm().text_color(muted).child("next")))
+                                    .when(step.optional, |d| d.child(div().text_sm().text_color(muted).child("optional"))),
+                            )
+                            .child(div().text_sm().text_color(muted).child(step.about)),
+                    )
+                    .child(div().flex_none().text_sm().text_color(muted).child(desk::shown_key(step.key)))
+                    .on_click(cx.listener(move |this, _, window, cx| this.k0_action(step.command, window, cx)))
+            }))
+            .child(div().px_3().pt_2().pb_1().text_sm().text_color(muted).child("Then Verify and Done, at the top right."))
+            .into_any_element()
     }
 
     fn cannot_say(&self) -> bool {
@@ -2216,13 +2323,16 @@ impl SessionView {
 
     /// The list over Effort or Model, opened from the bottom of the window.
     fn menu_panel(&self, menu: Menu, cx: &mut Context<Self>) -> AnyElement {
+        if menu == Menu::Next {
+            return self.steps_panel(cx);
+        }
         let talk = &self.session.talk;
         let (key, options): (&'static str, Vec<(String, String, bool)>) = match menu {
             Menu::Effort => (
                 "effort-option",
                 wire::EFFORTS.iter().map(|e| (e.to_string(), effort_about(e).to_string(), talk.effort == *e)).collect(),
             ),
-            Menu::Model => {
+            Menu::Model | Menu::Next => {
                 let mut models = talk.models.clone();
                 if models.is_empty() {
                     models = ["opus", "sonnet", "haiku"].iter().map(|m| (m.to_string(), String::new())).collect();
@@ -2280,7 +2390,7 @@ impl SessionView {
                     .child(div().min_w_0().truncate().text_sm().text_color(cx.theme().muted_foreground).child(about))
                     .on_click(cx.listener(move |this, _, window, cx| match menu {
                         Menu::Effort => this.set_effort(&chosen, window, cx),
-                        Menu::Model => this.set_model(&chosen, window, cx),
+                        Menu::Model | Menu::Next => this.set_model(&chosen, window, cx),
                     }))
             }))
             .into_any_element()
@@ -2319,7 +2429,8 @@ impl SessionView {
             .flex_col()
             .gap_1()
             .child(self.panel_tabs(cx))
-            .when(self.panel_tab == whereabouts::PanelTab::Where, |d| d.child(whereabouts::body(self.sits.as_ref(), cx)))
+            .when(self.panel_tab == whereabouts::PanelTab::Context, |d| d.child(crate::context_panel::body(&self.session.talk, self.week.as_ref(), cx)))
+            .when(self.panel_tab == whereabouts::PanelTab::Story, |d| d.child(whereabouts::body(self.sits.as_ref(), cx)))
             .when(self.panel_tab == whereabouts::PanelTab::Files, |d| d.child(self.files_list(cx))))
     }
 
@@ -2606,12 +2717,7 @@ impl SessionView {
         let off = phase == Phase::Waiting || self.handing_over;
         let effort = if talk.effort.is_empty() { "Effort".to_string() } else { format!("Effort: {}", capitalised(&talk.effort)) };
         let model = if talk.model.is_empty() { "Model".to_string() } else { format!("Model: {}", model_name(&talk.model)) };
-        let week = talk.used;
-        let ready_made_at = |key: (&'static str, usize), label: SharedString, text: SharedString, cx: &mut Context<Self>| {
-            // The skills: buttons too, a lighter grey than Mode and the k0 actions before them.
-            let (bg, fg, edge) = (cx.theme().secondary.opacity(0.5), cx.theme().foreground, cx.theme().border.opacity(0.6));
-            pill(key.into(), label.to_string(), bg, fg, edge, !off, cx.listener(move |this, _, window, cx| this.say(&text, &[], window, cx)))
-        };
+        let next = self.next_button(cx);
         let alive = self.alive(cx);
         let view = cx.weak_entity();
         let plan = self.pinned(cx);
@@ -2710,43 +2816,8 @@ impl SessionView {
                         )
                     })
                     .child(self.mode_button(cx))
-                    .children(self.k0_actions(cx).into_iter().map(|(label, command, key)| {
-                        // Grey, as buttons are; the skills after them a lighter grey.
-                        let (bg, fg) = (cx.theme().secondary, cx.theme().foreground);
-                        let command = command.to_string();
-                        pill(
-                            command.clone().into(),
-                            format!("{label}  {}", crate::desk::shown_key(key)),
-                            bg,
-                            fg,
-                            cx.theme().border,
-                            !off,
-                            cx.listener(move |this, _, window, cx| this.k0_action(&command, window, cx)),
-                        )
-                    }))
-                    .children(
-                        self.recent
-                            .clone()
-                            .into_iter()
-                            .filter(|skill| !K0_ACTIONS.contains(&skill.as_str()))
-                            .enumerate()
-                            .map(|(ix, skill)| {
-                                let label: SharedString = format!("/{skill}").into();
-                                ready_made_at(("skill", ix), label.clone(), label, cx)
-                            }),
-                    )
+                    .children(next)
                     .child(div().flex_1().min_w_0().pl_2().children(alive))
-                    .when_some(week, |d, used| {
-                        d.child(
-                            div()
-                                .id("week")
-                                .test_support()
-                                .flex_none()
-                                .text_xs()
-                                .text_color(cx.theme().muted_foreground)
-                                .child(format!("Week {:.0}%", used * 100.)),
-                        )
-                    })
                     .child(
                         Button::new("effort")
                             .label(effort)
@@ -2949,11 +3020,11 @@ fn darker(c: Hsla, by: f32) -> Hsla {
     Hsla { l: c.l * by, ..c }
 }
 
-/// From here on the conversation is nearly full, and the bar says so in red.
-const CONTEXT_FULL: f64 = 0.8;
+/// From here on the conversation is nearly full, and the panel says so in red.
+pub const CONTEXT_FULL: f64 = 0.8;
 
 /// 152000 as 152k, 1000000 as 1M.
-fn thousands(n: u64) -> String {
+pub fn thousands(n: u64) -> String {
     if n >= 1_000_000 && n.is_multiple_of(1_000_000) {
         format!("{}M", n / 1_000_000)
     } else if n >= 1000 {
@@ -2965,9 +3036,6 @@ fn thousands(n: u64) -> String {
 
 const VERIFY: &str = "/k0-verify";
 
-/// k0's own actions: they have buttons of their own (Verify and Done above, the rest beside Send),
-/// so they are never among the skills at the bottom.
-const K0_ACTIONS: [&str; 7] = ["k0-verify", "k0-done", "k0-discuss", "k0-plan", "k0-work", "k0-ultrawork", "k0-ultracode"];
 const DONE: &str = "/k0-done";
 
 /// "medium" as the button says it: "Medium".

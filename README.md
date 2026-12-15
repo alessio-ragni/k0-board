@@ -58,18 +58,16 @@ and settings are all tabs or panels inside it.
 ### A session
 
 - The bar at the top takes the colour of the session's state, and so does the tab in front, which
-  joins it, with no line between them; the board's tab is neutral. Beside the project it says how
-  full the conversation is (*Context 37%*, the tokens on hover), in red from 80%; the share of
-  the week's allowance used is at the bottom right, by the model (*Week 52%*). The share is of the
-window Claude Code names at the end of a turn; until it does, a million tokens for a conversation
-already past two hundred thousand, two hundred thousand otherwise. On a story, the bar's right
+  joins it, with no line between them; the board's tab is neutral. How full the conversation is and how the
+  week is going are in the side panel, under **Context**. On a story, the bar's right
   has two buttons: **Verify** (⌘⇧V) and **Done** (⌘⇧D).
 - At the bottom left, **Send** (⌘↵), then the **Mode** (a click, or ⌘M, goes between Plan and Don't ask, the two in use; ⌘⇧M goes
-  through all four, coloured as Claude Code colours them), then the **k0 actions** that move the story on,
-  only when they apply: **Discuss** (⌘⇧S) before anything is decided, **Plan** (⌘⇧P) once it is,
-  **Work** (⌘⇧W) and **Ultrawork** (⌘⇧U) once it is planned; then the skills recently used in
-  that project, each a button that sends it, in a lighter grey. Verify, Done and the other k0
-  actions are never among the skills. Mode, the actions, Verify and Done are filled buttons, always in
+  through all four, coloured as Claude Code colours them), then, on a story, its **next step**: *Next: Plan* until it
+  has a plan, *Next: Work* after. A click does it; the ▾ beside it lists every step in order with a
+  line on each — **Discuss** (⌘⇧S, optional), **Plan** (⌘⇧P, which discusses the story too when
+  nobody has), **Work** (⌘⇧W) and **Ultrawork** (⌘⇧U, for something complex) — and any of them can
+  be picked at any time. It stays there while the story is worked on, and goes only when the story
+  is closed or put aside. Mode, the next step, Verify and Done are filled buttons, always in
   their colour (Verify and Done a shade darker than the bar);
   at the bottom right *Effort: Medium* and *Model: Opus 5.5*. The three
   buttons on the left are the same height. The box you write in wears the state's colour too. A mode picked
@@ -79,7 +77,8 @@ already past two hundred thousand, two hundred thousand otherwise. On a story, t
   name and a dot in the colour of its state (*K1700-Terminal-UI 🔵*); it opens that story's tab, or
   starts a session on it. A key inside another story's name is part of that name. A command Claude
   writes (`/k0-verify K1702`, `/branch-commit-push`) is a link too, when the session knows it: a
-  click puts it in the box, ⌘-click sends it.
+  click puts it in the box with a space after it, ready for more words, ⌘-click sends it. A click on
+  a session's tab puts the cursor in its box.
 - **When a piece of work ends, Claude says so in the same way every time**: *What I did* and
   *What's left for you* (*Cosa ho fatto* and *Cosa resta a te*, in the language you write in), as
   numbered lines whose numbers run on from the first list to the second, so "1, 2 and 4" means
@@ -115,8 +114,17 @@ question has something: the ones left empty go as *not answered*. Once answered,
   right, Claude's on the left, folded to one line in the same letters as the rest; the 💬 at their
   end opens and folds them. Pictures can be pasted in a question's own-words box too.
 - The **side panel** on the right opens and closes with the panel icon at the end of the coloured
-  bar, or ⌘F; it starts closed and stays as you leave it, as wide as you drag its edge. On a story
-  its first tab is **Info**: the story from its road — its epic and how far that has come, the
+  bar, or ⌘F; it starts closed and stays as you leave it, as wide as you drag its edge. It always
+  opens on **Context**, which says three things. How full the conversation is, in tokens, red from
+  80% (of the window Claude Code names at the end of a turn; until it does, a million tokens for a
+  conversation already past two hundred thousand, two hundred thousand otherwise). How the week's
+  allowance is going: what is left, and a square for each of its seven days — red for one that took
+  more than a seventh of the week, green for one that did not — with the moment it starts again and
+  how much a day that leaves. And Claude's own list of what it is doing, ticked off as it goes. The
+  week is cut at midnight; when it begins in the evening, that evening counts with the day after.
+  k0 writes down each reading Claude Code gives (`~/.k0/usage/limits.jsonl`, which feeds the Usage
+  page too); days with none are estimated from what Claude did in them, and drawn paler. On a story
+  the next tab is **Story**: the story from its road — its epic and how far that has come, the
   stories before and after it, what the epic decided not to do, each a click away — and **Open
   roadmap**. Then **Files**: what Claude changed here, with a search (fuzzy, as in the old k0) and
   two switches, *Only modified* (on at first; off, the list and the search cover the whole
@@ -277,7 +285,8 @@ app/      the window
   menubar       the icon, its menu and the notifications, wired (macOS)
   settings      theme, font, size     viewer    a file inside the window
   lists         lists that write themselves         update    finding, fetching, installing a release
-  whereabouts   the context panel's Where it sits
+  context_panel the side panel's Context           week      the week's allowance, day by day
+  whereabouts   the side panel's Story
   link, moving  the old k0's orders, and bringing its terminals here
 probe/    the scripts the first measurements were made with
 site/     k0-board.com: the feature pages, and app/ — k0 Cloud on the web (board, Projects, admin)

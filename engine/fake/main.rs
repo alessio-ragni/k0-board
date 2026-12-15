@@ -130,13 +130,6 @@ fn main() {
                         text("read it");
                         done();
                     }
-                    // Claude using a skill on its own.
-                    "skill" => {
-                        say(json!({"type":"assistant","parent_tool_use_id":null,"message":{"role":"assistant","content":[{"type":"tool_use","id":"s1","name":"Skill","input":{"skill":"release"}}]}}));
-                        say(json!({"type":"user","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"s1","content":"Launching skill: release"}]}}));
-                        text("released");
-                        done();
-                    }
                     "permission" => ask("b1", "Bash", json!({"command":"ls","description":"List files"})),
                     "strange" => {
                         say(json!({"type":"control_request","request_id":"s1","request":{"subtype":"from_the_future"}}))

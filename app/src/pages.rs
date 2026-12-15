@@ -169,13 +169,19 @@ pub fn day(ms: i64) -> String {
 }
 
 fn offset() -> i64 {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    offset_at(now)
+}
+
+/// The clock's offset from UTC at a moment (seconds since 1970): summer time has its own.
+pub(crate) fn offset_at(at: i64) -> i64 {
     // The page is read on this machine; its clock's offset is what `date +%z` would say. Tests
     // and screenshots pin it with K0_DESK_TZ_OFFSET (seconds) so the pictures do not move.
-    std::env::var("K0_DESK_TZ_OFFSET").ok().and_then(|s| s.parse().ok()).unwrap_or_else(local_offset)
+    std::env::var("K0_DESK_TZ_OFFSET").ok().and_then(|s| s.parse().ok()).unwrap_or_else(|| local_offset(at))
 }
 
 #[cfg(unix)]
-fn local_offset() -> i64 {
+fn local_offset(at: i64) -> i64 {
     #[repr(C)]
     struct Tm {
         sec: i32,
@@ -193,15 +199,14 @@ fn local_offset() -> i64 {
     unsafe extern "C" {
         fn localtime_r(t: *const i64, out: *mut Tm) -> *mut Tm;
     }
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
     let mut tm = std::mem::MaybeUninit::<Tm>::zeroed();
     // SAFETY: localtime_r writes one struct tm into the buffer given, which is large enough.
-    let ok = unsafe { !localtime_r(&now, tm.as_mut_ptr()).is_null() };
+    let ok = unsafe { !localtime_r(&at, tm.as_mut_ptr()).is_null() };
     if ok { unsafe { tm.assume_init() }.gmtoff as i64 } else { 0 }
 }
 
 #[cfg(not(unix))]
-fn local_offset() -> i64 {
+fn local_offset(_: i64) -> i64 {
     0
 }
 

@@ -14,12 +14,12 @@ one thing: break one and the window starts to feel like several apps glued toget
 ┌──────────────────────────────────────────────────────────────────────────────────────┐
 │ ● ● ●  [k0 ⌘0] [Settings ×] [What's New ×] [● K42-Name ⌘1] [● K7-Other ⌘2] +3 more   [Update k0] │  ← title bar = tab strip
 ├──────────────────────────────────────────────────────────────────────────────────────┤
-│ Your turn · repo · Context 37%                                        [Verify ⌘⇧V] [Done ⌘⇧D] [▮] │  ← a session's bar (sessions only)
+│ Your turn · repo                                                      [Verify ⌘⇧V] [Done ⌘⇧D] [▮] │  ← a session's bar (sessions only)
 │                                                                                      │
 │  the conversation / the board / the page                                             │
 │                                                                                      │
 │ [ box you write in ]                                                                 │
-│ [Send ⌘↵] [Mode: Plan ⌘M] [Discuss ⌘⇧S] /skill /skill            Effort · Model      │  ← composer
+│ [Send ⌘↵] [Mode: Plan ⌘M] [Next: Plan ⌘⇧P][▾]                    Effort · Model      │  ← composer
 └──────────────────────────────────────────────────────────────────────────────────────┘
 k0 menu: About k0 · Check for Updates… / Restart to Update · Settings… · Board · Search · Quit
 ```
@@ -68,20 +68,27 @@ There is no Done button anywhere: a page closes with its ×.
 
 ## A session
 
-- **The bar**: its state (coloured), the repository, how full the context is; on a story, the k0
+- **The bar**: its state (coloured) and the repository; on a story, the k0
   actions that are always there — **Verify ⌘⇧V** and **Done ⌘⇧D** — and the side panel's icon.
 - **The composer**, left to right: **Send ⌘↵**, **Mode ⌘M** (Plan ⇄ Don't ask; ⌘⇧M goes through all
-  four), the **k0 actions** that move the story on, only when they apply (Discuss ⌘⇧S, Plan ⌘⇧P,
-  Work ⌘⇧W and Ultrawork ⌘⇧U), grey; then the **skills** recently used in the folder, a lighter
-  grey. A k0 action never appears again among the skills. Effort and Model on the right, filled in
+  four), on a story its **next step**, grey: *Next: Plan* until it has a plan, *Next: Work* after,
+  with a ▾ that lists every step in order (Discuss ⌘⇧S, Plan ⌘⇧P, Work ⌘⇧W, Ultrawork ⌘⇧U) and a
+  line on each. It stays whatever the story's state, until it is closed or put aside. No buttons
+  for skills. Effort and Model on the right, filled in
   from the first frame.
+
+- **The side panel**: Context, Story (on a story), Files, in that order, always opening on Context.
+  Context holds every figure about the session — the tokens, the week day by day — and Claude's
+  task list; none of them is repeated in the bar or by the box. It has to read well at its
+  narrowest, 200 px.
+- **Going to a session** — its tab, ⌘1…⌘9, ⌘⇧← ⌘⇧→ — puts the cursor in its box.
 
 ## Links and commands in the text
 
 Every link has the colour of the text and a faint line under it, and takes its colour only under
 the pointer. A story is one link — its whole name and the dot of its state — with a **wavy** line;
 everything else has a straight one. A `/command` the session knows is a link: a click puts it in
-the box, ⌘-click sends it. `/` alone, or a path that names nothing, is never a link.
+the box with a space after it, ⌘-click sends it. `/` alone, or a path that names nothing, is never a link.
 
 **A line of a list** in Claude's answers is something to answer. At rest it looks like any list;
 with the pointer on the line, its number takes a button's grey fill (a bullet becomes ↩), darker on
@@ -102,7 +109,7 @@ table (`SHORTCUTS` in `app/src/desk.rs`).
 2. No Done, Close or Back buttons inside pages: the tab's × is the one way out.
 3. Nothing pushes the update off the title bar; tabs give way first.
 4. Buttons look the same everywhere: filled for what acts on the session (Send, Mode, Verify,
-   Done), grey for k0 actions, lighter grey for skills.
+   Done), grey for the next step.
 5. A new key follows the scheme above and goes into `SHORTCUTS`; a new menu item goes into
    `set_menus`.
 
@@ -113,3 +120,4 @@ table (`SHORTCUTS` in `app/src/desk.rs`).
 - [ ] Does the title bar still fit at a narrow width, the update still in sight?
 - [ ] Is its key in the scheme, in `SHORTCUTS`, and in `docs/shortcuts.md`?
 - [ ] Is it in the README's description of the window?
+- [ ] Was it tried in k0 Dev (`scripts/mac-app.sh --dev`)?

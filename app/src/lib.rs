@@ -2,6 +2,7 @@
 //! settings and k0's other pages — with k0's server inside it.
 
 pub mod asks;
+pub mod context_panel;
 pub mod desk;
 pub mod launcher;
 pub mod link;
@@ -19,6 +20,7 @@ pub mod settings;
 pub mod terminal;
 pub mod update;
 pub mod viewer;
+pub mod week;
 pub mod whereabouts;
 
 /// This is k0 Dev: the same program under another name, to try a build beside the k0 one works
