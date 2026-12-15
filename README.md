@@ -245,6 +245,16 @@ requests clients write, are built on them next.
 
 In the code a project is a *space*, because *project* already means one repository.
 
+## Stories from outside, through k0 Cloud
+
+A program of yours can leave a story on the board even while your computer is off. It sends the
+story to k0 Cloud with a key, is told its K number at once, and k0 writes the story in **Backlog**
+in the right repository as soon as it runs. Nothing starts it. A story sent without a title gets one
+from its first words, and its Log says which key left it.
+
+Keys are made and revoked at **k0-board.com/app/keys.html**. How to call it, with an example:
+[docs/cloud-api.md](docs/cloud-api.md).
+
 ## The menu bar, notifications, Dictate (Mac)
 
 - An icon in the menu bar, filled with the colour of the most urgent session, with the number of
@@ -295,10 +305,11 @@ app/      the window
   whereabouts   the side panel's Story
   link, moving  the old k0's orders, and bringing its terminals here
 probe/    the scripts the first measurements were made with
-site/     k0-board.com: the feature pages, and app/ — k0 Cloud on the web (board, Projects, admin)
+site/     k0-board.com: the feature pages, and app/ — k0 Cloud on the web (board, Projects, Keys, admin)
 supabase/ k0 Cloud's database: one `records` table of documents, written by the computers and,
           for projects (`space` rows), by the web page; the sync (server/src/services/sync.rs)
-          moves rows both ways, and projects only ever come down
+          moves rows both ways, and projects only ever come down. Stories left from outside wait
+          in `story_deposits` until server/src/services/deposits.rs writes them on the board
 ```
 
 Two rules hold it together. **One conversation is never open in two places**: before resuming, it

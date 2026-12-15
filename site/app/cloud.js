@@ -157,7 +157,7 @@ export function header(person, extra) {
       el('button', { onclick: signOut }, 'Sign out'))
   }
   // The pages a signed-in person can go to; the admin page only for admins.
-  const pages = [['./', 'Board'], ['projects.html', 'Projects']]
+  const pages = [['./', 'Board'], ['projects.html', 'Projects'], ['keys.html', 'Keys']]
   if (person && person.is_admin) pages.push(['admin.html', 'Admin'])
   const page = location.pathname.split('/').pop() || './'
   const nav = person && person.approved

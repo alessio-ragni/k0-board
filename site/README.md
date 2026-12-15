@@ -55,10 +55,12 @@ That is the marketing site only: the k0 app itself still makes no request for fo
   stories your computer has sent to k0 Cloud, in the same six columns as the local board, with
   the live status of each one. Click a card to read its description, plan and decisions. Nothing
   can be edited here: the board is edited from k0 on your computer.
+- **`app/keys.html`** — the keys a program of yours needs to leave a story on the board from outside:
+  made with a name and shown once, revoked from the same list (docs/cloud-api.md).
 - **`app/admin.html`** — for admins only: the accounts, pending first, with Approve and Revoke,
   and the list of access requests.
 
-`app/cloud.js` is shared by both: sign-in (PKCE), the session, and the fetch helpers. They are
+`app/cloud.js` is shared by all of them: sign-in (PKCE), the session, and the fetch helpers. They are
 served at `https://k0-board.com/app/`, which is where *Sign in* on the home page leads.
 
 ## Trying it locally

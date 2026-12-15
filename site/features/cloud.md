@@ -52,6 +52,16 @@ given its real number, oldest first.
    There is no password of k0's own. It is read-only: the board is edited from k0 on your
    computer.
 
+## Leaving a story from outside
+
+A program of yours can put a story on the board even while your computer is off: an assistant that
+takes your notes, a form, a script. Make it a key at `k0-board.com/app/keys.html`, and it sends the
+story to k0 Cloud and is told its K number at once. When k0 runs, the story is in **Backlog**, in the
+repository it was meant for, and its Log says which key left it.
+
+A key only leaves stories: it cannot read your board or start a session, and you can revoke it at any
+time. [How to send one](https://github.com/alessio-ragni/k0-board/blob/main/docs/cloud-api.md).
+
 ## Small print
 
 The board needs no account: without one everything stays on this machine and works the same.

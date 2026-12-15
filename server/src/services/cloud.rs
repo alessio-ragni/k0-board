@@ -588,6 +588,33 @@ pub fn set_pulled_to(app: &App, seq: &Value) {
     });
 }
 
+// ── Stories left from outside ────────────────────────────────────────────────
+
+/// The stories waiting for these repositories, kept for this machine while it writes them.
+pub fn take_deposits(app: &App, projects: &[&str]) -> CloudResult<Vec<Value>> {
+    let data = authed(
+        app,
+        "POST",
+        "/rest/v1/rpc/k0_take_deposits",
+        Opts { body: Some(json!({"ws": workspace(app), "machine": machine(app), "projects": projects})), ..Default::default() },
+    )?;
+    Ok(match data {
+        Value::Array(a) => a,
+        _ => vec![],
+    })
+}
+
+/// This one is on the board: the cloud says so to whoever left it, and drops its text.
+pub fn deposit_done(app: &App, id: &Value) -> CloudResult<()> {
+    authed(
+        app,
+        "POST",
+        "/rest/v1/rpc/k0_deposit_done",
+        Opts { body: Some(json!({"ws": workspace(app), "deposit": id})), ..Default::default() },
+    )
+    .map(|_| ())
+}
+
 // ── The routes ───────────────────────────────────────────────────────────────
 
 /// `callbackFor(req)`: where the browser comes back after signing in — this machine, on the name

@@ -23,6 +23,12 @@ struct Sb {
     records: Vec<(String, Value)>,
     calls: Vec<String>,
     verifier: Option<String>,
+    /// Stories left from outside, `None` for a cloud that does not have that door yet. A deposit
+    /// is waiting until its id is in `done`.
+    deposits: Option<Vec<Value>>,
+    done: Vec<String>,
+    /// The cloud stops answering `k0_deposit_done`, as if k0 had been closed just before it.
+    deaf: bool,
 }
 
 impl Sb {
@@ -101,6 +107,24 @@ fn answer(sb: &Mutex<Sb>, r: &HttpReq) -> Option<Result<HttpResp, String>> {
             s.next_key = s.next_key.max(body["upto"].as_i64().unwrap() + 1);
             reply(200, Some(json!(s.next_key)))
         }
+        (_, "/rest/v1/rpc/k0_take_deposits") if s.deposits.is_some() => {
+            let mine = body["projects"].as_array().unwrap();
+            let waiting: Vec<Value> = s
+                .deposits
+                .iter()
+                .flatten()
+                .filter(|d| mine.contains(&d["project_uid"]) && !s.done.iter().any(|x| d["id"] == x.as_str()))
+                .cloned()
+                .collect();
+            reply(200, Some(Value::Array(waiting)))
+        }
+        (_, "/rest/v1/rpc/k0_deposit_done") if s.deposits.is_some() => {
+            if s.deaf {
+                return reply(500, Some(json!({"message": "not now"})));
+            }
+            s.done.push(body["deposit"].as_str().unwrap().to_string());
+            reply(204, None)
+        }
         ("POST", "/rest/v1/records") => {
             for r in body.as_array().unwrap() {
                 s.seq += 1;
@@ -154,6 +178,9 @@ fn world(name: &str) -> World {
         records: vec![],
         calls: vec![],
         verifier: None,
+        deposits: None,
+        done: vec![],
+        deaf: false,
     }));
     let s2 = sb.clone();
     fake.on_http(move |r| answer(&s2, r));
@@ -553,6 +580,73 @@ fn projects_are_made_on_the_portal_and_come_down() {
     sync::round(app);
     let (_, list) = k0_server::testing::call(app, "GET", "/api/spaces", None);
     assert_eq!(list, json!([]), "a project deleted on the portal goes away here too");
+}
+
+#[test]
+fn stories_left_from_outside_land_in_backlog() {
+    let w = world("cloud-deposits");
+    let app = &w.app;
+    w.sign_in();
+
+    // A cloud that does not have this door yet: the board syncs as before and nothing is wrong.
+    let st = sync::round(app);
+    assert_eq!((st["sync_error"].clone(), st["deposits_error"].clone()), (Value::Null, Value::Null));
+
+    let mine = sync::project_of(app, &w.repo).uid;
+    let deposit = |id: &str, key: i64, project: &str, title: &str, body: &str, prompt: &str| {
+        json!({"id": id, "key_num": key, "project_uid": project, "title": title, "body": body, "prompt": prompt,
+               "lang": "it", "from": "Assistant", "deposited_at": 1_797_336_000_000i64})
+    };
+    let stories = || app.db.lock().unwrap().all("SELECT id FROM story ORDER BY id", &[]).unwrap();
+    let (a, b, c) = (
+        "55555555-5555-4555-8555-555555555551",
+        "55555555-5555-4555-8555-555555555552",
+        "55555555-5555-4555-8555-555555555553",
+    );
+
+    // Left while k0 was off, and k0 stops again before it can say the story is written.
+    {
+        let mut sb = w.sb.lock().unwrap();
+        sb.deposits = Some(vec![
+            deposit(a, 1800, &mine, "Winter tyres", "TLDR: book them.\n\n## More\n“quotes” too", "Book the tyres.\n\nSoon."),
+            deposit(b, 1801, "another-repository", "Not here", "x", ""),
+        ]);
+        sb.deaf = true;
+    }
+    let st = sync::round(app);
+    assert_eq!(st["deposits_error"], "not now", "what went wrong is said");
+    assert_eq!(st["sync_error"], Value::Null, "and the board's own sync does not stop for it");
+    assert_eq!(stories().len(), 1, "only the repository on this machine gets its story");
+    let s = w.get(id(&stories()[0]));
+    assert_eq!(key(&s), "K1800", "with the number its sender was told");
+    assert_eq!(s["title"], "Winter-Tyres");
+    assert_eq!(s["body"], "TLDR: book them.\n\n## More\n“quotes” too", "the text as it was sent");
+    assert_eq!(s["prompt"], "Book the tyres.\n\nSoon.", "and the prompt");
+    assert_eq!((s["state"].clone(), s["lang"].clone(), s["project_path"].clone()), (json!("Backlog"), json!("it"), json!(w.repo)));
+    assert_eq!((s["uid"].clone(), s["session_id"].clone()), (json!(a), Value::Null), "no session was started");
+    let log = app.db.lock().unwrap().list_log(id(&s)).unwrap();
+    assert_eq!(log.len(), 1);
+    let line = js::s(&log[0], "text").unwrap();
+    assert!(line.starts_with("[outside]") && line.contains("“Assistant”") && line.contains("2026-12-15"), "the Log says where it came from: {line}");
+
+    // The next round finds the story already there, and only says so.
+    w.sb.lock().unwrap().deaf = false;
+    let st = sync::round(app);
+    assert_eq!(st["deposits_error"], Value::Null);
+    assert_eq!(stories().len(), 1, "no second story");
+    assert_eq!(w.sb.lock().unwrap().done, vec![a.to_string()], "and the one for another machine is still waiting");
+
+    // Left while k0 is on, with no title.
+    w.sb.lock().unwrap().deposits.as_mut().unwrap().push(deposit(c, 1802, &mine, "", "TLDR: Controllare la mappa delle aste online", ""));
+    sync::round(app);
+    assert_eq!(stories().len(), 2);
+    assert_eq!(w.get(id(&stories()[1]))["title"], "Controllare-La-Mappa-Delle", "k0 writes the title");
+
+    // They go up to the cloud's copy of the board like any story, under the same uid.
+    sync::round(app);
+    assert_eq!(w.sb.lock().unwrap().record(&format!("story:{a}")).unwrap()["data"]["key_num"], 1800);
+    assert_eq!(w.outbox(), 0);
+    assert!(!w.fake.calls().iter().any(|c| matches!(c, Call::Http(r) if r.url.contains("k0_next_key"))), "no second number was asked for");
 }
 
 #[test]
