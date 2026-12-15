@@ -1444,6 +1444,12 @@ impl DeskView {
                                 .on_click(move |_, _, cx| settings::change(cx, |s| s.notifications = on))
                         })),
                     ))
+                    .child(row("Handovers", "When a session hands work to another repository, the story it creates there starts its own session, in Plan. Off: you start it from the board.").child(
+                        div().flex().gap_2().children([(true, "On"), (false, "Off")].map(|(on, label)| {
+                            pick(format!("handover-autostart-{}", label.to_lowercase()).into(), label.into(), now.handover_autostart == on)
+                                .on_click(move |_, _, cx| settings::change(cx, |s| s.handover_autostart = on))
+                        })),
+                    ))
                     .child(row("Shortcuts", "The keys of the window. They cannot be changed yet.").child(
                         div().id("shortcuts").test_support().flex().flex_col().gap_1().children(SHORTCUTS.iter().map(|(key, what)| {
                             div()

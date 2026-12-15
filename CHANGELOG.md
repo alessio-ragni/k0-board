@@ -6,6 +6,19 @@ backwards.
 
 ## [Unreleased]
 
+### Added
+
+- **Handover between repositories, as stories.** A session that finds work belonging to another
+  repository hands it over with `/k0-handover`: a story on that repository's board with all the
+  context, an arrow from the sender's story to it, and the story as the answer. The session that
+  works it asks the sender's session first and tells it what it did at the end. **Settings →
+  Handovers** lets those stories start their own session, in Plan; off by default.
+
+### Removed
+
+- **Handover files.** `docs/backlog/handover/` and the `handover-write` / `handover-from-repo`
+  skills are retired: a handover is a story now.
+
 ## [1.1.0] — 2026-12-14
 
 One Claude per session, and the session window reworked around the way it is used. A session's

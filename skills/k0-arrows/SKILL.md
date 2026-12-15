@@ -59,7 +59,7 @@ In the user's language, the stories that are waited on first:
 Name the repository whenever it is not the one you are in. Do not print a table, and do not
 recap stories that are Done unless he asked about them — say how many are done and leave it there.
 
-What he does with the list is his to say: *check them*, *update them*, *write the handover*. Reading
+What he does with the list is his to say: *check them*, *update them*, *hand it over* (`/k0-handover`). Reading
 another repository's story is this skill; **working in another repository is not** — the files of
 a story filed under another `repo` are that repository's, and a session opened there does that work.
 

@@ -1210,6 +1210,11 @@ fn settings_and_sizes() {
     r.click("notifications-off");
     assert!(!settings::read().0.notifications, "notifications are switched off from the page");
     r.click("notifications-on");
+    assert!(!settings::read().0.handover_autostart, "handovers wait for a click unless switched on");
+    r.click("handover-autostart-on");
+    assert!(settings::read().0.handover_autostart, "handovers start by themselves once switched on");
+    r.click("handover-autostart-off");
+    assert!(!settings::read().0.handover_autostart);
     assert!(settings::read().0.notifications);
     r.shot("settings dark");
 
