@@ -6,7 +6,7 @@ kicker: how it works
 home: yes
 order: 10
 since: 0.1.0
-updated: 2026-11-02
+updated: 2026-12-15
 related: views, terminal, modes
 ---
 
@@ -21,7 +21,7 @@ its status**, and the colour changes by itself while the session runs.
 | grey | **Backlog** | just an idea — the session has not been started |
 | red | **Needs answer** | it is asking you something |
 | amber | **Needs approval** | it has finished a plan and waits for your yes |
-| yellow | **Your turn** | the terminal is idle, waiting for you to say something |
+| yellow | **Your turn** | the session is idle, waiting for you to say something |
 | blue | **Working** | it is working |
 | light blue | **Planning** | it is working inside a plan |
 | green | **Done** | you closed it |
@@ -32,15 +32,16 @@ The first four are your move; the two blues are Claude's.
 
 With ten sessions open the question is never *what is each one doing* — it is **which one needs
 me now**. A red note answers that from across the room. A question asked twenty minutes ago no
-longer sits unseen behind three terminal windows.
+longer sits unseen behind three other windows.
 
 ## How to use it
 
-- Install with `npx k0-board` and open the board.
-- Press **+** next to a repository, give the story a title, and **Start**: a real Claude Code
-  session opens in its own terminal, and its note appears.
+- [Download k0](/#download) and open it: ⌘0 is always the board.
+- Press **+** next to a repository, give the story a title, and **Quick Start**: a Claude Code
+  session opens in a tab of the same window, and its note appears.
 - Work as you always do. When a note turns red or amber, double-click it and you are in that
-  terminal.
+  session.
 
-The same colours light the menu bar icon, which always shows the most urgent one, and the web
+The tabs of the sessions wear the same family of colours, the ones waiting for you first. The
+colours light the menu bar icon too, which always shows the most urgent one, and the web
 board k0 Cloud keeps for your phone.

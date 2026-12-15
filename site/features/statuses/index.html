@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
   <link rel="stylesheet" href="/site.css">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Seven colours, one glance","description":"Every Claude Code session on the k0 board is a sticky note whose colour is its status — red when it asks you something, amber when a plan waits for your yes, blue while it works, green when it is done.","url":"https://k0-board.com/features/statuses/","dateModified":"2026-11-02","isPartOf":{"@type":"WebSite","name":"k0","url":"https://k0-board.com/"},"about":{"@type":"SoftwareApplication","name":"k0","applicationCategory":"DeveloperApplication"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Seven colours, one glance","description":"Every Claude Code session on the k0 board is a sticky note whose colour is its status — red when it asks you something, amber when a plan waits for your yes, blue while it works, green when it is done.","url":"https://k0-board.com/features/statuses/","dateModified":"2026-12-15","isPartOf":{"@type":"WebSite","name":"k0","url":"https://k0-board.com/"},"about":{"@type":"SoftwareApplication","name":"k0","applicationCategory":"DeveloperApplication"}}</script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -33,7 +33,7 @@
       <a href="https://github.com/alessio-ragni/k0-board">GitHub</a>
       <a href="/app/">Sign in</a>
     </nav>
-    <a class="btn" href="/#access">Get early access</a>
+    <a class="btn" href="/#download">Download</a>
   </header>
 
   <main id="main" class="wrap feature">
@@ -62,15 +62,16 @@
 <p>Each Claude Code session you start from k0 is a sticky note on the board, one column per
 repository. There is nothing to read on it to know where it stands: <strong>the note is the colour of
 its status</strong>, and the colour changes by itself while the session runs.</p>
-<table><thead><tr><th>Colour</th><th>Status</th><th>What it means</th></tr></thead><tbody><tr><td><span class="swatch grey">grey</span></td><td><strong>Backlog</strong></td><td>just an idea — the session has not been started</td></tr><tr><td><span class="swatch red">red</span></td><td><strong>Needs answer</strong></td><td>it is asking you something</td></tr><tr><td><span class="swatch amber">amber</span></td><td><strong>Needs approval</strong></td><td>it has finished a plan and waits for your yes</td></tr><tr><td><span class="swatch yellow">yellow</span></td><td><strong>Your turn</strong></td><td>the terminal is idle, waiting for you to say something</td></tr><tr><td><span class="swatch blue">blue</span></td><td><strong>Working</strong></td><td>it is working</td></tr><tr><td><span class="swatch sky">light blue</span></td><td><strong>Planning</strong></td><td>it is working inside a plan</td></tr><tr><td><span class="swatch green">green</span></td><td><strong>Done</strong></td><td>you closed it</td></tr></tbody></table>
+<table><thead><tr><th>Colour</th><th>Status</th><th>What it means</th></tr></thead><tbody><tr><td><span class="swatch grey">grey</span></td><td><strong>Backlog</strong></td><td>just an idea — the session has not been started</td></tr><tr><td><span class="swatch red">red</span></td><td><strong>Needs answer</strong></td><td>it is asking you something</td></tr><tr><td><span class="swatch amber">amber</span></td><td><strong>Needs approval</strong></td><td>it has finished a plan and waits for your yes</td></tr><tr><td><span class="swatch yellow">yellow</span></td><td><strong>Your turn</strong></td><td>the session is idle, waiting for you to say something</td></tr><tr><td><span class="swatch blue">blue</span></td><td><strong>Working</strong></td><td>it is working</td></tr><tr><td><span class="swatch sky">light blue</span></td><td><strong>Planning</strong></td><td>it is working inside a plan</td></tr><tr><td><span class="swatch green">green</span></td><td><strong>Done</strong></td><td>you closed it</td></tr></tbody></table>
 <p>The first four are your move; the two blues are Claude's.</p>
 <h2>Why colours and not a row of tabs</h2>
 <p>With ten sessions open the question is never <em>what is each one doing</em> — it is <strong>which one needs
 me now</strong>. A red note answers that from across the room. A question asked twenty minutes ago no
-longer sits unseen behind three terminal windows.</p>
+longer sits unseen behind three other windows.</p>
 <h2>How to use it</h2>
-<ul><li>Install with <code>npx k0-board</code> and open the board.</li><li>Press <strong>+</strong> next to a repository, give the story a title, and <strong>Start</strong>: a real Claude Code session opens in its own terminal, and its note appears.</li><li>Work as you always do. When a note turns red or amber, double-click it and you are in that terminal.</li></ul>
-<p>The same colours light the menu bar icon, which always shows the most urgent one, and the web
+<ul><li><a href="/#download">Download k0</a> and open it: ⌘0 is always the board.</li><li>Press <strong>+</strong> next to a repository, give the story a title, and <strong>Quick Start</strong>: a Claude Code session opens in a tab of the same window, and its note appears.</li><li>Work as you always do. When a note turns red or amber, double-click it and you are in that session.</li></ul>
+<p>The tabs of the sessions wear the same family of colours, the ones waiting for you first. The
+colours light the menu bar icon too, which always shows the most urgent one, and the web
 board k0 Cloud keeps for your phone.</p>
     </article>
 
@@ -83,13 +84,13 @@ board k0 Cloud keeps for your phone.</p>
           <span class="more" aria-hidden="true">Read more →</span>
         </a>
         <a class="card feature-card" href="/features/terminal/">
-          <h3>The real terminal, one click away</h3>
-          <p>Every note is a real Claude Code session in its own terminal window. Double-click the note and that window is in front.</p>
+          <h3>The session, one tab away</h3>
+          <p>Every note is a real Claude Code session in a tab of the same window. Double-click the note and you are in it.</p>
           <span class="more" aria-hidden="true">Read more →</span>
         </a>
         <a class="card feature-card" href="/features/modes/">
           <h3>Four modes, from asleep to across the room</h3>
-          <p>Sleep, Away, Nerd, Driving: one click says how awake the machine stays while Claude Code works, lid closed included.</p>
+          <p>Sleep, Away, Nerd, Driving: one click says how awake the machine stays while Claude Code works.</p>
           <span class="more" aria-hidden="true">Read more →</span>
         </a>
       </div>
@@ -100,9 +101,9 @@ board k0 Cloud keeps for your phone.</p>
       </p>
     </section>
 
-    <section class="cta" aria-label="Get early access">
-      <p>k0 is in early access. Leave your address and you will hear when your account is ready.</p>
-      <a class="btn" href="/#access">Get early access</a>
+    <section class="cta" aria-label="Download k0">
+      <p>k0 is free and runs on your Mac, with the Claude Code you already have. Windows is coming.</p>
+      <a class="btn" href="/#download">Download</a>
     </section>
   </main>
 

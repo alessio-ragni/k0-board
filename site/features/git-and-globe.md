@@ -4,7 +4,7 @@ card: A mark on every note and column says what is not committed or not pushed; 
 summary: On the k0 board for Claude Code, a git mark shows what is uncommitted or unpushed in each repository, and a globe starts, stops and shows the dev server.
 kicker: safe, and running
 order: 160
-updated: 2026-11-02
+updated: 2026-12-15
 related: worktree, changelog, files
 ---
 
@@ -20,7 +20,7 @@ the work is safe:
 | a faded **tick** | everything is saved |
 
 Hover it to read it in full — branch, files, commits, and how many of those commits belong to that
-session. **Click it and the files open.**
+session. **Click it and [the files](/features/files/) open.**
 
 A story in an [isolated worktree](/features/worktree/) has a working tree of its own, so its mark
 is really its own. A story working in the base repository shares the working tree with everybody:
@@ -30,7 +30,7 @@ it started.
 ## The globe
 
 Last on a column's heading, a small **globe** says whether that repository's dev server is
-running. **Grey** is off, **green** is up, it **breathes** while it is coming up, and **red** means
+running. **Grey** is off, **green** is up, it **fades** while it is coming up, and **red** means
 it was started and did not come up — hover it for the reason and the log.
 
 When it is green the repository's name gets a green dashed underline and becomes a link to the
@@ -39,7 +39,7 @@ site, on the port it is really listening on.
 ## Why it matters
 
 With several Claude Code sessions in several repositories, the two questions you keep asking are
-*did that get committed* and *is the site running*. Both used to mean opening a terminal. Now they
+*did that get committed* and *is the site running*. Both used to mean opening a terminal. Here they
 are answered from across the board.
 
 And a dev server started inside a session belongs to that session and dies with it. k0 starts the
@@ -51,13 +51,12 @@ green.
 1. Nothing to set up. A repository gets a globe when its `package.json` has a `dev` script, or
    failing that a `serve` one.
 2. **One click** on the globe switches the server on or off. **Two** restart it.
-3. Click the repository name, once it is underlined, to open the site in another tab.
-4. Click the git mark to see the files that are not saved yet.
+3. Click the repository name, once it is underlined, to open the site in your browser.
+4. Click the git mark to see the documents and settings files that changed.
 
 ## Small print
 
 k0 **never runs `git fetch`**: it reads what your git already knows, which is exact for your own
 pushes and blind to somebody else's until you fetch. It **never opens a socket to your server**
 either — "up" means the process is alive and the operating system says it holds a port. A server
-you started by hand in a terminal is recognised within a few seconds, except on Windows, where k0
-says so rather than showing it as off.
+you started by hand in a terminal is recognised within a few seconds.

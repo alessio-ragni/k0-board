@@ -1,6 +1,6 @@
 ---
 name: k0-handover
-description: Hands work over to another repository as a k0 story — never as a file. The session that finds work belonging to another repository creates the story on that repository's board with all the context, draws the arrow from its own story to the new one, and answers with the story itself; the session that later works the story asks its questions to the sender session first, and tells it what was done at the end. Use it the moment a session realises that something has to happen in another repository (a migration to apply, a change to an API, a key to rotate), whether or not the user asked for it, and when the user says "/k0-handover", "hand this over to import", "pass it to extract", "this needs a change in one-vp", "fai un handover a X", "passa a import", "serve una modifica in extract", "manda a one questa cosa". The receiving side is read by /k0-discuss, /k0-plan, /k0-work and /k0-done when the story they are on carries a `## Handover` section. Replaces the old handover-write and handover-from-repo skills and the docs/backlog/handover/ files: never write one of those again.
+description: Hands work over to another repository as a k0 story — never as a file. The session that finds work belonging to another repository creates the story on that repository's board with all the context, draws the arrow from its own story to the new one, and answers with the story itself; the session that later works the story asks its questions to the sender session first, and tells it what was done at the end. Use it the moment a session realises that something has to happen in another repository (a migration to apply, a change to an API, a key to rotate), whether or not the user asked for it, and when the user says "/k0-handover", "hand this over to the api", "pass it to the website", "this needs a change in X", "fai un handover a X", "passa a X", "serve una modifica in X", "manda a X questa cosa". The receiving side is read by /k0-discuss, /k0-plan, /k0-work and /k0-done when the story they are on carries a `## Handover` section. A handover is never written as a file.
 ---
 
 # /k0-handover [repository] [what]
@@ -20,9 +20,9 @@ watch on its *own*. A line always has this shape, and one entry holds the whole 
 
 | Line, written in the other story's Log | Means |
 |---|---|
-| `[handover] from K1720 · question: …` | the receiver asks the sender |
-| `[handover] from K1616 · answer: …` | the sender answers |
-| `[handover] from K1720 · done: …` | the work is finished: what was done, how to verify it, what is left |
+| `[handover] from K58 · question: …` | the receiver asks the sender |
+| `[handover] from K61 · answer: …` | the sender answers |
+| `[handover] from K58 · done: …` | the work is finished: what was done, how to verify it, what is left |
 
 Write it with `POST /api/backlog/story/<OTHER_ID>/log` and `{"text": "…"}` (JSON in a file, `-d @file`).
 
@@ -66,7 +66,7 @@ stories live in k0's database; the `.k0/` files in each repository are only its 
 ### 2. Who is sending
 
 - **This session's name** is the first line `ListAgents` gives ("This session is …"). When it
-  starts with a key (`K1616-Incarico-300`), that is the sender story. Otherwise ask k0:
+  starts with a key (`K61-Release-Two`), that is the sender story. Otherwise ask k0:
   `POST /api/backlog/finish` with `{"pid": $$, "dry": true}` (see `/k0-done`) names the story this
   session is on, if any.
 - **The sender repository** is the main checkout:
@@ -76,9 +76,9 @@ stories live in k0's database; the `.k0/` files in each repository are only its 
 
 ### 3. Which repository receives it
 
-`$TARGET` is an absolute path. The user's repositories sit side by side in `~`: a short name
-(`import`, `extract`, `one-vp`) is `~/<name>` or `~/astika-<name>`, whichever is a git repository.
-If two could be meant, ask once. Never the sender repository itself: that is a story, `/k0-story`.
+`$TARGET` is an absolute path. Repositories usually sit side by side: look
+beside the sender's for a git repository with that name, or whose name ends with it (`api` may be
+`shop-api`). If two could be meant, ask once. Never the sender repository itself: that is a story, `/k0-story`.
 
 ### 4. Not twice
 
@@ -93,13 +93,13 @@ The story has to stand on its own: the session that opens it may know nothing el
 may be closed by then. **Everything goes in.** A thin handover makes the other side guess, and a
 guess made in another repository costs twice.
 
-- **`title`**: 2 to 4 words, capitalised, joined by dashes: `Migration-Accesso-Consulenti`.
-- **`lang`**: the user's language (`it` for him).
+- **`title`**: 2 to 4 words, capitalised, joined by dashes: `Rate-Limits-Migration`.
+- **`lang`**: the user's language (`it`, `en`…).
 - **`body`**: opens with `TLDR: ` and one sentence saying what has to happen. Then:
 
 ```markdown
 ## Handover
-- From: <sender repository folder> · <sender key, e.g. K1616> · session <sender session name>
+- From: <sender repository folder> · <sender key, e.g. K61> · session <sender session name>
 - Why: <why the sender needs it, what waits on it — a release, a feature>
 
 ## What is needed
@@ -173,7 +173,7 @@ curl -sS --max-time 30 -X POST "http://127.0.0.1:$PORT/api/backlog/story/$NEW_ID
 
 One line in the user's language — the story's key is a link in k0:
 
-> Handover → **K1720 Migration-Accesso-Consulenti** in astika-import (Backlog). K1616 waits on it.
+> Handover → **K58 Rate-Limits-Migration** in shop-api (Backlog). K61 waits on it.
 
 Add *and its session is running* when step 7 started it.
 
@@ -237,7 +237,7 @@ and do not open the sender's session.
 
 ## Rules
 
-- **Never write a handover file**, in `docs/backlog/handover/` or anywhere else, and never write
+- **Never write a handover file**, anywhere, and never write
   inside the other repository: the story is the handover.
 - **The arrow leaves the sender** and points at the story created for it. Always.
 - **Everything into the story**: the other side may be opened days later by someone with none of

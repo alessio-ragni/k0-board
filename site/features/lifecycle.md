@@ -5,7 +5,7 @@ summary: The development loop k0 gives Claude Code — discuss, plan, work, veri
 kicker: from idea to Done
 order: 115
 since: 0.15.0
-updated: 2026-12-02
+updated: 2026-12-15
 related: backlog, worktree, ultrawork
 ---
 
@@ -21,7 +21,7 @@ story for the next one to be held to.
 | **Plan** | a plan you approve before anything is touched | the plan, with every question and its answer |
 | **Work** | the work, [in a worktree of its own](/features/worktree/), merged back | a log, written as it goes |
 | **Verify** | each decision against the finished work, one at a time | a verdict for each, with the evidence |
-| **Done** | the story closes, and its window with it | when it closed |
+| **Done** | the story closes, and its session with it | when it closed |
 
 ## Why it is a loop
 
@@ -29,17 +29,18 @@ A decision found broken does not slip through: the story cannot be marked Done u
 right, or you change your mind and a new decision takes the old one's place. Either way it is
 verified again. Nothing is rewritten, so you can see what was decided, what was reversed and when.
 
-## You always know what a window is for
+## You always know what a session is for
 
 Every plan begins with a **TLDR**, a **goal**, and every question asked while making it, yours and
-Claude's — so a window you come back to hours later says what it is for without you scrolling up.
+Claude's — so a tab you come back to hours later says what it is for without you scrolling up.
 
 ## How to use it
 
 1. Put a story on the board with `+`, or `/k0-story` in a session.
-2. Press the button on its note. It is always the next step: **Discuss**, **Plan** or **Work**.
+2. Press the button on its note. It is always the next step: **Discuss**, **Plan** or **Work**. In
+   the session the same steps sit beside the box, each with a key: ⌘⇧S, ⌘⇧P, ⌘⇧W.
 3. Answer, approve, and watch the note move through the columns by itself.
-4. Type `/k0-done`. If the counter-check is missing, or something changed after it, it runs first;
+4. Press **Done** at the top of the session, or type `/k0-done`. If the counter-check is missing, or something changed after it, it runs first;
    then the story closes.
 
 ## Small print

@@ -6,15 +6,15 @@ kicker: hold control, speak
 home: yes
 order: 90
 since: 0.8.0
-updated: 2026-11-02
+updated: 2026-12-15
 related: terminal, always-on, statuses
 ---
 
 ## Hold Control, speak, let go
 
 k0 has a dictation of its own, offline, to replace Wispr Flow. Hold Control, say a phrase, let go,
-and the text is pasted wherever the cursor is — the terminal of a Claude Code session, a browser, a
-note. It needs macOS 26; anywhere else the page says so and the switch stays grey.
+and the text is pasted wherever the cursor is — the box of a Claude Code session, a browser, a
+note. It comes inside the k0 app, and needs macOS 26.
 
 ## Why it matters
 
@@ -26,26 +26,22 @@ recording of a phrase is deleted once transcribed, and the last ten texts live i
 Nobody chooses a language either. Whisper hears which one you speak; Apple's engine listens in
 Italian and English at once and keeps the surer of the two.
 
-## Try it before you switch
-
-Is an offline engine good enough, and which one? That is answered on your own Mac, with your own
-voice. Open `http://k0.localhost:4319/dictate.html` and dictate with Wispr as you always do: at the
-same moment k0 Dictate records the same microphone and gives it to both engines. Each phrase shows
-the three texts side by side, with how long each took from the instant you let go.
+## Two engines
 
 | Engine | What it needs |
 |---|---|
 | Apple | nothing — macOS fetches its models by itself |
-| Whisper | `brew install whisper-cpp`, then a model of about 1.6 GB, once |
+| Whisper | `brew install whisper-cpp`, and the model `ggml-large-v3-turbo.bin`, about 1.6 GB, in `~/.k0/dictate/models/` |
 
 macOS asks once for the **Microphone** and for **Accessibility** — the second is what lets k0
 Dictate notice Control being held.
 
 ## How to use it
 
-- On the trial page, press **Keep Apple** or **Keep Whisper**.
+- It is off until you ask for it, and there is no switch in the window yet: in `~/.k0/config.json`
+  set `"dictation": true` and `"dictationEngine"` to `"apple"` or `"whisper"`.
 - **Quit Wispr Flow** — with both running, both paste.
-- Press **Switch dictation on**. k0 Dictate starts now and at every login.
+- Quit k0 and open it again. k0 Dictate starts then, and at every login.
 - Hold **Control** on its own for a phrase. **Control+Space**, or Control tapped twice, is
   hands-free; Control again finishes and pastes.
 

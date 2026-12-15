@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
   <link rel="stylesheet" href="/site.css">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"What you actually shipped","description":"A ChangeLog of all your repositories, written by Claude Code — what you committed, what is already online, and what is still sitting on this machine.","url":"https://k0-board.com/features/changelog/","dateModified":"2026-11-02","isPartOf":{"@type":"WebSite","name":"k0","url":"https://k0-board.com/"},"about":{"@type":"SoftwareApplication","name":"k0","applicationCategory":"DeveloperApplication"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"What you actually shipped","description":"A ChangeLog of all your repositories, written by Claude Code — what you committed, what is already online, and what is still sitting on this machine.","url":"https://k0-board.com/features/changelog/","dateModified":"2026-12-15","isPartOf":{"@type":"WebSite","name":"k0","url":"https://k0-board.com/"},"about":{"@type":"SoftwareApplication","name":"k0","applicationCategory":"DeveloperApplication"}}</script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -33,7 +33,7 @@
       <a href="https://github.com/alessio-ragni/k0-board">GitHub</a>
       <a href="/app/">Sign in</a>
     </nav>
-    <a class="btn" href="/#access">Get early access</a>
+    <a class="btn" href="/#download">Download</a>
   </header>
 
   <main id="main" class="wrap feature">
@@ -47,21 +47,21 @@
       </div>
       <figure class="art" aria-hidden="true">
 <div class="art-stage">
+          <span class="chip">Last active day</span>
           <span class="chip">Today</span>
-          <span class="chip">Yesterday</span>
-          <span class="chip">Week</span>
-          <span class="chip">Month</span>
+          <span class="chip">7 days</span>
+          <span class="chip">30 days</span>
           <div class="screen">
-            <div class="bar"><i></i><i></i><i></i><span>ChangeLog · Friday</span></div>
+            <div class="bar"><i></i><i></i><i></i><span>Changelog · Friday</span></div>
             <div class="body"><span class="dim">A good day: two fixes out, one still here.</span>
 
 invoices — the CSV totals add up now
-<span class="ok">● online</span>     fix: totals include VAT
-<span class="hi">● only here</span>  1 commit, 4 files uncommitted
+fix: totals include VAT
+test: a month with no VAT  <span class="hi">not pushed</span>
+<span class="dim">Uncommitted: 4 files</span>
 
 website — a pricing section
-<span class="ok">● online</span>     feat: pricing table
-<span class="hi">● not out yet</span> 3 changelog lines, no version</div>
+feat: pricing table</div>
           </div>
         </div>
       </figure>
@@ -71,12 +71,12 @@ website — a pricing section
 <h2>A release note for your own day</h2>
 <p>The ChangeLog is not k0's changelog. It is yours: what you have been doing across every repository
 on the board at once, written up by Claude Code. It is the list-shaped button next to the <code>+</code>, and
-it opens in a page of its own.</p>
-<p>It reads like a release note rather than a report. An opening paragraph saying how the day went,
+it opens in a tab of its own.</p>
+<p>Written up, it reads like a release note rather than a report. An opening paragraph saying how the day went,
 then one block per repository: a line saying what is different now, a short paragraph, a few
 points, and — the part that matters most — <strong>what is done but not out yet</strong>.</p>
 <h2>Why it matters</h2>
-<p>From inside a terminal, <em>finished</em> and <em>shipped</em> look the same. A commit still sitting on your
+<p>From inside a session, <em>finished</em> and <em>shipped</em> look the same. A commit still sitting on your
 machine, three changelog lines written but never closed into a version, four files never committed:
 the whole page is built on that one distinction — what left here, and what only looks finished.</p>
 <p>It also keeps quiet about what you did not touch: a repository that has been dirty since March is
@@ -85,25 +85,26 @@ before k0 tells you what is outstanding there. And only <strong>your</strong> co
 email you commit with in that repository, so one shared with other people still tells you about
 your day.</p>
 <h2>How to use it</h2>
-<ul><li>Click the list-shaped button next to the <code>+</code> on the board.</li><li>Pick a window across the top: <strong>Today</strong>, <strong>Yesterday</strong>, <strong>Week</strong> or <strong>Month</strong>. It opens on none of them — it opens on the last day you actually worked, so on a Monday you get Friday instead of an empty page.</li><li>When you do not believe a paragraph, open the facts folded under its block: the commits themselves, green if they are online, amber if they are still only here.</li></ul>
+<ul><li>Click the list-shaped button next to the <code>+</code> on the board.</li><li>It opens on the <strong>Last active day</strong> — the last one you actually worked, so on a Monday you get Friday instead of an empty page. The other windows are across the top: <strong>Today</strong>, <strong>Yesterday</strong>, <strong>7 days</strong> and <strong>30 days</strong>.</li><li>The facts are there at once, repository by repository: the commits, the ones still here marked <em>not pushed</em>, the files not committed and the stories that moved.</li><li>Press <strong>Write it up</strong> and Claude turns them into the release note, above them. When you do not believe a paragraph, the facts are right underneath.</li></ul>
 <h2>Who writes it</h2>
 <p>Not k0: <strong>no model of k0's own reads your work</strong>, so there is no key to keep and no commit message
 going out to somebody's model. You already have Claude Code signed in, so k0 gathers the facts on
-this machine, hands them to it, and shows what comes back — no terminal opens, nothing appears on
+this machine, hands them to it, and shows what comes back — no session opens, nothing appears on
 the board. It is written in your language, because it is written out of your own commit messages
 and story titles.</p>
 <h2>Small print</h2>
-<p>Nothing is saved: every time you open the page or change the window, it is written again. k0 Cloud
-keeps your board, not your commits or your diffs. Without Claude Code on the machine the page still
-opens, with the facts and a line saying why the rest is missing.</p>
+<p>Nothing is saved: open the page again, or change the window, and the write-up is asked for again. k0 Cloud
+keeps your board, not your commits or your diffs. Without Claude Code on the machine the page
+still opens, with the facts alone. The same goes for a copy of k0 that does not find its
+<code>k0-changelog</code> skill, as the downloaded app does not today: the facts, and no <strong>Write it up</strong>.</p>
     </article>
 
     <section class="more-features" aria-labelledby="more-title">
       <h2 id="more-title">Keep reading</h2>
       <div class="grid">
         <a class="card feature-card" href="/features/whats-new/">
-          <h3>What changed, in your words</h3>
-          <p>After an update, a page says what changed since the version you had — in your language, as plain or as technical as you like.</p>
+          <h3>What changed, after an update</h3>
+          <p>k0 updates itself when you say so, and a page says what changed since the version you had.</p>
           <span class="more" aria-hidden="true">Read more →</span>
         </a>
         <a class="card feature-card" href="/features/git-and-globe/">
@@ -113,20 +114,20 @@ opens, with the facts and a line saying why the rest is missing.</p>
         </a>
         <a class="card feature-card" href="/features/usage/">
           <h3>Where your week went</h3>
-          <p>What every session consumed, by model, effort, repository and account — and how full your limits were, from your statusline.</p>
+          <p>What your sessions consumed, by day, model, effort and repository — and how the week's allowance is going, day by day.</p>
           <span class="more" aria-hidden="true">Read more →</span>
         </a>
       </div>
       <p class="pager">
         <a href="/features/quick-find/">← Find any story or epic with ⌘K</a>
         <a class="btn btn-outline" href="/features/">All features</a>
-        <a href="/features/whats-new/">What changed, in your words →</a>
+        <a href="/features/whats-new/">What changed, after an update →</a>
       </p>
     </section>
 
-    <section class="cta" aria-label="Get early access">
-      <p>k0 is in early access. Leave your address and you will hear when your account is ready.</p>
-      <a class="btn" href="/#access">Get early access</a>
+    <section class="cta" aria-label="Download k0">
+      <p>k0 is free and runs on your Mac, with the Claude Code you already have. Windows is coming.</p>
+      <a class="btn" href="/#download">Download</a>
     </section>
   </main>
 

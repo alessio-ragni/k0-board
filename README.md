@@ -159,8 +159,9 @@ The answer is the story itself. You start it from the board, in Plan; **Settings
 lets handover stories start their own session as soon as they are created. The session there asks
 its questions about the context to the sender's session while that is open, and brings you only
 the choices that are yours; at the end it tells the sender what it did. They talk through the
-Logs of the two stories, each session watching its own, so what was said stays on the board. k0 has to be running: without it nothing is handed over. The old
-`docs/backlog/handover/` files and the `handover-write` / `handover-from-repo` skills are retired.
+Logs of the two stories, each session watching its own, so what was said stays on the board. The
+sender listens for two hours at a time; later than that, or with the sender closed, the questions
+come to you. k0 has to be running: without it nothing is handed over.
 
 ## Versions and updates
 

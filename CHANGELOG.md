@@ -41,8 +41,6 @@ backwards.
 
 - **The buttons of the skills used recently**, at the bottom of a session, and the percentages of
   the context and of the week outside the side panel.
-- **Handover files.** `docs/backlog/handover/` and the `handover-write` / `handover-from-repo`
-  skills are retired: a handover is a story now.
 
 ## [1.1.0] — 2026-12-14
 

@@ -1,58 +1,57 @@
 ---
-title: The real terminal, one click away
-card: Every note is a real Claude Code session in its own terminal window. Double-click the note and that window is in front.
-summary: k0 runs each Claude Code session in a real terminal window: double-click its note to bring it back, Shift+Enter for a new line, Cmd+V for text and images.
+title: The session, one tab away
+card: Every note is a real Claude Code session in a tab of the same window. Double-click the note and you are in it.
+summary: k0 runs each Claude Code session in a tab beside the board: double-click its note to go to it, answer its questions with a click, paste pictures, or take it to a terminal.
 kicker: double-click, you're there
 home: yes
 order: 60
 since: 0.1.0
-updated: 2026-11-02
+updated: 2026-12-15
 related: statuses, files, dictation
 ---
 
-## Not a copy of a terminal
+## Claude Code itself, beside the board
 
-k0 does not draw a terminal of its own. **Start** on a note opens a new terminal window, runs
-`claude` in the right repository under the story's name, and puts the prompt in — you press Enter.
-Everything Claude Code does, it does there, as it always has.
+k0 does not replace Claude Code. It starts the `claude` already installed on your computer, signed
+in as you are, in the right repository and under the story's name, and shows the conversation in a
+tab next to the board. There is one window: ⌘0 is the board, ⌘1 to ⌘9 are the sessions.
 
-The session is born in plan mode, with Claude Code's task list switched on. The window is centred
-on the screen you are using at 90% of the free space, leaving a margin to click on whatever is
-behind it. Plug a monitor in or out and the windows put themselves back, without jumping in front.
+A new session is born in **Plan**. **Mode**, beside the box, goes between Plan and Don't ask with a
+click or ⌘M; ⌘⇧M goes through all four. The effort and the model are on the right.
 
 ## Why one click matters
 
-With ten sessions open the hard part is not the work, it is *which window is which*. The note tells
-you which one needs you; a double click on it brings that terminal to the front, even minimised.
+With ten sessions open the hard part is not the work, it is *which one is which*. The note tells
+you which one needs you; a double click on it brings that tab to the front. The tabs tell you the
+same thing: red first, then yellow, then blue, then white, the ones asleep.
 
 ## How to use it
 
-- Press **+** next to a repository, give it a title, **Start**.
-- **Double-click** a note to bring its terminal back.
-- **Shift+Enter** starts a new line instead of sending.
-- **Cmd+V** pastes text and images alike.
+- Press **+** next to a repository, give it a title, **Quick Start**.
+- **Double-click** a note to go to its session, or to pick the conversation up where it was.
+- **Enter** sends, and so does ⌘↵. **Shift+Enter** starts a new line.
+- **⌘V** pastes text and pictures alike.
 - **Close** stops the session and gives the memory back while the story stays; **Resume** reopens
-  the same conversation; **Done** closes the work and its terminal.
+  the same conversation; **Done** closes the work and its session.
 
-## Shift+Enter, on a Mac
+## Questions, plans and permissions
 
-Terminal.app, up to macOS 26, sends the same byte for Shift+Enter as for Enter, so Claude Code
-cannot see the Shift. k0 adds a binding to the Terminal profile that sends **Esc+Enter** — what
-Claude Code reads as a new line, the same sequence its own `/terminal-setup` installs elsewhere —
-after backing the preferences up. Terminal reads bindings only at startup and rewrites its
-preferences on quitting, so the menu bar icon writes it the moment Terminal quits.
+They are cards with buttons, edged in red, and they stay in sight over the box until you answer. On
+a question ↑ ↓ and Enter are enough, and there is always room for words of your own. A message you
+write meanwhile waits, in sight, and goes once the card has its answer.
 
-- The very first time, quit Terminal completely (⌘Q) and reopen it.
-- Backslash and Enter still work.
-- It applies to every window with that profile, not only k0's.
-- From macOS 27 none of it is needed; on Linux tmux already does it, on Windows Windows Terminal.
+What Claude wrote can be clicked too: a file, a story, a command such as `/k0-verify K42`, and every
+line of every list, which lands quoted in the box ready for your comment.
 
-## Pasting images
+## Out to a terminal, and back
 
-Text is pasted by the terminal, as always. An image cannot go through a terminal, so k0 works on
-the clipboard, which asks for no permission: **while Terminal is in front**, an image on the
-clipboard is saved to `~/.k0/cache/images/` and its path put in its place. Cmd+V pastes the path
-and Claude Code attaches it as `[Image #1]`. Switch to another application and the image is back.
+Type `/terminal` and the conversation moves to a Terminal window, with everything Claude Code does
+there. Double-click its note and it comes back to a tab, as soon as Claude is not working. One
+conversation is never open in two places.
 
-The honest side effect: copy an image, go into Terminal, switch away and paste within a third of a
-second, and you may paste the path instead.
+## Small print
+
+- A tab left alone for five minutes gives its memory back; the conversation stays on screen, and
+  writing in it wakes it.
+- Claude Code's mods do not draw here, the status line included, and `!` to run a shell command is
+  not there. For those, `/terminal`.

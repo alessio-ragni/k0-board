@@ -1,0 +1,12 @@
+{
+  "name": "k0",
+  "private": true,
+  "type": "module",
+  "description": "Only the scripts of the site in site/: k0 itself is built with cargo.",
+  "scripts": {
+    "site": "node site/build.mjs",
+    "site:check": "node site/build.mjs --check",
+    "site:deploy": "sh site/deploy.sh",
+    "serve": "node site/build.mjs && node site/serve.mjs"
+  }
+}

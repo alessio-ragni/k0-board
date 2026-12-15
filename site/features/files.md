@@ -1,61 +1,51 @@
 ---
 title: Every file a session touched
-card: Open a repository's documents in a tab — what the session changed, a search that finds them, and one click from Claude's reply.
-summary: A file viewer for each Claude Code session — what it changed, a search by name and by text, light editing, clickable file names, and a clean PDF.
+card: Open what a session changed beside the conversation — a search that finds the rest of the repository, and a clean PDF.
+summary: The files of each Claude Code session, beside the conversation — what it changed, a search by name over the whole repository, and a clean PDF on A4.
 kicker: what did it touch
 order: 110
 since: 0.1.0
-updated: 2026-11-02
+updated: 2026-12-15
 related: git-and-globe, terminal, changelog
 ---
 
-## The git mark is also a door
+## Beside the conversation
 
-Click the git mark on a column or a story — or the **lens**, where there is no git — and a file
-viewer opens **in another tab**, with the board left where it is. Files on the left, what they say
-on the right, a divider you can drag.
-
-## Documents, not code
-
-What is listed is what you read and print: Markdown, HTML, text, PDF, Word. In a real repository
-code is 95% of the files, and among two thousand `.tsx` files the document you were after cannot be
-found. Nothing is closed off: a code file reached by a link still opens.
-
-Folders come first, then the files in three groups: **Changed** — what this session touched, in the
-working tree or in commits made since it started — **Recent**, the thirty most recently modified,
-and **All files**. A folder narrows the listing to itself, and every piece of the path above is a
-way back up.
+Press **⌘F** in a session, or the panel icon at the end of its coloured bar, and choose **Files**:
+everything Claude changed in this conversation, the latest first, a file it created marked *new*.
+Click one and it opens **beside the conversation**, half the width or the whole of it. The panel is
+as wide as you drag it.
 
 ## Finding the one you meant
 
-- **By name**: the letters you type, in order, inside the file's own name — `audrep` finds
-  `docs/audit-report.md`, with the matched letters underlined.
-- **In the text**: the line the word appears on, highlighted in yellow. Accents need no typing.
-- **From the chat**: click the lens, paste the summary a session ended with, press **Find the
-  files**, and the list narrows to the files that text names, in the order it names them.
+The search takes a piece of a file's name, or of its path: `audit` finds `docs/audit-report.md`. Two
+switches say where it looks:
 
-`/` puts the cursor in the search, Enter opens, Esc clears. There is no index: a few hundred
-documents are read every time, straight from the operating system's cache.
+- **Only modified** is on at first. Off, the list and the search cover the whole repository, and
+  what Claude touched is marked *changed*.
+- **Only documents** leaves what you read and print: Markdown, HTML, text, PDF and the like. In a
+  real repository code is 95% of the files, and among two thousand `.tsx` files the document you
+  were after cannot be found.
 
-## Configuration, behind a switch
+## The git mark is also a door
 
-The **`config`** button beside the search adds `.env`, `.json`, `.yml`, `.toml` and `.ini` —
-including the ones git ignores, because an `.env` is ignored by definition and is the file you came
-for. A JSON file opens as a tree that folds; an `.env` as a table.
+Click the git mark on a column or a story and the changed files open **in a tab of their own**, with
+the board left where it is: documents and settings files, the list on the left, the file beside it.
+From a story it is what that session touched, in the working tree or in commits made since it
+started.
 
-The **pencil** edits configuration, `.md` and `.txt` in place; **Save** or ⌘/Ctrl+S writes it. If
-the file changed on disk meanwhile, the save stops and says so.
+## How a file reads
 
-## Links everywhere
+Markdown is laid out, code is coloured, a picture is a picture. It is for reading: nothing is edited
+there. **Open**, at the top of a file beside a conversation, hands it to the program your computer
+uses for it.
 
-File names written inside a document — in backticks, in a table — open the file in a new tab, as
-long as the file exists and it is clear which one is meant.
-
-With the `k0-links` mod and k0 running, everything Claude's last reply pointed at — addresses,
-folders, documents, artifacts — sits in a row just above the prompt, one click away.
+File names in Claude's answers can be clicked as well: a document opens in its own program, a folder
+is shown in the Finder. So is a file that is not plainly a document, since a click never starts a
+program.
 
 ## On paper
 
-The printer sends only the document: no listing, no bar, no path. The **PDF** button has a headless
-Chrome print the page, so the file arrives laid out, without the date and address the print dialog
-adds.
+**Export PDF** lays the document out on A4 — margins, page numbers, code in a fixed-width face —
+saves it in Downloads and offers **Show in Finder** or **Open**. It needs Google Chrome or Chromium
+on the computer, which prints it without opening a window.

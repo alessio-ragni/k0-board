@@ -1,63 +1,56 @@
 ---
-title: What changed, in your words
-card: After an update, a page says what changed since the version you had — in your language, as plain or as technical as you like.
-summary: After you update k0, a What's New page says what changed since the version you had, written by Claude Code in your language, plain or technical.
+title: What changed, after an update
+card: k0 updates itself when you say so, and a page says what changed since the version you had.
+summary: k0 finds its own updates and installs them when you say so; a What's New page then says what changed since the version you had, in plain text.
 kicker: after an update
 order: 80
 since: 0.5.0
-updated: 2026-11-02
+updated: 2026-12-15
 related: changelog, usage
 ---
 
 ## The version you run, and the one you learned
 
-k0 updates by having its files replaced under it. You restart, everything looks the same, and
-whatever changed is in a file called `CHANGELOG.md` that nobody opens. So the version you are
-running drifts away from the one you learned, and the new thing sits there unused because you never
-found out it was there. The What's New page closes that gap.
+An update arrives, everything looks the same, and whatever changed is in a file called
+`CHANGELOG.md` that nobody opens. So the version you are running drifts away from the one you
+learned, and the new thing sits there unused because you never found out it was there. The What's
+New page closes that gap.
+
+## How an update arrives
+
+k0 looks for a newer release when it starts and every hour after, downloads it, checks it, and puts
+**Update k0** at the end of the tab bar. Nothing happens until you press it. With no session at work
+it updates at once; with some, it asks: **Wait** until they finish, or **Update now**. Either way k0
+comes back with every tab that was open, each on its conversation, and the version before is kept
+aside.
 
 ## How it shows up
 
-A small **mark appears next to `k0`** in the top bar for exactly two reasons: k0 moved on while you
-were not looking, or npm says there is a version newer than the one installed here. Hover it and it
-says which.
+A small **mark appears next to `k0`** in the board's top bar when k0 moved on while you were not
+looking, or when there is a version newer than this one. Hover it and it says which.
 
 **It never opens the page by itself.** It sits next to the name and waits, and it goes out when you
-have read the page — not when you close the tab.
+have opened the page.
 
 ## What the page says
 
-It names the two versions it stands between — *you had k0 0.3.1, you are running 0.4.0 now, two
-versions later* — and then says what that means in prose, written by your own Claude Code out of the
-changelog entries in between.
+It names the two versions it stands between — *From 1.0.0 to 1.1.0* — and shows the latest one, as
+plain text you can read. The earlier ones are behind a button underneath.
 
-Two controls, and both change who it is written for rather than what is in it:
-
-| Control | Choices |
-|---|---|
-| Language | whichever one you read |
-| How technical | `Plain`, `Normal` or `Nerd` |
-
-Both are remembered, because coming back to find the page in a language you do not read is the
-whole page wasted.
-
-Underneath, folded open from the first moment, are the changelog entries themselves, exactly as
-they were written. While the prose is being written they are what there is to read; afterwards they
-are what you check it against.
+Where **Explain the differences** is offered, your own Claude Code reads the changelog entries in
+between and says in a few lines what is different for you.
 
 ## How to use it
 
-- When the mark appears next to `k0`, hover it to see why.
-- Click it, and choose the language and the level of detail once.
-- If it says a newer version exists, update with `npx k0-board@latest`. k0 cannot update itself;
-  the most it can do is tell you.
+- When the mark appears next to `k0`, hover it to see why, and click it to read.
+- Any other time, **k0 → About k0** opens the same page.
+- To look for an update now, **k0 → Check for Updates…**, or the first section of Settings.
 
 ## Small print
 
-It is the same machinery as [the ChangeLog](/features/changelog/), and it has the same shape:
-nothing is stored, and there is no model of k0's own and no key of its own — the Claude Code you
-already pay for does the writing, on this machine. Nothing is downloaded either.
+**Explain the differences** is the same machinery as [the ChangeLog](/features/changelog/): nothing
+is stored, and there is no model of k0's own and no key of its own. It needs the `k0-whatsnew` skill
+that sits beside k0's source, which the downloaded app does not find today: there the page is the
+changelog alone.
 
-Knowing that a newer version exists takes one request a day to the public npm registry, asking what
-the newest `k0-board` is. The package name is in the address and nothing else is in the request.
-`"updateCheck": false` in `~/.k0/config.json` stops it opening a socket at all.
+The releases come from k0's public repository on GitHub.

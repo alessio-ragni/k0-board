@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
   <link rel="stylesheet" href="/site.css">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"How a story lives","description":"The development loop k0 gives Claude Code — discuss, plan, work, verify, Done — and what each step writes down so the next one can be checked.","url":"https://k0-board.com/features/lifecycle/","dateModified":"2026-12-02","isPartOf":{"@type":"WebSite","name":"k0","url":"https://k0-board.com/"},"about":{"@type":"SoftwareApplication","name":"k0","applicationCategory":"DeveloperApplication"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"How a story lives","description":"The development loop k0 gives Claude Code — discuss, plan, work, verify, Done — and what each step writes down so the next one can be checked.","url":"https://k0-board.com/features/lifecycle/","dateModified":"2026-12-15","isPartOf":{"@type":"WebSite","name":"k0","url":"https://k0-board.com/"},"about":{"@type":"SoftwareApplication","name":"k0","applicationCategory":"DeveloperApplication"}}</script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -33,7 +33,7 @@
       <a href="https://github.com/alessio-ragni/k0-board">GitHub</a>
       <a href="/app/">Sign in</a>
     </nav>
-    <a class="btn" href="/#access">Get early access</a>
+    <a class="btn" href="/#download">Download</a>
   </header>
 
   <main id="main" class="wrap feature">
@@ -51,7 +51,7 @@
           <div class="mini amber"><b>2 · /k0-plan</b><i>Plan</i><small>TLDR, goal, questions</small></div>
           <div class="mini blue"><b>3 · /k0-work</b><i>Work</i><small>a worktree and a log</small></div>
           <div class="mini sky"><b>4 · /k0-verify</b><i>Verify</i><small>one decision at a time</small></div>
-          <div class="mini green"><b>5 · /k0-done</b><i>Done</i><small>the window closes too</small></div>
+          <div class="mini green"><b>5 · /k0-done</b><i>Done</i><small>the session closes too</small></div>
           <div class="screen">
             <div class="bar"><i></i><i></i><i></i><span>/k0-done</span></div>
             <div class="body"><span class="dim">something changed since the last check</span>
@@ -70,16 +70,16 @@ D2 round after the sum   <span class="ok">kept</span>
 <p>A story starts as a sentence and ends as finished work you have reason to trust. In between it goes
 through the same five steps, each a command in Claude Code, and each leaves something written on the
 story for the next one to be held to.</p>
-<table><thead><tr><th>Step</th><th>What happens</th><th>What stays on the story</th></tr></thead><tbody><tr><td><strong>Discuss</strong></td><td>rounds of questions, each saying how many are left</td><td>every round, and the decisions, one sentence each</td></tr><tr><td><strong>Plan</strong></td><td>a plan you approve before anything is touched</td><td>the plan, with every question and its answer</td></tr><tr><td><strong>Work</strong></td><td>the work, <a href="/features/worktree/">in a worktree of its own</a>, merged back</td><td>a log, written as it goes</td></tr><tr><td><strong>Verify</strong></td><td>each decision against the finished work, one at a time</td><td>a verdict for each, with the evidence</td></tr><tr><td><strong>Done</strong></td><td>the story closes, and its window with it</td><td>when it closed</td></tr></tbody></table>
+<table><thead><tr><th>Step</th><th>What happens</th><th>What stays on the story</th></tr></thead><tbody><tr><td><strong>Discuss</strong></td><td>rounds of questions, each saying how many are left</td><td>every round, and the decisions, one sentence each</td></tr><tr><td><strong>Plan</strong></td><td>a plan you approve before anything is touched</td><td>the plan, with every question and its answer</td></tr><tr><td><strong>Work</strong></td><td>the work, <a href="/features/worktree/">in a worktree of its own</a>, merged back</td><td>a log, written as it goes</td></tr><tr><td><strong>Verify</strong></td><td>each decision against the finished work, one at a time</td><td>a verdict for each, with the evidence</td></tr><tr><td><strong>Done</strong></td><td>the story closes, and its session with it</td><td>when it closed</td></tr></tbody></table>
 <h2>Why it is a loop</h2>
 <p>A decision found broken does not slip through: the story cannot be marked Done until the work is put
 right, or you change your mind and a new decision takes the old one's place. Either way it is
 verified again. Nothing is rewritten, so you can see what was decided, what was reversed and when.</p>
-<h2>You always know what a window is for</h2>
+<h2>You always know what a session is for</h2>
 <p>Every plan begins with a <strong>TLDR</strong>, a <strong>goal</strong>, and every question asked while making it, yours and
-Claude's — so a window you come back to hours later says what it is for without you scrolling up.</p>
+Claude's — so a tab you come back to hours later says what it is for without you scrolling up.</p>
 <h2>How to use it</h2>
-<ol><li>Put a story on the board with <code>+</code>, or <code>/k0-story</code> in a session.</li><li>Press the button on its note. It is always the next step: <strong>Discuss</strong>, <strong>Plan</strong> or <strong>Work</strong>.</li><li>Answer, approve, and watch the note move through the columns by itself.</li><li>Type <code>/k0-done</code>. If the counter-check is missing, or something changed after it, it runs first; then the story closes.</li></ol>
+<ol><li>Put a story on the board with <code>+</code>, or <code>/k0-story</code> in a session.</li><li>Press the button on its note. It is always the next step: <strong>Discuss</strong>, <strong>Plan</strong> or <strong>Work</strong>. In the session the same steps sit beside the box, each with a key: ⌘⇧S, ⌘⇧P, ⌘⇧W.</li><li>Answer, approve, and watch the note move through the columns by itself.</li><li>Press <strong>Done</strong> at the top of the session, or type <code>/k0-done</code>. If the counter-check is missing, or something changed after it, it runs first; then the story closes.</li></ol>
 <h2>Small print</h2>
 <p>No step is compulsory. A story can go straight to Done, and <code>/k0-done now</code> skips the check. A whole
 epic can be driven through the loop by <a href="/features/ultrawork/">a conductor</a>.</p>
@@ -100,7 +100,7 @@ epic can be driven through the loop by <a href="/features/ultrawork/">a conducto
         </a>
         <a class="card feature-card" href="/features/ultrawork/">
           <h3>A conductor for the whole epic</h3>
-          <p>/k0-ultrawork opens a Claude Code window for every story of an epic, drives each from plan to merge, and tells you which one needs you.</p>
+          <p>/k0-ultrawork opens a Claude Code session for every story of an epic, drives each from plan to merge, and tells you which one needs you.</p>
           <span class="more" aria-hidden="true">Read more →</span>
         </a>
       </div>
@@ -111,9 +111,9 @@ epic can be driven through the loop by <a href="/features/ultrawork/">a conducto
       </p>
     </section>
 
-    <section class="cta" aria-label="Get early access">
-      <p>k0 is in early access. Leave your address and you will hear when your account is ready.</p>
-      <a class="btn" href="/#access">Get early access</a>
+    <section class="cta" aria-label="Download k0">
+      <p>k0 is free and runs on your Mac, with the Claude Code you already have. Windows is coming.</p>
+      <a class="btn" href="/#download">Download</a>
     </section>
   </main>
 

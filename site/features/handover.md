@@ -12,7 +12,7 @@ related: arrows, backlog, statuses
 
 ## Work that belongs to another repository used to travel as a file
 
-A session working in the app finds that a migration has to be applied by the import service, or
+A session working in the app finds that a migration has to be applied by another service, or
 that an API in another repository has to change first. Until now that was a file written in one
 place, read by hand in the other, answered by copy and paste, and closed only if somebody
 remembered to delete it. Files piled up, and nobody could tell which were still open.
@@ -28,14 +28,15 @@ itself, a link you can open.
 ## The two sessions talk
 
 You start the story from the board, as any other, and it starts in Plan. Its session asks its
-questions about the context to the session that sent the work, if that one is still open; you get
+questions about the context to the session that sent the work, if that one is still open, through the
+Logs of the two stories; you get
 only the choices that are yours, or everything when the sender is closed. The plan still waits for
 your approval. At the end the receiving session tells the sender what it did and how to check it,
 and writes it in the sender's story, so the answer is there even if nobody was listening.
 
 ## How to use it
 
-- Say it — *hand this over to import*, *this needs a change in extract* — or let the session notice
+- Say it — *hand this over to the api*, *this needs a change in the website* — or let the session notice
   on its own: `/k0-handover` creates the story and the arrow.
 - Start the story from the board when you want to. In **Settings → Handovers** you can let handover
   stories start their own session, in Plan, as soon as they are created.

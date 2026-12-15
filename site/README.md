@@ -34,7 +34,7 @@ Every feature of k0 has a short page at `/features/<slug>/`, and they are all li
   `status: coming` gets a card that says *coming soon* and no page.
 - **`features/<slug>.art.html`** — the drawing beside it, built only from the pieces at the end of
   `site.css` (`.mini` notes, `.screen`, `.pill`, `.chip`, `.art-arrow`): no pictures, nothing fetched.
-- **`build.mjs`** — reads them with the board's own Markdown renderer (`web/md.js`) and writes
+- **`build.mjs`** — reads them with its own small Markdown renderer (`md.mjs`) and writes
   `features/<slug>/index.html`, `features/index.html`, the cards between the
   `<!-- features:start -->` and `<!-- features:end -->` markers in `index.html`, and
   `sitemap.xml`. `npm run site` writes; `node site/build.mjs --check` writes nothing and fails if
@@ -81,7 +81,7 @@ would not mind seeing there.
 
 The folder is deployed as it is, as static files on Firebase Hosting (`firebase.json` at the root of the repository says what is left out) — there is no build. Whatever is
 in `site/` is what is served, except the files that only exist to make it: this README,
-`build.mjs`, `serve.mjs`, `deploy.sh` and the feature sources.
+`build.mjs`, `md.mjs`, `serve.mjs`, `deploy.sh` and the feature sources.
 
 ```sh
 npm run site:deploy
