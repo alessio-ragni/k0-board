@@ -1,7 +1,9 @@
 //! One conversation, in its window.
 
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -136,6 +138,8 @@ pub struct SessionView {
     /// The box as it was left by the last thing typed, and the cursor in it: the list opens for
     /// what is being typed, not for a command the cursor merely goes by.
     typed_at: Option<(String, usize)>,
+    /// Where the box was last drawn: the list is placed inside it, and goes where it goes.
+    box_drawn: Rc<Cell<Bounds<Pixels>>>,
     /// The repository and the branch the session works on, as last read, and the folder read.
     place: Option<Place>,
     place_of: Option<PathBuf>,
@@ -308,6 +312,7 @@ impl SessionView {
             chosen: 0,
             put_away: None,
             typed_at: None,
+            box_drawn: Rc::default(),
             place: None,
             place_of: None,
             names: None,
@@ -405,9 +410,10 @@ impl SessionView {
     }
 
     /// This session is the one the window shows: every tab shares the window and its keys.
-    fn on_screen(&self, cx: &App) -> bool {
-        let me = self.input.entity_id();
-        desk::desk(cx).is_some_and(|(_, d)| d.read(cx).current().is_some_and(|v| v.read(cx).input.entity_id() == me))
+    /// Told by its id: it is asked while the session itself is being changed, and cannot be read.
+    fn on_screen(&self, cx: &Context<Self>) -> bool {
+        let me = cx.entity_id();
+        desk::desk(cx).is_some_and(|(_, d)| d.read(cx).current().is_some_and(|v| v.entity_id() == me))
     }
 
     /// How k0 is told about this window.
@@ -1314,12 +1320,11 @@ impl SessionView {
         }
         let chosen = self.chosen.min(list.len() - 1);
         let muted = cx.theme().muted_foreground;
-        // On the `/` itself, just above its line; on the box, before it has been drawn.
+        // On the `/` itself, just above its line — told from the box's corner, so that a window made
+        // smaller or a box that moves takes the list along. At the corner, before it has been drawn.
         let slash = list[chosen].range.start;
-        let at = {
-            let input = self.input.read(cx);
-            input.range_to_bounds(&(slash..slash)).unwrap_or_else(|| input.input_bounds()).origin
-        };
+        let drawn = self.box_drawn.get().origin;
+        let at = self.input.read(cx).range_to_bounds(&(slash..slash)).map_or(Point::default(), |b| b.origin - drawn);
         let shown: Vec<(usize, Suggestion)> =
             list.into_iter().enumerate().skip(chosen.saturating_sub(7)).take(8).collect();
         let panel = div()
@@ -1354,11 +1359,10 @@ impl SessionView {
             }));
         let above = anchored()
             .anchor(Anchor::BottomLeft)
-            .position(at)
             .offset(point(px(0.), px(-4.)))
             .snap_to_window_with_margin(px(8.))
             .child(panel);
-        Some(deferred(above).into_any_element())
+        Some(div().absolute().left(at.x).top(at.y).child(deferred(above)).into_any_element())
     }
 
     pub fn say(&mut self, text: &str, pictures: &[Picture], window: &mut Window, cx: &mut Context<Self>) {
@@ -2829,6 +2833,7 @@ impl SessionView {
 
     fn composer(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let list = self.list(cx);
+        let drawn = self.box_drawn.clone();
         let signed_out = self.session.talk.needs_login;
         let talk = &self.session.talk;
         let phase = talk.phase;
@@ -2897,19 +2902,27 @@ impl SessionView {
                         ),
                 )
             })
-            .when_some(list, |d, list| d.child(list))
             .child(
                 // The box wears the colour of the state, as the bar on top does: a look down to the
                 // left says where things stand.
-                div().id("composer-box").test_support().rounded_lg().border_2().border_color(look::state(phase)).child(
-                    Textarea::new(&self.input)
-                        .bordered(false)
-                        .font_family(family)
-                        .text_size(size)
-                        .on_paste(move |item, window, cx| {
-                            view.update(cx, |this, cx| this.paste(item, window, cx)).unwrap_or(false)
-                        }),
-                ),
+                div()
+                    .id("composer-box")
+                    .test_support()
+                    .relative()
+                    .rounded_lg()
+                    .border_2()
+                    .border_color(look::state(phase))
+                    .child(canvas(move |bounds, _, _| drawn.set(bounds), |_, _, _, _| {}).absolute().top_0().left_0().size_full())
+                    .child(
+                        Textarea::new(&self.input)
+                            .bordered(false)
+                            .font_family(family)
+                            .text_size(size)
+                            .on_paste(move |item, window, cx| {
+                                view.update(cx, |this, cx| this.paste(item, window, cx)).unwrap_or(false)
+                            }),
+                    )
+                    .when_some(list, |d, list| d.child(list)),
             )
             .child(
                 div()

@@ -984,6 +984,17 @@ fn the_list_under_a_slash() {
     assert!(list.left() > boxed.left() + px(60.), "on the slash, not at the start of the box: {list:?} in {boxed:?}");
     assert!(list.bottom() <= boxed.top() + px(20.), "above the line being written: {list:?} over {boxed:?}");
     r.shot("the list in the middle of a message");
+    // A window made smaller moves the box up: the list goes with it, at once.
+    r.on(|w, _| w.resize(size(px(900.), px(600.))));
+    r.cx.simulate_window_scale_factor_change(r.window, 2.);
+    let (list, moved) = r.on(|w, cx| {
+        w.render_frame(cx);
+        (w.find("suggestions").bounds(), w.find("composer-box").bounds())
+    });
+    assert!(moved.top() < boxed.top() - px(200.), "{moved:?} was {boxed:?}");
+    assert!((list.bottom() - moved.top()).abs() <= px(20.), "still on the line: {list:?} over {moved:?}");
+    r.on(|w, _| w.resize(size(px(1440.), px(900.))));
+    r.cx.simulate_window_scale_factor_change(r.window, 2.);
     r.press("enter");
     assert_eq!(input(&mut r), "perché non va? /k0-work ", "put where it was being written");
     assert!(!listed(&mut r));
