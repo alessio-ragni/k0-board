@@ -15,8 +15,9 @@ use gpui_kit::component::{ActiveTheme as _, Selectable as _, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use k0_engine::board::Held;
-use k0_engine::commands::{self, Typing};
+use k0_engine::commands::{self, Typed, Typing};
 use k0_engine::conversation::{AskKind, Change, Item, Phase, ToolState};
+use k0_engine::git::{self, Place};
 use k0_engine::history;
 use k0_engine::launch::claude_home;
 use k0_engine::links::{self, Destination};
@@ -79,6 +80,9 @@ const MESSAGE_WIDEST: f32 = 560.;
 /// How long without a word from Claude before the window says so.
 const PATIENCE: Duration = Duration::from_secs(45);
 
+/// How often the branch in the bar is read again, while the session is on screen.
+const PLACE_EVERY: Duration = Duration::from_secs(3);
+
 /// What each message needs on screen beyond what it says.
 #[derive(Default)]
 struct Row {
@@ -125,10 +129,16 @@ pub struct SessionView {
     /// When the window last changed state, for k0.
     since: i64,
     last_phase: Phase,
-    /// The line picked in the list under `/` or `@`.
+    /// The line picked in the list of a `/`.
     chosen: usize,
     /// What was in the box when Esc put the list away: it stays away until the text changes.
     put_away: Option<String>,
+    /// The box as it was left by the last thing typed, and the cursor in it: the list opens for
+    /// what is being typed, not for a command the cursor merely goes by.
+    typed_at: Option<(String, usize)>,
+    /// The repository and the branch the session works on, as last read, and the folder read.
+    place: Option<Place>,
+    place_of: Option<PathBuf>,
     /// The folder's files, once somebody types `@`.
     names: Option<Arc<Vec<String>>>,
     looking_for_names: bool,
@@ -175,8 +185,9 @@ impl EventEmitter<SessionEvent> for SessionView {}
 struct Suggestion {
     label: String,
     about: String,
-    /// What the box holds once it is picked.
+    /// What is written once it is picked, and the bytes of the box it takes the place of.
     becomes: String,
+    range: std::ops::Range<usize>,
     /// Picked with Enter, it is sent there and then: a command that takes nothing after it.
     sends: bool,
 }
@@ -296,6 +307,9 @@ impl SessionView {
             last_phase: Phase::Off,
             chosen: 0,
             put_away: None,
+            typed_at: None,
+            place: None,
+            place_of: None,
             names: None,
             looking_for_names: false,
             commands_kept,
@@ -340,6 +354,7 @@ impl SessionView {
         this.listen(incoming, window, cx);
         this.park_when_quiet(window, cx);
         this.keep_time(window, cx);
+        this.keep_place(cx);
         // A new conversation has Claude ready before the first word is finished. One reopened to
         // be read costs nothing until somebody writes in it.
         if !resume && !missing && !this.watching {
@@ -575,6 +590,52 @@ impl SessionView {
             }
         })
         .detach();
+    }
+
+    /// The repository and the branch in the bar, read again every few seconds while the session is
+    /// on screen: a branch is changed by Claude, in a terminal, by another session.
+    fn keep_place(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            loop {
+                let Ok(wanted) = this.update(cx, |this, cx| {
+                    let dir = this.folder_now();
+                    (this.on_screen(cx) || this.place_of.as_ref() != Some(&dir)).then_some(dir)
+                }) else {
+                    break;
+                };
+                if let Some(dir) = wanted {
+                    let reading = dir.clone();
+                    let place = cx.background_executor().spawn(async move { git::place(&reading) }).await;
+                    let kept = this.update(cx, |this, cx| {
+                        this.place_of = Some(dir);
+                        if this.place != place {
+                            this.place = place;
+                            cx.notify();
+                        }
+                    });
+                    if kept.is_err() {
+                        break;
+                    }
+                }
+                cx.background_executor().timer(PLACE_EVERY).await;
+            }
+        })
+        .detach();
+    }
+
+    /// The folder Claude is working in: the one the session was opened in, until Claude goes into
+    /// a worktree — and again once that worktree is gone.
+    fn folder_now(&self) -> PathBuf {
+        let now = PathBuf::from(&self.session.talk.cwd);
+        if now.is_dir() { now } else { self.cwd().clone() }
+    }
+
+    /// What the bar says the session is working on: `k0/main`, or the folder outside a repository.
+    pub fn working_on(&self) -> String {
+        match &self.place {
+            Some(p) => format!("{}/{}", p.repo, p.branch),
+            None => self.cwd().file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+        }
     }
 
     /// What the window says while Claude works: what it is doing, for how long, and — when it
@@ -1004,6 +1065,16 @@ impl SessionView {
             InputEvent::Change => {
                 self.chosen = 0;
                 lists::typed(&self.input, window, cx);
+                let typed_at = {
+                    let input = self.input.read(cx);
+                    (input.value().to_string(), input.cursor())
+                };
+                // The list stands where the `/` was last drawn: drawn again once this text has
+                // been, in case the line went to a new row and the box grew.
+                if commands::typing(&typed_at.0, typed_at.1).is_some() {
+                    cx.on_next_frame(window, |_, _, cx| cx.notify());
+                }
+                self.typed_at = Some(typed_at);
                 self.forget_unnamed_pictures(cx);
                 // By the time the sentence is finished, Claude has been awake for a while.
                 let asleep = self.session.talk.phase == Phase::Off && self.session.launch.resume;
@@ -1090,22 +1161,41 @@ impl SessionView {
         true
     }
 
-    /// The lines offered under the box: commands after `/`, models after `/model `, files after `@`.
+    /// What is being typed that a list is offered for, if anything is.
+    fn typing(&self, cx: &App) -> Option<Typed> {
+        let input = self.input.read(cx);
+        let (text, cursor) = self.typed_at.as_ref()?;
+        if input.cursor() != *cursor || !input.selected_range().is_empty() || input.value().as_ref() != text.as_str() {
+            return None;
+        }
+        commands::typing(text, *cursor)
+    }
+
+    /// The lines offered where one is writing: commands after a `/`, models after `/model `.
     fn suggestions(&mut self, cx: &mut Context<Self>) -> Vec<Suggestion> {
         let text = self.input.read(cx).value().to_string();
         if self.put_away.as_deref() == Some(text.as_str()) {
             return Vec::new();
         }
         let talk = &self.session.talk;
-        match commands::typing(&text) {
-            Some(Typing::Command(typed)) => {
-                let mut all = commands::own();
-                all.extend(talk.commands.iter().cloned());
+        let Some(Typed { what, range, leads, alone }) = self.typing(cx) else { return Vec::new() };
+        match what {
+            Typing::Command(typed) => {
+                // In the middle of a message only what Claude can read there: not what k0 does
+                // itself, nor the model, which are commands only at its start.
+                let mut all = if leads { commands::own() } else { Vec::new() };
+                all.extend(talk.commands.iter().filter(|c| leads || c.name != "model").cloned());
+                // The space after the name: the one already there, one of its own, or none before
+                // a closing bracket or a full stop.
+                let next = text[range.end..].chars().next();
+                let range = if next == Some(' ') { range.start..range.end + 1 } else { range };
+                let spaced = next.is_none_or(char::is_whitespace);
                 commands::matching(&all, &typed)
                     .into_iter()
                     .take(40)
                     .map(|c| {
                         let takes = !c.hint.is_empty() || c.name == "model";
+                        let space = if alone { takes } else { spaced };
                         Suggestion {
                             label: format!("/{}", c.name),
                             about: if c.hint.is_empty() {
@@ -1113,13 +1203,14 @@ impl SessionView {
                             } else {
                                 format!("{} — {}", c.hint, c.description)
                             },
-                            becomes: if takes { format!("/{} ", c.name) } else { format!("/{}", c.name) },
-                            sends: !takes,
+                            becomes: format!("/{}{}", c.name, if space { " " } else { "" }),
+                            range: range.clone(),
+                            sends: alone && !takes,
                         }
                     })
                     .collect()
             }
-            Some(Typing::Model(typed)) => talk
+            Typing::Model(typed) => talk
                 .models
                 .iter()
                 .filter(|(value, _)| value.to_lowercase().contains(&typed.to_lowercase()))
@@ -1127,10 +1218,10 @@ impl SessionView {
                     label: value.clone(),
                     about: about.clone(),
                     becomes: format!("/model {value}"),
+                    range: range.clone(),
                     sends: true,
                 })
                 .collect(),
-            None => Vec::new(),
         }
     }
 
@@ -1150,10 +1241,12 @@ impl SessionView {
         .detach();
     }
 
-    /// A line picked from the list. With Enter, a command that needs nothing more is sent.
+    /// A line picked from the list takes the place of what was typed, and of nothing else. With
+    /// Enter, a command that is the whole message and needs nothing more is sent.
     fn take(&mut self, picked: Suggestion, enter: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.chosen = 0;
-        put(&self.input, &picked.becomes, window, cx);
+        let cursor = picked.range.start + picked.becomes.len();
+        lists::apply(&self.input, lists::Edit { range: picked.range, text: picked.becomes, cursor }, window, cx);
         if enter && picked.sends {
             self.send(window, cx);
         }
@@ -1221,37 +1314,51 @@ impl SessionView {
         }
         let chosen = self.chosen.min(list.len() - 1);
         let muted = cx.theme().muted_foreground;
+        // On the `/` itself, just above its line; on the box, before it has been drawn.
+        let slash = list[chosen].range.start;
+        let at = {
+            let input = self.input.read(cx);
+            input.range_to_bounds(&(slash..slash)).unwrap_or_else(|| input.input_bounds()).origin
+        };
         let shown: Vec<(usize, Suggestion)> =
             list.into_iter().enumerate().skip(chosen.saturating_sub(7)).take(8).collect();
-        Some(
-            div()
-                .id("suggestions")
-                .flex()
-                .flex_col()
-                .rounded_md()
-                .border_1()
-                .border_color(cx.theme().border)
-                .bg(cx.theme().popover)
-                .py_1()
-                .children(shown.into_iter().map(|(ix, s)| {
-                    let picked = s.clone();
-                    div()
-                        .id(("suggestion", ix))
-                        .role(Role::Button)
-                        .aria_label(s.label.clone())
-                        .test_support()
-                        .flex()
-                        .gap_3()
-                        .px_3()
-                        .py_1()
-                        .cursor_pointer()
-                        .when(ix == chosen, |d| d.bg(cx.theme().accent))
-                        .child(div().flex_none().font_weight(FontWeight::MEDIUM).child(s.label))
-                        .child(div().min_w_0().truncate().text_sm().text_color(muted).child(s.about))
-                        .on_click(cx.listener(move |this, _, window, cx| this.take(picked.clone(), true, window, cx)))
-                }))
-                .into_any_element(),
-        )
+        let panel = div()
+            .id("suggestions")
+            .test_support()
+            .occlude()
+            .w(px(460.))
+            .flex()
+            .flex_col()
+            .py_1()
+            .rounded_lg()
+            .border_1()
+            .border_color(cx.theme().border)
+            .bg(cx.theme().popover)
+            .shadow_lg()
+            .children(shown.into_iter().map(|(ix, s)| {
+                let picked = s.clone();
+                div()
+                    .id(("suggestion", ix))
+                    .role(Role::Button)
+                    .aria_label(s.label.clone())
+                    .test_support()
+                    .flex()
+                    .gap_3()
+                    .px_3()
+                    .py_1()
+                    .cursor_pointer()
+                    .when(ix == chosen, |d| d.bg(cx.theme().accent))
+                    .child(div().flex_none().font_weight(FontWeight::MEDIUM).child(s.label))
+                    .child(div().min_w_0().truncate().text_sm().text_color(muted).child(s.about))
+                    .on_click(cx.listener(move |this, _, window, cx| this.take(picked.clone(), true, window, cx)))
+            }));
+        let above = anchored()
+            .anchor(Anchor::BottomLeft)
+            .position(at)
+            .offset(point(px(0.), px(-4.)))
+            .snap_to_window_with_margin(px(8.))
+            .child(panel);
+        Some(deferred(above).into_any_element())
     }
 
     pub fn say(&mut self, text: &str, pictures: &[Picture], window: &mut Window, cx: &mut Context<Self>) {
@@ -2016,7 +2123,7 @@ impl SessionView {
     fn header(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let talk = &self.session.talk;
         let off = self.cannot_say();
-        let project = self.cwd().file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let working_on = self.working_on();
         let ink = look::ink();
         let faint = ink.opacity(0.68);
         div()
@@ -2038,7 +2145,17 @@ impl SessionView {
                 }
                 _ => look::state_name(talk.phase).to_string(),
             }))
-            .child(div().text_sm().child(project))
+            // A name to be read letter by letter, as in a terminal.
+            .child(
+                div()
+                    .id("working-on")
+                    .test_support()
+                    .min_w_0()
+                    .truncate()
+                    .text_sm()
+                    .font_family(cx.theme().mono_font_family.clone())
+                    .child(working_on),
+            )
             .when_some(self.worktree(), |d, name| {
                 d.child(
                     div()

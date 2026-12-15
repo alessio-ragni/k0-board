@@ -11,13 +11,13 @@ it is. They cannot be changed yet.
 - **⌘⇧ + a letter is a k0 action** on the story of the session in front, by its first letter:
   ⌘⇧S Discuss, ⌘⇧P Plan, ⌘⇧W Work, ⌘⇧U Ultrawork, ⌘⇧V Verify, ⌘⇧D Done. They work on any story that is not closed or put
   aside, whatever its next step.
-- **⌘⇧ + an arrow moves you**: ⌘⇧← and ⌘⇧→ go to the session before and after.
+- **⌘⌥ + an arrow moves you**: ⌘⌥← and ⌘⌥→ go to the session before and after.
 - **⌘ + a number goes to a place**: ⌘0 the board, ⌘1 … ⌘9 the session tabs as they are shown —
   red, yellow, blue, white, and within a colour the order they were opened. Going to a session, by
   key or by a click on its tab, puts the cursor in its box.
 - **The keys every Mac app has stay what they are**: ⌘C, ⌘V (pictures too), ⌘X, ⌘Z, ⌘A, ⌘, for
   Settings, ⌘+ and ⌘− for the size of the text.
-- **Windows is the same with Ctrl instead of ⌘**: Ctrl+F, Ctrl+Shift+D, Ctrl+Shift+←, Ctrl+1 …
+- **Windows is the same with Ctrl instead of ⌘**: Ctrl+F, Ctrl+Shift+D, Ctrl+Alt+←, Ctrl+1 …
 
 ## All of them
 
@@ -25,8 +25,8 @@ it is. They cannot be changed yet.
 |---|---|---|
 | ⌘0 | Ctrl+0 | The board |
 | ⌘1 … ⌘9 | Ctrl+1 … Ctrl+9 | The session tab in that place, as shown: red, yellow, blue, white |
-| ⌘⇧← | Ctrl+Shift+← | The session before (from the last, round to the first) |
-| ⌘⇧→ | Ctrl+Shift+→ | The session after |
+| ⌘⌥← | Ctrl+Alt+← | The session before (from the last, round to the first) |
+| ⌘⌥→ | Ctrl+Alt+→ | The session after |
 | ⌘K | Ctrl+K | Search |
 | ⌘, | Ctrl+, | Settings |
 | ⌘F | Ctrl+F | Show or hide the side panel (Context, Story, Files) |
@@ -47,14 +47,18 @@ With the mouse: a click on a story named in the conversation opens it; a click o
 click on a line of a list Claude wrote, or on its number, quotes it in the box, ready for your
 comment.
 
+A `/` opens the list of commands and skills wherever in the message it is written: ↑ ↓ move in it,
+Enter or Tab puts the one picked there, Esc puts the list away. Enter sends the command at once only
+when it is the whole message.
+
 In the box you write in, Enter sends; on a line of a list Enter and Shift+Enter both go on with
 the list, and Tab / Shift+Tab move the line in and out. On a question, ↑ ↓ move between the
 choices and Enter picks one, even when the box does not have the cursor.
 
 ## What these keys take away
 
-- **⌘⇧← / ⌘⇧→** select to the start or end of the line in any text box on a Mac. In k0 they move
-  between sessions everywhere, the box included: chosen on purpose, so the arrows mean one thing.
+⌘⇧← and ⌘⇧→ are not taken: in the box they select to the start or end of the line, as in any Mac app.
+
 - **⌘F** finds text in a text box elsewhere; k0 has no find in its box, so ⌘F is the side panel.
 - **⌘M** minimizes the window in most Mac apps; in k0 it is the mode.
 - **⌘V** stays Paste; Verify is ⌘⇧V, which in some apps pastes without the formatting — k0's box

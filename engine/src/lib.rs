@@ -7,6 +7,7 @@ pub mod board;
 pub mod closing;
 pub mod commands;
 pub mod conversation;
+pub mod git;
 pub mod history;
 pub mod launch;
 pub mod links;

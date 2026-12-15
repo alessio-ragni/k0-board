@@ -24,7 +24,11 @@ backwards.
 
 ### Changed
 
-- **A click on a session's tab puts the cursor in its box**, and so do ⌘1…⌘9 and ⌘⇧← ⌘⇧→.
+- **A click on a session's tab puts the cursor in its box**, and so do ⌘1…⌘9 and ⌘⌥← ⌘⌥→.
+- **⌘⌥← and ⌘⌥→ go to the session before and after** (they were ⌘⇧← and ⌘⇧→, which select to the
+  start and end of the line again, as in any Mac app). On Windows, Ctrl+Alt and the arrow.
+- **The bar of a session says the branch too**: `k0/main`, the repository and the branch it works
+  on, read again as it changes.
 - **A command clicked in a conversation goes into the box with a space after it**, so the list of
   commands does not open over it.
 - **`/k0-plan` discusses a story nobody has discussed**, instead of sending you to `/k0-discuss`.
@@ -33,6 +37,8 @@ backwards.
 
 ### Fixed
 
+- **The list of commands opens wherever a `/` is written**, not only at the start of the message: it
+  stands on the `/`, and the skill picked goes there, with the rest of the message left as it was.
 - **Don't ask no longer asks.** Claude Code still wanted a yes for some files it protects (those
   under `.claude`, say): k0 gives it, as it already did in Plan. Questions and plans still come to
   you, and so does a command that would delete the home folder or the disk.
