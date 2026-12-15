@@ -45,12 +45,15 @@ fn context(talk: &Conversation, cx: &App) -> AnyElement {
         return quiet("Empty: nothing has been said yet.", cx).into_any_element();
     };
     let full = share >= CONTEXT_FULL;
+    let said = format!("of {} tokens · {:.0}%", thousands(talk.context_size()), (share * 100.).min(999.));
     let colour = if full { look::over() } else { cx.theme().foreground.opacity(0.6) };
     div()
         .id("context")
+        .role(Role::Group)
+        .aria_label(format!("Context: {} {said}", thousands(used)))
         .test_support()
         .child(
-            headline(thousands(used), format!("of {} tokens · {:.0}%", thousands(talk.context_size()), (share * 100.).min(999.)), cx)
+            headline(thousands(used), said, cx)
                 .when(full, |d| d.text_color(look::over())),
         )
         .child(
@@ -72,12 +75,17 @@ fn this_week(answer: Option<&Result<Week, String>>, cx: &App) -> AnyElement {
         Some(a_day) => format!("{reset} · about {a_day:.0}% a day until then"),
         None => reset,
     };
+    let left = week.used.map(|used| (format!("{:.0}%", (100. - used).max(0.)), format!("left · {used:.0}% used")));
+    let unknown = "Claude has not said how full this week is yet.";
+    let spoken = left.as_ref().map_or(unknown.to_string(), |(n, words)| format!("{n} {words}"));
     div()
         .id("week")
+        .role(Role::Group)
+        .aria_label(format!("This week: {spoken}. {pace}"))
         .test_support()
-        .child(match week.used {
-            Some(used) => headline(format!("{:.0}%", (100. - used).max(0.)), format!("left · {used:.0}% used"), cx),
-            None => quiet("Claude has not said how full this week is yet.", cx),
+        .child(match left {
+            Some((number, words)) => headline(number, words, cx),
+            None => quiet(unknown, cx),
         })
         .child(div().mt_2().flex().gap_1().children(week.days.iter().enumerate().map(|(ix, d)| day(ix, d, cx))))
         .child(quiet(pace, cx).mt_2())
@@ -99,6 +107,8 @@ fn day(ix: usize, d: &Day, cx: &App) -> impl IntoElement + use<> {
     };
     div()
         .id(("week-day", ix))
+        .role(Role::Group)
+        .aria_label(about.clone())
         .test_support()
         .flex_1()
         .min_w_0()
@@ -156,6 +166,8 @@ fn tasks(talk: &Conversation, cx: &App) -> AnyElement {
             let said = if t.state == TaskState::Doing && !t.doing.is_empty() { &t.doing } else { &t.subject };
             div()
                 .id(("task", ix))
+                .role(Role::Group)
+                .aria_label(format!("{}: {said}", match t.state { TaskState::Done => "Done", TaskState::Doing => "Now", TaskState::Todo => "To do" }))
                 .test_support()
                 .flex()
                 .gap_2()

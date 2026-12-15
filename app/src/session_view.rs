@@ -2213,6 +2213,8 @@ impl SessionView {
             let on = self.panel_tab == which;
             div()
                 .id(id)
+                .role(Role::Button)
+                .aria_label(label)
                 .test_support()
                 .px_2()
                 .py_1()
