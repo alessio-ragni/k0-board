@@ -9,11 +9,12 @@ it is. They cannot be changed yet.
 - **⌘ + a letter is an action of the window**: the first letter of what it does when it is free
   (⌘F Files, ⌘M Mode, ⌘K search as in most apps).
 - **⌘⇧ + a letter is a k0 action** on the story of the session in front, by its first letter:
-  ⌘⇧S Discuss, ⌘⇧P Plan, ⌘⇧W Work, ⌘⇧U Ultrawork, ⌘⇧V Verify, ⌘⇧D Done. Each works only when
-  its button is there.
+  ⌘⇧S Discuss, ⌘⇧P Plan, ⌘⇧W Work, ⌘⇧U Ultrawork, ⌘⇧V Verify, ⌘⇧D Done. They work on any story that is not closed or put
+  aside, whatever its next step.
 - **⌘⇧ + an arrow moves you**: ⌘⇧← and ⌘⇧→ go to the session before and after.
 - **⌘ + a number goes to a place**: ⌘0 the board, ⌘1 … ⌘9 the session tabs as they are shown —
-  red, yellow, blue, white, and within a colour the order they were opened.
+  red, yellow, blue, white, and within a colour the order they were opened. Going to a session, by
+  key or by a click on its tab, puts the cursor in its box.
 - **The keys every Mac app has stay what they are**: ⌘C, ⌘V (pictures too), ⌘X, ⌘Z, ⌘A, ⌘, for
   Settings, ⌘+ and ⌘− for the size of the text.
 - **Windows is the same with Ctrl instead of ⌘**: Ctrl+F, Ctrl+Shift+D, Ctrl+Shift+←, Ctrl+1 …
@@ -28,21 +29,21 @@ it is. They cannot be changed yet.
 | ⌘⇧→ | Ctrl+Shift+→ | The session after |
 | ⌘K | Ctrl+K | Search |
 | ⌘, | Ctrl+, | Settings |
-| ⌘F | Ctrl+F | Show or hide the side panel (Info, Files) |
+| ⌘F | Ctrl+F | Show or hide the side panel (Context, Story, Files) |
 | ⌘↵ | Ctrl+Enter | Send |
 | ⌘M | Ctrl+M | Mode: Plan and Don't ask, back and forth (from Ask or Edits, Plan) — a click on Mode does the same |
 | ⌘⇧M | Ctrl+Shift+M | Mode: every one in turn, Ask and Edits allowed included |
-| ⌘⇧S | Ctrl+Shift+S | Discuss the story (k0 action, before anything is decided) |
-| ⌘⇧P | Ctrl+Shift+P | Plan the story (k0 action, once it is discussed) |
-| ⌘⇧W | Ctrl+Shift+W | Work: do the planned story (k0 action) |
-| ⌘⇧U | Ctrl+Shift+U | Ultrawork: hand the planned story to a coordinator with agents (k0 action) |
+| ⌘⇧S | Ctrl+Shift+S | Discuss the story first, when it is still vague (k0 action) |
+| ⌘⇧P | Ctrl+Shift+P | Plan the story, asking what is missing (k0 action) |
+| ⌘⇧W | Ctrl+Shift+W | Work: do what the plan says (k0 action) |
+| ⌘⇧U | Ctrl+Shift+U | Ultrawork: the work led by this session and done by agents (k0 action) |
 | ⌘⇧V | Ctrl+Shift+V | Verify the story against its decisions (k0 action) |
 | ⌘⇧D | Ctrl+Shift+D | Done: close the story (k0 action) |
 | ⌘+ / ⌘− | Ctrl++ / Ctrl+− | Bigger or smaller text |
 | ⌘V | Ctrl+V | Paste — pictures too, in the box and in a question's own words |
 
 With the mouse: a click on a story named in the conversation opens it; a click on a command
-(`/k0-verify K42`) puts it in the box, and ⌘-click (Ctrl-click on Windows) sends it at once. A
+(`/k0-verify K42`) puts it in the box with a space after it, and ⌘-click (Ctrl-click on Windows) sends it at once. A
 click on a line of a list Claude wrote, or on its number, quotes it in the box, ready for your
 comment.
 

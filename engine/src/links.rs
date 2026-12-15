@@ -22,8 +22,6 @@ pub struct StoryRef {
     pub name: String,
     pub state: String,
     pub id: i64,
-    /// The k0 action that moves it on, offered in its session (`k0-plan`).
-    pub action: Option<String>,
 }
 
 /// The dot that says a story's state, in the colour the board gives that state.
@@ -415,7 +413,7 @@ mod tests {
     fn a_known_story_is_shown_by_its_whole_name() {
         let d = dir();
         let names = |key: &str| {
-            (key == "K1700").then(|| StoryRef { name: "K1700-Terminal-UI".into(), state: "Working".into(), id: 1, action: None })
+            (key == "K1700").then(|| StoryRef { name: "K1700-Terminal-UI".into(), state: "Working".into(), id: 1 })
         };
         assert_eq!(linkify_named("See K1700.", &d, &names, &|_| false), "See [K1700-Terminal-UI 🔵](<k0:story/K1700>).");
         assert_eq!(linkify_named("K1700-Terminal-UI is done", &d, &names, &|_| false), "[K1700-Terminal-UI 🔵](<k0:story/K1700>) is done");

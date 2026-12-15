@@ -1,6 +1,6 @@
 ---
 name: k0-plan
-description: Plans one k0 story in plan mode, with the decisions already taken written into the plan as constraints the plan has to satisfy out loud, then stores the approved plan on the story and moves it to Planned. Use this skill when the user types "/k0-plan" or "/k0-plan K42", or says "plan this story", "let's plan K42", "make the plan before we start", "pianifica questa storia", "facciamo il piano di K42", "prepara il piano". Do not use it to discuss a story that has never been discussed (that is /k0-discuss), to break a story into tasks (/k0-split), or to write any code: this skill plans and never edits a file itself — when the user answers its last question with "execute", it stores the plan and hands the same session over to /k0-work.
+description: Plans one k0 story in plan mode, with the decisions already taken written into the plan as constraints the plan has to satisfy out loud, then stores the approved plan on the story and moves it to Planned. Use this skill when the user types "/k0-plan" or "/k0-plan K42", or says "plan this story", "let's plan K42", "make the plan before we start", "pianifica questa storia", "facciamo il piano di K42", "prepara il piano". A story never discussed is discussed here, in its rounds of questions. Do not use it to talk a story through without planning it (that is /k0-discuss), to break a story into tasks (/k0-split), or to write any code: this skill plans and never edits a file itself — when the user answers its last question with "execute", it stores the plan and hands the same session over to /k0-work.
 ---
 
 # /k0-plan [key]
@@ -50,8 +50,10 @@ rounds, the decisions, the checks, any plan already stored and the log. Everythi
 epic, the dependencies, what is blocked — is in the first call. Do not ask the user
 for any of it, and do not work it out yourself.
 
-- **No decisions at all** → the story was never discussed. Say so, offer `/k0-discuss`, and go on
-  only if the user tells you to plan it as it stands.
+- **No decisions at all** → the story was never discussed, and the discussion happens here. Say so
+  in one line and carry on: the questions of §2 are its discussion, as many rounds as `rounds.md`
+  asks for, each decision recorded as it is taken. Do not send the user to `/k0-discuss` first;
+  that is for somebody who wants to talk and not to plan yet.
 - **A plan already stored** → say it exists, in one line say what it plans, and ask whether to
   replace it. A new plan overwrites the old one.
 - **A dependency that is not Done** → say which, before planning. The user decides whether to
@@ -73,8 +75,8 @@ For questions, `AskUserQuestion`, and the rules that govern them are the ones in
 `../k0-discuss/references/rounds.md` — how many rounds and how to say the count, when to stop,
 how to ask, and what never to ask. The path is relative to the folder this skill was loaded from;
 the two skills are siblings wherever k0 is installed. Read that file; it is not restated here,
-and if you cannot find it, say so and **stop**. Planning is usually two or three rounds, not
-eight: most of the unknowns were closed by the discussion.
+and if you cannot find it, say so and **stop**. Planning a story already discussed is usually two or three rounds, not
+eight: most of the unknowns are closed. One never discussed takes the rounds it needs.
 
 **Nothing said while planning is left in the conversation.** Every round is POSTed before the next
 question and every decision the moment it is settled, as §6 of `rounds.md` says. Keep a list of

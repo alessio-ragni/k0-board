@@ -263,13 +263,11 @@ fn effort_and_model_are_the_real_ones() {
 }
 
 #[test]
-fn what_it_is_doing_and_the_skills_it_used() {
+fn what_it_is_doing() {
     use k0_engine::conversation::Activity;
     let mut r = rig();
     r.s.say("slow", &[]);
     r.until("reading", |s| matches!(&s.talk.activity, Activity::Tool { name, .. } if name == "Read"));
     assert_eq!(r.s.talk.activity.said(), "Reading session_view.rs");
     r.until("done", |s| s.talk.phase == Phase::Idle);
-    r.turn("skill");
-    assert_eq!(r.s.talk.skills, ["release"]);
 }

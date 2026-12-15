@@ -456,7 +456,7 @@ impl BoardView {
                     .filter(|s| !s.key.is_empty())
                     .map(|s| {
                         let name = format!("{}-{}", s.key, s.title.split_whitespace().collect::<Vec<_>>().join("-"));
-                        let story = k0_engine::links::StoryRef { name, state: s.state.clone(), id: s.id, action: s.action.clone() };
+                        let story = k0_engine::links::StoryRef { name, state: s.state.clone(), id: s.id };
                         (s.key.clone(), story)
                     })
                     .collect()

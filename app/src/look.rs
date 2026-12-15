@@ -108,6 +108,15 @@ pub fn body(cx: &App) -> (SharedString, Pixels) {
     (theme.font_family.clone(), theme.font_size)
 }
 
+/// A day of the week that took more than its share, or less: strong enough for white on them.
+pub fn over() -> Hsla {
+    rgb(0xc93a32).into()
+}
+
+pub fn under() -> Hsla {
+    rgb(0x2b8a57).into()
+}
+
 pub fn state_name(phase: Phase) -> &'static str {
     match phase {
         Phase::Off => "Asleep",

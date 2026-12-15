@@ -14,7 +14,7 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::*;
 use k0_desk::desk::{self, DeskView, Opening, Page};
 use k0_desk::session_view::SessionView;
-use k0_engine::conversation::{Conversation, Item, Phase, ToolState, Touched};
+use k0_engine::conversation::{Conversation, Item, Phase, TaskItem, TaskState, ToolState, Touched};
 use k0_engine::launch::{Launch, find_claude};
 use k0_engine::wire::Mode;
 
@@ -229,22 +229,13 @@ fn writing_and_sending() {
     r.press("enter");
     r.until("second turn", |v| v.session().talk.phase == Phase::Idle && v.session().talk.items.len() == 4);
     assert_eq!(said(&r.items()), "new 2: one\ntwo");
-    // No Commit, no Push: a skill sent once is a button from then on, in this project.
+    // No Commit, no Push, and no button for a skill used here: only the box and the mode.
+    r.turn("/release now");
     let shown = r.on(|w, cx| {
         w.render_frame(cx);
-        (w.try_find("commit").is_some(), w.try_find("push").is_some())
+        (w.try_find("commit").is_some(), w.try_find("push").is_some(), w.try_find(("skill", 0usize)).is_some())
     });
-    assert_eq!(shown, (false, false));
-    r.turn("/release now");
-    r.click(("skill", 0usize));
-    r.until("again", |v| v.session().talk.phase == Phase::Idle && v.session().talk.items.len() == 8);
-    assert_eq!(said(&r.items()), "new 4: /release");
-    r.turn("skill");
-    let view = r.view.clone();
-    let recent = r.cx.update(|cx| view.read(cx).recent_skills().to_vec());
-    assert_eq!(recent.first().map(String::as_str), Some("release"), "Claude's own skill counts too");
-    let kept = k0_desk::memory::recent_skills(&std::env::temp_dir());
-    assert_eq!(kept.first().map(String::as_str), Some("release"), "kept for the next session here");
+    assert_eq!(shown, (false, false, false));
 }
 
 fn answering_with_clicks() {
@@ -446,9 +437,12 @@ fn show_files(r: &mut Rig) {
         r.click("sidebar");
     }
     assert!(r.view.read_with(&r.cx, |v, _| v.files_shown()), "the side panel opened");
+    // It opens on Context, always.
+    r.click("panel-files");
 }
 
-/// A k0 that answers only where story 42 sits, and says how often it was asked.
+/// A k0 that answers where story 42 sits, that it has no plan, and how the week is going; it says
+/// how often it was asked the first.
 fn whereabouts_k0() -> (u16, Arc<std::sync::atomic::AtomicUsize>) {
     use std::io::{BufRead as _, BufReader, Write as _};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -478,6 +472,20 @@ fn whereabouts_k0() -> (u16, Arc<std::sync::atomic::AtomicUsize>) {
                     "out": [{ "label": "K3·D5", "text": "No web view inside the app.", "later_key": "K47" }]
                 })
                 .to_string()
+            } else if first.contains("/api/backlog/story/42 ") {
+                serde_json::json!({ "id": 42, "plan": "" }).to_string()
+            } else if first.contains("/api/usage") {
+                // A week two days and a half old, read every hour: 20% the first day, 5% the second.
+                let now = k0_desk::week::now();
+                let reset = now + 9 * 43_200;
+                let start = reset - 7 * 86_400;
+                let samples: Vec<_> = (0..60)
+                    .map(|h| {
+                        let week = if h < 24 { h as f64 * 20. / 23. } else { 20. + (h - 23) as f64 * 5. / 36. };
+                        serde_json::json!({ "at": (start + h * 3600) * 1000, "week": week, "week_resets": reset })
+                    })
+                    .collect();
+                serde_json::json!({ "limits": [{ "account": "a", "samples": samples }], "totals": {} }).to_string()
             } else {
                 "{}".to_string()
             };
@@ -488,13 +496,13 @@ fn whereabouts_k0() -> (u16, Arc<std::sync::atomic::AtomicUsize>) {
 }
 
 fn where_it_sits() {
-    // A session with no story has only Files.
+    // A session with no story has no Story tab.
     let mut plain = rig(std::env::temp_dir(), stand_in(), Conversation::new(Mode::Edits), true);
     show_files(&mut plain);
     assert!(plain.on(|w, cx| {
         w.render_frame(cx);
-        w.try_find("panel-where").is_none()
-    }), "Where it sits is for a story");
+        w.try_find("panel-story").is_none() && w.try_find("panel-context").is_some()
+    }), "Story is for a story");
     let (port, asked) = whereabouts_k0();
     unsafe { std::env::set_var("K0_PORT", port.to_string()) };
     let mut cx = app();
@@ -511,7 +519,7 @@ fn where_it_sits() {
     let mut r = Rig { cx, window: window.into(), view: made.unwrap(), shots: 0 };
     r.cx.simulate_window_scale_factor_change(r.window, 2.);
     show_files(&mut r);
-    r.click("panel-where");
+    r.click("panel-story");
     let end = Instant::now() + Duration::from_secs(10);
     while !r.on(|w, cx| {
         w.render_frame(cx);
@@ -529,6 +537,93 @@ fn where_it_sits() {
         w.render_frame(cx);
         w.try_find(("where-before", 0usize)).is_none()
     }), "Files is in front again");
+}
+
+/// Context in front, the next step beside Mode whatever the story's state, and no figures left
+/// anywhere else.
+fn context_and_the_next_step() {
+    let (port, _) = whereabouts_k0();
+    unsafe { std::env::set_var("K0_PORT", port.to_string()) };
+    let mut past = Conversation::new(Mode::Edits);
+    past.phase = Phase::Idle;
+    past.model = "claude-opus-5-5".into();
+    past.context_used = Some(330_000);
+    past.context_window = Some(1_000_000);
+    for (id, subject, state) in [("1", "Read the story", TaskState::Done), ("2", "Write the panel", TaskState::Doing), ("3", "Try it in k0 Dev", TaskState::Todo)] {
+        past.tasks.push(TaskItem { id: id.into(), subject: subject.into(), doing: String::new(), state });
+    }
+    let mut cx = app();
+    let story = |state: &str| {
+        let one = k0_engine::links::StoryRef { name: "K42-Trial".into(), state: state.into(), id: 42 };
+        desk::StoryNames([("K42".to_string(), one)].into())
+    };
+    cx.update(|cx| cx.set_global(story("Working")));
+    let mut o = opening(std::env::temp_dir(), stand_in(), past, true, "K42-Trial");
+    o.story = Some(42);
+    o.attached = true;
+    let mut made = None;
+    let window = cx
+        .open_window(size(px(1440.), px(900.)), |window, cx| {
+            let view = cx.new(|cx| SessionView::new(o, window, cx));
+            made = Some(view.clone());
+            cx.new(|cx| base::Root::new(view, window, cx))
+        })
+        .unwrap();
+    let mut r = Rig { cx, window: window.into(), view: made.unwrap(), shots: 0 };
+    r.cx.simulate_window_scale_factor_change(r.window, 2.);
+    if !r.view.read_with(&r.cx, |v, _| v.files_shown()) {
+        r.click("sidebar");
+    }
+    wait_for(&mut r, "the week", |r| shown(r, "week"));
+    for ix in 0..7usize {
+        assert!(shown(&mut r, ("week-day", ix)), "seven days");
+    }
+    assert!(!shown(&mut r, ("week-day", 7usize)));
+    assert!(shown(&mut r, "context") && shown(&mut r, ("task", 2usize)));
+    r.shot("context");
+    let on_the_right = r.on(|w, cx| {
+        w.render_frame(cx);
+        w.find("context").bounds().origin.x > w.find("composer-box").bounds().right()
+    });
+    assert!(on_the_right, "in the panel, not in the bar");
+    // As narrow as it goes, seven days still fit.
+    let edge = r.on(|w, cx| {
+        w.render_frame(cx);
+        w.find("files-edge").bounds().center()
+    });
+    r.on(|w, cx| w.drag(edge, edge + point(px(400.), px(0.)), cx));
+    r.shot("context, narrow");
+
+    // Being worked on, and still there: Plan, until there is a plan.
+    let next = |r: &mut Rig| r.cx.update(|cx| r.view.read(cx).next_step(cx).map(|s| s.name));
+    assert_eq!(next(&mut r), Some("Plan"));
+    let order = r.on(|w, cx| {
+        w.render_frame(cx);
+        let x = |id: &'static str| f32::from(w.find(id).bounds().origin.x);
+        x("mode") < x("next") && x("next") < x("next-list") && x("next-list") < x("effort")
+    });
+    assert!(order, "Mode, then the next step, then Effort");
+    r.click("next-list");
+    for ix in 0..4usize {
+        assert!(shown(&mut r, ("step", ix)));
+    }
+    r.shot("the steps in order");
+    r.click(("step", 0usize));
+    assert_eq!(r.view.read_with(&r.cx, |v, _| v.menu()), None, "picked, and the list is gone");
+    r.until("discuss", |v| v.session().talk.phase == Phase::Idle && !v.session().talk.items.is_empty());
+    assert!(matches!(&r.items()[0], Item::You { text, .. } if text == "/k0-discuss K42"), "{:?}", r.items());
+    r.click("next");
+    r.until("plan", |v| v.session().talk.phase == Phase::Idle && v.session().talk.items.len() >= 4);
+    assert!(r.items().iter().any(|i| matches!(i, Item::You { text, .. } if text == "/k0-plan K42")));
+    r.cx.update(|cx| cx.set_global(story("Done")));
+    assert_eq!(next(&mut r), None, "a closed story has no next step");
+    assert!(!shown(&mut r, "next"));
+
+    // A command clicked: a space after it, and no list over the box.
+    let view = r.view.clone();
+    r.on(|w, cx| view.update(cx, |v, cx| v.command_clicked("/k0-work", false, w, cx)));
+    assert_eq!(input(&mut r), "/k0-work ");
+    assert!(!listed(&mut r));
 }
 
 fn the_files_panel_is_dragged() {
@@ -1045,8 +1140,17 @@ fn tabs_and_keys() {
     assert_eq!(page(&mut r), first, "and the tab in front before comes back");
 
     let third = r.cx.update(|cx| d.read(cx).tabs(cx)[2].entity_id());
+    r.press("cmd-0");
     r.click(("tab", 3usize));
     assert_eq!(page(&mut r), Page::Session(third));
+    // The keyboard is in its box: what is typed next is written there.
+    r.view = session_named(&mut r, "K3-Third");
+    r.write("going on");
+    assert_eq!(input(&mut r), "going on");
+    r.press("cmd-1");
+    r.view = session_named(&mut r, "K1-First");
+    r.write("here too");
+    assert_eq!(input(&mut r), "here too");
 
     // Six sessions: all of them have a tab, in the order they came.
     for n in ["K4-Four", "K5-Five", "K6-Six"] {
@@ -1303,7 +1407,8 @@ fn the_gallery() {
     }
     let mut past = Conversation::new(Mode::Edits);
     past.model = "claude-opus-5-5".into();
-    past.used = Some(0.33);
+    past.context_used = Some(330_000);
+    past.context_window = Some(1_000_000);
     past.say("The sum is wrong in the totals page. Find out why and fix it.", 0);
     for (name, about, state) in [
         ("Grep", "fn total", ToolState::Done),
@@ -1917,6 +2022,8 @@ fn main() {
     let home = std::env::temp_dir().join(format!("k0-desk-test-{}", std::process::id()));
     unsafe {
         std::env::set_var("K0_DESK_HOME", &home);
+        // Nor the real readings of the week.
+        std::env::set_var("K0_HOME", home.join("k0"));
         std::env::set_var("K0_DESK_NEWS_SECONDS", "1");
         std::env::set_var("K0_DESK_SETTINGS_POLL_MS", "200");
         // A server the window starts keeps every process, signal and request inside.
@@ -1959,6 +2066,7 @@ fn main() {
             ("the clock runs from the send", the_clock_runs_from_the_send),
             ("the files panel is dragged", the_files_panel_is_dragged),
             ("where it sits", where_it_sits),
+            ("context and the next step", context_and_the_next_step),
             ("your messages on the right", your_messages_on_the_right),
             ("a line is quoted with a click", a_line_is_quoted_with_a_click),
             ("one face and one size", one_face_and_one_size),

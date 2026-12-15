@@ -46,10 +46,10 @@ pub const SHORTCUTS: [(&str, &str); 21] = [
     ("enter", "Send"),
     ("m", "Mode: Plan and Don't ask, back and forth (from the others, Plan)"),
     ("shift-m", "Mode: every one in turn, Ask and Edits allowed too"),
-    ("shift-s", "Discuss: talk the story through (k0 action, when it has no decisions yet)"),
-    ("shift-p", "Plan: plan the story (k0 action, once it has been discussed)"),
-    ("shift-w", "Work: do the planned story (k0 action, once it has a plan)"),
-    ("shift-u", "Ultrawork: hand the planned story to a coordinator with agents (k0 action)"),
+    ("shift-s", "Discuss: talk the story through first, when it is still vague (k0 action)"),
+    ("shift-p", "Plan: ask what is missing and plan the story (k0 action)"),
+    ("shift-w", "Work: do what the plan says (k0 action)"),
+    ("shift-u", "Ultrawork: the work led by this session and done by agents (k0 action)"),
     ("shift-v", "Verify: check the story against its decisions (k0 action)"),
     ("shift-d", "Done: close the story (k0 action)"),
     ("=", "Bigger text"),
@@ -254,17 +254,17 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new(cmd!("shift-right"), NextSession, Some("Input")),
     ]);
     cx.on_action(|_: &ShowBoard, cx| on_desk(cx, |d, _, cx| d.show(Page::Board, cx)));
-    cx.on_action(|_: &Tab1, cx| on_desk(cx, |d, _, cx| d.show_number(1, cx)));
-    cx.on_action(|_: &Tab2, cx| on_desk(cx, |d, _, cx| d.show_number(2, cx)));
-    cx.on_action(|_: &Tab3, cx| on_desk(cx, |d, _, cx| d.show_number(3, cx)));
-    cx.on_action(|_: &Tab4, cx| on_desk(cx, |d, _, cx| d.show_number(4, cx)));
-    cx.on_action(|_: &Tab5, cx| on_desk(cx, |d, _, cx| d.show_number(5, cx)));
-    cx.on_action(|_: &Tab6, cx| on_desk(cx, |d, _, cx| d.show_number(6, cx)));
-    cx.on_action(|_: &Tab7, cx| on_desk(cx, |d, _, cx| d.show_number(7, cx)));
-    cx.on_action(|_: &Tab8, cx| on_desk(cx, |d, _, cx| d.show_number(8, cx)));
-    cx.on_action(|_: &Tab9, cx| on_desk(cx, |d, _, cx| d.show_number(9, cx)));
-    cx.on_action(|_: &PrevSession, cx| on_desk(cx, |d, _, cx| d.step_session(false, cx)));
-    cx.on_action(|_: &NextSession, cx| on_desk(cx, |d, _, cx| d.step_session(true, cx)));
+    cx.on_action(|_: &Tab1, cx| on_desk(cx, |d, w, cx| d.show_number(1, w, cx)));
+    cx.on_action(|_: &Tab2, cx| on_desk(cx, |d, w, cx| d.show_number(2, w, cx)));
+    cx.on_action(|_: &Tab3, cx| on_desk(cx, |d, w, cx| d.show_number(3, w, cx)));
+    cx.on_action(|_: &Tab4, cx| on_desk(cx, |d, w, cx| d.show_number(4, w, cx)));
+    cx.on_action(|_: &Tab5, cx| on_desk(cx, |d, w, cx| d.show_number(5, w, cx)));
+    cx.on_action(|_: &Tab6, cx| on_desk(cx, |d, w, cx| d.show_number(6, w, cx)));
+    cx.on_action(|_: &Tab7, cx| on_desk(cx, |d, w, cx| d.show_number(7, w, cx)));
+    cx.on_action(|_: &Tab8, cx| on_desk(cx, |d, w, cx| d.show_number(8, w, cx)));
+    cx.on_action(|_: &Tab9, cx| on_desk(cx, |d, w, cx| d.show_number(9, w, cx)));
+    cx.on_action(|_: &PrevSession, cx| on_desk(cx, |d, w, cx| d.step_session(false, w, cx)));
+    cx.on_action(|_: &NextSession, cx| on_desk(cx, |d, w, cx| d.step_session(true, w, cx)));
     cx.on_action(|_: &Search, cx| on_desk(cx, |d, w, cx| d.search(w, cx)));
     cx.on_action(|_: &OpenSettings, cx| on_desk(cx, |d, _, cx| d.toggle_settings(cx)));
     cx.on_action(|_: &Bigger, cx| settings::bigger(cx));
@@ -966,7 +966,7 @@ impl DeskView {
 
     /// ⌘⇧← and ⌘⇧→: the session before or after the one on screen, round and round. From a
     /// page that is not a session, the last or the first.
-    pub fn step_session(&mut self, forward: bool, cx: &mut Context<Self>) {
+    pub fn step_session(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
         let n = self.sessions.len();
         if n == 0 {
             return;
@@ -979,7 +979,7 @@ impl DeskView {
             (None, false) => n - 1,
         };
         let id = self.sessions[next].entity_id();
-        self.show(Page::Session(id), cx);
+        self.go_to(id, window, cx);
     }
 
     fn add(&mut self, opening: Opening, window: &mut Window, cx: &mut Context<Self>) -> Entity<SessionView> {
@@ -1023,11 +1023,19 @@ impl DeskView {
         cx.notify();
     }
 
-    /// ⌘1 … ⌘5.
-    pub fn show_number(&mut self, n: usize, cx: &mut Context<Self>) {
+    /// A session gone to by its tab or its key: in front, the keyboard in its box, ready to write.
+    pub fn go_to(&mut self, id: EntityId, window: &mut Window, cx: &mut Context<Self>) {
+        self.show(Page::Session(id), cx);
+        if let Some(view) = self.current() {
+            view.update(cx, |v, cx| v.focus_input(window, cx));
+        }
+    }
+
+    /// ⌘1 … ⌘9.
+    pub fn show_number(&mut self, n: usize, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(tab) = self.tabs(cx).get(n.wrapping_sub(1)) {
             let id = tab.entity_id();
-            self.show(Page::Session(id), cx);
+            self.go_to(id, window, cx);
         }
     }
 
@@ -1326,7 +1334,7 @@ impl DeskView {
                                 })),
                         )
                     })
-                    .on_click(cx.listener(move |this, _, _, cx| this.show(Page::Session(id), cx))),
+                    .on_click(cx.listener(move |this, _, window, cx| this.go_to(id, window, cx))),
             );
         }
         // Live sessions without a tab here — in a terminal, say: one click away, in the search.

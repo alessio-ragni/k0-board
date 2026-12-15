@@ -165,66 +165,6 @@ pub fn keep_settings(cwd: &std::path::Path, model: &str, effort: &str) -> std::i
     std::fs::rename(fresh, file)
 }
 
-fn skills_file() -> PathBuf {
-    folder().join("skills.json")
-}
-
-/// How many recent skills a project keeps as buttons.
-pub const RECENT_SKILLS: usize = 4;
-
-/// The commands this window already has a button for, or that are not work to repeat.
-const NOT_SKILLS: [&str; 12] =
-    ["k0-verify", "k0-done", "model", "effort", "clear", "compact", "login", "resume", "exit", "quit", "help", "cost"];
-
-/// The skills and slash commands used in this project, the most recent first.
-pub fn recent_skills(cwd: &std::path::Path) -> Vec<String> {
-    let all: Value = std::fs::read(skills_file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-    all[cwd.to_string_lossy().as_ref()]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|v| v.as_str().map(str::to_string))
-        .take(RECENT_SKILLS)
-        .collect()
-}
-
-/// The name of a skill as a button sends it: `release` from `/release now` or `release`.
-pub fn skill_name(text: &str) -> Option<String> {
-    let name = text.trim().trim_start_matches('/').split_whitespace().next()?.to_string();
-    let ok = !name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | ':' | '.'));
-    (ok && !NOT_SKILLS.contains(&name.as_str())).then_some(name)
-}
-
-/// One more use: it goes to the front. Gives back the list as it is now.
-pub fn used_skill(cwd: &std::path::Path, name: &str) -> std::io::Result<Vec<String>> {
-    let mut all: serde_json::Map<String, Value> =
-        std::fs::read(skills_file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-    let key = cwd.to_string_lossy().into_owned();
-    let mut list: Vec<String> = all
-        .get(&key)
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|v| v.as_str().map(str::to_string))
-        .filter(|s| s != name)
-        .collect();
-    list.insert(0, name.to_string());
-    list.truncate(RECENT_SKILLS * 2);
-    all.remove(&key);
-    all.insert(key, json!(list));
-    while all.len() > 100 {
-        let first = all.keys().next().cloned().expect("not empty");
-        all.remove(&first);
-    }
-    let file = skills_file();
-    std::fs::create_dir_all(file.parent().expect("the file is in a folder"))?;
-    let fresh = file.with_extension("new");
-    std::fs::write(&fresh, Value::Object(all).to_string())?;
-    std::fs::rename(fresh, file)?;
-    list.truncate(RECENT_SKILLS);
-    Ok(list)
-}
-
 fn layout_file() -> PathBuf {
     folder().join("layout.json")
 }
@@ -261,18 +201,4 @@ fn keep_layout(key: &str, value: Value) -> std::io::Result<()> {
     let fresh = file.with_extension("new");
     std::fs::write(&fresh, Value::Object(all).to_string())?;
     std::fs::rename(fresh, file)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn skills_are_names() {
-        assert_eq!(skill_name("/release now").as_deref(), Some("release"));
-        assert_eq!(skill_name("branch-commit-push").as_deref(), Some("branch-commit-push"));
-        assert_eq!(skill_name("/k0-done"), None);
-        assert_eq!(skill_name("/model haiku"), None);
-        assert_eq!(skill_name("/what?"), None);
-    }
 }

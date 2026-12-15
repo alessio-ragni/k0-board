@@ -8,6 +8,13 @@ backwards.
 
 ### Added
 
+- **Context, the first tab of the side panel**: how full the conversation is, in tokens; what is
+  left of the week, with a square for each of its seven days, red for a day that took more than a
+  seventh of it and green for one that did not; and Claude's own task list, ticked off as it goes.
+  The panel always opens on it. **Info** is now called **Story**.
+- **One button for a story's next step**, beside Mode: *Next: Plan* until there is a plan, *Next:
+  Work* after. The ▾ lists Discuss, Plan, Work and Ultrawork in order, with a line on each. It no
+  longer disappears as soon as the session starts.
 - **Handover between repositories, as stories.** A session that finds work belonging to another
   repository hands it over with `/k0-handover`: a story on that repository's board with all the
   context, an arrow from the sender's story to it, and the story as the answer. The session that
@@ -15,8 +22,19 @@ backwards.
   talk through the Logs of their stories, each session watching its own. **Settings →
   Handovers** lets those stories start their own session, in Plan; off by default.
 
+### Changed
+
+- **A click on a session's tab puts the cursor in its box**, and so do ⌘1…⌘9 and ⌘⇧← ⌘⇧→.
+- **A command clicked in a conversation goes into the box with a space after it**, so the list of
+  commands does not open over it.
+- **`/k0-plan` discusses a story nobody has discussed**, instead of sending you to `/k0-discuss`.
+- **k0 writes down how the week is going by itself**: the Usage page's weekly line had stopped
+  for those who work in k0's window.
+
 ### Removed
 
+- **The buttons of the skills used recently**, at the bottom of a session, and the percentages of
+  the context and of the week outside the side panel.
 - **Handover files.** `docs/backlog/handover/` and the `handover-write` / `handover-from-repo`
   skills are retired: a handover is a story now.
 
