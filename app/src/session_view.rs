@@ -921,13 +921,24 @@ impl SessionView {
         let launch = &self.session.launch;
         let (session, cwd, name, story) =
             (launch.session_id.clone(), launch.cwd.to_string_lossy().into_owned(), launch.name.clone(), self.story);
-        let sending =
-            cx.background_executor().spawn(async move { desk::board().relay(&session, &op, &cwd, &name, story) });
+        // What was written goes back to the box when k0 refuses it: it is not lost. Not when k0 was
+        // only silent, since it may still do it, and the message would go twice.
+        let written = match &op {
+            Op::Say { text, .. } => Some(text.clone()),
+            _ => None,
+        };
+        // A thread of its own: k0 answers once it is done, which can take as long as opening a tab.
+        let (told, sending) = futures_channel::oneshot::channel();
+        std::thread::spawn(move || drop(told.send(desk::board().relay(&session, &op, &cwd, &name, story))));
         cx.spawn_in(window, async move |this, cx| {
-            if let Err(why) = sending.await {
+            if let Ok(Err(why)) = sending.await {
                 let _ = this.update_in(cx, |this, window, cx| {
                     let change = this.session.talk.note(format!("k0 could not do it: {why}"), true);
                     this.show(vec![change], window, cx);
+                    let refused = !why.contains("did not answer");
+                    if let Some(text) = written.filter(|_| refused && this.input.read(cx).value().is_empty()) {
+                        put(&this.input, &text, window, cx);
+                    }
                 });
             }
         })

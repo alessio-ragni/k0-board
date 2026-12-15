@@ -682,7 +682,15 @@ fn import_sessions(app: &App, db: &Db, body: &Value) -> Res {
             skipped.push(json!({"session_id": if session_id.is_empty() { Value::Null } else { session_id.into() }, "why": "session, repository and title are all required"}));
             continue;
         };
-        let title = names::title_name(&raw);
+        // The rule of every title: one too long is refused with the reason, never cut.
+        let title = match names::story_title(&raw) {
+            Ok(t) if t.is_empty() => names::title_name(&raw),
+            Ok(t) => t,
+            Err(why) => {
+                skipped.push(json!({"session_id": session_id, "why": why}));
+                continue;
+            }
+        };
         if taken.contains(&session_id) {
             skipped.push(json!({"session_id": session_id, "why": "already on the board"}));
             continue;

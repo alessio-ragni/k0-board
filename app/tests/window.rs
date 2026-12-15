@@ -2108,6 +2108,110 @@ fn board_rig_starting(port: u16, home: &std::path::Path) -> Rig {
     Rig { cx, window, view, shots: 0 }
 }
 
+/// A window connected to k0 (k0 Dev) beside the one that runs the session: one conversation, one
+/// Claude, whichever window is used — and read only while k0 is away.
+fn a_connected_window_is_the_same_conversation() {
+    let base = std::env::temp_dir().join(format!("k0-desk-connected-{}", std::process::id()));
+    let (claude, work) = (base.join("claude"), base.join("work"));
+    std::fs::create_dir_all(claude.join("projects/p")).unwrap();
+    std::fs::create_dir_all(&work).unwrap();
+    let mut config = k0_server::Config::scratch(&base);
+    std::fs::create_dir_all(config.config.parent().unwrap()).unwrap();
+    std::fs::write(&config.config, r#"{"terminal": "k0-desk"}"#).unwrap();
+    let server = k0_server::start_with(config.clone(), k0_server::services::run::Fake::new()).unwrap();
+    config.port = server.port();
+    unsafe {
+        std::env::set_var("K0_PORT", server.port().to_string());
+        std::env::set_var("CLAUDE_CONFIG_DIR", &claude);
+    }
+
+    let runs = opening(work.clone(), stand_in(), Conversation::new(Mode::Plan), false, "K42-Trial");
+    let id = runs.launch.session_id.clone();
+    // What was said before the other window came is on disk, as Claude Code leaves it.
+    let before = [
+        serde_json::json!({"type": "user", "uuid": "u1", "message": {"role": "user", "content": "said before"}}),
+        serde_json::json!({"type": "assistant", "uuid": "a1", "message": {"role": "assistant", "content": [{"type": "text", "text": "answered before"}]}}),
+    ];
+    std::fs::write(claude.join(format!("projects/p/{id}.jsonl")), before.map(|l| l.to_string()).join("\n")).unwrap();
+
+    let mut k0 = desk_rig(vec![runs]);
+    k0.until("ready", |v| v.session().talk.phase == Phase::Idle);
+    k0.cx.update(k0_desk::link::start);
+    let owner = k0.view.clone();
+
+    let mut other = opening(work, stand_in(), Conversation::new(Mode::Plan), false, "K42-Trial");
+    other.launch.session_id = id;
+    other.watching = true;
+    let mut made = None;
+    let window = k0
+        .cx
+        .open_window(size(px(1440.), px(900.)), |window, cx| {
+            let view = cx.new(|cx| SessionView::new(other, window, cx));
+            made = Some(view.clone());
+            cx.new(|cx| base::Root::new(view, window, cx))
+        })
+        .unwrap();
+    // From here on the hands are on the connected window.
+    let mut dev = Rig { cx: k0.cx, window: window.into(), view: made.unwrap(), shots: 0 };
+    let has = |v: &SessionView, words: &str| format!("{:?}", v.session().talk.items).contains(words);
+    dev.until("the past, read from disk", |v| has(v, "said before") && has(v, "answered before"));
+
+    let running = owner.clone();
+    let there = |dev: &mut Rig, what: &str, ok: &dyn Fn(&SessionView) -> bool| {
+        let end = Instant::now() + Duration::from_secs(60);
+        while !dev.cx.update(|cx| ok(running.read(cx))) {
+            assert!(Instant::now() < end, "never in k0: {what}");
+            dev.settle();
+            std::thread::sleep(Duration::from_millis(15));
+        }
+    };
+
+    dev.write("hello from the other window");
+    dev.press("enter");
+    there(&mut dev, "the message", &|v| has(v, "hello from the other window") && v.session().talk.phase == Phase::Idle);
+    dev.until("the answer, live", |v| has(v, "hello from the other window") && v.session().talk.phase == Phase::Idle);
+    assert_eq!(said(&dev.items()), said(&dev.cx.update(|cx| owner.read(cx).session().talk.items.clone())), "the same words in both");
+
+    dev.write("question");
+    dev.press("enter");
+    dev.until("the question", |v| v.session().talk.phase == Phase::Waiting);
+    let ix = last_ask(&dev.items());
+    dev.click(SharedString::from(format!("choice-{ix}-0-1")));
+    dev.click(("answer", ix));
+    dev.until("answered here", |v| v.session().talk.phase == Phase::Idle);
+    there(&mut dev, "the card answered", &|v| v.session().talk.open_ask().is_none() && v.session().talk.phase == Phase::Idle);
+    assert_eq!(said(&dev.items()), r#"yes {"Which colour?":"Blue"}"#);
+
+    dev.click("mode");
+    there(&mut dev, "the mode", &|v| v.session().talk.mode == Mode::Free);
+    dev.until("the mode here", |v| v.session().talk.mode == Mode::Free);
+    dev.view.read_with(&dev.cx, |v, _| assert!(!v.session().is_running(), "no Claude of its own"));
+
+    // k0 goes: read only, and said. What is written stays in the box.
+    server.shutdown();
+    dev.until("k0 is away", |v| has(v, "open k0 to write to this session"));
+    dev.write("nobody hears this");
+    dev.press("enter");
+    assert_eq!(input(&mut dev), "nobody hears this", "kept in the box");
+    dev.view.read_with(&dev.cx, |v, _| assert!(!v.session().is_running(), "and still no Claude of its own"));
+
+    // k0 comes back on its port: connected again without being asked.
+    let server = k0_server::start_with(config, k0_server::services::run::Fake::new()).unwrap();
+    // Sent too early, k0 refuses it and it is back in the box: sent again, it gets there.
+    let end = Instant::now() + Duration::from_secs(60);
+    while !dev.cx.update(|cx| has(owner.read(cx), "nobody hears this")) {
+        assert!(Instant::now() < end, "never connected again");
+        dev.press("enter");
+        for _ in 0..20 {
+            dev.settle();
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+    server.shutdown();
+    unsafe { std::env::remove_var("CLAUDE_CONFIG_DIR") };
+    let _ = std::fs::remove_dir_all(base);
+}
+
 fn main() {
     // Nothing here may touch the real list of conversations.
     let home = std::env::temp_dir().join(format!("k0-desk-test-{}", std::process::id()));
@@ -2172,6 +2276,7 @@ fn main() {
             ("the gallery", the_gallery),
             ("the board in the window", || the_board_in_the_window(false)),
             ("the embedded server", the_embedded_server),
+            ("a connected window is the same conversation", a_connected_window_is_the_same_conversation),
         ] {
             // `K0_DESK_ONLY=<words>`: only the tests whose name holds them.
             if std::env::var("K0_DESK_ONLY").is_ok_and(|only| !name.contains(only.as_str())) {

@@ -28,6 +28,15 @@ backwards.
 
 ### Changed
 
+- **Settings is a tab**, white and with its ×, opened with ⌘, or from the k0 menu; it is no longer
+  a button on the right. Its first line is the version, with **Check for Updates**.
+- **The k0 menu says where the update stands**: *Check for Updates…*, then *Restart to Update* once
+  one is downloaded. *About k0* opens What's New, and the last item is just *Quit*.
+- **Only the tabs that fit are shown**, all of one width and shape, the one in front always among
+  them; the rest are counted in *+N more*. Update is never pushed off the window any more.
+- **What's New shows the latest version**, the earlier ones behind a button, and Claude tells you
+  what is different for you only when you press *Explain the differences*.
+- **Copy, on a block of code, looks like a button**, with its icon.
 - **A click on a session's tab puts the cursor in its box**, and so do ⌘1…⌘9 and ⌘⌥← ⌘⌥→.
 - **⌘⌥← and ⌘⌥→ go to the session before and after** (they were ⌘⇧← and ⌘⇧→, which select to the
   start and end of the line again, as in any Mac app). On Windows, Ctrl+Alt and the arrow.
@@ -41,6 +50,10 @@ backwards.
 
 ### Fixed
 
+- **A message k0 refuses goes back to the box** in k0 Dev, instead of being lost: it happened when
+  one was sent in the seconds k0 takes to restart.
+- **Importing old sessions keeps to the rule of titles**: one of more than four words is skipped
+  and the reason given, where it used to be cut in the middle of a word.
 - **Every web address can be clicked**, also when Claude writes it in code, and without its
   `https://`: `localhost:8084/admin`, `k0-board.com`.
 - **The list of commands opens wherever a `/` is written**, not only at the start of the message: it
