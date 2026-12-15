@@ -76,7 +76,7 @@ fn this_week(answer: Option<&Result<Week, String>>, cx: &App) -> AnyElement {
         None => reset,
     };
     let left = week.used.map(|used| (format!("{:.0}%", (100. - used).max(0.)), format!("left · {used:.0}% used")));
-    let unknown = "Claude has not said how full this week is yet.";
+    let unknown = "Claude has not said how full this week is yet";
     let spoken = left.as_ref().map_or(unknown.to_string(), |(n, words)| format!("{n} {words}"));
     div()
         .id("week")
@@ -87,7 +87,7 @@ fn this_week(answer: Option<&Result<Week, String>>, cx: &App) -> AnyElement {
             Some((number, words)) => headline(number, words, cx),
             None => quiet(unknown, cx),
         })
-        .child(div().mt_2().flex().gap_1().children(week.days.iter().enumerate().map(|(ix, d)| day(ix, d, cx))))
+        .child(div().mt_2().flex().gap_1().children(week.days.iter().enumerate().map(|(ix, d)| day(ix, d, week.used.is_some(), cx))))
         .child(quiet(pace, cx).mt_2())
         .child(quiet(format!("Red: more than a seventh of the week ({FAIR:.0}%) in one day."), cx).text_xs().mt_1())
         .when(guessed, |d| d.child(quiet("Paler days are estimates (≈).", cx).text_xs()))
@@ -95,12 +95,14 @@ fn this_week(answer: Option<&Result<Week, String>>, cx: &App) -> AnyElement {
 }
 
 /// One square: red for a day that took more than its share, green for one that did not, outlined
-/// for today, empty for the days to come. The number is there so the colour is not all there is.
-fn day(ix: usize, d: &Day, cx: &App) -> impl IntoElement + use<> {
-    let ahead = d.when == When::Ahead;
+/// for today, empty for the days to come — and for all of them while nothing is known of the week.
+/// The number is there so the colour is not all there is.
+fn day(ix: usize, d: &Day, known: bool, cx: &App) -> impl IntoElement + use<> {
+    let empty = !known || d.when == When::Ahead;
     let today = d.when == When::Today;
     let fill = if d.pct > FAIR { look::over() } else { look::under() };
-    let about = match (ahead, d.guessed) {
+    let about = match (d.when == When::Ahead, d.guessed) {
+        _ if !known => format!("{}: not known yet", d.name),
         (true, _) => format!("{}: still to come", d.name),
         (_, true) => format!("{}: ≈ {:.0}% of the week, worked out from what Claude did", d.name, d.pct),
         _ => format!("{}: {:.0}% of the week", d.name, d.pct),
@@ -128,8 +130,8 @@ fn day(ix: usize, d: &Day, cx: &App) -> impl IntoElement + use<> {
                 .text_xs()
                 .font_weight(FontWeight::SEMIBOLD)
                 .border_2()
-                .when(ahead, |el| el.border_color(cx.theme().border))
-                .when(!ahead, |el| {
+                .when(empty, |el| el.border_color(if today { cx.theme().foreground } else { cx.theme().border }))
+                .when(!empty, |el| {
                     let fill = if d.guessed { fill.opacity(0.6) } else { fill };
                     el.bg(fill)
                         .text_color(rgb(0xffffff))
