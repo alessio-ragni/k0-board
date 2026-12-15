@@ -31,6 +31,12 @@ backwards.
 - **k0 writes down how the week is going by itself**: the Usage page's weekly line had stopped
   for those who work in k0's window.
 
+### Fixed
+
+- **Don't ask no longer asks.** Claude Code still wanted a yes for some files it protects (those
+  under `.claude`, say): k0 gives it, as it already did in Plan. Questions and plans still come to
+  you, and so does a command that would delete the home folder or the disk.
+
 ### Removed
 
 - **The buttons of the skills used recently**, at the bottom of a session, and the percentages of

@@ -70,7 +70,9 @@ and settings are all tabs or panels inside it.
   is closed or put aside. Mode, the next step, Verify and Done are filled buttons, always in
   their colour (Verify and Done a shade darker than the bar);
   at the bottom right *Effort: Medium* and *Model: Opus 5.5*. The three
-  buttons on the left are the same height. The box you write in wears the state's colour too. A mode picked
+  buttons on the left are the same height. In Plan and in Don't ask no permission is asked, not even
+  for the files Claude Code protects in every mode; only a question, a plan, or a command that would
+  delete the home folder or the disk waits for you. The box you write in wears the state's colour too. A mode picked
   while the session sleeps is the one it wakes in.
 - Files and links in an answer can be clicked, and so can a story, in Claude's answers and in your
   messages: written as its key (`K1700`) or as its whole name, it is one link, shown by its whole

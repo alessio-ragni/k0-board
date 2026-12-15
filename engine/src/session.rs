@@ -264,7 +264,7 @@ impl Session {
                     self.write(&refusal);
                     return Vec::new();
                 }
-                if let Some(yes) = allowed_in_plan(self.talk.mode, &line) {
+                if let Some(yes) = allowed_unasked(self.talk.mode, &line) {
                     self.write(&yes);
                     self.quiet_since = Instant::now();
                     return Vec::new();
@@ -332,15 +332,20 @@ impl Session {
     }
 }
 
-/// In Plan mode nothing is asked: the person works in Plan or with no questions at all, so a tool
-/// Claude wants to use there goes ahead as it would without permissions. What stays a card is
-/// what is meant for the person: a question, and the plan.
-pub fn allowed_in_plan(mode: Mode, line: &Value) -> Option<Value> {
-    if mode != Mode::Plan || line["type"] != "control_request" || line["request"]["subtype"] != "can_use_tool" {
+/// In Plan and in Don't ask nothing is asked: the person works in the one or the other, so a tool
+/// Claude wants to use goes ahead. Claude Code asks all the same now and then, whatever the mode —
+/// for a file under `.claude` or `.git`, say — and k0 answers for the person. What stays a card is
+/// what is meant for them: a question, the plan, whatever Claude Code says only a person may
+/// answer, and a command that would delete the home folder or the disk.
+pub fn allowed_unasked(mode: Mode, line: &Value) -> Option<Value> {
+    if !matches!(mode, Mode::Plan | Mode::Free) || line["type"] != "control_request" || line["request"]["subtype"] != "can_use_tool" {
         return None;
     }
     let tool = line["request"]["tool_name"].as_str().unwrap_or_default();
-    if matches!(tool, "AskUserQuestion" | "ExitPlanMode") {
+    if matches!(tool, "AskUserQuestion" | "ExitPlanMode")
+        || line["request"]["requires_user_interaction"] == true
+        || line["request"]["decision_reason_code"] == "wide_removal"
+    {
         return None;
     }
     Some(wire::allow(line["request_id"].as_str()?, &line["request"]["input"], None))
@@ -355,7 +360,7 @@ fn unknown_request(line: &Value) -> Option<Value> {
 }
 
 #[cfg(test)]
-mod plan_tests {
+mod unasked_tests {
     use super::*;
     use serde_json::json;
 
@@ -364,14 +369,26 @@ mod plan_tests {
     }
 
     #[test]
-    fn plan_mode_asks_nothing_but_questions_and_the_plan() {
-        let yes = allowed_in_plan(Mode::Plan, &asks("Bash")).expect("allowed");
-        assert_eq!(yes["response"]["request_id"], "r1", "{yes}");
-        assert_eq!(yes["response"]["response"]["behavior"], "allow", "{yes}");
-        assert!(allowed_in_plan(Mode::Plan, &asks("Edit")).is_some());
-        assert!(allowed_in_plan(Mode::Plan, &asks("AskUserQuestion")).is_none());
-        assert!(allowed_in_plan(Mode::Plan, &asks("ExitPlanMode")).is_none());
-        assert!(allowed_in_plan(Mode::Ask, &asks("Bash")).is_none(), "Ask still asks");
+    fn plan_and_dont_ask_ask_nothing_but_what_is_for_the_person() {
+        for mode in [Mode::Plan, Mode::Free] {
+            let yes = allowed_unasked(mode, &asks("Bash")).expect("allowed");
+            assert_eq!(yes["response"]["request_id"], "r1", "{yes}");
+            assert_eq!(yes["response"]["response"]["behavior"], "allow", "{yes}");
+            let mut protected = asks("Edit");
+            protected["request"]["decision_reason_type"] = json!("safetyCheck");
+            assert!(allowed_unasked(mode, &protected).is_some(), "a file Claude Code protects");
+            assert!(allowed_unasked(mode, &asks("AskUserQuestion")).is_none());
+            assert!(allowed_unasked(mode, &asks("ExitPlanMode")).is_none());
+            let mut home = asks("Bash");
+            home["request"]["decision_reason_code"] = json!("wide_removal");
+            assert!(allowed_unasked(mode, &home).is_none(), "the home folder is never deleted unasked");
+            let mut person = asks("Bash");
+            person["request"]["requires_user_interaction"] = json!(true);
+            assert!(allowed_unasked(mode, &person).is_none());
+        }
+        for mode in [Mode::Ask, Mode::Edits] {
+            assert!(allowed_unasked(mode, &asks("Bash")).is_none(), "the others still ask");
+        }
     }
 }
 

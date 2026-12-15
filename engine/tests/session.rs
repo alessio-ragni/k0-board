@@ -108,11 +108,14 @@ fn a_permission_is_refused_with_a_reason_or_by_writing() {
 }
 
 #[test]
-fn plan_mode_lets_a_tool_through_without_a_card() {
-    let mut r = rig();
-    r.turn("permission");
-    r.until("done without asking", |s| s.talk.phase == Phase::Idle);
-    assert!(!s_has_card(&r), "no card in Plan: {:?}", r.s.talk.items);
+fn plan_and_dont_ask_let_a_tool_through_without_a_card() {
+    for mode in [Mode::Plan, Mode::Free] {
+        let mut r = rig();
+        r.s.set_mode(mode);
+        r.turn("permission");
+        r.until("done without asking", |s| s.talk.phase == Phase::Idle);
+        assert!(!s_has_card(&r), "no card in {mode:?}: {:?}", r.s.talk.items);
+    }
 }
 
 fn s_has_card(r: &Rig) -> bool {

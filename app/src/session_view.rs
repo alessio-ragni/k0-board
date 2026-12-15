@@ -70,7 +70,7 @@ pub const STEPS: [Step; 4] = [
 
 /// The files panel: as wide as it was left, within these.
 pub const FILES_WIDTH: f32 = 280.;
-const FILES_NARROWEST: f32 = 200.;
+const FILES_NARROWEST: f32 = 230.;
 const FILES_WIDEST: f32 = 720.;
 
 /// How wide one of your messages, folded, may grow before it is cut.
@@ -2106,6 +2106,7 @@ impl SessionView {
         div()
             .pb_2()
             .flex()
+            .flex_wrap()
             .gap_1()
             .child(tab("panel-context", "Context", whereabouts::PanelTab::Context, cx))
             .when(self.story.is_some(), |d| d.child(tab("panel-story", "Story", whereabouts::PanelTab::Story, cx)))
@@ -2714,7 +2715,6 @@ impl SessionView {
         let signed_out = self.session.talk.needs_login;
         let talk = &self.session.talk;
         let phase = talk.phase;
-        let off = phase == Phase::Waiting || self.handing_over;
         let effort = if talk.effort.is_empty() { "Effort".to_string() } else { format!("Effort: {}", capitalised(&talk.effort)) };
         let model = if talk.model.is_empty() { "Model".to_string() } else { format!("Model: {}", model_name(&talk.model)) };
         let next = self.next_button(cx);

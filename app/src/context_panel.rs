@@ -36,7 +36,7 @@ fn headline(number: String, words: String, cx: &App) -> Div {
         .flex_wrap()
         .items_baseline()
         .gap_x_2()
-        .child(div().text_2xl().font_weight(FontWeight::SEMIBOLD).child(number))
+        .child(div().text_2xl().line_height(relative(1.2)).font_weight(FontWeight::SEMIBOLD).child(number))
         .child(quiet(words, cx))
 }
 

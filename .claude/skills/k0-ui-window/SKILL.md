@@ -80,7 +80,7 @@ There is no Done button anywhere: a page closes with its ×.
 - **The side panel**: Context, Story (on a story), Files, in that order, always opening on Context.
   Context holds every figure about the session — the tokens, the week day by day — and Claude's
   task list; none of them is repeated in the bar or by the box. It has to read well at its
-  narrowest, 200 px.
+  narrowest, 230 px.
 - **Going to a session** — its tab, ⌘1…⌘9, ⌘⇧← ⌘⇧→ — puts the cursor in its box.
 
 ## Links and commands in the text
