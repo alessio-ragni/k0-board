@@ -206,7 +206,7 @@ count as live idle sessions for the watching loop while connected. Orders (`open
 | `POST /api/files/exist`, `GET /api/files?repo=&story=&only=&q=&nerd=` | files.js |
 | `GET /api/file?repo=&path=`, `GET /api/file/raw`, `GET /api/file/pdf`, `POST /api/file/reveal`, `POST /api/file/save` | files.js, pdf.js |
 | `/api/dictate/...` | dictate.js |
-| `GET /api/cloud`, `POST /api/cloud/login|logout|sync`, `GET|POST /api/cloud/move` | cloud.js, sync.js |
+| `GET /api/cloud`, `POST /api/cloud/login|logout|sync`, `GET|POST /api/cloud/move` | cloud.js, sync.js; in Rust the status also has `deposits_error`, why a story left from outside could not be written, or `null` |
 | `GET /auth/callback?code=|error=` | cloud.js: exchanges the code, attaches sync, `302 /`; or an HTML page "Not signed in" |
 | `POST /api/story/:id/focus|close|start|resume`, `POST /api/backlog/story/:id/start`, `POST /api/backlog/epic/start`, `POST /api/backlog/epic/:id/start`, `POST /api/backlog/worktree` | launcher.js, worktree.js, git.js |
 
@@ -375,7 +375,7 @@ nothing of it; the skills read it. The k0 app's `settings.json` has `handover_au
 | — idle sweep, every minute (offset 30 s) | closes terminals idle past `closeIdleTerminalsAfterHours` | B |
 | — update check, hourly (asks npm at most daily) | | B |
 | Usage reader (`usage.start`) | reads transcripts into `usage_*` | B |
-| Cloud sync (`sync.start`, every 5 s) | outbox → Supabase, pull; in Rust also the repositories as `project` rows (read once a minute, sent when they change) and `space` rows brought down | B |
+| Cloud sync (`sync.start`, every 5 s) | outbox → Supabase, pull; in Rust also the repositories as `project` rows (read once a minute, sent when they change) and `space` rows brought down, and stories left from outside (`deposits.rs`, [cloud-api.md](cloud-api.md)) written in Backlog | B |
 | Machine and dev-server sampling (3–4 s while watched) | process table, listeners | B |
 | Writer jobs | `claude -p` for ChangeLog and What's New | B |
 | Desk long-poll | holds `GET /api/desk/next` up to 25 s | **A** |

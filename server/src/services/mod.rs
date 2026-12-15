@@ -7,6 +7,7 @@
 
 pub mod changelog;
 pub mod cloud;
+pub mod deposits;
 pub mod dictate;
 pub mod files;
 pub mod git;
@@ -37,6 +38,7 @@ use serde_json::{Value, json};
 pub struct State {
     pub changelog: changelog::State,
     pub cloud: cloud::State,
+    pub deposits: deposits::State,
     pub dictate: dictate::State,
     pub git: git::State,
     pub launcher: launcher::State,

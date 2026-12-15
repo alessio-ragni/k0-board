@@ -8,6 +8,10 @@ backwards.
 
 ### Added
 
+- **Stories from outside.** A program of yours can leave a story on the board with a key, even
+  while your computer is off: it gets its K number at once, waits in k0 Cloud, and lands in Backlog
+  in the right repository when k0 runs. Keys are made and revoked on k0-board.com/app/keys.html;
+  docs/cloud-api.md says how to send one.
 - **Context, the first tab of the side panel**: how full the conversation is, in tokens; what is
   left of the week, with a square for each of its seven days, red for a day that took more than a
   seventh of it and green for one that did not; and Claude's own task list, ticked off as it goes.
