@@ -275,7 +275,8 @@ main.projects .lead { color: var(--muted); margin: 8px 0 16px; }
 
 /* ── Keys ───────────────────────────────────────────────────────────────── */
 .newkey { display: flex; gap: 8px; margin-bottom: 16px; }
-.newkey input { flex: 1; min-width: 0; }
+.newkey input { flex: 1; min-width: 0; font: inherit; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); color: var(--ink); }
+main.projects .lead code { overflow-wrap: anywhere; }
 .secret { display: block; overflow-wrap: anywhere; user-select: all; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }
 
 /* ── Phone width ────────────────────────────────────────────────────────── */

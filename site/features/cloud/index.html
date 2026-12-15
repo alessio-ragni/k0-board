@@ -89,6 +89,13 @@ from the cloud the moment you create a story.</p>
 given its real number, oldest first.</p>
 <h2>How to use it</h2>
 <ol><li>The Mac app has no button to sign in yet. On a computer where an earlier k0 was signed in, it finds that sign-in and goes on syncing; on a new one the board stays local for now.</li><li>k0 Cloud is in early access: until your account is approved nothing is sent. k0 notices the approval by itself.</li><li>Open <code>k0-board.com/app/</code> anywhere and sign in with <strong>GitHub</strong> or <strong>Google</strong> to read the board. There is no password of k0's own. It is read-only: the board is edited from k0 on your computer.</li></ol>
+<h2>Leaving a story from outside</h2>
+<p>A program of yours can put a story on the board even while your computer is off: an assistant that
+takes your notes, a form, a script. Make it a key at <code>k0-board.com/app/keys.html</code>, and it sends the
+story to k0 Cloud and is told its K number at once. When k0 runs, the story is in <strong>Backlog</strong>, in the
+repository it was meant for, and its Log says which key left it.</p>
+<p>A key only leaves stories: it cannot read your board or start a session, and you can revoke it at any
+time. <a href="https://github.com/alessio-ragni/k0-board/blob/main/docs/cloud-api.md" target="_blank" rel="noreferrer">How to send one</a>.</p>
 <h2>Small print</h2>
 <p>The board needs no account: without one everything stays on this machine and works the same.
 <code>K0_CLOUD=off</code> in the environment k0 starts in switches the cloud off entirely.</p>

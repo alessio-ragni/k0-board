@@ -9,7 +9,8 @@
 set -eu
 cd "$(dirname "$0")/../.."
 
-eval "$(supabase status -o env 2>/dev/null | grep -E '^(API_URL|DB_URL|ANON_KEY)=')"
+# API_URL, DB_URL and ANON_KEY may be given instead, for a database started some other way.
+[ -n "${API_URL:-}" ] || eval "$(supabase status -o env | grep -E '^(API_URL|DB_URL|ANON_KEY)=')"
 case "$API_URL" in http://127.0.0.1:*|http://localhost:*) ;; *) echo "not a local Supabase: $API_URL" >&2; exit 1 ;; esac
 
 sql() { psql "$DB_URL" -v ON_ERROR_STOP=1 -qAt -c "$1"; }

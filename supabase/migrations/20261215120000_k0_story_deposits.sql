@@ -251,29 +251,32 @@ end $$;
 -- five minutes; after that, if it never said they were written, another computer may take them.
 create or replace function public.k0_take_deposits(ws uuid, machine text, projects uuid[]) returns jsonb
 language plpgsql security definer set search_path = public as $$
+declare
+  list jsonb;
 begin
   if not k0_is_member(ws) then
     raise exception 'not a member of this workspace' using errcode = '42501';
   end if;
-  return coalesce((
-    with mine as (
-      select s.id from story_deposits s
-       where s.workspace_id = ws and s.status = 'waiting' and s.project_uid = any (projects)
-         and (s.taken_by is null or s.taken_by = machine or s.taken_at < now() - interval '5 minutes')
-       order by s.deposited_at, s.id
-       limit 50
-       for update skip locked
-    ), taken as (
-      update story_deposits s set taken_by = machine, taken_at = now()
-        from mine where s.id = mine.id
-      returning s.*
-    )
-    select jsonb_agg(jsonb_build_object(
-        'id', t.id, 'key_num', t.key_num, 'project_uid', t.project_uid, 'title', t.title, 'body', t.body,
-        'prompt', t.prompt, 'lang', t.lang, 'from', a.name,
-        'deposited_at', floor(extract(epoch from t.deposited_at) * 1000)::bigint)
-      order by t.deposited_at, t.id)
-      from taken t join api_keys a on a.id = t.api_key_id), '[]'::jsonb);
+  with mine as (
+    select s.id from story_deposits s
+     where s.workspace_id = ws and s.status = 'waiting' and s.project_uid = any (projects)
+       and (s.taken_by is null or s.taken_by = machine or s.taken_at < now() - interval '5 minutes')
+     order by s.deposited_at, s.id
+     limit 50
+     for update skip locked
+  ), taken as (
+    update story_deposits s set taken_by = machine, taken_at = now()
+      from mine where s.id = mine.id
+    returning s.*
+  )
+  select jsonb_agg(jsonb_build_object(
+      'id', t.id, 'key_num', t.key_num, 'project_uid', t.project_uid, 'title', t.title, 'body', t.body,
+      'prompt', t.prompt, 'lang', t.lang, 'from', a.name,
+      'deposited_at', floor(extract(epoch from t.deposited_at) * 1000)::bigint)
+    order by t.deposited_at, t.id)
+    into list
+    from taken t join api_keys a on a.id = t.api_key_id;
+  return coalesce(list, '[]'::jsonb);
 end $$;
 
 -- It is on the board. The texts are dropped: from here on the story itself holds them.
