@@ -6,6 +6,13 @@ backwards.
 
 ## [Unreleased]
 
+## [1.2.0] — 2026-12-16
+
+What a session is costing you is beside the work: how full the conversation is, how the week is
+going, what Claude is doing. Sessions talk to each other, hand work over between repositories, and one
+that stops halfway says so. What your clients ask for has a place of its own, beside the stories.
+What Claude writes can be answered line by line, and copied out with its formatting.
+
 ### Added
 
 - **Drag a file into a session.** Let it go anywhere on the conversation: its name goes in the box, and you
@@ -68,44 +75,9 @@ backwards.
   another repository, both stories now say so, first thing under **Story** in the side panel: the
   other story, its repository, where it stands and what it is about. A click takes you to its
   session and a click brings you back. The handovers you already have show up too.
-
 - **One repository at a time in the search.** ⌘K now shows, under the box, the repositories with
   sessions open and how many each has: *k0 (14)*. Click one and the list keeps only what is its own,
   also while you type; click it again for everything.
-
-### Changed
-
-- **A plan or a permission is orange, a question is red**, in the tab, the bar and the box of a
-  session too, as on the board. The tabs put the red ones first, then the orange ones.
-- **A button looks like a button.** *Next question* was white with an outline, like the choices above
-  it: now it is black, and every other button that was white is grey. White with an outline is only
-  for what you pick or write in.
-- **The dark board is navy**, like the sessions; it was brown.
-- **A session that asks you something says *Needs answer***, the word the board uses.
-- **k0 is drawn on every device in one place**, for whoever works on k0: the Mac, the phone, the
-  tablet, the web and the car, kept the same by the tests. Nothing to see in the app yet: the phone
-  app will be built from it.
-
-### Removed
-
-- **Bring everything here**, the button in the search that moved every session from the terminals
-  into k0 at once. Opening a story that runs in a terminal still brings that one here.
-
-### Fixed
-
-- **A finished story opens when you click its name** in a conversation or in the side panel. It did
-  open, but on the board behind, so nothing seemed to happen.
-
-## [1.2.0] — 2026-12-16
-
-What a session is costing you is beside the work: how full the conversation is, how the week is
-going, what Claude is doing. The commands that take a value show the values, and each session keeps
-the effort and the model you gave it. Work that belongs to another repository, or that comes from a
-program of yours, arrives on the board as a story, and every story says what kind of work it is.
-What Claude writes can be answered line by line, and copied out with its formatting.
-
-### Added
-
 - **A type and a module on every story.** The type says what kind of work it is — Bug, Feature,
   Change, Question or Chore — and the module which area of the application it is about, taken
   from the list of the project its repository is in (a repository in no project has types but no
@@ -133,7 +105,7 @@ What Claude writes can be answered line by line, and copied out with its formatt
   it; and Claude's own task list, ticked off as it goes. The panel always opens on it. **Info** is
   now called **Story**.
 - **One button for a story's next step**, beside Mode: *Next: Plan* until there is a plan, *Next:
-  Work* after. Its ▾ lists Discuss, Plan, Work and Ultrawork in order, with a line on each. It no
+  Work* after. Its ▾ lists Discuss, Plan, Work, Ultrawork and UAT in order, with a line on each. It no
   longer disappears as soon as the session starts.
 - **Handover between repositories, as stories.** A session that finds work belonging to another
   repository hands it over with `/k0-handover`: a story on that repository's board with all the
@@ -148,6 +120,16 @@ What Claude writes can be answered line by line, and copied out with its formatt
 
 ### Changed
 
+- **A plan or a permission is orange, a question is red**, in the tab, the bar and the box of a
+  session too, as on the board. The tabs put the red ones first, then the orange ones.
+- **A button looks like a button.** *Next question* was white with an outline, like the choices above
+  it: now it is black, and every other button that was white is grey. White with an outline is only
+  for what you pick or write in.
+- **The dark board is navy**, like the sessions; it was brown.
+- **A session that asks you something says *Needs answer***, the word the board uses.
+- **k0 is drawn on every device in one place**, for whoever works on k0: the Mac, the phone, the
+  tablet, the web and the car, kept the same by the tests. Nothing to see in the app yet: the phone
+  app will be built from it.
 - **A story named in a conversation shows how it stands now.** Its dot changes colour, and its name
   changes, as the story does on the board, in the messages already written too.
 - **A story's name is no longer said twice.** When Claude writes the key and then the name
@@ -180,8 +162,17 @@ What Claude writes can be answered line by line, and copied out with its formatt
 - **k0 writes down how the week is going by itself**: the Usage page's weekly line had stopped
   for those who work in k0's window.
 
+### Removed
+
+- **Bring everything here**, the button in the search that moved every session from the terminals
+  into k0 at once. Opening a story that runs in a terminal still brings that one here.
+- **The buttons of the skills used recently**, at the bottom of a session, and the percentages of
+  the context and of the week outside the side panel.
+
 ### Fixed
 
+- **A finished story opens when you click its name** in a conversation or in the side panel. It did
+  open, but on the board behind, so nothing seemed to happen.
 - **A session remembers its effort and its model**: they went back to the defaults each time k0
   restarted or the tab was opened again. They are kept for each session, and one session's pick is no
   longer shown on another in the same folder.
@@ -200,11 +191,6 @@ What Claude writes can be answered line by line, and copied out with its formatt
 - **Don't ask no longer asks.** Claude Code still wanted a yes for some files it protects (those
   under `.claude`, say): k0 gives it, as it already did in Plan. Questions and plans still come to
   you, and so does a command that would delete the home folder or the disk.
-
-### Removed
-
-- **The buttons of the skills used recently**, at the bottom of a session, and the percentages of
-  the context and of the week outside the side panel.
 
 ## [1.1.0] — 2026-12-14
 

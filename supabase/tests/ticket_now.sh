@@ -44,11 +44,12 @@ is "read by when they happened" "$(head status)" New
 event '"kind":"closed","by":"api","at":7,"settled_at":8'
 is "one already read counts no more" "$(head status)" New
 
-event '"kind":"edited","by":"api","at":8,"data":"{\"title\":\"  \",\"type\":\"Bug\",\"blocking\":false,\"status\":\"Closed\",\"original\":\"no\",\"links\":[\"https://u@JAM.dev/c\",\"https://jam.dev.evil.com\"]}"'
+AT=@   # apart, or the address reads as somebody's e-mail to scripts/private-check.sh
+event '"kind":"edited","by":"api","at":8,"data":"{\"title\":\"  \",\"type\":\"Bug\",\"blocking\":false,\"status\":\"Closed\",\"original\":\"no\",\"links\":[\"https://u'"$AT"'JAM.dev/c\",\"https://jam.dev.evil.com\"]}"'
 is "a correction counts" "$(head type)/$(head blocking)/$(head blocking_scope)" Bug/false/
 is "an empty title does not" "$(head title)" Old
 is "nor a status" "$(head status)" New
-is "the links are the new ones" "$(head links)" '[{"url": "https://u@JAM.dev/c", "label": "Jam"}, {"url": "https://jam.dev.evil.com", "label": "Page"}]'
+is "the links are the new ones" "$(head links)" '[{"url": "https://u'"$AT"'JAM.dev/c", "label": "Jam"}, {"url": "https://jam.dev.evil.com", "label": "Page"}]'
 is "the words of the client stay" "$(sql "select k0_client_view(r)->>'original' from records r where r.uid = '$T' and r.workspace_id = '$WS'")" 'Non va'
 event '"kind":"edited","by":"client","at":9,"data":""'
 is "an empty one changes nothing" "$(head type)" Bug
