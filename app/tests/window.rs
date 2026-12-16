@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::component::Theme;
 use gpui_kit::component::ThemeMode;
-use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::test::{ClickOptions, TestWindowExt as _};
 use gpui_kit::*;
 use k0_desk::desk::{self, DeskView, Opening, Page};
 use k0_desk::session_view::SessionView;
@@ -920,6 +920,9 @@ fn the_tabs_scroll() {
     let name = |n: usize| if n % 2 == 1 { format!("K{n}-Short") } else { format!("K{n}-A-Name-Long-Enough-To-Be-Read-Whole") };
     let mut r = desk_rig((1..=12).map(|n| opening(std::env::temp_dir(), None, Conversation::new(Mode::Plan), true, &name(n))).collect());
     let desk = desk_of(&mut r);
+    // Counted by the window on its own, with no frame asked for from here.
+    r.settle();
+    assert!(r.cx.update(|cx| desk.read(cx).strip_shown()).overflows);
     r.press("cmd-1");
     let spans = |r: &mut Rig| {
         r.settle();
@@ -961,6 +964,20 @@ fn the_tabs_scroll() {
     assert!(hidden > 0);
     assert_eq!(r.cx.update(|cx| desk.read(cx).strip_shown().hidden), hidden);
     r.shot("tabs, the last one in front");
+    // The narrowest window: the one in front still whole, "+N more" still inside.
+    r.on(|w, _| w.resize(size(px(640.), px(420.))));
+    // The window learns its new size when the platform says something changed.
+    for scale in [1., 2.] {
+        r.cx.simulate_window_scale_factor_change(r.window, scale);
+    }
+    let (strip, tabs) = spans(&mut r);
+    let (more, width) = r.on(|w, cx| {
+        w.render_frame(cx);
+        (w.find("tab-more").bounds(), w.viewport_size().width)
+    });
+    assert_eq!(width, px(640.));
+    assert!(whole(&strip, &tabs[11]) && more.right() <= width, "{strip:?} {more:?} {tabs:?}");
+    r.shot("tabs, the narrowest window");
 }
 
 /// The machine, for the updater: every bundle verifies, starting one is written down.
