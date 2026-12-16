@@ -833,6 +833,54 @@ fn the_tabs_are_tabs() {
 
 static QUITS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
+/// Every tab as wide as its name; the wheel scrolls them, and going to one brings it into sight.
+fn the_tabs_scroll() {
+    let name = |n: usize| if n % 2 == 1 { format!("K{n}-Short") } else { format!("K{n}-A-Name-Long-Enough-To-Be-Read-Whole") };
+    let mut r = desk_rig((1..=12).map(|n| opening(std::env::temp_dir(), None, Conversation::new(Mode::Plan), true, &name(n))).collect());
+    let desk = desk_of(&mut r);
+    r.press("cmd-1");
+    let spans = |r: &mut Rig| {
+        r.settle();
+        r.on(|w, cx| w.render_frame(cx));
+        r.on(|w, cx| {
+            w.render_frame(cx);
+            let strip = w.find("tab-strip").bounds();
+            (strip, (1..=12usize).map(|ix| w.find(("tab", ix)).bounds()).collect::<Vec<_>>())
+        })
+    };
+    let whole = |strip: &Bounds<Pixels>, tab: &Bounds<Pixels>| tab.left() >= strip.left() - px(1.) && tab.right() <= strip.right() + px(1.);
+    let (strip, tabs) = spans(&mut r);
+    let titles = r.cx.update(|cx| desk.read(cx).tab_looks(cx));
+    let (short, long) = (titles[1..].iter().position(|t| t.0.ends_with("Short")).unwrap(), titles[1..].iter().position(|t| t.0.ends_with("Whole")).unwrap());
+    assert!(tabs[long].size.width > tabs[short].size.width + px(100.), "as wide as their names: {tabs:?}");
+    assert!(whole(&strip, &tabs[0]) && !whole(&strip, &tabs[11]), "{strip:?} {tabs:?}");
+    r.shot("tabs, more than fit");
+    // A plain wheel, which only goes up and down, moves them sideways; the next frames leave them.
+    r.on(|w, cx| w.scroll("tab-strip", ScrollDelta::Pixels(point(px(0.), px(-300.))), cx));
+    let (_, after) = spans(&mut r);
+    assert!((f32::from(tabs[0].left() - after[0].left()) - 300.).abs() < 2., "{tabs:?} then {after:?}");
+    let (_, later) = spans(&mut r);
+    assert_eq!(after[0].left(), later[0].left(), "a redraw does not undo it");
+    r.shot("tabs, scrolled with the wheel");
+    // The session in front gone to again, then the one before it, round to the last.
+    r.press("cmd-1");
+    let (strip, tabs) = spans(&mut r);
+    assert!(whole(&strip, &tabs[0]), "{strip:?} {tabs:?}");
+    r.press("cmd-alt-left");
+    let (strip, tabs) = spans(&mut r);
+    assert!(whole(&strip, &tabs[11]), "{strip:?} {tabs:?}");
+    // "+N more" beside them, inside the window, counting exactly those not whole.
+    let (board, more, width) = r.on(|w, cx| {
+        w.render_frame(cx);
+        (w.find("tab-board").bounds(), w.find("tab-more").bounds(), w.viewport_size().width)
+    });
+    assert!(board.right() <= strip.left() && more.left() >= strip.right() - px(1.) && more.right() <= width, "{board:?} {strip:?} {more:?}");
+    let hidden = tabs.iter().filter(|t| !whole(&strip, t)).count();
+    assert!(hidden > 0);
+    assert_eq!(r.cx.update(|cx| desk.read(cx).strip_shown().hidden), hidden);
+    r.shot("tabs, the last one in front");
+}
+
 /// The machine, for the updater: every bundle verifies, starting one is written down.
 struct FakeMachine(std::sync::Mutex<Vec<(PathBuf, Vec<String>)>>);
 impl k0_desk::update::Effects for FakeMachine {
@@ -2405,6 +2453,7 @@ fn main() {
             ("an address is a link wherever it is written", an_address_is_a_link_wherever_it_is_written),
             ("one face and one size", one_face_and_one_size),
             ("the tabs are tabs", the_tabs_are_tabs),
+            ("the tabs scroll", the_tabs_scroll),
             ("updating and restarting", updating_and_restarting),
             ("the list under a slash", the_list_under_a_slash),
             ("the repository and the branch", the_repository_and_the_branch),
