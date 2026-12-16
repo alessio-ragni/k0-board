@@ -97,11 +97,11 @@ and settings are all tabs or panels inside it.
   **Settings → Closing summary** switches it off. Claude Code keeps the instructions a
   conversation started with until it is compacted, so the rule and the switch count from the next
   new conversation.
-- **Every line of every list Claude writes can be clicked**, to answer it: its number lights up as
-  a button under the pointer (a bullet becomes ↩), and a click on it, or on the line, quotes it in
+- **Every line of every list Claude writes can be answered**: with the pointer on the line its
+  number lights up as a button (a bullet becomes ↩), and a click on it quotes the line in
   the box (`> 5. …`) under what is already there, with the cursor two lines below for your comment.
-  Click another for the next one; nothing is sent until you send it. A link in the line still
-  opens, and text dragged over is selected. Your own message, folded, is shown by your first words
+  Click another for the next one; nothing is sent until you send it. The text of the line is only
+  text: a double click selects a word, and a link in it opens. Your own message, folded, is shown by your first words
   and not by the line it quotes.
 - A story's title is a few words with capitals, joined by dashes (*Fix-The-Login*), four words at
   most — wherever it is written, and whoever writes it. In the title box a space becomes a dash as
@@ -151,6 +151,10 @@ question has something: the ones left empty go as *not answered*. Once answered,
   no list. `/login` signs in again, and the sessions follow.
 - **Settings → Shortcuts** lists every key of the window: ⌘ on a Mac, Ctrl on Windows. They
   cannot be changed yet; the scheme they follow is in `docs/shortcuts.md`.
+- **What you copy keeps its formatting.** Bold, lists, links and the space between paragraphs go
+  with a selection: as formatted text to what takes it (Word, Pages, a mail), and with WhatsApp's own
+  marks (`*bold*`, `- line`) to what takes plain text only. A word, a command or a piece of one block
+  of code is copied as it is. The formatted text is the Mac's only; Windows gets the marks.
 - Every block of code in an answer, in a plan or in your messages has a **Copy** in its corner.
 - In **Plan** nothing asks for permission: the tools Claude uses go ahead as in *don't ask*; only
   its questions and its plan are cards.

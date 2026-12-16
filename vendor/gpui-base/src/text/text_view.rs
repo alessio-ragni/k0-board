@@ -1027,12 +1027,9 @@ impl Element for TextView {
             })
             .text_color(foreground)
             .on_action(move |_: &crate::input::Copy, window, cx| {
-                let text = TextSelection::selected_text(window, cx).trim().to_string();
-                if text.is_empty() {
+                if !TextSelection::copy(window, cx) {
                     cx.propagate();
-                    return;
                 }
-                cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
             })
             .on_action(window.listener_for(&state, TextViewState::on_action_select_all))
             .map(|this| {

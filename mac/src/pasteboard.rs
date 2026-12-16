@@ -12,7 +12,7 @@
 
 use objc2::rc::Retained;
 use objc2_app_kit::{
-    NSBitmapImageFileType, NSBitmapImageRep, NSPasteboard, NSPasteboardTypePNG, NSPasteboardTypeString,
+    NSBitmapImageFileType, NSBitmapImageRep, NSPasteboard, NSPasteboardTypeHTML, NSPasteboardTypePNG, NSPasteboardTypeString,
     NSPasteboardTypeTIFF, NSWorkspace,
 };
 use objc2_foundation::{NSData, NSDictionary, NSString};
@@ -37,6 +37,17 @@ impl SystemPasteboard {
     pub fn new() -> SystemPasteboard {
         SystemPasteboard { pb: NSPasteboard::generalPasteboard() }
     }
+}
+
+/// Puts one text on the clipboard in two forms: an application takes the formatted one if it can,
+/// the plain one if it cannot.
+pub fn write_formatted(plain: &str, html: &str) {
+    let pb = NSPasteboard::generalPasteboard();
+    pb.clearContents();
+    // SAFETY: the pasteboard type statics are valid NSStrings.
+    let (as_html, as_text) = unsafe { (NSPasteboardTypeHTML, NSPasteboardTypeString) };
+    pb.setString_forType(&NSString::from_str(html), as_html);
+    pb.setString_forType(&NSString::from_str(plain), as_text);
 }
 
 impl Default for SystemPasteboard {

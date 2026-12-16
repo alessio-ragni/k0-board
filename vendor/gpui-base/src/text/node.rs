@@ -2907,6 +2907,18 @@ impl CodeBlock {
 /// k0: the line of a clickable list the pointer is on.
 const LIST_ITEM_GROUP: &str = "list-item";
 
+/// k0: what a press on a line's marker does.
+fn list_item_clicked(
+    click: Arc<ListItemClick>,
+    event: ListItemClickEvent,
+) -> std::rc::Rc<dyn Fn(&gpui::ClickEvent, &mut Window, &mut App)> {
+    std::rc::Rc::new(move |_, window, cx| {
+        crate::TextSelection::end(window, cx);
+        cx.stop_propagation();
+        (click.handler)(&event, window, cx);
+    })
+}
+
 /// k0: a list's number or bullet as a button. At rest it looks as any other does; with the pointer
 /// on its line it takes a button's fill, and a bullet becomes the arrow of a reply. The fill hangs
 /// outside the text's own box, so nothing moves.
@@ -2914,17 +2926,25 @@ fn list_marker_button(
     prefix: String,
     ordered: bool,
     click: Arc<ListItemClick>,
+    event: ListItemClickEvent,
     style: &TextViewStyle,
 ) -> impl IntoElement {
     let ink = style.muted_foreground();
+    let tooltip = click.clone();
+    let on_click = list_item_clicked(click, event);
+    let on_fill = on_click.clone();
     div()
         .id("list-marker")
         .test_support()
         .relative()
         .cursor_pointer()
-        .tooltip(move |window, cx| (click.tooltip)(window, cx))
+        .tooltip(move |window, cx| (tooltip.tooltip)(window, cx))
+        .on_click(move |event, window, cx| on_click(event, window, cx))
         .child(
+            // The fill is wider than the marker, and takes the click all over.
             div()
+                .id("list-marker-fill")
+                .on_click(move |event, window, cx| on_fill(event, window, cx))
                 .absolute()
                 .top(px(3.))
                 .bottom(px(3.))
@@ -4102,7 +4122,7 @@ impl BlockNode {
 impl BlockNode {
     /// `task_toggle` is the view's task toggle handler with the event a click
     /// on the item's checkbox reports, when the checkbox should be clickable.
-    /// `click` (k0) is the same for the whole line, and `at` what tells the line from the others.
+    /// `click` (k0) is what its marker does, and `at` what tells the line from the others.
     #[allow(clippy::too_many_arguments)]
     fn render_list_item_row(
         content: AnyElement,
@@ -4118,7 +4138,7 @@ impl BlockNode {
     ) -> Div {
         let prefix = list_item_prefix(ix, options.list_start, options.ordered, options.depth);
         let prefix = prefix.trim_end().to_string();
-        let clickable = click.as_ref().map(|(click, _)| click.clone());
+        let clickable = click.is_some();
         let row = h_flex()
             .w_full()
             .min_w_0()
@@ -4137,10 +4157,14 @@ impl BlockNode {
                         .text_right()
                         .text_color(style.muted_foreground())
                         .refine_style(style.list_style())
-                        .map(|column| match clickable {
-                            Some(click) => {
-                                column.child(list_marker_button(prefix, options.ordered, click, style))
-                            }
+                        .map(|column| match click.clone() {
+                            Some((click, event)) => column.child(list_marker_button(
+                                prefix,
+                                options.ordered,
+                                click,
+                                event,
+                                style,
+                            )),
                             None => column.child(prefix),
                         }),
                 )
@@ -4194,7 +4218,23 @@ impl BlockNode {
                                     handler(&event, window, cx);
                                 })
                                 .into_any_element(),
-                            None => checkbox.into_any_element(),
+                            // k0: with no bullet beside it, the box is the line's marker.
+                            None => match click.clone() {
+                                Some((click, event)) => {
+                                    let tooltip = click.clone();
+                                    let on_click = list_item_clicked(click, event);
+                                    checkbox
+                                        .id("list-marker")
+                                        .test_support()
+                                        .cursor_pointer()
+                                        .tooltip(move |window, cx| (tooltip.tooltip)(window, cx))
+                                        .on_click(move |event, window, cx| {
+                                            on_click(event, window, cx)
+                                        })
+                                        .into_any_element()
+                                }
+                                None => checkbox.into_any_element(),
+                            },
                         }),
                 )
             })
@@ -4211,38 +4251,14 @@ impl BlockNode {
                     })
                     .child(content),
             );
-        let Some((click, event)) = click else { return row };
-        div().w_full().min_w_0().child(
-            row
-                // The hand of a link over the whole line: last, so that it wins over the text's
-                // own cursor, and over nothing else — it takes no press.
-                .child(
-                    gpui::canvas(
-                        |bounds, window, _| {
-                            window.insert_hitbox(bounds, gpui::HitboxBehavior::Normal)
-                        },
-                        |_, hitbox, window, _| {
-                            window.set_cursor_style(gpui::CursorStyle::PointingHand, &hitbox)
-                        },
-                    )
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full(),
-                )
-                .id(("list-item", at))
-                .test_support()
-                .group(LIST_ITEM_GROUP)
-                .on_click(move |_, window, cx| {
-                    // The press was dragged: text was being selected.
-                    if crate::TextSelection::has_selection(window, cx) {
-                        return;
-                    }
-                    crate::TextSelection::end(window, cx);
-                    cx.stop_propagation();
-                    (click.handler)(&event, window, cx);
-                }),
-        )
+        if !clickable {
+            return row;
+        }
+        // The line only lights its marker up: its text is there to be selected.
+        div()
+            .w_full()
+            .min_w_0()
+            .child(row.id(("list-item", at)).test_support().group(LIST_ITEM_GROUP))
     }
 
     fn render_list_item(

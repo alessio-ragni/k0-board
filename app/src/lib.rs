@@ -3,6 +3,7 @@
 
 pub mod asks;
 pub mod context_panel;
+pub mod copying;
 pub mod desk;
 pub mod launcher;
 pub mod link;
