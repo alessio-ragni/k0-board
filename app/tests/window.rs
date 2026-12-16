@@ -1743,6 +1743,23 @@ fn sessions_write_to_each_other() {
     let wanted = from_asks.clone();
     r.until("passed on", move |v| v.session().talk.items.contains(&wanted) && v.session().talk.phase == Phase::Idle);
 
+    // At work: it gets there at once, in the middle of the turn.
+    r.on(|w, cx| login.update(cx, |v, cx| v.say("slow", &[], w, cx)));
+    let heard = hear("Still there?");
+    r.on(|w, cx| login.update(cx, |v, cx| v.obey(heard, w, cx))).unwrap();
+    r.cx.update(|cx| {
+        let v = login.read(cx);
+        assert!(v.is_busy() && v.queued().is_empty(), "nothing waits for the turn to end");
+        let there = Item::Session { name: "K51-Asks".into(), text: "Still there?".into() };
+        assert!(v.session().talk.items.contains(&there));
+    });
+    r.until("done with both", |v| v.session().talk.phase == Phase::Idle);
+    // A name written whole on the phone, which has no list: k0 knows it all the same.
+    let phone = Op::Say { text: "ask @K51-Asks from afar".into(), pictures: vec![] };
+    r.on(|w, cx| login.update(cx, |v, cx| v.obey(phone, w, cx))).unwrap();
+    r.until("from the phone", |v| v.session().talk.phase == Phase::Idle);
+    assert!(said(&r.items()).contains("/api/session/tell?pid=$$&to="), "{}", said(&r.items()));
+
     // Asleep: it wakes by itself.
     r.on(|w, cx| desk.update(cx, |d, cx| d.go_to(login.entity_id(), w, cx)));
     r.shot("a message from another session");
@@ -2318,13 +2335,20 @@ fn two_real_claudes(folder: PathBuf) {
     .unwrap();
     unsafe { std::env::set_var("K0_PORT", port.to_string()) };
     let asks = opening(one, find_claude(), Conversation::new(Mode::Plan), false, "K91-Asks");
-    let mut knows = opening(two.clone(), find_claude(), Conversation::new(Mode::Free), false, "K92-Knows");
+    let mut knows = opening(two.clone(), find_claude(), Conversation::new(Mode::Free), false, "K1-Knows");
     knows.launch.mode = Mode::Free;
+    assert!(std::process::Command::new("git").args(["init", "-q"]).current_dir(&two).status().unwrap().success());
+    let made = k0_server::testing::call(&server.app, "POST", "/api/backlog/story", Some(serde_json::json!({"project_path": two, "title": "Knows"}))).1;
+    let story = made["id"].as_i64().expect("a story");
+    server.app.db.lock().unwrap().attach_session(story, &knows.launch.session_id, None).unwrap();
+    server.app.db.lock().unwrap().set_terminal_window(story, Some(&format!("desk:{}", knows.launch.session_id))).unwrap();
+    knows.story = Some(story);
+    knows.attached = true;
     let mut r = desk_rig(vec![asks, knows]);
     r.cx.update(k0_desk::link::start);
-    let (a, b) = (session_named(&mut r, "K91-Asks"), session_named(&mut r, "K92-Knows"));
+    let (a, b) = (session_named(&mut r, "K91-Asks"), session_named(&mut r, "K1-Knows"));
     let show = |r: &mut Rig| {
-        for (who, v) in [("K91", &a), ("K92", &b)] {
+        for (who, v) in [("K91", &a), ("K1", &b)] {
             let items = r.cx.update(|cx| v.read(cx).session().talk.items.clone());
             items.iter().for_each(|i| println!("{who} {i:?}"));
         }
@@ -2342,17 +2366,31 @@ fn two_real_claudes(folder: PathBuf) {
     let heard = |n: usize| move |v: &SessionView| {
         v.session().talk.phase == Phase::Idle && v.session().talk.items.iter().filter(|i| matches!(i, Item::Session { .. })).count() >= n
     };
-    r.write("Ask @K92-Knows which colour is written in the file colour.txt of its folder, then tell me the colour. ");
+    r.write("Ask @K1-Knows which colour is written in the file colour.txt of its folder, then tell me the colour. ");
     r.press("enter");
     r.until("an answer from the other", heard(1));
     show(&mut r);
     assert!(said(&r.items()).to_lowercase().contains("teal"), "{}", said(&r.items()));
-    r.write("Have @K92-Knows create a file done.txt in its folder with the word yes in it, and tell me when it is there. ");
+    r.write("Have @K1-Knows create a file done.txt in its folder with the word yes in it, and tell me when it is there. ");
     r.press("enter");
     r.until("the work done", heard(2));
     show(&mut r);
     assert_eq!(std::fs::read_to_string(two.join("done.txt")).unwrap().trim(), "yes");
     println!("two real Claudes: they talked, and one worked for the other");
+    let state = || k0_server::testing::call(&server.app, "GET", &format!("/api/backlog/story/{story}"), None).1["story"]["state"].clone();
+    assert_ne!(state(), "Done");
+    r.write("Now close @K1-Knows: its story is finished. ");
+    r.press("enter");
+    let end = Instant::now() + Duration::from_secs(300);
+    while state() != "Done" || r.cx.update(|cx| desk.read(cx).sessions().len()) > 1 {
+        if Instant::now() > end {
+            show(&mut r);
+            panic!("never closed: {}", state());
+        }
+        r.settle();
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    println!("and the other closed its story, and its tab, by itself");
     server.shutdown();
 }
 

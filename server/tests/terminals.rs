@@ -507,6 +507,7 @@ fn two_sessions_write_to_each_other_once_put_in_touch() {
     assert_eq!(tell(&s, 9000, "b", "which port?").0, 404, "not from a session");
     assert_eq!(tell(&s, 4101, "b", "  ").0, 400);
     assert_eq!(tell(&s, 4101, "c", "hi").0, 409, "only the one that was named");
+    assert_eq!(tell(&s, 4201, "a", "hello!").0, 409, "the one named only answers: nothing was asked yet");
     assert_eq!(tell(&s, 4101, "b", "which port?"), (200, json!({"ok": true, "left": 9})));
     assert_eq!(tell(&s, 4201, "a", "4319"), (200, json!({"ok": true, "left": 8})));
     for left in (0..8).rev() {

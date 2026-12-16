@@ -34,6 +34,8 @@ struct Link {
     to: Peer,
     words: String,
     left: u64,
+    /// `from` has written: until then `to` has nothing to answer, and cannot write.
+    asked: bool,
 }
 
 #[derive(Default)]
@@ -71,6 +73,7 @@ fn with<T>(app: &App, f: impl FnOnce(&mut Vec<Link>) -> (T, bool)) -> T {
                     to: peer(&r["to"])?,
                     words: r["words"].as_str().unwrap_or_default().into(),
                     left: r["left"].as_u64().unwrap_or(0),
+                    asked: r["asked"] == true || r["left"].as_u64().is_some_and(|l| l < between::MOST),
                 })
             })
             .collect()
@@ -79,7 +82,7 @@ fn with<T>(app: &App, f: impl FnOnce(&mut Vec<Link>) -> (T, bool)) -> T {
     if changed {
         let rows: Vec<Value> = links
             .iter()
-            .map(|l| json!({"from": written(&l.from), "to": written(&l.to), "words": l.words, "left": l.left}))
+            .map(|l| json!({"from": written(&l.from), "to": written(&l.to), "words": l.words, "left": l.left, "asked": l.asked}))
             .collect();
         // Written beside and moved over, so a crash half way costs nothing. Not written at all, the
         // links still hold until k0 is closed.
@@ -117,8 +120,10 @@ fn link(app: &App, body: &Value) -> Res {
     }
     let words = body["words"].as_str().unwrap_or_default().chars().take(WORDS).collect();
     with(app, |links| {
+        // A question asked before this `@` may still be waiting for its answer.
+        let asked = links.iter().any(|l| l.asked && joins(l, &from.id, &to.id));
         links.retain(|l| !joins(l, &from.id, &to.id));
-        links.push(Link { from, to, words, left: between::MOST });
+        links.push(Link { from, to, words, left: between::MOST, asked });
         let over = links.len().saturating_sub(KEPT);
         links.drain(..over);
         ((), true)
@@ -162,6 +167,8 @@ const NOT_IN_A_SESSION: &str = "This is not running inside a Claude Code session
 const NOT_IN_TOUCH: &str =
     "The user has not put these two sessions in touch: it takes an @ with that session's name, written by the user in this one.";
 
+const NOTHING_ASKED: &str = "That session has asked nothing yet: the one the user named only answers.";
+
 /// `POST /api/session/tell?to=&pid=`: the message is the body, as it is or as `{"text"}`.
 fn tell(app: &App, req: &Req) -> Res {
     let raw = req.raw_body.clone()?;
@@ -180,12 +187,14 @@ fn tell(app: &App, req: &Req) -> Res {
     // Counted before it goes, so two sent together are two; given back if it does not get there.
     let taken = with(app, |links| match links.iter_mut().find(|l| joins(l, &me, other)) {
         None => (Err(NOT_IN_TOUCH.to_string()), false),
+        Some(l) if l.to.id == me && !l.asked => (Err(NOTHING_ASKED.to_string()), false),
         Some(l) if l.left == 0 => {
             let why = format!("The {} messages are over: stop here, and tell the user where things stand. An @ from the user starts again.", between::MOST);
             (Err(why), false)
         }
         Some(l) => {
             l.left -= 1;
+            l.asked = true;
             (Ok(l.clone()), true)
         }
     });

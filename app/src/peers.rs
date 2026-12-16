@@ -23,9 +23,18 @@ fn near(peer: Peer, stand: look::Stand) -> Near {
     Near { peer, stand, repo }
 }
 
+fn finished(state: &str) -> bool {
+    matches!(state, "Done" | "Postponed" | "Discarded")
+}
+
 /// Every session that can be written to from the tab `me`, whose session is `id`. Asked by a tab
 /// in the middle of its own work: it never reads itself.
 pub fn all(me: EntityId, id: &str, cx: &App) -> Vec<Near> {
+    let mut stories = desk::desk(cx)
+        .and_then(|(_, d)| d.read(cx).board_view().read(cx).board().map(|b| b.stories().to_vec()))
+        .unwrap_or_default();
+    stories.sort_by_key(|s| (!s.session_alive, std::cmp::Reverse(s.updated_at)));
+    let over = |id: i64| stories.iter().any(|s| s.id == id && finished(&s.state));
     let mut seen = HashSet::from([id.to_string()]);
     let mut found = Vec::new();
     for (_, view) in desk::windows(cx) {
@@ -34,6 +43,9 @@ pub fn all(me: EntityId, id: &str, cx: &App) -> Vec<Near> {
         }
         let v = view.read(cx);
         let s = v.session();
+        if v.story().is_some_and(over) {
+            continue;
+        }
         if seen.insert(s.launch.session_id.clone()) {
             let cwd = s.launch.cwd.display().to_string();
             let peer = Peer { id: s.launch.session_id.clone(), name: v.title(), cwd, story: v.story() };
@@ -41,13 +53,9 @@ pub fn all(me: EntityId, id: &str, cx: &App) -> Vec<Near> {
         }
     }
     let past = memory::all();
-    let mut stories = desk::desk(cx)
-        .and_then(|(_, d)| d.read(cx).board_view().read(cx).board().map(|b| b.stories().to_vec()))
-        .unwrap_or_default();
-    stories.sort_by_key(|s| (!s.session_alive, std::cmp::Reverse(s.updated_at)));
     for s in &stories {
         let Some(session) = s.session_id.clone().filter(|i| !i.is_empty()) else { continue };
-        if matches!(s.state.as_str(), "Done" | "Postponed" | "Discarded") || !seen.insert(session.clone()) {
+        if finished(&s.state) || !seen.insert(session.clone()) {
             continue;
         }
         // Opened again in the folder it was left in: Claude Code looks for a conversation there.
