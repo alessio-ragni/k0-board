@@ -9,15 +9,17 @@ use k0_engine::conversation::{Conversation, Phase, TaskState};
 
 use crate::look;
 use crate::session_view::{CONTEXT_FULL, thousands};
-use crate::week::{self, Day, FAIR, Week, When};
+use crate::week::{Day, Pace, Week, When, pace};
 use crate::whereabouts::heading;
 
-pub fn body(talk: &Conversation, week: Option<&Result<Week, String>>, cx: &App) -> AnyElement {
+/// `compacts` is the line that says, and changes, where Claude compacts: the session's own.
+pub fn body(talk: &Conversation, week: Option<&Result<Week, String>>, compacts: Option<AnyElement>, cx: &App) -> AnyElement {
     div()
         .flex()
         .flex_col()
         .child(heading("CONTEXT", cx))
         .child(context(talk, cx))
+        .children(compacts)
         .child(heading("THIS WEEK", cx))
         .child(this_week(week, cx))
         .child(heading("TASKS", cx))
@@ -41,11 +43,20 @@ fn headline(number: String, words: String, cx: &App) -> Div {
 }
 
 fn context(talk: &Conversation, cx: &App) -> AnyElement {
-    let (Some(used), Some(share)) = (talk.context_used, talk.context_share()) else {
-        return quiet("Empty: nothing has been said yet.", cx).into_any_element();
+    let Some(used) = talk.context_used else {
+        return quiet("Nothing said yet", cx).into_any_element();
+    };
+    let (Some(share), Some(size)) = (talk.context_share(), talk.context_window) else {
+        // How much it can hold is not known yet: no share of a size made up.
+        return headline(thousands(used), "tokens".into(), cx)
+            .id("context")
+            .role(Role::Group)
+            .aria_label(format!("Context: {} tokens", thousands(used)))
+            .test_support()
+            .into_any_element();
     };
     let full = share >= CONTEXT_FULL;
-    let said = format!("of {} tokens · {:.0}%", thousands(talk.context_size()), (share * 100.).min(999.));
+    let said = format!("of {} tokens · {:.0}%", thousands(size), (share * 100.).min(999.));
     let colour = if full { look::over() } else { cx.theme().foreground.opacity(0.6) };
     div()
         .id("context")
@@ -59,48 +70,45 @@ fn context(talk: &Conversation, cx: &App) -> AnyElement {
         .child(
             div().mt_1().h(px(6.)).rounded_full().bg(cx.theme().border).overflow_hidden().child(div().h_full().rounded_full().w(relative(share.min(1.) as f32)).bg(colour)),
         )
-        .when(full, |d| d.child(quiet("Nearly full: Claude will soon summarise what was said.", cx).mt_1()))
+        .when(full, |d| d.child(quiet("Nearly full: a summary is coming", cx).mt_1()))
         .into_any_element()
 }
 
 fn this_week(answer: Option<&Result<Week, String>>, cx: &App) -> AnyElement {
     let week = match answer {
-        None => return quiet("Reading the week…", cx).into_any_element(),
+        None => return quiet("Reading…", cx).into_any_element(),
         Some(Err(said)) => return quiet(said.clone(), cx).into_any_element(),
         Some(Ok(week)) => week,
     };
-    let guessed = week.days.iter().any(|d| d.guessed);
     let reset = week.reset_said(crate::pages::offset_at);
-    let pace = match week.a_day(week::now()) {
-        Some(a_day) => format!("{reset} · about {a_day:.0}% a day until then"),
-        None => reset,
-    };
     let left = week.used.map(|used| (format!("{:.0}%", (100. - used).max(0.)), format!("left · {used:.0}% used")));
-    let unknown = "Claude has not said how full this week is yet";
+    let unknown = "Not known yet";
     let spoken = left.as_ref().map_or(unknown.to_string(), |(n, words)| format!("{n} {words}"));
     div()
         .id("week")
         .role(Role::Group)
-        .aria_label(format!("This week: {spoken}. {pace}"))
+        .aria_label(format!("This week: {spoken}. {reset}"))
         .test_support()
         .child(match left {
             Some((number, words)) => headline(number, words, cx),
             None => quiet(unknown, cx),
         })
         .child(div().mt_2().flex().gap_1().children(week.days.iter().enumerate().map(|(ix, d)| day(ix, d, week.used.is_some(), cx))))
-        .child(quiet(pace, cx).mt_2())
-        .child(quiet(format!("Red: more than a seventh of the week ({FAIR:.0}%) in one day."), cx).text_xs().mt_1())
-        .when(guessed, |d| d.child(quiet("Paler days are estimates (≈).", cx).text_xs()))
+        .child(quiet(reset, cx).mt_2())
         .into_any_element()
 }
 
-/// One square: red for a day that took more than its share, green for one that did not, outlined
-/// for today, empty for the days to come — and for all of them while nothing is known of the week.
+/// One square: green for a day well within its share of the week, yellow for one close to it, red
+/// for one past it; paler when it is an estimate, as its tooltip says. Outlined for today, empty for the days to come — and for all of them while nothing is known of the week.
 /// The number is there so the colour is not all there is.
 fn day(ix: usize, d: &Day, known: bool, cx: &App) -> impl IntoElement + use<> {
     let empty = !known || d.when == When::Ahead;
     let today = d.when == When::Today;
-    let fill = if d.pct > FAIR { look::over() } else { look::under() };
+    let (fill, ink) = match pace(d.pct) {
+        Pace::Within => (look::under(), rgb(0xffffff).into()),
+        Pace::Close => (look::near(), look::ink()),
+        Pace::Past => (look::over(), rgb(0xffffff).into()),
+    };
     let about = match (d.when == When::Ahead, d.guessed) {
         _ if !known => format!("{}: not known yet", d.name),
         (true, _) => format!("{}: still to come", d.name),
@@ -134,7 +142,7 @@ fn day(ix: usize, d: &Day, known: bool, cx: &App) -> impl IntoElement + use<> {
                 .when(!empty, |el| {
                     let fill = if d.guessed { fill.opacity(0.6) } else { fill };
                     el.bg(fill)
-                        .text_color(rgb(0xffffff))
+                        .text_color(ink)
                         .border_color(if today { cx.theme().foreground } else { transparent_black() })
                         .child(format!("{:.0}", d.pct))
                 }),
@@ -151,7 +159,7 @@ fn day(ix: usize, d: &Day, known: bool, cx: &App) -> impl IntoElement + use<> {
 
 fn tasks(talk: &Conversation, cx: &App) -> AnyElement {
     if talk.tasks.is_empty() {
-        return quiet("Claude has no task list yet.", cx).into_any_element();
+        return quiet("No tasks yet", cx).into_any_element();
     }
     let muted = cx.theme().muted_foreground;
     let done = talk.tasks.iter().filter(|t| t.state == TaskState::Done).count();

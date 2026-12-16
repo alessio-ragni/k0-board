@@ -25,9 +25,21 @@ backwards.
   works it asks the sender's session first and tells it what it did at the end. The two
   talk through the Logs of their stories, each session watching its own. **Settings →
   Handovers** lets those stories start their own session, in Plan; off by default.
+- **`/effort` and `/autocompact` show what they can be set to**, as `/model` did, with the one in
+  use ticked; a pick is applied at once. Any other command that takes something says what while you
+  write it.
+- **Where Claude compacts**, under the tokens in Context: *Compacts at 1M*. Click it to change it.
 
 ### Changed
 
+- **The board is written in the app's own font**, smaller, and a repository's name is never cut.
+  Over a column there is the number of its open epics and one mark without a number: a dot for
+  changes, an arrow for commits not pushed, a tick. Notes no longer carry it.
+- **The mark opens every file of the repository**, the changed ones first, with a search and *Only
+  modified*.
+- **Context says it in fewer words**, and a day of the week is yellow when it comes close to its
+  seventh, red past it.
+- **A line of a list shows the hand of a link** under the pointer, and its button is smaller.
 - **Settings is a tab**, white and with its ×, opened with ⌘, or from the k0 menu; it is no longer
   a button on the right. Its first line is the version, with **Check for Updates**.
 - **The k0 menu says where the update stands**: *Check for Updates…*, then *Restart to Update* once
@@ -50,6 +62,10 @@ backwards.
 
 ### Fixed
 
+- **The size of the conversation is the real one from the start**: it said *of 200k* until a turn
+  ended, then jumped to 1M.
+- **The files of a repository were missing from its page**: only changed documents and settings were
+  listed, so a repository with changes could say *Nothing changed*.
 - **A message k0 refuses goes back to the box** in k0 Dev, instead of being lost: it happened when
   one was sent in the seconds k0 takes to restart.
 - **Importing old sessions keeps to the rule of titles**: one of more than four words is skipped

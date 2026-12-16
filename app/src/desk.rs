@@ -1119,7 +1119,7 @@ impl DeskView {
             }
             BoardEvent::OpenFile { path } => self.show_file(path, cx),
             BoardEvent::RunCommand { story_id, project, command, line } => self.run_command(story_id, project, command, line, cx),
-            BoardEvent::OpenFiles { project, story_id } => self.open_page(Kind::Files { project, story: story_id }, cx),
+            BoardEvent::OpenFiles { project } => self.open_page(Kind::Files { project }, cx),
             BoardEvent::OpenPage { page } => {
                 if let Some(kind) = Kind::parse(&page) {
                     self.open_page(kind, cx);

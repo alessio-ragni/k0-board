@@ -64,9 +64,8 @@ pub enum BoardEvent {
     /// for, when there is one, and the window ties the session to it. `k0-ultrawork` is the one
     /// command that runs without asking permission (k0 opens it in `bypassPermissions`).
     RunCommand { story_id: Option<i64>, project: PathBuf, command: String, line: String },
-    /// Added: the files of this folder, the web board's file viewer — the git mark on a note or
-    /// a column. `story_id` says which session's changes to start from, when it came from a note.
-    OpenFiles { project: PathBuf, story_id: Option<i64> },
+    /// Added: the files of this folder — the git mark of a repository.
+    OpenFiles { project: PathBuf },
     /// Added: one of k0's other pages, which the web board linked to from its top bar:
     /// `changelog`, `usage` or `whatsnew`.
     OpenPage { page: String },

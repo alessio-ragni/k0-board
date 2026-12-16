@@ -224,7 +224,7 @@ impl BoardView {
         if self.prefs.repo.is_empty() {
             let columns = self.board.as_ref().map(|b| b.settled.columns.clone()).unwrap_or_default();
             return page
-                .child(div().font_family(l.hand()).text_size(l.t(crate::look::HAND_COLUMN + 4.)).text_color(l.heading).child("Roadmap"))
+                .child(div().font_weight(FontWeight::SEMIBOLD).text_size(l.t(crate::look::COLUMN_NAME + 4.)).text_color(l.heading).child("Roadmap"))
                 .child(div().mt(px(6.)).text_color(l.muted).child("A roadmap is one repository's road. Which one?"))
                 .child(div().mt(px(14.)).flex().flex_wrap().gap(px(8.)).children(columns.into_iter().enumerate().map(|(i, c)| {
                     let path = c.path.clone();
@@ -306,7 +306,7 @@ impl BoardView {
                 .flex()
                 .items_baseline()
                 .gap(px(12.))
-                .child(div().font_family(l.hand()).text_size(l.t(crate::look::HAND_COLUMN + 4.)).text_color(l.heading).child(format!("{} — the road", road.repo_name)))
+                .child(div().font_weight(FontWeight::SEMIBOLD).text_size(l.t(crate::look::COLUMN_NAME + 4.)).text_color(l.heading).child(format!("{} — the road", road.repo_name)))
                 .child(div().ml_auto().text_size(l.t(13.)).text_color(l.muted).child(format!(
                     "{} {} in order, {} {}",
                     road.stages.len(),

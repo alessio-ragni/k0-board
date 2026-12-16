@@ -109,6 +109,11 @@ pub fn body(cx: &App) -> (SharedString, Pixels) {
     (theme.font_family.clone(), theme.font_size)
 }
 
+/// A day of the week that took nearly its share: its number is written in [`ink`].
+pub fn near() -> Hsla {
+    rgb(0xf2c230).into()
+}
+
 /// A day of the week that took more than its share, or less: strong enough for white on them.
 pub fn over() -> Hsla {
     rgb(0xc93a32).into()
@@ -116,6 +121,23 @@ pub fn over() -> Hsla {
 
 pub fn under() -> Hsla {
     rgb(0x2b8a57).into()
+}
+
+/// A box ticked or not, with what it does beside it.
+pub fn switch(id: &'static str, label: &'static str, on: bool) -> gpui_kit::base::ObservedElement<Stateful<Div>> {
+    div()
+        .id(id)
+        .role(Role::CheckBox)
+        .aria_label(label)
+        .test_support()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap_2()
+        .cursor_pointer()
+        .text_sm()
+        .child(if on { "☑" } else { "☐" })
+        .child(label)
 }
 
 pub fn state_name(phase: Phase) -> &'static str {

@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
   <link rel="stylesheet" href="/site.css">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Every file a session touched","description":"The files of each Claude Code session, beside the conversation — what it changed, a search by name over the whole repository, and a clean PDF on A4.","url":"https://k0-board.com/features/files/","dateModified":"2026-12-15","isPartOf":{"@type":"WebSite","name":"k0","url":"https://k0-board.com/"},"about":{"@type":"SoftwareApplication","name":"k0","applicationCategory":"DeveloperApplication"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Every file a session touched","description":"The files of each Claude Code session, beside the conversation — what it changed, a search by name over the whole repository, and a clean PDF on A4.","url":"https://k0-board.com/features/files/","dateModified":"2026-12-16","isPartOf":{"@type":"WebSite","name":"k0","url":"https://k0-board.com/"},"about":{"@type":"SoftwareApplication","name":"k0","applicationCategory":"DeveloperApplication"}}</script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -76,10 +76,10 @@ as wide as you drag it.</p>
 switches say where it looks:</p>
 <ul><li><strong>Only modified</strong> is on at first. Off, the list and the search cover the whole repository, and what Claude touched is marked <em>changed</em>.</li><li><strong>Only documents</strong> leaves what you read and print: Markdown, HTML, text, PDF and the like. In a real repository code is 95% of the files, and among two thousand <code>.tsx</code> files the document you were after cannot be found.</li></ul>
 <h2>The git mark is also a door</h2>
-<p>Click the git mark on a column or a story and the changed files open <strong>in a tab of their own</strong>, with
-the board left where it is: documents and settings files, the list on the left, the file beside it.
-From a story it is what that session touched, in the working tree or in commits made since it
-started.</p>
+<p>Click the git mark beside a repository's name and all its files open <strong>in a tab of their own</strong>, with
+the board left where it is: the changed ones first, marked <em>changed</em>, <em>new</em> or <em>deleted</em>, then the
+rest. A search finds one by name, and <strong>Only modified</strong> leaves the changed ones alone. The file opens
+beside the list.</p>
 <h2>How a file reads</h2>
 <p>Markdown is laid out, code is coloured, a picture is a picture. It is for reading: nothing is edited
 there. <strong>Open</strong>, at the top of a file beside a conversation, hands it to the program your computer
@@ -98,7 +98,7 @@ on the computer, which prints it without opening a window.</p>
       <div class="grid">
         <a class="card feature-card" href="/features/git-and-globe/">
           <h3>Is it saved? Is it up?</h3>
-          <p>A mark on every note and column says what is not committed or not pushed; a globe says whether the dev site is running.</p>
+          <p>A mark on every repository says what is not committed or not pushed; a globe says whether the dev site is running.</p>
           <span class="more" aria-hidden="true">Read more →</span>
         </a>
         <a class="card feature-card" href="/features/terminal/">

@@ -46,6 +46,16 @@ development version.
 - **On the right, only the update**: the Update button when one is downloaded, or what it is
   doing. It never gets pushed out. Settings is not there: it is a page.
 
+## The board
+
+- **The app's face everywhere**, at the app's size: repository names, note titles, List and
+  Roadmap. Monospace is only for keys (`K42`) and figures.
+- **Over a column**: the actions, the repository's **whole name** (a second line rather than `…`),
+  the **number of its open epics** in a pill (nothing when there are none), **one mark without a
+  number** — a dot for changes, an arrow up for commits not pushed, a tick when all is saved — that
+  opens every file of the repository, and the globe.
+- **A note has no git mark.** Old and Others, at the right, keep the mark with its number.
+
 ## The k0 menu
 
 About k0 (opens What's New, which carries the version), the update item — **Check for Updates…**
@@ -82,11 +92,17 @@ There is no Done button anywhere: a page closes with its ×.
   above its line. What is picked goes there and nothing else in the box moves; it is sent at once
   only when it is the whole message. What k0 does itself (`/login`, `/exit`) and `/model` are
   offered only at the start. It opens for what is being typed, never for a command the cursor
-  goes by.
+  goes by. After `/model `, `/effort ` and `/autocompact ` the same list holds **their values**, the
+  one in use ticked and picked first, so that Enter alone changes nothing; a value picked is applied
+  at once. Any other command that takes something shows what, in a line over the box, until
+  something is written.
 
 - **The side panel**: Context, Story (on a story), Files, in that order, always opening on Context.
   Context holds every figure about the session — the tokens, the week day by day — and Claude's
-  task list; none of them is repeated in the bar or by the box. It has to read well at its
+  task list; none of them is repeated in the bar or by the box. It says things in as few words as they
+  take, above all when there is nothing to say, and never a size that is a guess. The bar is
+  measured on where Claude compacts, and the line under it changes that. A day of the week is green
+  below 80% of a seventh, yellow from there to a seventh, red past it. It has to read well at its
   narrowest, 230 px.
 - **Going to a session** — its tab, ⌘1…⌘9, ⌘⌥← ⌘⌥→ — puts the cursor in its box.
 
@@ -101,7 +117,7 @@ the box with a space after it, ⌘-click sends it. `/` alone, or a path that nam
 
 **A line of a list** in Claude's answers is something to answer. At rest it looks like any list;
 with the pointer on the line, its number takes a button's grey fill (a bullet becomes ↩), darker on
-the number itself, and nothing moves. A click on the number or the line quotes it in the box
+the number itself, the pointer is a link's hand over the whole line, and nothing moves. A click on the number or the line quotes it in the box
 (`> 5. …`), under what is there, cursor two lines below; it never sends. A link in the line wins
 over the line, and a drag selects text. This goes for every list, not only the closing summary.
 

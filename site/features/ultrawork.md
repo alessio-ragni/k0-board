@@ -5,7 +5,7 @@ summary: /k0-ultrawork turns one Claude Code session into a conductor: a session
 kicker: one session conducts
 order: 135
 since: 0.13.0
-updated: 2026-12-15
+updated: 2026-12-16
 related: worktree, arrows, backlog
 ---
 
@@ -36,7 +36,7 @@ decision. The story goes to Review, and whatever was waiting on it starts.
 
 ## How to use it
 
-1. Open the epic — find it with [⌘K](/features/quick-find/), or click `7 epics` at the top of its
+1. Open the epic — find it with [⌘K](/features/quick-find/), or click the number of epics at the top of its
    column — and press **Ultrawork**. Or type `/k0-ultrawork K7` in a new session.
 2. Answer once: **how much rope** (*interactive*, *checkpoint* or *autonomous*), **how hard** (two,
    three or five sessions at once) and **when the plans are made** (*as they come*, or *all first*

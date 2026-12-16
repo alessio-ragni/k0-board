@@ -13,7 +13,7 @@ on the computer, signed in as whoever is using it, and never sees an account or 
 One window, which can go full screen. Nothing opens a second one: board, sessions, files, pages
 and settings are all tabs or panels inside it.
 
-- **⌘0 is always the board.** Columns per repository, post-its in their status colour, epics,
+- **⌘0 is always the board.** Columns per repository, with the number of its open epics beside the name, post-its in their status colour, epics,
   arrows between stories (drawn, flipped, removed), zoom and pan (pinch or the buttons in the
   corner), Kanban or List, filters by status. A double click on a post-it opens its session; a
   note's next-step button (Discuss, Plan, Work, Ultrawork) opens a session that sends
@@ -48,8 +48,9 @@ and settings are all tabs or panels inside it.
   the size of the text everywhere (the board's zoom stays on pinch and its buttons). Claude can
   change them too: ask it for "a dark theme" or "a bigger font" (the `k0-settings` skill).
 - **Changelog, Usage and What's New**, from the board's top bar, open as a tab of their own: what
-  you have been doing, what your sessions consumed, what changed in k0. A repository's git mark
-  opens its changed files, and a file opens beside the list.
+  you have been doing, what your sessions consumed, what changed in k0. The mark beside a
+  repository's name — a dot for changes, an arrow for commits not pushed, a tick — opens all its
+  files, the changed ones first, with a search and *Only modified*; a file opens beside the list.
 - **A file** opens inside the window, half the width beside the conversation or the whole of it.
   **Export PDF** lays a document out on A4 (margins, page numbers, code in a fixed-width face),
   saves it in Downloads and offers *Show in Finder* or *Open*; it needs Google Chrome or Chromium,
@@ -122,11 +123,11 @@ question has something: the ones left empty go as *not answered*. Once answered,
 - The **side panel** on the right opens and closes with the panel icon at the end of the coloured
   bar, or ⌘F; it starts closed and stays as you leave it, as wide as you drag its edge. It always
   opens on **Context**, which says three things. How full the conversation is, in tokens, red from
-  80% (of the window Claude Code names at the end of a turn; until it does, a million tokens for a
-  conversation already past two hundred thousand, two hundred thousand otherwise). How the week's
-  allowance is going: what is left, and a square for each of its seven days — red for one that took
-  more than a seventh of the week, green for one that did not — with the moment it starts again and
-  how much a day that leaves. And Claude's own list of what it is doing, ticked off as it goes. The
+  80%: of the size at which Claude compacts it, which k0 asks Claude Code as soon as it starts
+  (until it answers, the tokens alone); *Compacts at 1M*, under it, changes that. How the week's
+  allowance is going: what is left, a square for each of its seven days — green for one that took
+  less than 80% of a seventh of the week, yellow up to a seventh, red past it — and the moment it
+  starts again. And Claude's own list of what it is doing, ticked off as it goes. The
   week is cut at midnight; when it begins in the evening, that evening counts with the day after.
   k0 writes down each reading Claude Code gives (`~/.k0/usage/limits.jsonl`, which feeds the Usage
   page too); days with none are estimated from what Claude did in them, and drawn paler. On a story
@@ -143,7 +144,8 @@ question has something: the ones left empty go as *not answered*. Once answered,
   waits for its answer, a message is what should change: the plan is turned down with it and
   Claude writes it again. While a question waits, a message waits too, in sight.
 - A session left alone for five minutes gives its memory back and wakes when you write in it.
-- Typing `/` lists the commands, with what each one does; after `/model `, the models. `@` opens
+- Typing `/` lists the commands, with what each one does; after `/model `, `/effort `
+  and `/autocompact `, what each can be set to, the one in use ticked: a pick is applied at once. `@` opens
   no list. `/login` signs in again, and the sessions follow.
 - **Settings → Shortcuts** lists every key of the window: ⌘ on a Mac, Ctrl on Windows. They
   cannot be changed yet; the scheme they follow is in `docs/shortcuts.md`.

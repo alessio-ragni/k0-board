@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
   <link rel="stylesheet" href="/site.css">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Is it saved? Is it up?","description":"On the k0 board for Claude Code, a git mark shows what is uncommitted or unpushed in each repository, and a globe starts, stops and shows the dev server.","url":"https://k0-board.com/features/git-and-globe/","dateModified":"2026-12-15","isPartOf":{"@type":"WebSite","name":"k0","url":"https://k0-board.com/"},"about":{"@type":"SoftwareApplication","name":"k0","applicationCategory":"DeveloperApplication"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Is it saved? Is it up?","description":"On the k0 board for Claude Code, a git mark shows what is uncommitted or unpushed in each repository, and a globe starts, stops and shows the dev server.","url":"https://k0-board.com/features/git-and-globe/","dateModified":"2026-12-16","isPartOf":{"@type":"WebSite","name":"k0","url":"https://k0-board.com/"},"about":{"@type":"SoftwareApplication","name":"k0","applicationCategory":"DeveloperApplication"}}</script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -70,15 +70,12 @@
 
     <article class="prose">
 <h2>The git mark</h2>
-<p>Next to every repository name — on each story and above each column — one symbol says whether
-the work is safe:</p>
-<table><thead><tr><th>Mark</th><th>Means</th></tr></thead><tbody><tr><td>a <strong>dot</strong> with a number</td><td>that many files are changed and nowhere yet</td></tr><tr><td>an <strong>up arrow</strong> with a number</td><td>that many commits are made but not pushed</td></tr><tr><td>a faded <strong>tick</strong></td><td>everything is saved</td></tr></tbody></table>
-<p>Hover it to read it in full — branch, files, commits, and how many of those commits belong to that
-session. <strong>Click it and <a href="/features/files/">the files</a> open.</strong></p>
-<p>A story in an <a href="/features/worktree/">isolated worktree</a> has a working tree of its own, so its mark
-is really its own. A story working in the base repository shares the working tree with everybody:
-there the dot belongs to the repository, and what belongs to the session is the commits made since
-it started.</p>
+<p>Next to every repository name, one symbol says whether the work is safe:</p>
+<table><thead><tr><th>Mark</th><th>Means</th></tr></thead><tbody><tr><td>a <strong>dot</strong></td><td>files are changed and nowhere yet</td></tr><tr><td>an <strong>up arrow</strong></td><td>commits are made but not pushed</td></tr><tr><td>a faded <strong>tick</strong></td><td>everything is saved</td></tr></tbody></table>
+<p>In the lists at the right of the board the mark carries how many, too. Hover it to read it in full —
+branch, files, commits. <strong>Click it and <a href="/features/files/">the files</a> open.</strong></p>
+<p>The mark is the repository's, not a story's: sessions working in the same folder share its files.
+What one session changed is in its own side panel, under <a href="/features/files/">Files</a>.</p>
 <h2>The globe</h2>
 <p>Last on a column's heading, a small <strong>globe</strong> says whether that repository's dev server is
 running. <strong>Grey</strong> is off, <strong>green</strong> is up, it <strong>fades</strong> while it is coming up, and <strong>red</strong> means
@@ -93,7 +90,7 @@ are answered from across the board.</p>
 server detached and owned by nobody: close every session, restart k0 itself, and the globe stays
 green.</p>
 <h2>How to use it</h2>
-<ol><li>Nothing to set up. A repository gets a globe when its <code>package.json</code> has a <code>dev</code> script, or failing that a <code>serve</code> one.</li><li><strong>One click</strong> on the globe switches the server on or off. <strong>Two</strong> restart it.</li><li>Click the repository name, once it is underlined, to open the site in your browser.</li><li>Click the git mark to see the documents and settings files that changed.</li></ol>
+<ol><li>Nothing to set up. A repository gets a globe when its <code>package.json</code> has a <code>dev</code> script, or failing that a <code>serve</code> one.</li><li><strong>One click</strong> on the globe switches the server on or off. <strong>Two</strong> restart it.</li><li>Click the repository name, once it is underlined, to open the site in your browser.</li><li>Click the git mark to see all the repository's files, the changed ones first.</li></ol>
 <h2>Small print</h2>
 <p>k0 <strong>never runs <code>git fetch</code></strong>: it reads what your git already knows, which is exact for your own
 pushes and blind to somebody else's until you fetch. It <strong>never opens a socket to your server</strong>

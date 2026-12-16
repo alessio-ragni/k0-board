@@ -42,6 +42,10 @@ pub struct Session {
     /// The questions, plans and permissions still waiting, as Claude asked them: told again to an
     /// app that connects while they wait, so it can answer them too.
     open_asks: Vec<Value>,
+    /// Claude Code's last word on how big the conversation may grow, for an app that connects later.
+    context_said: Option<Value>,
+    /// A command that changes a setting was sent: what is in force is asked once it is done.
+    settling: bool,
 }
 
 impl Session {
@@ -60,6 +64,8 @@ impl Session {
             quiet_since: Instant::now(),
             tap: None,
             open_asks: Vec::new(),
+            context_said: None,
+            settling: false,
         }
     }
 
@@ -70,6 +76,9 @@ impl Session {
             self.tell(|| relay::line(ask));
         }
         self.tell(|| relay::phase(self.talk.phase, self.talk.mode));
+        if let Some(said) = &self.context_said {
+            self.tell(|| relay::line(said));
+        }
     }
 
     /// Tells everything that happens here to `tap` from now on.
@@ -131,6 +140,7 @@ impl Session {
                     self.write(&wire::set_mode(&id, mode));
                 }
                 self.ask_settings();
+                self.ask_context();
                 for message in std::mem::take(&mut self.held) {
                     self.write(&message);
                 }
@@ -157,6 +167,7 @@ impl Session {
             return out;
         }
         self.write(&wire::user_message(text, pictures));
+        self.settling |= crate::commands::sets_something(text);
         self.tell(|| relay::done(&Op::Say { text: text.to_string(), pictures: pictures.to_vec() }));
         self.launch.resume = true;
         out.extend([self.talk.say(text, pictures.len()), Change::Around]);
@@ -189,11 +200,14 @@ impl Session {
     pub fn set_model(&mut self, model: &str) -> Vec<Change> {
         self.launch.model = Some(model.to_string());
         self.talk.model = model.to_string();
+        self.talk.forget_window();
+        self.context_said = None;
         self.tell(|| relay::done(&Op::Model(model.to_string())));
         if self.claude.is_some() {
             let id = self.request_id();
             self.write(&wire::set_model(&id, model));
             self.ask_settings();
+            self.ask_context();
         }
         vec![Change::Around]
     }
@@ -215,6 +229,12 @@ impl Session {
     fn ask_settings(&mut self) {
         let id = self.request_id();
         self.write(&wire::get_settings(&id));
+    }
+
+    /// How big the conversation may grow: the answer lands in `talk`.
+    fn ask_context(&mut self) {
+        let id = self.request_id();
+        self.write(&wire::get_context(&id));
     }
 
     pub fn answer(&mut self, request_id: &str, answers: &[(String, String)]) -> Vec<Change> {
@@ -278,6 +298,16 @@ impl Session {
                     _ => {}
                 }
                 let mut out = self.talk.apply(&line);
+                if line["response"]["response"]["maxTokens"].is_u64() {
+                    self.context_said = Some(line.clone());
+                }
+                // `/autocompact 500k` and the like have been carried out: what is in force now?
+                // A turn that was going on may end first: that one is not the command's.
+                if line["type"] == "result" && self.settling {
+                    self.settling = line["num_turns"].as_u64().unwrap_or(0) > 0;
+                    self.ask_settings();
+                    self.ask_context();
+                }
                 // `/clear`: the same process, another conversation. The next start has to open
                 // this one, and it exists on disk only once something has been said in it.
                 if !self.talk.session_id.is_empty() && self.talk.session_id != self.launch.session_id {

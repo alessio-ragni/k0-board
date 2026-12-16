@@ -20,6 +20,25 @@ const WEEK: i64 = 7 * DAY;
 /// An even day: more than this and the week ends before its days do.
 pub const FAIR: f64 = 100. / 7.;
 
+/// From here on a day is close to it.
+const NEAR: f64 = FAIR * 0.8;
+
+/// How a day stands against its share of the week.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pace {
+    Within,
+    Close,
+    Past,
+}
+
+pub fn pace(pct: f64) -> Pace {
+    match pct {
+        p if p > FAIR => Pace::Past,
+        p if p >= NEAR => Pace::Close,
+        _ => Pace::Within,
+    }
+}
+
 /// Two readings this close belong to the day of the later one, midnight between them or not.
 const CLOSE: i64 = 3 * HOUR;
 
@@ -65,12 +84,6 @@ pub struct Week {
 }
 
 impl Week {
-    /// How much is left for each day from now to the reset; nothing on the last day.
-    pub fn a_day(&self, now: i64) -> Option<f64> {
-        let days = (self.resets - now) as f64 / DAY as f64;
-        Some((100. - self.used?).max(0.) / days).filter(|_| days > 1.)
-    }
-
     /// `Resets Sunday 20:00`.
     pub fn reset_said(&self, offset: impl Fn(i64) -> i64) -> String {
         const FULL: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -224,7 +237,7 @@ pub fn read() -> Result<Week, String> {
     let mut known = readings(&ask(now - WEEK, now + 1)?);
     known.extend(heard);
     let mut work = |from: i64, to: i64| ask(from, to).map_or(0., |a| weight(&a));
-    let week = week(&known, now, &crate::pages::offset_at, &mut work).ok_or("Claude has not said how full the week is yet.")?;
+    let week = week(&known, now, &crate::pages::offset_at, &mut work).ok_or("Not known yet")?;
     *kept = Some((now, port, week.clone()));
     Ok(week)
 }
@@ -371,16 +384,14 @@ mod tests {
         let now = SUNDAY + 2 * DAY;
         let w = week(&[at(42., SUNDAY - 3 * DAY, SUNDAY)], now, &|_| ROME, &mut idle).unwrap();
         assert_eq!((w.used, w.resets), (None, SUNDAY + WEEK));
-        assert_eq!(w.a_day(now), None);
         assert_eq!(week(&[], now, &|_| ROME, &mut idle), None);
     }
 
     #[test]
-    fn what_is_left_is_for_the_days_left() {
-        let week = |used| Week { days: vec![], used: Some(used), resets: SUNDAY };
-        assert_eq!(week(50.).a_day(SUNDAY - 5 * DAY), Some(10.));
-        assert_eq!(week(104.).a_day(SUNDAY - 5 * DAY), Some(0.));
-        assert_eq!(week(50.).a_day(SUNDAY - HOUR), None);
+    fn a_day_is_green_yellow_or_red() {
+        for (pct, said) in [(0., Pace::Within), (11.4, Pace::Within), (11.5, Pace::Close), (14.2, Pace::Close), (14.3, Pace::Past), (60., Pace::Past)] {
+            assert_eq!(pace(pct), said, "{pct}");
+        }
     }
 
     #[test]

@@ -5,7 +5,7 @@ summary: The files of each Claude Code session, beside the conversation — what
 kicker: what did it touch
 order: 110
 since: 0.1.0
-updated: 2026-12-15
+updated: 2026-12-16
 related: git-and-globe, terminal, changelog
 ---
 
@@ -29,10 +29,10 @@ switches say where it looks:
 
 ## The git mark is also a door
 
-Click the git mark on a column or a story and the changed files open **in a tab of their own**, with
-the board left where it is: documents and settings files, the list on the left, the file beside it.
-From a story it is what that session touched, in the working tree or in commits made since it
-started.
+Click the git mark beside a repository's name and all its files open **in a tab of their own**, with
+the board left where it is: the changed ones first, marked *changed*, *new* or *deleted*, then the
+rest. A search finds one by name, and **Only modified** leaves the changed ones alone. The file opens
+beside the list.
 
 ## How a file reads
 

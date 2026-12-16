@@ -20,7 +20,7 @@ are all there is.
 `NodeContext::list_item_click`. It is on the state and not on `TextView`, because gpui-component
 wraps `TextView` in one of its own and would have to be patched too. With a
 handler, `render_list_item_row` in `src/text/node.rs` draws the marker as a button
-(`list_marker_button`) and the whole line takes the click; `ListItemClickEvent` says the number
+(`list_marker_button`), the pointer over the line is a link's hand, and the whole line takes the click; `ListItemClickEvent` says the number
 shown and the line's text, without the lists inside it. Without a handler nothing changes. It is
 tested by `a_line_is_quoted_with_a_click` in `app/tests/window.rs`.
 

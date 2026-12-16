@@ -1,31 +1,28 @@
 ---
 title: Is it saved? Is it up?
-card: A mark on every note and column says what is not committed or not pushed; a globe says whether the dev site is running.
+card: A mark on every repository says what is not committed or not pushed; a globe says whether the dev site is running.
 summary: On the k0 board for Claude Code, a git mark shows what is uncommitted or unpushed in each repository, and a globe starts, stops and shows the dev server.
 kicker: safe, and running
 order: 160
-updated: 2026-12-15
+updated: 2026-12-16
 related: worktree, changelog, files
 ---
 
 ## The git mark
 
-Next to every repository name — on each story and above each column — one symbol says whether
-the work is safe:
+Next to every repository name, one symbol says whether the work is safe:
 
 | Mark | Means |
 |---|---|
-| a **dot** with a number | that many files are changed and nowhere yet |
-| an **up arrow** with a number | that many commits are made but not pushed |
+| a **dot** | files are changed and nowhere yet |
+| an **up arrow** | commits are made but not pushed |
 | a faded **tick** | everything is saved |
 
-Hover it to read it in full — branch, files, commits, and how many of those commits belong to that
-session. **Click it and [the files](/features/files/) open.**
+In the lists at the right of the board the mark carries how many, too. Hover it to read it in full —
+branch, files, commits. **Click it and [the files](/features/files/) open.**
 
-A story in an [isolated worktree](/features/worktree/) has a working tree of its own, so its mark
-is really its own. A story working in the base repository shares the working tree with everybody:
-there the dot belongs to the repository, and what belongs to the session is the commits made since
-it started.
+The mark is the repository's, not a story's: sessions working in the same folder share its files.
+What one session changed is in its own side panel, under [Files](/features/files/).
 
 ## The globe
 
@@ -52,7 +49,7 @@ green.
    failing that a `serve` one.
 2. **One click** on the globe switches the server on or off. **Two** restart it.
 3. Click the repository name, once it is underlined, to open the site in your browser.
-4. Click the git mark to see the documents and settings files that changed.
+4. Click the git mark to see all the repository's files, the changed ones first.
 
 ## Small print
 

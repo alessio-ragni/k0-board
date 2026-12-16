@@ -12,13 +12,14 @@ use futures_util::StreamExt as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{InlineToken, Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::text::{TextView, TextViewState};
 use gpui_kit::component::{ActiveTheme as _, Selectable as _, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use k0_engine::board::Held;
 use k0_engine::commands::{self, Typed, Typing};
-use k0_engine::conversation::{AskKind, Change, Item, Phase, ToolState};
+use k0_engine::conversation::{AskKind, Change, Compacts, Item, Phase, ToolState};
 use k0_engine::git::{self, Place};
 use k0_engine::history;
 use k0_engine::launch::claude_home;
@@ -49,6 +50,8 @@ pub enum SessionEvent {
 pub enum Menu {
     Effort,
     Model,
+    /// Where Claude compacts: in the side panel, under the figure it belongs to.
+    Compact,
     Next,
 }
 
@@ -191,6 +194,8 @@ struct Suggestion {
     about: String,
     /// What is written once it is picked, and the bytes of the box it takes the place of.
     becomes: String,
+    /// The value in use now.
+    picked: bool,
     range: std::ops::Range<usize>,
     /// Picked with Enter, it is sent there and then: a command that takes nothing after it.
     sends: bool,
@@ -1055,6 +1060,8 @@ impl SessionView {
         if talk.effort.is_empty() {
             talk.effort = old.effort.clone();
         }
+        talk.context_window = old.context_window;
+        talk.compacts = old.compacts;
         self.session.talk = talk;
         self.rows.clear();
         self.drafts.clear();
@@ -1074,7 +1081,7 @@ impl SessionView {
             InputEvent::PressEnter { shift: false, .. } => {
                 // With the list open, Enter takes the line picked in it.
                 let list = self.suggestions(cx);
-                match list.get(self.chosen).cloned() {
+                match list.get(self.chosen.min(list.len().saturating_sub(1))).cloned() {
                     Some(picked) => self.take(picked, true, window, cx),
                     None => self.send(window, cx),
                 }
@@ -1092,6 +1099,8 @@ impl SessionView {
                     cx.on_next_frame(window, |_, _, cx| cx.notify());
                 }
                 self.typed_at = Some(typed_at);
+                // On the value in use, so that Enter by itself changes nothing.
+                self.chosen = self.suggestions(cx).iter().position(|s| s.picked).unwrap_or(0);
                 self.forget_unnamed_pictures(cx);
                 // By the time the sentence is finished, Claude has been awake for a while.
                 let asleep = self.session.talk.phase == Phase::Off && self.session.launch.resume;
@@ -1109,11 +1118,15 @@ impl SessionView {
         if (text.is_empty() && self.pictures.is_empty()) || self.handing_over {
             return;
         }
+        if self.watching && !self.linked {
+            return self.offline(window, cx);
+        }
+        if self.value_command(&text, window, cx) {
+            self.input.update(cx, |input, cx| input.set_value("", window, cx));
+            return;
+        }
         // Connected: what is written goes to k0's Claude, and comes back from there.
         if self.watching {
-            if !self.linked {
-                return self.offline(window, cx);
-            }
             let (text, pictures) = self.text_and_pictures(cx);
             self.input.update(cx, |input, cx| input.set_value("", window, cx));
             self.next_picture = 1;
@@ -1178,6 +1191,61 @@ impl SessionView {
         true
     }
 
+    /// `/model opus` and `/effort high`, picked or written: the same as their buttons. Whatever k0
+    /// does not know — another model's id, `/effort auto` — goes to Claude Code, which answers.
+    fn value_command(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        match commands::value_of(text) {
+            Some(("model", value)) if self.session.talk.models.iter().any(|(m, _)| m == value) => self.set_model(value, window, cx),
+            Some(("effort", value)) if wire::EFFORTS.contains(&value) => self.set_effort(value, window, cx),
+            _ => return false,
+        }
+        true
+    }
+
+    /// Where Claude compacts from now on: Claude Code's own command, which writes it in the
+    /// settings for this model.
+    pub fn set_compact(&mut self, size: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.menu = None;
+        self.say(&format!("/autocompact {size}"), &[], window, cx);
+    }
+
+    /// A size of the conversation as if Claude Code had said it: the tests, and the pictures.
+    pub fn sized(&mut self, window: Option<u64>, compacts: Option<Compacts>, cx: &mut Context<Self>) {
+        self.session.talk.context_window = window;
+        self.session.talk.compacts = compacts;
+        cx.notify();
+    }
+
+    /// What a command can be given, with a line on each, and whether it is the one in use.
+    fn values(&self, command: &str) -> Vec<(String, String, bool)> {
+        let talk = &self.session.talk;
+        match command {
+            "effort" => wire::EFFORTS.iter().map(|e| (e.to_string(), effort_about(e).to_string(), talk.effort == *e)).collect(),
+            "autocompact" => commands::COMPACT_SIZES
+                .iter()
+                .map(|(value, about)| {
+                    let picked = match talk.compacts {
+                        Some(Compacts::Auto) => *value == "auto",
+                        Some(Compacts::Chosen) => talk.context_window.is_some() && commands::size(value) == talk.context_window,
+                        _ => false,
+                    };
+                    (value.to_string(), about.to_string(), picked)
+                })
+                .collect(),
+            _ => {
+                let mut models = talk.models.clone();
+                if models.is_empty() {
+                    models = ["opus", "sonnet", "haiku"].iter().map(|m| (m.to_string(), String::new())).collect();
+                }
+                let now = model_name(&talk.model).to_lowercase();
+                // One is in use, not two: a name said again in another's line is not it.
+                let exact = models.iter().position(|(value, _)| *value == talk.model);
+                let at = exact.or_else(|| models.iter().position(|(_, about)| !now.is_empty() && about.to_lowercase().starts_with(&now)));
+                models.into_iter().enumerate().map(|(ix, (value, about))| (value, about, at == Some(ix))).collect()
+            }
+        }
+    }
+
     /// What is being typed that a list is offered for, if anything is.
     fn typing(&self, cx: &App) -> Option<Typed> {
         let input = self.input.read(cx);
@@ -1188,7 +1256,8 @@ impl SessionView {
         commands::typing(text, *cursor)
     }
 
-    /// The lines offered where one is writing: commands after a `/`, models after `/model `.
+    /// The lines offered where one is writing: commands after a `/`, and what
+    /// `/model `, `/effort ` and `/autocompact ` can be given after their names.
     fn suggestions(&mut self, cx: &mut Context<Self>) -> Vec<Suggestion> {
         let text = self.input.read(cx).value().to_string();
         if self.put_away.as_deref() == Some(text.as_str()) {
@@ -1199,9 +1268,9 @@ impl SessionView {
         match what {
             Typing::Command(typed) => {
                 // In the middle of a message only what Claude can read there: not what k0 does
-                // itself, nor the model, which are commands only at its start.
+                // itself, nor a setting, which are commands only at its start.
                 let mut all = if leads { commands::own() } else { Vec::new() };
-                all.extend(talk.commands.iter().filter(|c| leads || c.name != "model").cloned());
+                all.extend(talk.commands.iter().filter(|c| leads || !commands::VALUED.contains(&c.name.as_str())).cloned());
                 // The space after the name: the one already there, one of its own, or none before
                 // a closing bracket or a full stop.
                 let next = text[range.end..].chars().next();
@@ -1211,7 +1280,7 @@ impl SessionView {
                     .into_iter()
                     .take(40)
                     .map(|c| {
-                        let takes = !c.hint.is_empty() || c.name == "model";
+                        let takes = !c.hint.is_empty() || commands::VALUED.contains(&c.name.as_str());
                         let space = if alone { takes } else { spaced };
                         Suggestion {
                             label: format!("/{}", c.name),
@@ -1223,22 +1292,30 @@ impl SessionView {
                             becomes: format!("/{}{}", c.name, if space { " " } else { "" }),
                             range: range.clone(),
                             sends: alone && !takes,
+                            picked: false,
                         }
                     })
                     .collect()
             }
-            Typing::Model(typed) => talk
-                .models
-                .iter()
-                .filter(|(value, _)| value.to_lowercase().contains(&typed.to_lowercase()))
-                .map(|(value, about)| Suggestion {
-                    label: value.clone(),
-                    about: about.clone(),
-                    becomes: format!("/model {value}"),
-                    range: range.clone(),
-                    sends: true,
-                })
-                .collect(),
+            Typing::Value { command, typed } => {
+                let wanted = typed.to_lowercase();
+                let mut values: Vec<_> = self.values(command).into_iter().filter(|(value, ..)| value.to_lowercase().contains(&wanted)).collect();
+                // Any other size can be written by hand.
+                if command == "autocompact" && commands::size(&typed).is_some() && !values.iter().any(|(value, ..)| commands::size(value) == commands::size(&typed)) {
+                    values.insert(0, (typed.clone(), "This size".into(), false));
+                }
+                values
+                    .into_iter()
+                    .map(|(value, about, picked)| Suggestion {
+                        becomes: format!("/{command} {value}"),
+                        label: value,
+                        about,
+                        range: range.clone(),
+                        sends: true,
+                        picked,
+                    })
+                    .collect()
+            }
         }
     }
 
@@ -1327,8 +1404,9 @@ impl SessionView {
     fn list(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let list = self.suggestions(cx);
         if list.is_empty() {
-            return None;
+            return self.hint(cx);
         }
+        let valued = list.iter().any(|s| s.picked);
         let chosen = self.chosen.min(list.len() - 1);
         let muted = cx.theme().muted_foreground;
         // On the `/` itself, just above its line — told from the box's corner, so that a window made
@@ -1364,6 +1442,7 @@ impl SessionView {
                     .py_1()
                     .cursor_pointer()
                     .when(ix == chosen, |d| d.bg(cx.theme().accent))
+                    .when(valued, |d| d.child(div().w(px(14.)).flex_none().child(if s.picked { "✓" } else { "" })))
                     .child(div().flex_none().font_weight(FontWeight::MEDIUM).child(s.label))
                     .child(div().min_w_0().truncate().text_sm().text_color(muted).child(s.about))
                     .on_click(cx.listener(move |this, _, window, cx| this.take(picked.clone(), true, window, cx)))
@@ -1374,6 +1453,28 @@ impl SessionView {
             .snap_to_window_with_margin(px(8.))
             .child(panel);
         Some(div().absolute().left(at.x).top(at.y).child(deferred(above)).into_any_element())
+    }
+
+    /// What the command just written waits for, in a line over the box: nothing to pick.
+    fn hint(&self, cx: &App) -> Option<AnyElement> {
+        let text = self.input.read(cx).value();
+        let command = commands::waiting_for_more(&self.session.talk.commands, &text)?;
+        let line = div()
+            .id("command-hint")
+            .test_support()
+            .max_w(px(460.))
+            .flex()
+            .gap_3()
+            .px_3()
+            .py_1()
+            .rounded_lg()
+            .border_1()
+            .border_color(cx.theme().border)
+            .bg(cx.theme().popover)
+            .child(div().flex_none().font_weight(FontWeight::MEDIUM).child(command.hint.clone()))
+            .child(div().min_w_0().truncate().text_sm().text_color(cx.theme().muted_foreground).child(command.description.clone()));
+        let above = anchored().anchor(Anchor::BottomLeft).offset(point(px(0.), px(-4.))).snap_to_window_with_margin(px(8.)).child(line);
+        Some(div().absolute().left_0().top_0().child(deferred(above)).into_any_element())
     }
 
     pub fn say(&mut self, text: &str, pictures: &[Picture], window: &mut Window, cx: &mut Context<Self>) {
@@ -2112,7 +2213,7 @@ impl SessionView {
     fn answer_text(&mut self, ix: usize, text: &str, cx: &mut Context<Self>) -> Entity<TextViewState> {
         let view = |cx: &mut Context<TextViewState>| {
             TextViewState::markdown(text, cx).on_list_item_click(
-                |window, cx| gpui_kit::component::tooltip::Tooltip::new("Quote in your reply").build(window, cx),
+                |window, cx| Tooltip::new("Quote in your reply").build(window, cx),
                 |line, _, cx| desk::line_clicked(links::quote(line.text(), line.number().map(|n| n.as_ref())), cx),
             )
         };
@@ -2461,30 +2562,9 @@ impl SessionView {
         if menu == Menu::Next {
             return self.steps_panel(cx);
         }
-        let talk = &self.session.talk;
-        let (key, options): (&'static str, Vec<(String, String, bool)>) = match menu {
-            Menu::Effort => (
-                "effort-option",
-                wire::EFFORTS.iter().map(|e| (e.to_string(), effort_about(e).to_string(), talk.effort == *e)).collect(),
-            ),
-            Menu::Model | Menu::Next => {
-                let mut models = talk.models.clone();
-                if models.is_empty() {
-                    models = ["opus", "sonnet", "haiku"].iter().map(|m| (m.to_string(), String::new())).collect();
-                }
-                let now = model_name(&talk.model).to_lowercase();
-                (
-                    "model-option",
-                    models
-                        .into_iter()
-                        .map(|(value, about)| {
-                            let picked = !now.is_empty()
-                                && (talk.model == value || about.to_lowercase().starts_with(&now));
-                            (value, about, picked)
-                        })
-                        .collect(),
-                )
-            }
+        let (key, options) = match menu {
+            Menu::Effort => ("effort-option", self.values("effort")),
+            _ => ("model-option", self.values("model")),
         };
         div()
             .id("composer-menu")
@@ -2525,7 +2605,7 @@ impl SessionView {
                     .child(div().min_w_0().truncate().text_sm().text_color(cx.theme().muted_foreground).child(about))
                     .on_click(cx.listener(move |this, _, window, cx| match menu {
                         Menu::Effort => this.set_effort(&chosen, window, cx),
-                        Menu::Model | Menu::Next => this.set_model(&chosen, window, cx),
+                        _ => this.set_model(&chosen, window, cx),
                     }))
             }))
             .into_any_element()
@@ -2564,9 +2644,70 @@ impl SessionView {
             .flex_col()
             .gap_1()
             .child(self.panel_tabs(cx))
-            .when(self.panel_tab == whereabouts::PanelTab::Context, |d| d.child(crate::context_panel::body(&self.session.talk, self.week.as_ref(), cx)))
+            .when(self.panel_tab == whereabouts::PanelTab::Context, |d| d.child(crate::context_panel::body(&self.session.talk, self.week.as_ref(), self.compacts(cx), cx)))
             .when(self.panel_tab == whereabouts::PanelTab::Story, |d| d.child(whereabouts::body(self.sits.as_ref(), cx)))
             .when(self.panel_tab == whereabouts::PanelTab::Files, |d| d.child(self.files_list(cx))))
+    }
+
+    /// Where Claude compacts, in a line that opens what it can be set to.
+    fn compacts(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let talk = &self.session.talk;
+        let said = match talk.compacts? {
+            Compacts::Never => "Never compacts".to_string(),
+            _ => format!("Compacts at {}", thousands(talk.context_window?)),
+        };
+        let open = self.menu == Some(Menu::Compact);
+        let (muted, accent) = (cx.theme().muted_foreground, cx.theme().accent);
+        Some(
+            div()
+                .id("compact-menu")
+                .mt_1()
+                .text_sm()
+                .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                    if this.menu == Some(Menu::Compact) {
+                        this.menu = None;
+                        cx.notify();
+                    }
+                }))
+                .child(
+                    div()
+                        .id("compacts")
+                        .role(Role::Button)
+                        .aria_label(said.clone())
+                        .test_support()
+                        .flex()
+                        .gap_1()
+                        .text_color(muted)
+                        .cursor_pointer()
+                        .hover(|s| s.text_color(cx.theme().foreground))
+                        .tooltip(|window, cx| Tooltip::new("Where Claude summarises the conversation to make room. Click to change it").build(window, cx))
+                        .child(said)
+                        .child("▾")
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_menu(Menu::Compact, cx))),
+                )
+                .when(open, |d| {
+                    d.children(self.values("autocompact").into_iter().enumerate().map(|(ix, (value, about, picked))| {
+                        let chosen = value.clone();
+                        div()
+                            .id(("compact-option", ix))
+                            .role(Role::Button)
+                            .aria_label(value.clone())
+                            .test_support()
+                            .flex()
+                            .gap_2()
+                            .px_2()
+                            .py_1()
+                            .rounded_md()
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(accent))
+                            .tooltip(move |window, cx| Tooltip::new(about.clone()).build(window, cx))
+                            .child(div().w(px(14.)).flex_none().child(if picked { "✓" } else { "" }))
+                            .child(value)
+                            .on_click(cx.listener(move |this, _, window, cx| this.set_compact(&chosen, window, cx)))
+                    }))
+                })
+                .into_any_element(),
+        )
     }
 
     /// Files: a search, "Only modified" and "Only documents", and the list they leave.
@@ -2593,20 +2734,6 @@ impl SessionView {
         let picked: Vec<String> = picked.into_iter().filter(|p| !self.only_documents || links::is_document(p)).take(300).collect();
         let links_shown: Vec<&&k0_engine::conversation::Touched> =
             changed.iter().filter(|f| f.is_link && query.is_empty() && !self.only_documents).collect();
-        let switch = |id: &'static str, label: &'static str, on: bool| {
-            div()
-                .id(id)
-                .role(Role::CheckBox)
-                .aria_label(label)
-                .test_support()
-                .flex()
-                .items_center()
-                .gap_2()
-                .cursor_pointer()
-                .text_sm()
-                .child(if on { "☑" } else { "☐" })
-                .child(label)
-        };
         let reading = !self.only_modified && self.names.is_none();
         let mut list = div().flex().flex_col().gap_1();
         for (ix, link) in links_shown.iter().enumerate() {
@@ -2668,14 +2795,14 @@ impl SessionView {
                     .flex_wrap()
                     .gap_x_4()
                     .gap_y_1()
-                    .child(switch("only-modified", "Only modified", self.only_modified).on_click(cx.listener(|this, _, _, cx| {
+                    .child(look::switch("only-modified", "Only modified", self.only_modified).on_click(cx.listener(|this, _, _, cx| {
                         this.only_modified = !this.only_modified;
                         if !this.only_modified {
                             this.look_for_names(cx);
                         }
                         cx.notify();
                     })))
-                    .child(switch("only-documents", "Only documents", self.only_documents).on_click(cx.listener(|this, _, _, cx| {
+                    .child(look::switch("only-documents", "Only documents", self.only_documents).on_click(cx.listener(|this, _, _, cx| {
                         this.only_documents = !this.only_documents;
                         cx.notify();
                     }))),
@@ -3015,7 +3142,7 @@ impl Render for SessionView {
         let muted = cx.theme().muted_foreground;
         let viewer = self.viewer.clone();
         let wide = viewer.is_some() && self.viewer_wide;
-        let menu = self.menu.map(|m| self.menu_panel(m, cx));
+        let menu = self.menu.filter(|m| *m != Menu::Compact).map(|m| self.menu_panel(m, cx));
         let (family, size) = look::body(cx);
         let talk = div()
             .font_family(family)

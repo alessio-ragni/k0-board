@@ -2926,11 +2926,11 @@ fn list_marker_button(
         .child(
             div()
                 .absolute()
-                .top_0()
-                .bottom_0()
-                .left(px(-5.))
-                .right(px(-5.))
-                .rounded(px(5.))
+                .top(px(3.))
+                .bottom(px(3.))
+                .left(px(-4.))
+                .right(px(-4.))
+                .rounded(px(4.))
                 .cursor_pointer()
                 .group_hover(LIST_ITEM_GROUP, |s| s.bg(ink.opacity(0.18)))
                 .hover(|s| s.bg(ink.opacity(0.35))),
@@ -2945,7 +2945,11 @@ fn list_marker_button(
                     div()
                         .absolute()
                         .top_0()
-                        .right(px(-3.))
+                        .bottom_0()
+                        .right(px(-2.))
+                        .flex()
+                        .items_center()
+                        .text_xs()
                         .opacity(0.)
                         .group_hover(LIST_ITEM_GROUP, |s| s.opacity(1.))
                         .child("↩"),
@@ -4206,7 +4210,24 @@ impl BlockNode {
             );
         let Some((click, event)) = click else { return row };
         div().w_full().min_w_0().child(
-            row.id(("list-item", at))
+            row
+                // The hand of a link over the whole line: last, so that it wins over the text's
+                // own cursor, and over nothing else — it takes no press.
+                .child(
+                    gpui::canvas(
+                        |bounds, window, _| {
+                            window.insert_hitbox(bounds, gpui::HitboxBehavior::Normal)
+                        },
+                        |_, hitbox, window, _| {
+                            window.set_cursor_style(gpui::CursorStyle::PointingHand, &hitbox)
+                        },
+                    )
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full(),
+                )
+                .id(("list-item", at))
                 .test_support()
                 .group(LIST_ITEM_GROUP)
                 .on_click(move |_, window, cx| {
