@@ -210,6 +210,7 @@ pub use text::{
     TextViewMotion, TextViewPlugin, TextViewState, TextViewStyle, html, markdown, markdown_ast,
 };
 pub use text_selection::{
+    CopiedText,
     TextSelection, TextSelectionContentKey, TextSelectionCoverage, TextSelectionEndpoint,
     TextSelectionEvent, TextSelectionHandle, TextSelectionLayer, TextSelectionProjection,
     TextSelectionRegistration, TextSelectionRun, TextSelectionScopeId, TextSelectionSnapshot,

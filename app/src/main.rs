@@ -29,6 +29,7 @@ fn main() {
         gpui_kit::init(cx);
         settings::init(cx);
         desk::init(cx);
+        k0_desk::copying::init(cx, k0_desk::copying::to_the_clipboard);
         // k0 Dev takes no orders for the stories' sessions: they belong to k0.
         if !k0_desk::dev() {
             k0_desk::link::start(cx);

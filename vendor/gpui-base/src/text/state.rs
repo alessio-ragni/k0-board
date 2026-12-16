@@ -509,7 +509,9 @@ impl TextViewState {
     /// either.
     fn effective_format(&self) -> SelectionFormat {
         match self.format {
-            TextViewFormat::Markdown => self.selection_format,
+            TextViewFormat::Markdown => {
+                crate::text_selection::format_asked_for().unwrap_or(self.selection_format)
+            }
             TextViewFormat::Html => SelectionFormat::Plain,
         }
     }

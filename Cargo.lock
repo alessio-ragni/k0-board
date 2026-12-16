@@ -4101,6 +4101,7 @@ dependencies = [
  "k0-engine",
  "k0-mac",
  "k0-server",
+ "markdown",
  "objc2 0.6.5",
  "serde_json",
  "ureq",

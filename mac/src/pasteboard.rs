@@ -12,7 +12,7 @@
 
 use objc2::rc::Retained;
 use objc2_app_kit::{
-    NSBitmapImageFileType, NSBitmapImageRep, NSPasteboard, NSPasteboardTypePNG, NSPasteboardTypeString,
+    NSBitmapImageFileType, NSBitmapImageRep, NSPasteboard, NSPasteboardTypeHTML, NSPasteboardTypePNG, NSPasteboardTypeString,
     NSPasteboardTypeTIFF, NSWorkspace,
 };
 use objc2_foundation::{NSData, NSDictionary, NSString};
@@ -37,6 +37,20 @@ impl SystemPasteboard {
     pub fn new() -> SystemPasteboard {
         SystemPasteboard { pb: NSPasteboard::generalPasteboard() }
     }
+}
+
+/// Puts one text on the clipboard in two forms: an application takes the formatted one if it can,
+/// the plain one if it cannot.
+pub fn write_formatted(plain: &str, html: &str) {
+    write_formatted_on(&NSPasteboard::generalPasteboard(), plain, html);
+}
+
+fn write_formatted_on(pb: &NSPasteboard, plain: &str, html: &str) {
+    pb.clearContents();
+    // SAFETY: the pasteboard type statics are valid NSStrings.
+    let (as_html, as_text) = unsafe { (NSPasteboardTypeHTML, NSPasteboardTypeString) };
+    pb.setString_forType(&NSString::from_str(html), as_html);
+    pb.setString_forType(&NSString::from_str(plain), as_text);
 }
 
 impl Default for SystemPasteboard {
@@ -78,5 +92,22 @@ impl Pasteboard for SystemPasteboard {
         // SAFETY: valid pasteboard type static.
         self.pb.setData_forType(Some(&NSData::with_bytes(png)), unsafe { NSPasteboardTypePNG });
         self.change_count()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_formatted_text_is_there_in_both_forms() {
+        // A pasteboard of its own: never the one somebody is using.
+        let pb = NSPasteboard::pasteboardWithUniqueName();
+        write_formatted_on(&pb, "*Perché* sì", "<strong>Perché</strong> sì");
+        // SAFETY: the pasteboard type statics are valid NSStrings.
+        let (as_html, as_text) = unsafe { (NSPasteboardTypeHTML, NSPasteboardTypeString) };
+        let read = |kind| pb.stringForType(kind).map(|s| s.to_string());
+        assert_eq!(read(as_text).as_deref(), Some("*Perché* sì"));
+        assert_eq!(read(as_html).as_deref(), Some("<strong>Perché</strong> sì"));
     }
 }

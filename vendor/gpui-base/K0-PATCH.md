@@ -1,6 +1,6 @@
 # k0's patch to gpui-base 0.13.0
 
-A copy of `gpui-base` 0.13.0 from crates.io, with two changes, used through `[patch.crates-io]`
+A copy of `gpui-base` 0.13.0 from crates.io, with three changes, used through `[patch.crates-io]`
 in the workspace `Cargo.toml`.
 
 ## 1. The line under a link
@@ -20,15 +20,28 @@ are all there is.
 `NodeContext::list_item_click`. It is on the state and not on `TextView`, because gpui-component
 wraps `TextView` in one of its own and would have to be patched too. With a
 handler, `render_list_item_row` in `src/text/node.rs` draws the marker as a button
-(`list_marker_button`), the pointer over the line is a link's hand, and the whole line takes the click; `ListItemClickEvent` says the number
+(`list_marker_button`), which lights up with the pointer anywhere on the line and alone takes the
+click; on a line with a box to tick, the box is the marker. `ListItemClickEvent` says the number
 shown and the line's text, without the lists inside it. Without a handler nothing changes. It is
 tested by `a_line_is_quoted_with_a_click` in `app/tests/window.rs`.
 
-**Why:** a line of Claude's answer is quoted in the box with a click, to be commented on.
+**Why:** a line of Claude's answer is quoted in the box with a click, to be commented on. The text
+itself takes no click: it has to be free for a double click that selects a word.
+
+## 3. A copy that keeps its formatting
+
+**What:** `TextSelection::on_copy(cx, handler)` in `src/text_selection.rs`. With a handler, the two
+places that answer `Copy` (`src/text/text_view.rs`, `src/root.rs`) hand it a `CopiedText` — the plain
+text, and the Markdown of the selection when it has any formatting — instead of writing the plain
+text to the clipboard. To ask every view for a format over its own, `effective_format` in
+`src/text/state.rs` looks at `format_asked_for` first. Without a handler nothing changes. It is
+tested by `a_selection_is_copied_with_its_formatting` in `app/tests/window.rs`.
+
+**Why:** k0 turns that Markdown into HTML and into WhatsApp's marks (`app/src/copying.rs`).
 
 ## Moving on
 
 **Moving to a newer gpui-base:** copy the new version over this folder (drop `.cargo-ok`,
 `.cargo_vcs_info.json`, `Cargo.toml.orig`), apply the same change to `link_underline` and its
-callers, carry `list_item_click` over, keep this file. `grep -rn "link_underline\|list_item_click\|k0:" src`
+callers, carry `list_item_click` and `on_copy` over, keep this file. `grep -rn "link_underline\|list_item_click\|on_copy\|k0:" src`
 finds them all.

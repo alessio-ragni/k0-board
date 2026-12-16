@@ -55,13 +55,13 @@ pub const SHORTCUTS: [(&str, &str); 21] = [
     ("=", "Bigger text"),
     ("-", "Smaller text"),
     ("v", "Paste — pictures too"),
-    ("c", "Copy"),
+    ("c", "Copy — bold, lists and links too"),
     ("z", "Undo"),
 ];
 
 /// What a click does in a conversation, listed in Settings under the keys.
 pub const CLICKS: [(&str, &str); 4] = [
-    ("Click", "On a line of a list Claude wrote, or on its number: quoted in the box, ready for your comment"),
+    ("Click", "On the number or the bullet of a line Claude wrote: the line is quoted in the box, ready for your comment"),
     ("Click", "On a command Claude wrote (/k0-verify K42): put in the box, ready to send"),
     ("⌘-click", "On a command: sent at once"),
     ("Click", "On a story named in the conversation: its tab, or a session on it"),
@@ -145,7 +145,7 @@ pub fn command_clicked(command: String, send: bool, cx: &mut App) {
     on_session(cx, move |s, w, cx| s.command_clicked(&command, send, w, cx));
 }
 
-/// A line of a list clicked in a conversation, for the session on screen.
+/// The marker of a line of a list clicked in a conversation, for the session on screen.
 pub fn line_clicked(quote: String, cx: &mut App) {
     on_session(cx, move |s, w, cx| s.quote_line(&quote, w, cx));
 }
@@ -1397,19 +1397,22 @@ impl DeskView {
         )
         .absolute()
         .size_0();
-        // No line under the tabs: the tab in front runs straight into the bar of its colour.
+        // No line under the tabs: the tab in front runs straight into the bar of its colour. What is
+        // in the bar is laid over it, so that the tabs, however wide together, never widen it.
         TitleBar::new().border_b_0().child(
-            div()
-                .flex()
-                .items_center()
-                .h_full()
-                .w_full()
-                .pr_3()
-                .gap_2()
-                // No gap around "+N more": its room is all it takes from the strip.
-                .child(div().flex().flex_1().min_w_0().h_full().items_center().child(board.mr_1()).child(bar).children(more).child(measure))
-                // On the right only the update, when there is one; Settings is in the k0 menu and on ⌘,.
-                .child(div().flex().flex_none().items_center().gap_2().children(update_notice(cx).map(|n| div().max_w(px(UPDATE_WIDEST)).overflow_hidden().child(n)))),
+            div().relative().w_full().h_full().child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .flex()
+                    .items_center()
+                    .pr_3()
+                    .gap_2()
+                    // No gap around "+N more": its room is all it takes from the strip.
+                    .child(div().flex().flex_1().min_w_0().h_full().items_center().child(board.mr_1()).child(bar).children(more).child(measure))
+                    // On the right only the update, when there is one; Settings is in the k0 menu and on ⌘,.
+                    .child(div().flex().flex_none().items_center().gap_2().children(update_notice(cx).map(|n| div().max_w(px(UPDATE_WIDEST)).overflow_hidden().child(n)))),
+            ),
         )
     }
 
