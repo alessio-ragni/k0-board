@@ -25,15 +25,26 @@ backwards.
 - **Tickets: what clients asked for, beside the stories.** A ticket is the request as the client sees
   it, with a number of its own (T12), its own states and its links, comments and files. It points at
   the story that does the work and moves with it, never back: planned, it is Accepted; being worked
-  on, In progress; done, Online. After seven days without a word from the client it is Validated.
+  on, In progress; done, Online. After seven days without a word from the client, or the days you choose
+  for the project, it is Validated. Its history says who did what, by name.
   **Tickets**, the fourth switch on the board, lists them, and a story's panel shows its own. They are
-  only to read: Claude opens, answers and moves them. The page where clients write comes next.
+  only to read: Claude opens, answers and moves them.
+- **A page where your clients send requests and follow them.** On k0-board.com, whoever you invited
+  presses *New request*, writes, pastes a screenshot or drops a file, and says whether it is blocking.
+  The list has three tabs, *Open*, *To validate* and *Done*, with filters, a dot on what changed since
+  they last looked and, on top, how long things usually take. On each request they answer, say *It works*
+  or why it does not, and close what they no longer need until the work starts. You have the same page,
+  under **Requests**, and can open one for somebody who told you by phone. In English only for now, and
+  nobody is sent an email about it.
+- **A project's own types, and its own days.** In Projects you can add types to Bug, Feature, Change,
+  Question and Chore, for that client's stories and tickets only, and choose how many days a request
+  waits before it counts as validated.
 - **Invite your clients to their project.** On k0-board.com, Projects now has its *People*: make a link,
   send it, and whoever opens it, signs in with Google and clicks *Join* is in, without you approving anybody. It
   lasts 30 days and you can turn it off before. You choose whether they see everything in the project
   or only their own requests, change it for one person at a time, and remove somebody: if a link is
   still on, you are asked whether to turn it off too, since with another account it would let them back
-  in. An email tells you who joined. They have no board and never see your stories. The page where they write comes next.
+  in. An email tells you who joined. They have no board and never see your stories.
 - **A session that stops halfway turns red.** When something closed its Claude in the middle of the
   work, the tab went white, like one asleep, and you had to find it yourself. Now it says
   *Stopped*, in a red stronger than a question's, goes before every other tab, and the Mac tells

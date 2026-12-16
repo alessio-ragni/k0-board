@@ -115,8 +115,8 @@ impl TicketView {
             files: all(&v["attachments"], |a| (s(&a["name"]), s(&a["trouble"]))),
             history: all(&v["events"], |e| e.clone())
                 .iter()
-                .filter(|e| e["kind"] == "status")
-                .map(|e| (s(&e["status"]), s(&e["by"]), num(&e["at"])))
+                .filter(|e| e["kind"] == "status" || e["kind"] == "close_refused")
+                .map(|e| (s(&e["status"]), by_whom(&s(&e["by"]), &s(&e["who"]), e["kind"] == "status"), num(&e["at"])))
                 .collect(),
             times: ["first_reply", "taken_on", "closed"].map(|k| opt_num(&v["times"][k]["after"])),
         })
@@ -130,6 +130,21 @@ fn voice(c: &str) -> &'static str {
         "ai" => "AI",
         "owner" => "You",
         _ => "k0",
+    }
+}
+
+/// Who made a line of the history, in words: the side, then the name when there is one. With
+/// `moved` false it asked to close the ticket after the work had started, and nothing moved.
+fn by_whom(by: &str, who: &str, moved: bool) -> String {
+    if !moved {
+        return format!("{} asked to close it, but the work had started", if who.is_empty() { "The client" } else { who });
+    }
+    match (by, who) {
+        ("owner", _) => "You".into(),
+        ("api", "") => "A program".into(),
+        ("api", who) => who.into(),
+        (by, "") => voice(by).into(),
+        (by, who) => format!("{}  ·  {who}", voice(by)),
     }
 }
 
@@ -486,8 +501,8 @@ impl BoardView {
                     .flex()
                     .items_center()
                     .gap(px(10.))
-                    .child(div().flex_none().w(px(112.)).flex().child(pill(status, l)))
-                    .child(quiet(format!("{}  ·  {}", when(*at), voice(by))))
+                    .when(!status.is_empty(), |d| d.child(div().flex_none().w(px(112.)).flex().child(pill(status, l))))
+                    .child(div().min_w_0().child(quiet(format!("{}  ·  {by}", when(*at)))))
             }))
             .when(!times.is_empty(), |d| d.child(div().mt(px(10.)).child(quiet(times.join("  ·  ")))))
             .into_any_element()
@@ -507,6 +522,20 @@ mod tests {
         let v = TicketView::read(&json!({"key": "T4", "events": [{"kind": "reopened", "at": 1}, {"kind": "status", "status": "New", "by": "client", "at": 2}],
             "times": {"first_reply": {"at": 5, "after": 7_200_000}, "taken_on": null}})).unwrap();
         assert_eq!((v.history.len(), v.times), (1, [Some(7_200_000), None, None]));
+    }
+
+    #[test]
+    fn the_history_says_who() {
+        let v = TicketView::read(&json!({"key": "T4", "events": [
+            {"kind": "status", "status": "New", "by": "owner", "who": "Alessio", "at": 1},
+            {"kind": "validated", "by": "client", "who": "Maria", "at": 2},
+            {"kind": "status", "status": "Validated", "by": "client", "who": "Maria", "at": 2},
+            {"kind": "status", "status": "Closed", "by": "api", "who": "Night job", "at": 3},
+            {"kind": "status", "status": "Closed", "by": "client", "who": "", "at": 4},
+            {"kind": "close_refused", "by": "k0", "who": "Maria", "at": 5}]}))
+        .unwrap();
+        let said: Vec<&str> = v.history.iter().map(|h| h.1.as_str()).collect();
+        assert_eq!(said, ["You", "Client  ·  Maria", "Night job", "Client", "Maria asked to close it, but the work had started"]);
     }
 
     #[test]

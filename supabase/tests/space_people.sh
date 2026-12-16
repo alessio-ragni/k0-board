@@ -112,7 +112,7 @@ call "$ANNA" k0_client_comment "{$S,\"ticket\":\"$A\",\"comment\":\"$(uid)\",\"s
 V="$(one "$BEA" "$A") $(call "$BEA" k0_client_tickets "{$S}") $(call "$BEA" k0_client_spaces '{}')"
 for WORD in secret project_path story_id requester_id people.test "$(id anna)"; do hasnt "never: $WORD" "$V" "$WORD"; done
 is "the fields of a request, and no other" "$(one "$BEA" "$A" | node -e 'let t="";process.stdin.on("data",d=>t+=d).on("end",()=>console.log(Object.keys(JSON.parse(t)).sort().join(" ")))')" \
-  'attachments blocking blocking_scope comments events id key last_comment links mine module original requested_at requester status title type'
+  'attachments blocking blocking_scope comments events id key last_comment links mine module original requested_at requester status times title type unread'
 is "who wrote a comment is a name" "$(one "$BEA" "$A" | field comments.0.author)" 'Anna Verdi'
 
 echo '-- it works, it does not'

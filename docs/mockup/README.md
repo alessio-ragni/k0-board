@@ -8,7 +8,7 @@ devices share the same sample sessions, so an answer given on one shows on the o
 It is not a drawing of something to come, kept until the thing is made. It is the model of k0 that
 stays: every feature of a session, the board and the search is in it, and changes with k0. Settings,
 Usage, Changelog, What's New and the roadmap are left out on purpose. So are the pages of k0 Cloud
-(Projects and its people, Keys, the one to join a project): they are used in a browser, not in k0.
+(Projects and its people, Requests, Keys, the one to join a project): they are used in a browser, not in k0.
 
 ## The rule
 

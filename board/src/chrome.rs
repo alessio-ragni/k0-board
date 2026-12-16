@@ -319,7 +319,12 @@ impl BoardView {
                             .on_click(cx.listener(move |this, _, _, cx| this.toggle_filter(&status, cx)))
                     })))
                     .when(backlog, |d| {
-                        let types: Vec<String> = self.board.as_ref().map(|b| b.settled.types.clone()).unwrap_or_default();
+                        let mut types: Vec<String> = self.board.as_ref().map(|b| b.settled.types.clone()).unwrap_or_default();
+                        // One switched off and then dropped by its project keeps its pill, or nothing would switch it on again.
+                        let mut gone: Vec<String> =
+                            self.prefs.hidden_types.iter().filter(|t| !t.is_empty() && !types.contains(t)).cloned().collect();
+                        gone.sort();
+                        types.extend(gone);
                         let pills = types.into_iter().map(|t| (t.clone(), t)).chain(std::iter::once((String::new(), "None".to_string())));
                         d.child(div().flex().flex_wrap().gap(px(4.)).children(pills.map(|(kind, label)| {
                             let on = !self.prefs.hidden_types.contains(&kind);
@@ -1240,7 +1245,15 @@ impl BoardView {
             .map(|b| b.settled.epics.iter().filter(|e| Some(&e.project_path) == ed.project.as_ref()).cloned().collect())
             .unwrap_or_default();
         let now = self.board.as_ref().map(|b| b.now).unwrap_or_default();
-        let types: Vec<String> = self.board.as_ref().map(|b| b.settled.types.clone()).unwrap_or_default();
+        let mut types: Vec<String> =
+            self.board.as_ref().zip(ed.project.as_ref()).map(|(b, p)| b.settled.types_for(p)).unwrap_or_else(|| {
+                crate::model::STORY_TYPES.iter().map(|t| t.to_string()).collect()
+            });
+        // As with a module below: the story's own type is never hidden.
+        let kind = self.editor_kind(&ed);
+        if !kind.is_empty() && !types.contains(&kind) {
+            types.push(kind.clone());
+        }
         let modules: Vec<String> =
             self.board.as_ref().zip(ed.project.as_ref()).map(|(b, p)| b.settled.modules_for(p)).unwrap_or_default();
         // A module the project dropped is still offered, so the story's own is never hidden.
@@ -1397,7 +1410,7 @@ impl BoardView {
                 };
                 d.child(label("Type")).child(div().flex().flex_wrap().gap(px(6.)).children(types.iter().enumerate().map(|(i, t)| {
                     let t = t.clone();
-                    let on = ed.kind == t;
+                    let on = kind == t;
                     chip("editor-type", i, t.clone(), on).on_click(cx.listener(move |this, _, _, cx| {
                         if let Some(Side::Editor(ed)) = &mut this.side {
                             ed.kind = if ed.kind == t { String::new() } else { t.clone() };

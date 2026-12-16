@@ -9,9 +9,9 @@ hand, with Claude, by whoever runs k0 Cloud. There is no button, on purpose.
 | Where | What |
 |---|---|
 | `auth.users`, `accounts` | name, email, picture |
-| `space_members`, `client_acts` | which projects they are in, how much they sent in the last day |
+| `space_members`, `client_acts`, `client_seen` | which projects they are in, how much they sent in the last day, which requests they have opened |
 | `records`, kind `ticket` | their requests: `requester_id` is their account, `requester` their name |
-| `records`, kinds `ticket_*` | what is on those requests, and **their comments on other people's**, which carry the name alone |
+| `records`, kinds `ticket_*` | what is on those requests, and **their comments on other people's**, which carry the name alone, as the history does for who confirmed, reopened, closed or corrected one (`who`) |
 | the bucket `ticket-attachments` | their files |
 | the owner's computers | the same rows in k0's database, the files in `~/.k0/cache/attachments/<ticket>/` |
 | elsewhere | a story somebody wrote quoting them, the email that said they joined |
@@ -58,11 +58,14 @@ What follows is everything. Take a backup, show the list to the owner, and only 
     where kind in ('ticket_comment', 'ticket_attachment') and uid in ('<the ones chosen in step 1>');
    ```
 
+   Their name in the history of requests that stay goes the same way: the same `update` without
+   `deleted`, and `data = data - 'who'`, where `kind = 'ticket_event'` and `data->>'who' = '<name>'`.
+
 4. **The computers.** Leave k0 running, signed in, on each of them until the requests are gone from
    *Tickets*, then delete their folders in `~/.k0/cache/attachments/`. One that stays off would keep
    its copy.
 
-5. **The account.** This takes away their projects and their counts too:
+5. **The account.** This takes away their projects, their counts and what they have opened too:
 
    ```sql
    delete from auth.users where id = '<account id>';

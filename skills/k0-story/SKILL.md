@@ -70,8 +70,9 @@ the same.
 - **`type`** — what kind of work it is, one of `Bug`, `Feature`, `Change`, `Question`, `Chore`.
   Pick it yourself from what he said; never ask. Something broken is a `Bug`, something new a
   `Feature`, something that already exists made to behave differently a `Change`, something to
-  find out a `Question`, housekeeping nobody will notice a `Chore`. He corrects it on the post-it
-  if you got it wrong.
+  find out a `Question`, housekeeping nobody will notice a `Chore`. A project can add its own: they
+  are its `types` in the same `/api/spaces` as the modules below, and one that fits better than the
+  five is the one to pick. He corrects it on the post-it if you got it wrong.
 - **`module`** — only when `REPO` is in a project that has modules: look it up once with
   `curl -sS --max-time 30 "http://127.0.0.1:$PORT/api/spaces"` and find the project whose `repos`
   have `REPO` among their `paths`. Pick the one module, by its `name` and its `hint`, that the story

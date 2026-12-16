@@ -28,12 +28,6 @@ pub const VOICES: [&str; 3] = ["client", "ai", "owner"];
 /// Who a blocking request blocks: everybody, or only the person who wrote it.
 pub const SCOPES: [&str; 2] = ["everyone", "requester"];
 
-/// How long a ticket that is Online or Answered waits for the client before it counts as validated.
-/// The one place it is read from: a project's own number of days will come in here.
-pub fn validate_after(_space_uid: Option<&str>) -> i64 {
-    7 * 86_400_000
-}
-
 const TEXT_LIMIT: usize = 50_000;
 const LINE_LIMIT: usize = 200;
 
@@ -590,7 +584,7 @@ impl Db {
         let mut stories = vec![];
         for r in rows {
             let since = js::i(&r, "since").unwrap_or(now);
-            if now - since < validate_after(js::s(&r, "space_uid")) {
+            if now - since < self.validate_after(js::s(&r, "space_uid"))? {
                 continue;
             }
             if self.move_ticket(js::i(&r, "id").unwrap_or(0), "Validated", ("k0", ""), now, Some(&format!("quiet:{since}")))? {

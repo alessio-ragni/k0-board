@@ -267,11 +267,11 @@ fn board(app: &App, db: &Db, since: Option<&str>) -> Res {
         }
     }
     servers::touch(app, &paths);
-    let modules = services::sync::modules_by_repo(app, db);
-    let modules_of = |p: &str| json!(modules.get(p).cloned().unwrap_or_default());
+    let labels = services::sync::labels_by_repo(app, db);
+    let labels_of = |p: &str| labels.get(p).cloned().unwrap_or_default();
     let mut columns: Vec<(String, Value)> = paths
         .iter()
-        .map(|p| (project_name(p), json!({"path": p, "name": project_name(p), "git": git::state_of(app, p), "server": servers::state_of(app, db, p), "modules": modules_of(p.as_str())})))
+        .map(|p| (project_name(p), json!({"path": p, "name": project_name(p), "git": git::state_of(app, p), "server": servers::state_of(app, db, p), "modules": labels_of(p).modules, "types": labels_of(p).types()})))
         .collect();
     columns.sort_by(|a, b| locale_compare(&a.0, &b.0));
     let projects: Vec<Value> = app
@@ -283,7 +283,9 @@ fn board(app: &App, db: &Db, since: Option<&str>) -> Res {
         .map(|p| {
             let mut m = p.to_json();
             m.insert("git".into(), git::state_of(app, &p.path));
-            m.insert("modules".into(), modules_of(p.path.as_str()));
+            let labels = labels_of(p.path.as_str());
+            m.insert("modules".into(), json!(labels.modules));
+            m.insert("types".into(), json!(labels.types()));
             Value::Object(m)
         })
         .collect();
@@ -304,7 +306,7 @@ fn board(app: &App, db: &Db, since: Option<&str>) -> Res {
         "update": update::board_part(app, db),
         "backlog": on,
         "epics": epics,
-        "types": k0_core::db::STORY_TYPES,
+        "types": db.all_types().map_err(e)?,
     });
     let stamp = {
         let mut h = sha1_smol::Sha1::new();

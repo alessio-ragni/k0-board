@@ -11,6 +11,7 @@
       "serve.mjs",
       "md.mjs",
       "deploy.sh",
+      "tests/**",
       "features/*.md",
       "features/*.art.html"
     ],
