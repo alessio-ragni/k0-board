@@ -873,7 +873,7 @@ fn a_story_named_in_a_message_follows_the_board() {
         w.render_frame(cx);
         let at = w.find(("fold", 1usize)).bounds();
         let body = w.find("session-body").bounds();
-        let y = at.top() - px(30.);
+        let y = at.top() - px(48.);
         w.drag(point(body.left() + px(26.), y), point(body.left() + px(400.), y), cx);
     });
     r.press(copy);
