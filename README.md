@@ -61,7 +61,9 @@ and settings are all tabs or panels inside it.
 - **⌘K is the one search**, from anywhere, the board included. It lists the sessions open in a
   tab, then what the board's finder finds (a story by `K42`, by a word of its title or its notes;
   an epic; a repository), ranked the way the board ranks them, then the conversations opened here
-  before. ↵ goes to the story's session, ⌘↵ shows it on the board, ↑↓ move, Esc closes.
+  before. Under the box are the repositories with sessions open, and how many each — `k0 (14)`: a
+  click keeps only that one's lines, another click brings back all of them. ↵ goes to the story's
+  session, ⌘↵ shows it on the board, ↑↓ move, Esc closes.
 - **⌘, is the settings**: light, dark or as the Mac is; the font; its size; notifications on or off; the closing summary on or off. **⌘+ and ⌘−** change
   the size of the text everywhere (the board's zoom stays on pinch and its buttons). Claude can
   change them too: ask it for "a dark theme" or "a bigger font" (the `k0-settings` skill).
@@ -416,7 +418,7 @@ app/      the window
   lists         lists that write themselves         update    finding, fetching, installing a release
   context_panel the side panel's Context           week      the week's allowance, day by day
   whereabouts   the side panel's Story
-  link, moving  the old k0's orders, and bringing its terminals here
+  link          the old k0's orders
 probe/    the scripts the first measurements were made with
 mobile/       k0 on a phone, a tablet and in a browser, not announced yet: the core they share with the
               window (Rust) and the app (Flutter); docs/mobile/README.md

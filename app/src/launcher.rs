@@ -1,11 +1,14 @@
 //! The one search, ⌘K, wherever the keyboard is — the board included. It lies over the window
 //! and lists, best first: the sessions open in a tab, then what the board's own finder finds
 //! (stories by number, title and notes, epics, repositories — ranked by the board's rules), then
-//! the conversations opened here before that belong to no story.
+//! the conversations opened here before that belong to no story. Under the box, the repositories
+//! with sessions open and how many: one of them, pressed, keeps only its lines.
 //!
 //! ↑↓ move, Enter takes the line's main button (a story's session), ⌘Enter opens the story on the
 //! board, Esc puts the search away.
 
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
 use std::time::Duration;
 
 use gpui_kit::base::input::{MoveDown, MoveUp};
@@ -46,8 +49,9 @@ pub struct Launcher {
     query: Entity<InputState>,
     board: WeakEntity<BoardView>,
     conversations: Vec<Remembered>,
+    /// The only repository listed, by its path.
+    repo: Option<String>,
     at: usize,
-    trouble: Option<String>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -79,8 +83,7 @@ pub fn bring_story(story: i64, cx: &mut App, then: impl FnOnce(Option<String>, &
             if story.alive && !story.window.starts_with("desk:") && !mine.contains(&id) {
                 if story.status != "IDLE" {
                     return Err(
-                        "Claude is busy in its terminal: it moves when it is free — or use Bring everything here."
-                            .to_string(),
+                        "Claude is busy in its terminal: it moves when it is free.".to_string(),
                     );
                 }
                 board.close_terminal(story.id)?;
@@ -152,9 +155,49 @@ pub fn stand_of(s: &Story) -> look::Stand {
     }
 }
 
-/// Every line of the search, best first: open tabs, the board's finder, past conversations.
+/// The repository a session belongs to: its story's, or the deepest one its folder is in — a
+/// worktree is inside its own — or that folder, when the board knows none.
+fn repo_of(session: &str, cwd: &str, stories: &[Story]) -> String {
+    let of_story = stories.iter().find(|s| s.session_id.as_deref() == Some(session)).map(|s| &s.project_path);
+    let around = || {
+        stories
+            .iter()
+            .map(|s| &s.project_path)
+            .filter(|p| !p.is_empty() && Path::new(cwd).starts_with(p))
+            .max_by_key(|p| p.len())
+    };
+    of_story.or_else(around).cloned().unwrap_or_else(|| cwd.to_string())
+}
+
+/// The repositories with sessions open and how many each, the most first. Open is a tab here, even
+/// asleep, or a Claude running for a story anywhere else; one that is both counts once.
+pub fn repos(open: &[(String, String, String, look::Stand)], stories: &[Story]) -> Vec<(String, usize)> {
+    let mut counts: HashMap<String, usize> = HashMap::new();
+    let mut seen: HashSet<&str> = HashSet::new();
+    for (id, _, cwd, _) in open {
+        if seen.insert(id) {
+            *counts.entry(repo_of(id, cwd, stories)).or_default() += 1;
+        }
+    }
+    for s in stories.iter().filter(|s| s.alive()) {
+        if s.session_id.as_deref().is_none_or(|id| seen.insert(id)) {
+            *counts.entry(s.project_path.clone()).or_default() += 1;
+        }
+    }
+    let mut all: Vec<(String, usize)> = counts.into_iter().collect();
+    all.sort_by(|(a, x), (b, y)| y.cmp(x).then_with(|| last_part(a).cmp(last_part(b))).then_with(|| a.cmp(b)));
+    all
+}
+
+fn last_part(path: &str) -> &str {
+    path.rsplit('/').next().unwrap_or(path)
+}
+
+/// Every line of the search, best first: open tabs, the board's finder, past conversations. With
+/// `repo`, only that repository's.
 pub fn entries(
     query: &str,
+    repo: Option<&str>,
     open: &[(String, String, String, look::Stand)],
     found: Vec<Row>,
     stories: &[Story],
@@ -165,15 +208,21 @@ pub fn entries(
         let text = text.to_lowercase();
         words.iter().all(|w| text.contains(w.as_str()))
     };
+    let within = |path: &str| repo.is_none_or(|r| r == path);
     let here: Vec<&String> = open.iter().map(|(id, ..)| id).collect();
     let tabs = open
         .iter()
         .filter(|(_, name, cwd, _)| matches(format!("{name} {cwd}")))
+        .filter(|(id, _, cwd, _)| repo.is_none() || within(&repo_of(id, cwd, stories)))
         .map(|(id, name, cwd, stand)| Entry::Open(id.clone(), name.clone(), cwd.clone(), *stand));
     // A story whose session has a tab is that tab already.
     let found = found.into_iter().filter(|r| match r.found {
         Found::Story(id) => !stories.iter().any(|s| s.id == id && s.session_id.as_ref().is_some_and(|sid| here.contains(&sid))),
         _ => true,
+    });
+    let found = found.filter(|r| match &r.found {
+        Found::Story(id) => repo.is_none() || stories.iter().any(|s| s.id == *id && within(&s.project_path)),
+        Found::Epic(_, path) | Found::Repo(path) => within(path),
     });
     // A conversation about a story is on the board already, as that story.
     let loose = conversations
@@ -181,6 +230,7 @@ pub fn entries(
         .filter(|c| c.story.is_none_or(|id| !stories.iter().any(|s| s.id == id)))
         .filter(|c| !here.contains(&&c.session_id))
         .filter(|c| matches(format!("{} {}", c.name, c.cwd.display())))
+        .filter(|c| repo.is_none() || within(&repo_of(&c.session_id, &c.cwd.display().to_string(), stories)))
         .cloned()
         .map(Entry::Conversation);
     tabs.chain(found.map(Entry::Found)).chain(loose).collect()
@@ -212,7 +262,7 @@ impl Launcher {
             // The board read again: the lines follow it.
             subscriptions.push(cx.observe(&board, |_, _, cx| cx.notify()));
         }
-        let mut this = Launcher { query, board, conversations: Vec::new(), at: 0, trouble: None, _subscriptions: subscriptions };
+        let mut this = Launcher { query, board, conversations: Vec::new(), repo: None, at: 0, _subscriptions: subscriptions };
         this.load(cx);
         this
     }
@@ -233,18 +283,51 @@ impl Launcher {
         self.board.upgrade().and_then(|b| b.read(cx).board().map(|b| b.stories().to_vec())).unwrap_or_default()
     }
 
-    pub fn entries(&self, cx: &App) -> Vec<Entry> {
-        let query = self.query.read(cx).value().to_string();
-        let open: Vec<(String, String, String, look::Stand)> = desk::windows(cx)
+    /// The sessions with a tab: their id, name, folder and where they stand.
+    fn open_tabs(cx: &App) -> Vec<(String, String, String, look::Stand)> {
+        desk::windows(cx)
             .iter()
             .map(|(_, v)| {
                 let v = v.read(cx);
                 let s = v.session();
                 (s.launch.session_id.clone(), v.title(), s.launch.cwd.display().to_string(), look::Stand::of(&s.talk))
             })
-            .collect();
-        let found = self.board.upgrade().map(|b| b.read(cx).rank(&query, 50)).unwrap_or_default();
-        entries(&query, &open, found, &self.stories(cx), &self.conversations)
+            .collect()
+    }
+
+    pub fn entries(&self, cx: &App) -> Vec<Entry> {
+        let query = self.query.read(cx).value().to_string();
+        // The finder's first 50 may hold none of the repository picked: then it is asked for all.
+        let limit = if self.repo.is_some() { usize::MAX } else { 50 };
+        let found = self.board.upgrade().map(|b| b.read(cx).rank(&query, limit)).unwrap_or_default();
+        entries(&query, self.repo.as_deref(), &Self::open_tabs(cx), found, &self.stories(cx), &self.conversations)
+    }
+
+    /// The repositories under the box, as they are written there.
+    pub fn repositories(&self, cx: &App) -> Vec<(String, String)> {
+        let mut all = repos(&Self::open_tabs(cx), &self.stories(cx));
+        // The one picked stays, to be let go of, when its last session is closed.
+        if let Some(picked) = &self.repo
+            && !all.iter().any(|(path, _)| path == picked)
+        {
+            all.push((picked.clone(), 0));
+        }
+        let board = self.board.upgrade();
+        let board = board.as_ref().and_then(|b| b.read(cx).board());
+        all.into_iter()
+            .map(|(path, n)| {
+                let name = board.map(|b| b.name_of(&path)).unwrap_or_else(|| last_part(&path).to_string());
+                (path, format!("{name} ({n})"))
+            })
+            .collect()
+    }
+
+    /// A repository pressed: only its lines, or all of them again. The keyboard stays in the box.
+    fn pick_repo(&mut self, path: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.repo = (self.repo.as_ref() != Some(&path)).then_some(path);
+        self.at = 0;
+        self.query.update(cx, |q, cx| q.focus(window, cx));
+        cx.notify();
     }
 
     fn pick_folder(&mut self, cx: &mut Context<Self>) {
@@ -436,6 +519,7 @@ fn dot(stand: impl Into<look::Stand>) -> Div {
 impl Render for Launcher {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let entries = self.entries(cx);
+        let repositories = self.repositories(cx);
         let stories = self.stories(cx);
         let query = self.query.read(cx).value().to_string();
         let muted = cx.theme().muted_foreground;
@@ -443,7 +527,7 @@ impl Render for Launcher {
         self.at = self.at.min(count.saturating_sub(1));
         let this = cx.weak_entity();
         let unread = self.board.upgrade().is_none_or(|b| b.read(cx).board().is_none());
-        let said = self.trouble.clone().or_else(|| unread.then(|| "The board is not read yet: only sessions and past conversations are listed.".to_string()));
+        let said = unread.then_some("The board is not read yet: only sessions and past conversations are listed.");
         div()
             .id("search")
             .size_full()
@@ -478,29 +562,17 @@ impl Render for Launcher {
                     }))
                     .child(Button::new("folder").label("Open a folder…").on_click(cx.listener(|this, _, _, cx| this.pick_folder(cx)))),
             )
-            .when(crate::link::on(), |d| {
-                d.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_3()
-                        .px_6()
-                        .pb_2()
-                        .child(
-                            Button::new("bring-all")
-                                .label("Bring everything here")
-                                .tooltip("Every session open in a terminal comes here: the idle ones now, the others as soon as they are free")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    crate::moving::bring_all(cx);
-                                    this.load(cx);
-                                })),
-                        )
-                        .when_some(crate::moving::summary(cx), |d, said| d.child(div().text_sm().text_color(muted).child(said))),
-                )
+            .when(!repositories.is_empty(), |d| {
+                d.child(div().flex().flex_wrap().gap_2().px_6().pb_3().children(repositories.into_iter().enumerate().map(|(ix, (path, label))| {
+                    let picked = self.repo.as_ref() == Some(&path);
+                    let button = Button::new(("search-repo", ix)).label(label).small();
+                    let button = if picked { button.primary() } else { button.secondary() };
+                    button.on_click(cx.listener(move |this, _, window, cx| this.pick_repo(path.clone(), window, cx)))
+                })))
             })
             .when_some(said, |d, said| d.child(div().px_6().pb_2().text_sm().text_color(muted).child(said)))
             .when(count == 0, |d| {
-                d.child(div().px_6().py_4().text_color(muted).child(if query.trim().is_empty() { "Nothing open yet." } else { "Nothing matches that." }))
+                d.child(div().px_6().py_4().text_color(muted).child(if query.trim().is_empty() && self.repo.is_none() { "Nothing open yet." } else { "Nothing matches that." }))
             })
             .child(
                 div().flex_1().min_h_0().child(
@@ -557,7 +629,7 @@ mod tests {
             Remembered { session_id: "p".into(), cwd: PathBuf::from("/x"), name: "login spike".into(), mode: "plan".into(), story: None, model: None, effort: None, stopped: false },
             Remembered { session_id: "q".into(), cwd: PathBuf::from("/x"), name: "login of K2".into(), mode: "plan".into(), story: Some(2), model: None, effort: None, stopped: false },
         ];
-        let lines = entries("login", &open, found, &stories, &past);
+        let lines = entries("login", None, &open, found, &stories, &past);
         let kinds: Vec<String> = lines
             .iter()
             .map(|e| match e {
@@ -568,6 +640,48 @@ mod tests {
             .collect();
         // K1 has a tab, so it is that tab and not a second line; K2's conversation is K2.
         assert_eq!(kinds, ["tab s1", "Story(2)", "past p"]);
+    }
+
+    #[::core::prelude::v1::test]
+    fn one_repository_of_many() {
+        let at = |id, key: &str, path: &str, session: Option<&str>| Story { project_path: path.into(), ..story(id, key, "Fix", session) };
+        let stories = vec![
+            at(1, "K1", "/r/shop", Some("s1")),
+            at(2, "K2", "/r/shop-two", Some("s2")),
+            at(3, "K3", "/r/shop", None),
+            at(4, "K4", "/r/api", Some("s4")),
+        ];
+        let tab = |id: &str, cwd: &str| (id.to_string(), format!("tab {id}"), cwd.to_string(), look::Stand::Off);
+        // K1 has a tab and is alive: once. One without a story works in a worktree of the shop.
+        let open = vec![tab("s1", "/r/shop"), tab("loose", "/r/shop/.claude/worktrees/x"), tab("far", "/else/where")];
+        let wanted = [("/r/shop", 2), ("/r/api", 1), ("/r/shop-two", 1), ("/else/where", 1)];
+        assert_eq!(repos(&open, &stories), wanted.map(|(p, n)| (p.to_string(), n)));
+
+        let past = |id: &str, cwd: &str| Remembered {
+            session_id: id.into(), cwd: PathBuf::from(cwd), name: format!("fix {id}"), mode: "plan".into(), story: None, model: None, effort: None, stopped: false,
+        };
+        let past = vec![past("p1", "/r/shop"), past("p2", "/r/shop-two")];
+        let found = || -> Vec<Row> {
+            let of = |found| Row { found, at: vec![], notes: false };
+            let mut all: Vec<Row> = (1..=4).map(|id| of(Found::Story(id))).collect();
+            all.extend(["/r/shop", "/r/api"].map(|p| of(Found::Epic(9, p.into()))));
+            all.extend(["/r/shop", "/r/api"].map(|p| of(Found::Repo(p.into()))));
+            all
+        };
+        let lines = |query: &str, repo| -> Vec<String> {
+            entries(query, repo, &open, found(), &stories, &past)
+                .iter()
+                .map(|e| match e {
+                    Entry::Open(id, ..) => id.clone(),
+                    Entry::Found(r) => format!("{:?}", r.found),
+                    Entry::Conversation(c) => c.session_id.clone(),
+                })
+                .collect()
+        };
+        assert_eq!(lines("", Some("/r/shop")), ["s1", "loose", "Story(3)", "Epic(9, \"/r/shop\")", "Repo(\"/r/shop\")", "p1"]);
+        assert_eq!(lines("loose", Some("/r/shop"))[0], "loose", "with the words written too");
+        assert!(!lines("loose", Some("/r/shop")).contains(&"s1".to_string()));
+        assert_eq!(lines("", None).len(), 3 + 3 + 4 + 2, "all of them without one");
     }
 
     #[::core::prelude::v1::test]

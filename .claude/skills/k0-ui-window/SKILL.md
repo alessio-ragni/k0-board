@@ -50,6 +50,13 @@ development version.
 - **On the right, only the update**: the Update button when one is downloaded, or what it is
   doing. It never gets pushed out. Settings is not there: it is a page.
 
+## The search
+
+⌘K. Under the box, a button for each repository with sessions open — a tab, even asleep, or a Claude
+running elsewhere — with their number, `k0 (14)`, the most first, on more lines when they do not fit. One is picked at
+a time, filled dark; pressed again it lets go. It narrows every kind of line, together with the
+words written, and the cursor stays in the box. The numbers never follow what is written.
+
 ## The board
 
 - **The app's face everywhere**, at the app's size: repository names, note titles, List,

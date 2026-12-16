@@ -1163,6 +1163,10 @@ impl DeskView {
         }
     }
 
+    pub fn search_view(&self) -> Option<Entity<Launcher>> {
+        self.search.clone()
+    }
+
     /// ⌘K: the search, over whatever is on screen.
     pub fn search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.search.is_some() {
