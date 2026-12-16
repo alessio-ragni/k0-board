@@ -1,5 +1,6 @@
 // Keys: what a program of yours needs to leave a story on your board from outside. A key is shown
 // once, when it is made; the cloud keeps only its hash, so a lost one is revoked and made again.
+// The keys for a client's requests belong to their project and are on its page (connect.js).
 import { api, el, gate, header, URL_BASE } from './cloud.js'
 
 const root = document.getElementById('root')
@@ -10,7 +11,7 @@ let message = null
 
 async function load() {
   keys = await api('/rest/v1/api_keys?select=id,name,hint,created_at,last_used_at,revoked_at' +
-    '&workspace_id=eq.' + encodeURIComponent(person.workspace) + '&order=created_at.desc')
+    '&scope=eq.stories:deposit&workspace_id=eq.' + encodeURIComponent(person.workspace) + '&order=created_at.desc')
 }
 
 const day = t => t ? new Date(t).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'Never'

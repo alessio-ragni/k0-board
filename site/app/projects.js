@@ -5,6 +5,7 @@
 // Its people and its invite links are not part of that row: each change to them is made at once, and
 // leaves what is being written in the project as it is.
 import { api, el, gate, header } from './cloud.js'
+import { connectSection, loadConnect } from './connect.js'
 
 const root = document.getElementById('root')
 let person = null
@@ -71,7 +72,7 @@ async function removePerson(p, m, who, links) {
 }
 
 async function load() {
-  const asked = loadPeople()
+  const asked = Promise.all([loadPeople(), loadConnect(person.workspace)])
   const rows = await api('/rest/v1/records?select=kind,uid,data&deleted=is.false&kind=in.(space,project)' +
     '&workspace_id=eq.' + ws() + '&order=seq.asc')
   repos = rows.filter(r => r.kind === 'project')
@@ -261,6 +262,8 @@ function projectCard(p) {
     moduleList(p),
     el('h3', {}, 'People'),
     peopleList(p),
+    el('h3', {}, 'API & webhooks'),
+    connectSection(p),
     el('div', { class: 'actions' }, saveButton,
       el('button', { type: 'button', class: 'danger', onclick: () => remove(p) }, p.fresh ? 'Discard' : 'Delete')))
 }
