@@ -1555,10 +1555,12 @@ fn sessions_write_to_each_other() {
 
     r.write("ask @");
     assert!(listed(&mut r), "an @ opens the list of the other sessions");
-    assert!(shown(&mut r, ("suggestion", 1usize)) && !shown(&mut r, ("suggestion", 2usize)), "both, and not itself");
+    assert!(shown(&mut r, ("suggestion", 1usize)), "every other one");
     r.shot("the sessions under an at sign");
+    r.write("k5");
+    assert!(listed(&mut r) && !shown(&mut r, ("suggestion", 1usize)), "by its number, and never itself");
     r.write("fxlog");
-    assert!(listed(&mut r) && !shown(&mut r, ("suggestion", 1usize)), "looked for by scattered letters");
+    assert!(listed(&mut r), "looked for by scattered letters");
     let before = r.items().len();
     r.press("enter");
     assert_eq!(input(&mut r), "ask @K52-Fix-Login ", "the whole name, and nothing sent");
