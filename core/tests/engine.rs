@@ -1072,7 +1072,7 @@ fn a_correction_from_the_cloud_is_written_once_and_only_where_it_may() {
     };
     // Both come down together, and the request still gets its first line of history.
     says(r#"{"title":"Map is empty","type":"Their own","module":"Map","blocking":true,"blocking_scope":"everyone",
-        "links":["https://example.com/b","https://jam.dev/c/x"],"status":"Closed","original":"no","story_id":9}"#, 2000);
+        "links":["https://example.com/b","https://jam.dev/c/x.","javascript:alert(1)"],"status":"Closed","original":"no","story_id":9}"#, 2000);
     db.run("INSERT INTO ticket_comment (ticket_id, voice, text, at) VALUES (1, 'client', 'https://example.com/later', 3000)", &[]).unwrap();
     db.settle_tickets().unwrap();
     let v = db.ticket_view(t).unwrap();
@@ -1082,7 +1082,7 @@ fn a_correction_from_the_cloud_is_written_once_and_only_where_it_may() {
     );
     assert!(v["status"] == "New" && v["original"].as_str().unwrap().starts_with("Non va") && v["story"].is_null(), "{v}");
     let urls = |v: &Value| v["links"].as_array().unwrap().iter().map(|l| l["url"].as_str().unwrap().to_string()).collect::<Vec<_>>();
-    assert_eq!(urls(&v), ["https://example.com/b", "https://jam.dev/c/x", "https://example.com/later"]);
+    assert_eq!(urls(&v), ["https://example.com/b", "https://jam.dev/c/x.", "https://example.com/later"], "as they were sent");
     assert_eq!(v["events"].as_array().unwrap().iter().filter(|e| e["kind"] == "status" && e["status"] == "New").count(), 1);
 
     db.patch_ticket(t, &row(json!({"title": "Changed here"})), None).unwrap();

@@ -126,6 +126,11 @@ pub fn links_in(text: &str) -> Vec<String> {
     out
 }
 
+fn opens_on_the_web(url: &str) -> bool {
+    let start = url.get(..8).unwrap_or(url).to_ascii_lowercase();
+    (start.starts_with("http://") || start.starts_with("https://")) && !host_of(url).is_empty()
+}
+
 fn host_of(url: &str) -> String {
     let rest = url.split_once("://").map(|(_, r)| r).unwrap_or("");
     let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
@@ -528,13 +533,18 @@ impl Db {
     /// The links in what a client wrote, added to the ticket's list. A link already there is not
     /// added twice, whichever machine found it.
     fn keep_links(&self, id: i64, said: &str, at: i64) -> Result<()> {
-        let uid = self.ticket_uid(id)?;
         for url in links_in(said) {
-            self.run(
-                "INSERT OR IGNORE INTO ticket_link (uid, ticket_id, url, label, at) VALUES (?, ?, ?, ?, ?)",
-                &[text(&derived_uid(&format!("ticket-link:{uid}:{url}"))), int(id), text(&url), text(link_label(&url)), int(at)],
-            )?;
+            self.keep_link(id, &url, at)?;
         }
+        Ok(())
+    }
+
+    fn keep_link(&self, id: i64, url: &str, at: i64) -> Result<()> {
+        let uid = derived_uid(&format!("ticket-link:{}:{url}", self.ticket_uid(id)?));
+        self.run(
+            "INSERT OR IGNORE INTO ticket_link (uid, ticket_id, url, label, at) VALUES (?, ?, ?, ?, ?)",
+            &[text(&uid), int(id), text(url), text(link_label(url)), int(at)],
+        )?;
         Ok(())
     }
 
@@ -681,14 +691,16 @@ impl Db {
             self.patch_ticket(id, &fields, None)?;
         }
         if let Some(links) = said.get("links").and_then(Value::as_array) {
-            let wanted: Vec<&str> = links.iter().filter_map(Value::as_str).collect();
+            let wanted: Vec<&str> = links.iter().filter_map(Value::as_str).filter(|u| opens_on_the_web(u)).collect();
             // One that came in a later comment was not there to be left out.
             for l in self.all("SELECT id, url FROM ticket_link WHERE ticket_id = ? AND at <= ?", &[int(id), int(at)])? {
                 if !wanted.contains(&js::s(&l, "url").unwrap_or("")) {
                     self.run("DELETE FROM ticket_link WHERE id = ?", &[int(js::i(&l, "id").unwrap_or(0))])?;
                 }
             }
-            self.keep_links(id, &wanted.join("\n"), at)?;
+            for url in wanted {
+                self.keep_link(id, url, at)?;
+            }
             self.run("UPDATE ticket SET updated_at = ? WHERE id = ?", &[int(js::now()), int(id)])?;
         }
         Ok(())
