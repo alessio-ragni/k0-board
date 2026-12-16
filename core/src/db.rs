@@ -1354,8 +1354,7 @@ impl Db {
         if let Some(why) = current.as_ref().and_then(|c| reason_refusal("story", c, fields, &STATES)) {
             return err(why);
         }
-        if let (Some(v), Some(c)) = (fields.get("type"), &current) {
-            let path = js::s(c, "project_path").unwrap_or("").to_string();
+        if let (Some(v), Some(_)) = (fields.get("type"), &current) {
             if let Some(why) = type_refusal(&self.all_types()?, v) {
                 return err(why);
             }
