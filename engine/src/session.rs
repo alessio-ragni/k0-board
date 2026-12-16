@@ -85,6 +85,7 @@ impl Session {
             self.tell(|| relay::line(ask));
         }
         self.tell(|| relay::phase(&self.talk));
+        self.tell(|| relay::can(&self.talk));
         if let Some(said) = &self.context_said {
             self.tell(|| relay::line(said));
         }
@@ -525,6 +526,7 @@ mod tap_tests {
         let events = heard.events.lock().unwrap().clone();
         assert_eq!(events[0]["op"]["op"], "approve", "the answer is heard");
         assert_eq!(events[1]["k0"], "phase", "and the card is no longer told to newcomers");
-        assert_eq!(events.len(), 2, "{events:?}");
+        assert_eq!(events[2]["k0"], "can", "with what can be typed");
+        assert_eq!(events.len(), 3, "{events:?}");
     }
 }

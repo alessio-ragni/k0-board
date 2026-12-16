@@ -500,6 +500,9 @@ fn route(app: &App, req: &Req) -> Res {
     if resource == Some("projects") && id_raw == Some("close-terminals") && post {
         return services::launcher::close_terminals_api(app, req);
     }
+    if resource == Some("mobile") {
+        return crate::mobile::local_api(app, req, &seg);
+    }
     if resource == Some("session") && action == Some("send") && post {
         return session_send(app, id_raw.unwrap_or_default(), &req.body()?);
     }

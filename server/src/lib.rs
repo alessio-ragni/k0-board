@@ -4,6 +4,7 @@
 pub mod api;
 pub mod desk;
 pub mod http;
+pub mod mobile;
 pub mod relay;
 pub mod services;
 pub mod tick;

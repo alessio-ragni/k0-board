@@ -44,6 +44,7 @@ pub struct State {
     pub git: git::State,
     pub launcher: launcher::State,
     pub machine: machine::State,
+    pub mobile: crate::mobile::State,
     pub mode: mode::State,
     pub names: names::State,
     pub pdf: pdf::State,
@@ -70,11 +71,13 @@ pub fn startup(app: &App) {
     sync::learn_for_modules(app);
     sync::start(app);
     mode::start(app);
+    crate::mobile::startup(app);
 }
 
 /// What index.js does on SIGTERM/SIGINT/SIGHUP and at exit: release the power mode, stop the
 /// writer jobs, stop sync and the dictation engine.
 pub fn shutdown(app: &App) {
+    crate::mobile::stop(app, false);
     mode::stop_now(app);
     writer::stop(app);
     sync::stop(app);
