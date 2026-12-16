@@ -407,9 +407,10 @@ fn question_block(
     if question.many && q + 1 < count {
         let id = id.to_string();
         return block.child(
-            div().child(
+            // As wide as its words, like Answer: a button, not one more line to choose.
+            div().flex().child(
                 Button::new(SharedString::from(format!("next-{ix}-{q}")))
-                    .label("Next question")
+                    .label("Next question  →")
                     .primary()
                     .on_click(cx.listener(move |this, _, window, cx| this.go_to_question(&id, q + 1, window, cx))),
             ),

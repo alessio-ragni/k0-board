@@ -73,7 +73,7 @@ for (const w of K0.words) {
   if (!source.includes(w)) wrong.push(`“${w}” is not written anywhere in k0 any more: what does it say now?`)
   if (!drawn.includes(w)) wrong.push(`“${w}” is in K0.words, and the mockup does not show it`)
 }
-waits('filled-buttons', /\.label\("Next question"\)\s*\.primary\(\)/.test(read('app/src/asks.rs')), 'a filled Next question')
+waits('filled-buttons', /\.label\("Next question[^"]*"\)\s*\.primary\(\)/.test(read('app/src/asks.rs')), 'a filled Next question')
 
 // ── Features and photographs ───────────────────────────────────────────────
 const DEVICES = ['mac', 'phone', 'tablet', 'web', 'car'], ids = new Set(), placed = new Set(Object.keys(LEFT_OUT))
