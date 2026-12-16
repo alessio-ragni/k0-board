@@ -69,6 +69,10 @@ curl -sS --max-time 30 -X POST "http://127.0.0.1:$PORT/api/backlog/story/$STORY_
 - **A step only a person can do** — a judgement, their phone, a sound — is written as theirs from the start:
   `"state": "blocked"` with a `note` saying what to look at and what to answer. The window calls it *For you*.
   Keep them few: if a screen can tell, it is yours.
+- Signing in is `nothing`.
+- An `expect` that is your reading of a loose word (*at once*, *easy*) and not a decision is worth a question
+  before the run, or it ends as a `fail` nobody can judge.
+- Putting things back goes in `restore`, not in a step, unless the button that does it is part of what is tried.
 - Looking at somebody else's site (a download page, a sign-in page) is `nothing`, as long as nothing is sent.
 - `risks` says in plain words what is written, what is sent and to whom, what others may notice, and
   what cannot be undone. With nothing but `nothing` steps it stays empty.
@@ -99,8 +103,8 @@ Leave the file where it is and say that the story's UAT is now the one that coun
    ```
 
    Only ever on a yes from the user to these risks: a plan approved or "go on" said about something
-   else is not one. k0 refuses (`409`) to let you do a step that writes before it. Without a yes, do
-   the steps that touch `nothing` and leave the others.
+   else is not one. k0 refuses (`409`) to let you do a step that writes before it. Ask before the
+   first step and wait for the answer; on a no, do the steps that touch `nothing` and leave the others.
 3. **The browser**, through Chrome DevTools MCP, **visible**, so that it can be followed. Where the
    user's own instructions say how a browser is driven (a profile, a command that opens it), they
    decide. Never their personal browser. One that is already running without a window, and shared with
@@ -114,9 +118,14 @@ Leave the file where it is and say that the story's UAT is now the one that coun
    every other one gets pages with an `isolatedContext` named after them. Two people at once
    are two pages you go back and forth between: that is yours to do, not the user's.
 5. **Signing in.** Open the page first and look: often they already are. A test account the project
-   keeps in its `.env` is yours to use: read it at the moment of typing, never print it. Otherwise
-   bring that page to the front, say who has to sign in and where, and **stop and wait**. Go on from
-   the same step when they say it is done. Never ask for a password or a code in the chat.
+   keeps in its `.env` is yours to use: read it at the moment of typing, never print it. A
+   password met anywhere else — in the code, in a note — is not yours to use. Otherwise
+   bring that page to the front, say who has to sign in and where, and **stop and wait**. The step that
+   needs it is `blocked` meanwhile, with who has to sign in as its note; put it back to `doing` when they
+   say it is done, and go on from there.
+   **Know before the first step whether somebody will have to sign in**: nobody can in a browser without a
+   window. When it is so, ask with the risks, once, for a browser they can see, by the command their
+   instructions give; restarting one that other sessions are using is for them to decide. Never ask for a password or a code in the chat.
 
 ## 4. Step by step
 
@@ -169,7 +178,8 @@ happens, never a handful at the end.
 
 When nothing more can be done alone:
 
-1. put things back as `restore` says, unless the user still has steps to do on them, and say which;
+1. put things back as `restore` says, unless the user still has steps to do on them, and say which. Before
+   anything that deletes more than one thing, look that all of it is the trial's own;
 2. close the pages you opened and what you started;
 3. tell the user, shortly: how many steps went well; **each `fail`**, with its number and what happened;
    what works but is not right, a line each; then **one list of what needs them**, each with its number, where to go and what to look at. The
