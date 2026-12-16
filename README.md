@@ -321,6 +321,7 @@ app/      the window
   whereabouts   the side panel's Story
   link, moving  the old k0's orders, and bringing its terminals here
 probe/    the scripts the first measurements were made with
+docs/mockup/  k0 drawn on every device, kept as k0 is: `cargo test` fails when the two part ways
 site/     k0-board.com: the feature pages, and app/ — k0 Cloud on the web (board, Projects, Keys, admin)
 supabase/ k0 Cloud's database: one `records` table of documents, written by the computers and,
           for projects (`space` rows), by the web page; the sync (server/src/services/sync.rs)

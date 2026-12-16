@@ -154,4 +154,6 @@ table (`SHORTCUTS` in `app/src/desk.rs`).
 - [ ] Does the title bar still fit at a narrow width, the update still in sight?
 - [ ] Is its key in the scheme, in `SHORTCUTS`, and in `docs/shortcuts.md`?
 - [ ] Is it in the README's description of the window?
+- [ ] Is it in the mockup (`docs/mockup`), on every device or with the reason why not? Does
+      `node scripts/mockup/check.mjs` pass?
 - [ ] Was it tried in k0 Dev (`scripts/mac-app.sh --dev`)?
