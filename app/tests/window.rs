@@ -229,9 +229,11 @@ fn a_session_stopped_halfway() {
     let asks = opening(std::env::temp_dir(), stand_in(), Conversation::new(Mode::Plan), false, "K31-Asks");
     let falls = opening(std::env::temp_dir(), stand_in(), Conversation::new(Mode::Plan), false, "K32-Falls");
     let mut r = desk_rig(vec![asks, falls]);
-    r.turn("question");
-    let views = r.cx.update(|cx| desk::desk(cx).unwrap().1.read(cx).sessions().to_vec());
-    let falls = views[1].clone();
+    let asks = session_named(&mut r, "K31-Asks");
+    r.view = asks.clone();
+    r.on(|w, cx| asks.update(cx, |v, cx| v.say("question", &[], w, cx)));
+    r.until("a question", |v| v.session().talk.phase == Phase::Waiting);
+    let falls = session_named(&mut r, "K32-Falls");
     r.view = falls.clone();
     r.on(|w, cx| falls.update(cx, |v, cx| v.say("killed", &[], w, cx)));
     r.until("stopped", |v| Stand::of(&v.session().talk) == Stand::Stopped);
