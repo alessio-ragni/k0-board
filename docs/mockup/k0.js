@@ -41,11 +41,13 @@ const K0 = {
     'shift-v':'Verify', 'shift-d':'Done', '=':'bigger', '-':'smaller', v:'paste', c:'copy', z:'undo',
   },
   types: ['Bug', 'Feature', 'Change', 'Question', 'Chore'],   // core/src/db.rs `STORY_TYPES`
+  // board/src/tickets.rs `pill`: the states of a ticket, and the board's colour each takes
+  tickets: { 'New':'turn', 'Needs info':'ask', 'In evaluation':'planning', 'Accepted':'planning', 'Blocked':'ask', 'In progress':'work', 'In release':'work', 'Online':'done', 'Answered':'done', 'Validated':'done', 'Closed':'out' },
   efforts: ['low', 'medium', 'high', 'xhigh', 'max'],   // engine/src/wire.rs `EFFORTS`
   // Words a person reads in both. Each has to be somewhere in k0's source.
   words: ['Write to Claude', 'Resume', 'Or answer in your own words', 'pick one', 'pick as many as you like', 'Next question', 'Claude wants to use', 'Allow', 'Allow from now on',
     "Go, don't ask", 'Go, edits allowed', 'Go, ask me each time', 'or write below what should change', 'Queued — goes after you answer', 'Then Verify and Done, at the top right.',
-    'Search files', 'Only modified', 'Only documents', 'Open a folder…', 'All repositories', 'All modules', 'No module', 'Open roadmap', 'Compacts at', 'BEFORE IT', 'AFTER IT', 'NOT DOING', 'THIS WEEK', 'TASKS'],
+    'Search files', 'Only modified', 'Only documents', 'Open a folder…', 'All repositories', 'All modules', 'No module', 'Open roadmap', 'Compacts at', 'BEFORE IT', 'AFTER IT', 'NOT DOING', 'WHAT THEY WROTE', 'COMMENTS', 'HISTORY', 'THIS WEEK', 'TASKS'],
   // Where the mockup is ahead of k0 on purpose: decided, drawn here, still to be done there. The
   // check lets these through, and fails once k0 has caught up, so that the line is taken away.
   ahead: [

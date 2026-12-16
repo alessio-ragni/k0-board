@@ -60,6 +60,9 @@ for (const [k, m] of Object.entries(MODE)) {
   same(`mode ${m}`, [wire.match(new RegExp(`Mode::${m} => "(\\w+)"`))?.[1], [...wire.matchAll(new RegExp(`Mode::${m} => "([^"]+)"`, 'g'))][1]?.[1], c ? '#' + c : null], [K0.modes[k].flag, K0.modes[k].name, K0.modes[k].colour])
 }
 same('the types of a story', [...part(read('core/src/db.rs'), 'pub const STORY_TYPES', ';\n', 'core/src/db.rs').replace(/^[^=]*=/, '').matchAll(/"(\w+)"/g)].map(m => m[1]), [...K0.types])
+const tcolour = Object.fromEntries(Object.entries({ ...BOARD, done:'COMPLETED', out:'OUT' }).map(([k, v]) => [v, k])), pills = part(read('board/src/tickets.rs'), 'fn pill(', '};', 'board/src/tickets.rs')
+const rest = tcolour[pills.match(/_ => "(\w+)"/)?.[1]], coloured = Object.fromEntries([...pills.matchAll(/^\s+("[^=]+) => "(\w+)"/gm)].flatMap(m => [...m[1].matchAll(/"([^"]+)"/g)].map(x => [x[1], tcolour[m[2]]])))
+same('the states of a ticket', [...part(read('core/src/tickets.rs'), 'pub const STATUSES', ';\n', 'core/src/tickets.rs').replace(/^[^=]*=/, '').matchAll(/"([^"]+)"/g)].map(m => [m[1], coloured[m[1]] ?? rest]).sort(), Object.entries(K0.tickets).sort())
 same('the efforts', [...part(wire, 'pub const EFFORTS', ';\n', 'engine/src/wire.rs').replace(/^[^=]*=/, '').matchAll(/"(\w+)"/g)].map(m => m[1]), [...K0.efforts])
 
 // ── Steps, keys, words ─────────────────────────────────────────────────────

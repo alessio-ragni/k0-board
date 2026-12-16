@@ -52,12 +52,15 @@ development version.
 
 ## The board
 
-- **The app's face everywhere**, at the app's size: repository names, note titles, List and
-  Roadmap. Monospace is only for keys (`K42`) and figures.
+- **The app's face everywhere**, at the app's size: repository names, note titles, List,
+  Roadmap and Tickets. Monospace is only for keys (`K42`) and figures.
 - **Over a column**: the actions, the repository's **whole name** (a second line rather than `…`),
   the **number of its open epics** in a pill (nothing when there are none), **one mark without a
   number** — a dot for changes, an arrow up for commits not pushed, a tick when all is saved — that
   opens every file of the repository, and the globe.
+- **Tickets**, the last of the four switches, is only to read: no button there changes a ticket. Links
+  are a column of their own. What a client wrote is plain text, never markdown, and only `http(s)`
+  addresses are opened. The panel beside takes the links' and the story's columns in a small window.
 - **A note has no git mark.** Old and Others, at the right, keep the mark with its number.
 - **A note's type and module** are two small labels at its foot: the type outlined, the module
   filled, faint when its project no longer lists it. An empty one draws nothing. The bar filters by

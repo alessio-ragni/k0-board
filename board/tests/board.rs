@@ -20,6 +20,8 @@ const BOARD: &str = include_str!("fixtures/board.json");
 const STORY: &str = include_str!("fixtures/story.json");
 const EPIC: &str = include_str!("fixtures/epic.json");
 const ROADMAP: &str = include_str!("fixtures/roadmap.json");
+const TICKETS: &str = include_str!("fixtures/tickets.json");
+const TICKET: &str = include_str!("fixtures/ticket.json");
 const R: &str = "/tmp/k0-board-fixture/";
 
 #[derive(Default)]
@@ -70,6 +72,11 @@ fn stand_in() -> (u16, Arc<Mutex<Fake>>) {
                         f.asked.push((method.clone(), path.clone(), Value::Null));
                         serde_json::from_str(ROADMAP).unwrap()
                     }
+                    ("GET", "/api/tickets") => {
+                        f.asked.push((method.clone(), path.clone(), Value::Null));
+                        serde_json::from_str(TICKETS).unwrap()
+                    }
+                    ("GET", "/api/tickets/T12") => serde_json::from_str(TICKET).unwrap(),
                     ("GET", p) if p.starts_with("/api/backlog/story/") => serde_json::from_str(STORY).unwrap(),
                     ("GET", p) if p.starts_with("/api/backlog/epic/") && p.ends_with("/live") => json!({ "state": "Open", "round": { "n": 4, "estimated_total": 6 } }),
                     ("GET", p) if p.starts_with("/api/backlog/epic/") => serde_json::from_str(EPIC).unwrap(),
@@ -153,6 +160,16 @@ impl Rig {
             }
             assert!(Instant::now() < end, "never: {what}");
             std::thread::sleep(Duration::from_millis(15));
+        }
+    }
+
+    /// Draws until an element is there: what it shows comes from the server.
+    fn appears(&mut self, id: &'static str) {
+        let end = Instant::now() + Duration::from_secs(10);
+        while !self.has(id) {
+            assert!(Instant::now() < end, "never: {id}");
+            std::thread::sleep(Duration::from_millis(15));
+            self.frame();
         }
     }
 
@@ -501,6 +518,43 @@ fn the_roadmap(dark: bool) {
     assert!(!r.with(|v, _, _| v.is_roadmap()), "Kanban takes the road away");
 }
 
+fn the_tickets(dark: bool) {
+    let mut r = rig(dark);
+    r.click("tickets-view");
+    assert!(r.with(|v, _, _| v.is_tickets() && !v.is_list() && !v.is_roadmap()));
+    r.appears("ticket-T12");
+    assert!(r.has("ticket-T7"), "every ticket is a row");
+    assert!(r.has("link-T12-1") && r.has("ticket-story-row-T12"), "its links and its story are columns");
+    r.shot("tickets");
+    // The pills and the menu of the bar count here too.
+    r.click("type-filter-Bug");
+    assert!(!r.has("ticket-T12") && r.has("ticket-T10"));
+    r.click("type-filter-Bug");
+    r.with(|v, _, cx| v.show_tickets(&format!("{R}k0-desk"), cx));
+    r.appears("ticket-T12");
+    assert!(r.asked().iter().any(|(_, p, _)| p.starts_with("/api/tickets?repo=")), "one repository's, when one is chosen");
+
+    r.click("ticket-T12");
+    r.appears("ticket-panel");
+    assert!(r.has(("ticket-link", 1usize)), "the links are a list of their own");
+    r.shot("ticket");
+    assert!(r.asked().iter().all(|(m, _, _)| m == "GET"), "there is nothing to change here");
+    // To the story that does the work, and back to the ticket from there.
+    r.click("ticket-story-panel-T12");
+    r.appears("story-ticket-T12");
+    r.shot("story-tickets");
+    r.click("story-ticket-T12");
+    r.appears("ticket-panel");
+    r.on(|w, cx| w.press("escape", cx));
+    r.settle();
+    assert!(!r.has("ticket-panel"));
+    for (other, id) in [("roadmap", "roadmap"), ("list", "list"), ("kanban", "kanban")] {
+        r.click("tickets-view");
+        r.click(id);
+        assert!(!r.with(|v, _, _| v.is_tickets()), "{other} takes the tickets away");
+    }
+}
+
 fn the_finder() {
     let mut r = rig(false);
     r.frame();
@@ -741,6 +795,8 @@ fn main() {
         ("the list, dark", Box::new(|| the_list_and_its_panel(true))),
         ("the roadmap", Box::new(|| the_roadmap(false))),
         ("the roadmap, dark", Box::new(|| the_roadmap(true))),
+        ("the tickets", Box::new(|| the_tickets(false))),
+        ("the tickets, dark", Box::new(|| the_tickets(true))),
         ("the finder", Box::new(the_finder)),
         ("the editor", Box::new(|| the_editor(false))),
         ("the bar, the globe and new things", Box::new(the_bar_the_globe_and_new_things)),

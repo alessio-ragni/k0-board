@@ -8,6 +8,12 @@ backwards.
 
 ### Added
 
+- **Tickets: what clients asked for, beside the stories.** A ticket is the request as the client sees
+  it, with a number of its own (T12), its own states and its links, comments and files. It points at
+  the story that does the work and moves with it, never back: planned, it is Accepted; being worked
+  on, In progress; done, Online. After seven days without a word from the client it is Validated.
+  **Tickets**, the fourth switch on the board, lists them, and a story's panel shows its own. They are
+  only to read: Claude opens, answers and moves them. The page where clients write comes next.
 - **A session that stops halfway turns red.** When something closed its Claude in the middle of the
   work, the tab went white, like one asleep, and you had to find it yourself. Now it says
   *Stopped*, in a red stronger than a question's, goes before every other tab, and the Mac tells

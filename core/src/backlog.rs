@@ -438,6 +438,7 @@ pub fn story_view(db: &Db, id: i64) -> Result<Value> {
         "blocks": db.dependents_of(id)?.iter().map(dep_view).collect::<Vec<_>>(),
         "plan": or_empty(&story, "plan"),
         "log": log,
+        "tickets": db.tickets_of_story(id)?,
         "sessions": db.list_sessions(id)?,
         "session": session_of(&story),
     }))

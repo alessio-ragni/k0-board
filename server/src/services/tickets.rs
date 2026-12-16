@@ -1,0 +1,406 @@
+//! Tickets (`core/src/tickets.rs` has the rules): the addresses that read and change them, and
+//! their half of a sync round — numbers, what a client wrote, the files attached.
+//!
+//! k0 Cloud may be older than tickets. Until it answers for their counter, a ticket's rows wait in
+//! the outbox by themselves: sent with the rest they would be refused, and the whole board with
+//! them. Nothing is lost meanwhile; a ticket made then has a provisional number (`T~3`).
+
+use crate::App;
+use crate::api::{Res, body_obj, e, send};
+use crate::http::Req;
+use crate::services::cloud::{self, CloudError, CloudResult};
+use crate::services::sync;
+use k0_core::db::TICKET_TABLES;
+use k0_core::js::{self, Row};
+use k0_core::tickets::{self, NewTicket};
+use k0_core::{Db, backlog, mirror};
+use rusqlite::types::Value as SqlV;
+use serde_json::{Value, json};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+
+#[derive(Default)]
+pub struct State {
+    /// The cloud knows tickets, and when it was last asked.
+    open: AtomicBool,
+    asked: AtomicI64,
+    /// Comments, links, files and events that came down before their ticket did.
+    early: Mutex<Vec<Value>>,
+}
+
+/// The pref naming the account whose counter this machine's tickets are numbered by.
+const ACCOUNT: &str = "cloud.tickets";
+/// How long before a cloud that did not know tickets is asked again.
+const ASK_AGAIN: i64 = 60_000;
+
+// ── The addresses ────────────────────────────────────────────────────────────
+
+/// Writes the `.k0/` copy of a ticket's story: its file says where its tickets stand.
+fn mirror_of(app: &App, db: &Db, ticket: &Value) -> Option<String> {
+    ticket["story"]["id"].as_i64().and_then(|id| crate::api::mirror_story(app, db, id))
+}
+
+fn answer(app: &App, db: &Db, id: i64) -> Res {
+    let view = db.ticket_view(id).map_err(e)?;
+    let note = mirror_of(app, db, &view);
+    crate::api::wrote(view, note)
+}
+
+fn no(code: u16, why: impl Into<String>) -> Res {
+    send(code, json!({"error": why.into()}))
+}
+
+/// The project a repository is in, if it is in one.
+fn space_of(app: &App, db: &Db, repo: &str) -> Option<String> {
+    let uid = sync::known_uid(app, repo)?;
+    db.spaces().ok()?.iter().find(|s| s["repos"].as_array().is_some_and(|r| r.iter().any(|u| u == uid.as_str()))).and_then(|s| {
+        js::s(s, "uid").map(String::from)
+    })
+}
+
+/// Why a type or a module cannot be a ticket's, in the repository or the project it belongs to.
+fn labels_refusal(app: &App, db: &Db, repo: &str, space: Option<&str>, body: &Row) -> Option<String> {
+    let modules = if repo.is_empty() {
+        let spaces = db.spaces().unwrap_or_default();
+        let found = spaces.iter().find(|s| js::s(s, "uid") == space);
+        let list = found.and_then(|s| s["modules"].as_array().cloned()).unwrap_or_default();
+        list.iter().filter_map(|m| m["name"].as_str().map(String::from)).collect()
+    } else {
+        sync::modules_of(app, db, repo)
+    };
+    let kind = body.get("type").and_then(|v| k0_core::db::type_refusal(repo, v));
+    kind.or_else(|| body.get("module").and_then(|v| k0_core::db::module_refusal(&modules, v)))
+        .map(|why| why.replace("A story's", "A ticket's").replace("a story here", "a ticket here"))
+}
+
+/// The story a request names by its key, or why there is none.
+fn story_named(db: &Db, key: &Value) -> Result<Option<Row>, String> {
+    let key = js::trim(&js::to_string(key)).to_string();
+    let digits = key.strip_prefix(['K', 'k']).unwrap_or(&key);
+    match digits.parse::<u32>() {
+        Ok(n) => db.get_story_by_key_anywhere(n as f64).map_err(e),
+        Err(_) => Ok(None),
+    }
+}
+
+pub fn api(app: &App, req: &Req, seg: &[&str]) -> Res {
+    let m = req.method.as_str();
+    match (m, seg.len()) {
+        ("GET", 2) => {
+            let db = app.db.lock().unwrap();
+            send(200, json!(db.list_tickets(req.param("repo"), req.param("space")).map_err(e)?))
+        }
+        ("POST", 2) => create(app, &body_obj(&req.body()?, "title")?),
+        ("GET" | "PATCH", 3) | ("POST", 4) => {
+            let body = if m == "GET" { Row::new() } else { body_obj(&req.body()?, "status")? };
+            let db = app.db.lock().unwrap();
+            let Some(t) = db.ticket_by_key(seg[2]).map_err(e)? else {
+                return no(404, "Ticket not found");
+            };
+            let id = js::i(&t, "id").unwrap_or(0);
+            match (m, seg.get(3).copied()) {
+                ("GET", _) => send(200, db.ticket_view(id).map_err(e)?),
+                ("PATCH", _) => patch(app, &db, &t, id, &body),
+                (_, Some("comment")) => {
+                    if let Some(why) = tickets::comment_refusal(&body) {
+                        return no(400, why);
+                    }
+                    let voice = js::s(&body, "voice").filter(|v| !v.is_empty()).unwrap_or("ai");
+                    db.comment_ticket(id, voice, js::s(&body, "author").unwrap_or(""), js::s(&body, "text").unwrap_or("")).map_err(e)?;
+                    answer(app, &db, id)
+                }
+                _ => no(404, "No such endpoint"),
+            }
+        }
+        _ => no(404, "No such endpoint"),
+    }
+}
+
+fn create(app: &App, body: &Row) -> Res {
+    if let Some(why) = tickets::refusal(body) {
+        return no(400, why);
+    }
+    let word = |k: &str| js::trim(js::s(body, k).unwrap_or("")).to_string();
+    if word("title").is_empty() && word("original").is_empty() {
+        return no(400, "A ticket needs `original`, what the client wrote, or a `title`.");
+    }
+    let mut new = NewTicket {
+        source: Some(word("source")).filter(|s| !s.is_empty()).unwrap_or_else(|| "claude".into()),
+        requester: word("requester"),
+        requester_id: Some(word("requester_id")),
+        title: word("title"),
+        original: js::s(body, "original").unwrap_or("").to_string(),
+        kind: word("type"),
+        module: word("module"),
+        blocking: js::opt_truthy(body.get("blocking")),
+        blocking_scope: word("blocking_scope"),
+        status: js::s(body, "status").map(String::from),
+        requested_at: body.get("requested_at").and_then(Value::as_i64).filter(|n| *n > 0),
+        ..Default::default()
+    };
+    {
+        let db = app.db.lock().unwrap();
+        if let Some(k) = body.get("story_key").filter(|v| js::truthy(v)) {
+            let Some(s) = story_named(&db, k)? else {
+                return no(400, format!("There is no {} here", js::to_string(k)));
+            };
+            new.story_id = js::i(&s, "id");
+            new.project_path = js::s(&s, "project_path").map(String::from);
+        } else if body.get("project_path").is_some_and(js::truthy) {
+            new.project_path = backlog::backlog_repo(&db, body.get("project_path")).map_err(e)?;
+            if new.project_path.is_none() {
+                return no(400, "That is not a repository k0 can put a ticket in.");
+            }
+        }
+        let asked = word("space_uid");
+        if !asked.is_empty() && !db.spaces().map_err(e)?.iter().any(|s| js::s(s, "uid") == Some(asked.as_str())) {
+            return no(400, "There is no such project: GET /api/spaces lists them.");
+        }
+        let repo = new.project_path.clone().unwrap_or_default();
+        new.space_uid = if asked.is_empty() { space_of(app, &db, &repo) } else { Some(asked) };
+        if new.project_path.is_none() && new.space_uid.is_none() {
+            return no(400, "Say what the ticket is about: `story_key`, `project_path` or `space_uid`.");
+        }
+        if let Some(why) = labels_refusal(app, &db, &repo, new.space_uid.as_deref(), body) {
+            return no(400, why);
+        }
+        new.cloud_keys = counted_by_cloud(app, &db);
+    }
+    // Asked for with the database let go. No answer is no trouble: the sync numbers it later.
+    if new.cloud_keys && app.svc.tickets.open.load(Ordering::SeqCst) {
+        new.cloud_key = cloud::next_ticket(app);
+    }
+    let db = app.db.lock().unwrap();
+    let id = db.create_ticket(new).map_err(e)?;
+    answer(app, &db, id)
+}
+
+fn patch(app: &App, db: &Db, t: &Row, id: i64, body: &Row) -> Res {
+    if let Some(why) = tickets::refusal(body) {
+        return no(400, why);
+    }
+    if body.contains_key("original") || body.contains_key("requester") {
+        return no(400, "What the client wrote, and who wrote it, is never changed: add a comment instead.");
+    }
+    let mut repo = js::s(t, "repo").unwrap_or("").to_string();
+    let story_id = match body.get("story_key") {
+        None => None,
+        Some(k) if !js::truthy(k) => Some(None),
+        Some(k) => {
+            let Some(s) = story_named(db, k)? else {
+                return no(400, format!("There is no {} here", js::to_string(k)));
+            };
+            repo = js::s(&s, "project_path").unwrap_or("").to_string();
+            Some(js::i(&s, "id"))
+        }
+    };
+    if let Some(why) = labels_refusal(app, db, &repo, js::s(t, "space_uid"), body) {
+        return no(400, why);
+    }
+    db.patch_ticket(id, body, story_id).map_err(e)?;
+    if story_id.is_some() {
+        // The story it was on no longer has it.
+        if let Some(was) = js::i(t, "story_id") {
+            crate::api::mirror_story(app, db, was);
+        }
+    }
+    answer(app, db, id)
+}
+
+// ── On the clock ─────────────────────────────────────────────────────────────
+
+/// Once an hour: the tickets no client has answered for long enough are validated.
+pub fn validate(app: &App, db: &Db) {
+    if let Ok(stories) = db.validate_quiet_tickets(js::now()) {
+        for id in stories {
+            mirror::write_story(db, app.backlog_on(), id);
+        }
+    }
+}
+
+// ── Their half of a sync round ───────────────────────────────────────────────
+
+/// Whether numbers are the cloud's to give: signed in now, or ever, since a number counted here
+/// could be one the cloud gives to another machine.
+fn counted_by_cloud(app: &App, db: &Db) -> bool {
+    (cloud::linked(app) && cloud::approved(app)) || db.get_pref(ACCOUNT).ok().flatten().is_some_and(|w| !w.is_empty())
+}
+
+/// Whether the cloud takes tickets. Asked by name of their counter, without taking a number; a
+/// cloud that does not know it yet is asked again in a minute. The first time this account's does,
+/// its numbers and this machine's are brought together and everything is read once more from the
+/// start: a k0 older than tickets has gone past theirs without keeping them.
+pub fn open(app: &App) -> bool {
+    let st = &app.svc.tickets;
+    if st.open.load(Ordering::SeqCst) {
+        return true;
+    }
+    if js::now() - st.asked.load(Ordering::SeqCst) < ASK_AGAIN {
+        return false;
+    }
+    st.asked.store(js::now(), Ordering::SeqCst);
+    let yes = meet(app).is_ok();
+    st.open.store(yes, Ordering::SeqCst);
+    yes
+}
+
+fn meet(app: &App) -> CloudResult<()> {
+    let who = cloud::me(app).get("id").map(js::to_string).unwrap_or_default();
+    let next = cloud::reserve_tickets(app, 0)?;
+    let (known, highest) = {
+        let db = app.db.lock().unwrap();
+        (db.get_pref(ACCOUNT)?.unwrap_or_default() == who, db.highest_ticket()?)
+    };
+    if known {
+        return Ok(());
+    }
+    if next <= 1 {
+        cloud::reserve_tickets(app, highest)?;
+    } else {
+        app.db.lock().unwrap().unnumber_tickets()?;
+    }
+    cloud::set_pulled_to(app, &json!(0));
+    app.db.lock().unwrap().set_pref(ACCOUNT, &who)?;
+    Ok(())
+}
+
+/// Forgets what the last account's cloud could do.
+pub fn forget(app: &App) {
+    app.svc.tickets.open.store(false, Ordering::SeqCst);
+    app.svc.tickets.asked.store(0, Ordering::SeqCst);
+    app.svc.tickets.early.lock().unwrap().clear();
+}
+
+/// Tickets made without the cloud get their number, oldest first.
+pub fn give_numbers(app: &App) -> CloudResult<()> {
+    let waiting = app.db.lock().unwrap().provisional_tickets()?;
+    for id in waiting {
+        let Some(n) = cloud::next_ticket(app) else { return Ok(()) };
+        let db = app.db.lock().unwrap();
+        if db.assign_ticket_number(id, n)? {
+            mirror_of(app, &db, &db.ticket_view(id)?);
+        }
+    }
+    Ok(())
+}
+
+/// Keeps the rows that came down before the ticket they are about: the ticket may be further on,
+/// since a row that changed is sent again after the ones that did not.
+pub fn hold_early(app: &App, db: &Db, records: &[Value]) -> k0_core::Result<()> {
+    let mut early = app.svc.tickets.early.lock().unwrap();
+    for r in records {
+        let kind = r["kind"].as_str().unwrap_or("");
+        if kind == "ticket" || !TICKET_TABLES.contains(&kind) || js::opt_truthy(r.get("deleted")) {
+            continue;
+        }
+        if sync::id_of_uid(db, "ticket", &r["data"]["ticket_id_uid"])?.is_none() {
+            early.push(r.clone());
+        }
+    }
+    Ok(())
+}
+
+/// After everything has come down: the rows held for their ticket are written, then the rules are
+/// applied to what the client did.
+pub fn settle(app: &App) -> CloudResult<()> {
+    let db = app.db.lock().unwrap();
+    let early = std::mem::take(&mut *app.svc.tickets.early.lock().unwrap());
+    if !early.is_empty() {
+        sync::apply(app, &db, &early)?;
+    }
+    let mut stories = vec![];
+    sync::transaction(&db, || {
+        stories = db.settle_tickets()?;
+        Ok(())
+    })?;
+    for id in stories {
+        mirror::write_story(&db, app.backlog_on(), id);
+    }
+    Ok(())
+}
+
+// ── Files ────────────────────────────────────────────────────────────────────
+
+/// The biggest file brought down to this machine.
+const FILE_LIMIT: i64 = 25 * 1024 * 1024;
+const FILES_A_ROUND: i64 = 5;
+const TRY_AGAIN: i64 = 10 * 60_000;
+
+/// The name a file has here: its own uid, and the ending it came with when that is a plain one.
+/// The client's name for it is only ever shown, never used as a path.
+fn file_name(uid: &str, name: &str) -> String {
+    let ending = name.rsplit_once('.').map(|(_, x)| x.to_ascii_lowercase());
+    match ending.filter(|x| (1..=8).contains(&x.len()) && x.bytes().all(|b| b.is_ascii_alphanumeric())) {
+        Some(x) => format!("{uid}.{x}"),
+        None => uid.to_string(),
+    }
+}
+
+fn is_uid(s: &str) -> bool {
+    s.len() == 36 && s.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
+}
+
+/// Brings down the attachments that are not here yet, a few a round, into
+/// `<K0_HOME>/cache/attachments/<ticket>/`. One that fails says why and is tried again later.
+pub fn fetch_files(app: &App) -> CloudResult<()> {
+    let now = js::now();
+    let rows = app.db.lock().unwrap().all(
+        "SELECT a.id, a.uid, a.name, a.size, a.storage_path, t.uid AS ticket
+         FROM ticket_attachment a JOIN ticket t ON t.id = a.ticket_id
+         WHERE a.local_path IS NULL AND a.storage_path <> '' AND (a.tried_at IS NULL OR a.tried_at < ?)
+         ORDER BY a.at, a.id LIMIT ?",
+        &[SqlV::Integer(now - TRY_AGAIN), SqlV::Integer(FILES_A_ROUND)],
+    )?;
+    for r in rows {
+        let got = fetch_file(app, &r);
+        let (path, trouble) = match got {
+            Ok(p) => (SqlV::Text(p), SqlV::Null),
+            Err(e) if e.offline => return Err(e),
+            Err(e) => (SqlV::Null, SqlV::Text(e.message)),
+        };
+        // This machine's own columns: the row has nothing new to say to the cloud.
+        let db = app.db.lock().unwrap();
+        db.conn().execute_batch("UPDATE sync_flag SET applying = 1").map_err(k0_core::Error::from)?;
+        let wrote = db.run(
+            "UPDATE ticket_attachment SET local_path = ?, trouble = ?, tried_at = ? WHERE id = ?",
+            &[path, trouble, SqlV::Integer(now), SqlV::Integer(js::i(&r, "id").unwrap_or(0))],
+        );
+        db.conn().execute_batch("UPDATE sync_flag SET applying = 0").map_err(k0_core::Error::from)?;
+        wrote?;
+    }
+    Ok(())
+}
+
+fn fetch_file(app: &App, r: &Row) -> CloudResult<String> {
+    let word = |k: &str| js::s(r, k).unwrap_or("");
+    let (ticket, uid) = (word("ticket"), word("uid"));
+    if !is_uid(ticket) || !is_uid(uid) {
+        return Err(CloudError::new("This file came with an id k0 does not recognise."));
+    }
+    let too_big = || CloudError::new("This file is over 25 MB: it stays in k0 Cloud.");
+    if js::i(r, "size").unwrap_or(0) > FILE_LIMIT {
+        return Err(too_big());
+    }
+    let bytes = cloud::attachment(app, word("storage_path"))?;
+    if bytes.len() as i64 > FILE_LIMIT {
+        return Err(too_big());
+    }
+    let dir = app.cfg.k0_home.join("cache").join("attachments").join(ticket);
+    let path = dir.join(file_name(uid, word("name")));
+    std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, bytes)).map_err(|e| CloudError::new(e.to_string()))?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{file_name, is_uid};
+
+    #[test]
+    fn a_clients_file_name_never_becomes_a_path() {
+        assert_eq!(file_name("u", "Schermata.PNG"), "u.png");
+        assert_eq!(file_name("u", "../../.zshrc"), "u.zshrc");
+        assert_eq!(file_name("u", "a.b/../../c"), "u");
+        assert_eq!(file_name("u", "no-ending"), "u");
+        assert!(!is_uid("../../../../../../../../../etc/passwd") && is_uid("5f0c2c0e-0000-4000-8000-000000000001"));
+    }
+}

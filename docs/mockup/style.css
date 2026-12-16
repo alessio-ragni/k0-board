@@ -432,3 +432,19 @@ textarea{flex:1;min-width:0;width:100%;background:var(--background);border:1px s
   .three .phone .sys,.three .phone .home-bar,.three .features{display:none}
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important}.wave i{height:30px}}
+
+/* Tickets */
+.tickets{display:flex;flex:1;min-height:0}.tickets>div{flex:1;min-width:0;padding:20px 24px}
+.tickets h5{display:flex;justify-content:space-between;margin:0;padding-bottom:8px;font-size:18px;border-bottom:1px solid var(--border)}
+.tickets small{color:var(--muted-foreground);font-weight:400;font-size:13px}
+.tickets i{color:var(--day-over);font-style:normal;font-weight:600;font-size:13px;margin-right:10px}
+.tickets u{text-decoration-color:var(--border);text-underline-offset:4px;font-size:13px;margin-right:8px;overflow-wrap:anywhere}
+.trow{display:flex;align-items:center;gap:14px;width:100%;padding:9px 8px;border-bottom:1px solid var(--border);text-align:left}
+.trow:hover,.trow.on{background:var(--accent)}.trow code{width:42px;font-weight:700}.trow code.of{width:40px;font-weight:400}
+.trow .what{flex:1;min-width:0}.trow .what>*{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.trow .to{width:110px}
+.tpill{background:var(--c,#dcd3ee);color:#2b2b2b;border-radius:999px;padding:1px 9px;font-size:12.5px;font-weight:600;font-style:normal;white-space:nowrap}
+.tpill.n-done{--c:#b7e8c4}.tpill.n-out{--c:#dcd3ee}.trow .tpill{margin-right:auto;min-width:0}
+.tside{position:relative;width:38%;padding:20px;background:var(--background);border-left:1px solid var(--border)}.tside .icon-b{position:absolute;top:10px;right:10px}
+.tside h4{margin:6px 0;font-size:20px}.tside .wrote{white-space:pre-wrap;overflow-wrap:anywhere}.tside p{margin:4px 0}
+.tsaid{border-top:1px solid var(--border);padding:8px 0}.tsaid small{float:right}.tpast{display:flex;gap:12px;align-items:center;padding:3px 0}
+.trow code{background:none;padding:0}.tside h6{margin:18px 0 6px}.tside i{display:block;margin-top:4px}

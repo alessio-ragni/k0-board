@@ -173,6 +173,7 @@ impl BoardView {
     /// Roadmap on the bar's switch, or back to Kanban or List.
     pub fn set_roadmap(&mut self, on: bool, cx: &mut Context<Self>) {
         self.prefs.roadmap = on;
+        self.prefs.tickets = false;
         self.prefs.save();
         if on {
             self.load_roadmap(cx);
@@ -181,7 +182,7 @@ impl BoardView {
     }
 
     pub fn is_roadmap(&self) -> bool {
-        self.backlog() && self.prefs.roadmap
+        self.backlog() && self.prefs.roadmap && !self.prefs.tickets
     }
 
     /// The window's "Open roadmap": this repository's road, wherever the board was.

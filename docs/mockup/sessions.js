@@ -62,6 +62,15 @@ const seed = () => [
 ]
 let S = seed()
 
+// What clients asked for: a ticket is not a story, it only points at the one that does the work.
+const TICKETS = [
+  { key:'T12', title:'The map does not open on the phone', st:'In progress', who:'Giulia', when:'11 Dec, 09:20', type:'Bug', module:'Pages', repo:'site', blocks:'Blocking, for everyone', story:'K4', links:[['Jam', 'https://jam.dev/c/abc'], ['Page', 'https://example.com/map']],
+    wrote:'It stays white and then closes. I recorded it: https://jam.dev/c/abc\nThe page is https://example.com/map', files:['screen of the phone.png'], said:[['AI', '12 Dec, 10:05', 'We found it, and we are on it.'], ['Client  ·  Giulia', '12 Dec, 11:40', 'Thank you. It happens on the tablet too.']],
+    past:[['New', '11 Dec, 09:20  ·  Client'], ['Accepted', '12 Dec, 10:00  ·  k0'], ['In progress', '12 Dec, 10:30  ·  k0']], times:'First reply in 24 h  ·  Taken on in 25 h' },
+  { key:'T11', title:'Export the list to a spreadsheet', st:'In evaluation', who:'Marco', when:'10 Dec, 17:02', type:'Feature', module:'', repo:'payments', links:[], wrote:'With the notes too, please.', files:[], said:[], past:[['New', '10 Dec, 17:02  ·  Client'], ['In evaluation', '10 Dec, 17:04  ·  AI']], times:'First reply in 2 min' },
+  { key:'T10', title:'How do I change a price?', st:'Answered', who:'Giulia', when:'8 Dec, 15:31', type:'Question', module:'', repo:'payments', links:[], wrote:'How do I change a price?', files:[], said:[['AI', '8 Dec, 15:33', 'From the order, with the pencil beside it.']], past:[['New', '8 Dec, 15:31  ·  Client'], ['Answered', '8 Dec, 15:33  ·  AI']], times:'First reply in 2 min' },
+]
+
 const COMMANDS = [
   ['/k0-verify', '[K42]', 'Checks the story against what you decided'], ['/k0-work', '[K42]', 'Does the work'], ['/k0-plan', '[K42]', 'Plans the story'], ['/k0-discuss', '[K42]', 'Talks it through first'], ['/k0-done', '[K42]', 'Closes the story'],
   ['/model', '', 'The model that answers'], ['/effort', '', 'How hard Claude thinks before it answers'], ['/autocompact', '', 'Where Claude compacts the conversation'], ['/plan', '[what to plan]', 'Goes into Plan'], ['/terminal', '', 'Moves the conversation to a terminal'],

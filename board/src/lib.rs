@@ -12,6 +12,7 @@ mod look;
 pub mod model;
 pub mod prefs;
 pub mod roadmap;
+pub mod tickets;
 mod scaled;
 
 use std::cell::RefCell;
@@ -169,6 +170,8 @@ pub(crate) enum Side {
     Editor(Editor),
     Story(i64),
     Epic(i64),
+    /// A ticket, by its key.
+    Ticket(String),
 }
 
 #[derive(Clone, Debug, Default)]
@@ -231,6 +234,12 @@ pub struct BoardView {
     pub(crate) notice: Option<Notice>,
     /// The repository's road as last read, for the Roadmap view.
     pub(crate) road: Option<roadmap::Roadmap>,
+    /// The tickets as last read, when, and why they could not be.
+    pub(crate) tickets: Option<Vec<tickets::Ticket>>,
+    pub(crate) tickets_at: Option<Instant>,
+    pub(crate) tickets_trouble: Option<String>,
+    pub(crate) ticket_view: Option<tickets::TicketView>,
+    pub(crate) ticket_gone: Option<String>,
     pub(crate) road_asking: bool,
     pub(crate) road_trouble: Option<String>,
     /// The brick under the pointer, whose arrows are lit.
@@ -370,6 +379,11 @@ impl BoardView {
             focus: cx.focus_handle(),
             notice: None,
             road: None,
+            tickets: None,
+            tickets_at: None,
+            tickets_trouble: None,
+            ticket_view: None,
+            ticket_gone: None,
             road_asking: false,
             road_trouble: None,
             road_hover: None,
@@ -489,12 +503,13 @@ impl BoardView {
     pub fn set_list(&mut self, list: bool, cx: &mut Context<Self>) {
         self.prefs.list = list;
         self.prefs.roadmap = false;
+        self.prefs.tickets = false;
         self.prefs.save();
         cx.notify();
     }
 
     pub fn is_list(&self) -> bool {
-        self.backlog() && self.prefs.list && !self.prefs.roadmap
+        self.backlog() && self.prefs.list && !self.prefs.roadmap && !self.prefs.tickets
     }
 
     pub fn zoom(&self) -> f32 {
@@ -561,6 +576,10 @@ impl BoardView {
                         this.take(read.board, same);
                         if this.is_list() {
                             this.ensure_counts(cx);
+                        }
+                        // Tickets move without the board: a comment, a day gone by.
+                        if this.is_tickets() {
+                            this.load_tickets(false, cx);
                         }
                         // The road is read again only when the board has moved.
                         if this.is_roadmap() && !same {
@@ -1282,6 +1301,10 @@ impl BoardView {
         if self.is_roadmap() {
             self.load_roadmap(cx);
         }
+        self.tickets = None;
+        if self.is_tickets() {
+            self.load_tickets(true, cx);
+        }
         cx.notify();
     }
 
@@ -1554,19 +1577,19 @@ impl BoardView {
         if matches!(self.side, Some(Side::Story(o)) if o == id) {
             return self.shut_side(cx);
         }
-        self.side = Some(Side::Story(id));
-        self.story_view = None;
-        self.epic_view = None;
-        self.live = None;
-        self.reread(cx);
-        self.follow_live(cx);
-        cx.notify();
+        self.open_side(Side::Story(id), cx);
     }
 
     pub(crate) fn open_side_epic(&mut self, id: i64, cx: &mut Context<Self>) {
-        self.side = Some(Side::Epic(id));
+        self.open_side(Side::Epic(id), cx);
+    }
+
+    pub(crate) fn open_side(&mut self, side: Side, cx: &mut Context<Self>) {
+        self.side = Some(side);
         self.story_view = None;
         self.epic_view = None;
+        self.ticket_view = None;
+        self.ticket_gone = None;
         self.live = None;
         self.reread(cx);
         self.follow_live(cx);
@@ -1577,6 +1600,8 @@ impl BoardView {
         self.side = None;
         self.story_view = None;
         self.epic_view = None;
+        self.ticket_view = None;
+        self.ticket_gone = None;
         self.live = None;
         self.follow = None;
         cx.notify();
@@ -1589,23 +1614,39 @@ impl BoardView {
             match side {
                 Some(Side::Story(id)) => client.story_view(id),
                 Some(Side::Epic(id)) => client.epic_view(id),
+                Some(Side::Ticket(key)) => client.ticket(&key),
                 _ => Ok(Value::Null),
             }
         });
         cx.spawn(async move |this, cx| {
             let answer = reading.await;
             let _ = this.update(cx, |this, cx| {
-                let Ok(v) = answer else { return };
-                match this.side {
+                let v = match answer {
+                    Ok(v) => v,
+                    Err(e) => {
+                        if matches!(this.side, Some(Side::Ticket(_))) && this.ticket_view.is_none() {
+                            this.ticket_gone = Some(e.said);
+                            cx.notify();
+                        }
+                        return;
+                    }
+                };
+                match &this.side {
                     Some(Side::Story(id)) => {
+                        let id = *id;
                         if let Some(view) = StoryView::read(&v).filter(|s| s.story.id == id) {
                             this.counts.insert(id, view.counts.clone());
                             this.story_view = Some(view);
                         }
                     }
                     Some(Side::Epic(id)) => {
-                        if let Some(view) = EpicView::read(&v).filter(|e| e.epic.id == id) {
+                        if let Some(view) = EpicView::read(&v).filter(|e| e.epic.id == *id) {
                             this.epic_view = Some(view);
+                        }
+                    }
+                    Some(Side::Ticket(key)) => {
+                        if let Some(view) = tickets::TicketView::read(&v).filter(|t| t.ticket.key == *key) {
+                            this.ticket_view = Some(view);
                         }
                     }
                     _ => {}
@@ -1624,6 +1665,14 @@ impl BoardView {
             loop {
                 cx.background_executor().timer(Duration::from_secs(1)).await;
                 let Ok((side, client)) = this.update(cx, |this, _| (this.side.clone(), this.client.clone())) else { break };
+                // A ticket has no cheaper line of its own: it is read whole, every five seconds.
+                if matches!(side, Some(Side::Ticket(_))) {
+                    ticks += 1;
+                    if ticks.is_multiple_of(5) && this.update(cx, |this, cx| this.reread(cx)).is_err() {
+                        break;
+                    }
+                    continue;
+                }
                 let side_for_call = side.clone();
                 let live = cx
                     .background_executor()

@@ -361,6 +361,8 @@ function norm(v, key = '') {
     // (K1273, docs/contract.md §10): old k0 has none of them.
     const story = 'title' in v && 'state' in v
     for (const [k, x] of Object.entries(v)) {
+      // So are a client's tickets (K1274).
+      if (k === 'tickets') continue
       if (k === 'types' || k === 'modules' || (story && (k === 'type' || k === 'module'))) continue
       out[k] = norm(x, k)
     }
@@ -448,7 +450,7 @@ async function replay(which) {
   for (const [label, url] of FINAL) final[label] = norm(statusPart((await call(s, 'GET', url)).body))
   await stop(s)
   const files = snapshot()
-  const schema = sql(path.join(K0HOME, 'k0.db'), "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name")
+  const schema = sql(path.join(K0HOME, 'k0.db'), "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND tbl_name NOT LIKE 'ticket%' ORDER BY type, name")
   // Old k0 opens what the Rust engine wrote, and has to read it back the same way.
   let crossed = null
   if (which === 'rust') {

@@ -625,6 +625,8 @@ pub struct StoryView {
     pub plan: String,
     pub log: Vec<(i64, Option<String>, String)>,
     pub sessions: Vec<(Option<String>, i64, Option<i64>)>,
+    /// What clients asked for that this story does.
+    pub tickets: Vec<crate::tickets::Ticket>,
 }
 
 fn said(v: &Value) -> Said {
@@ -665,6 +667,7 @@ impl StoryView {
             counts: Counts::read(s),
             session: session(&v["session"]).or_else(|| session(&s["session"])),
             epic: v["epic"].is_object().then(|| Epic::read(&v["epic"])),
+            tickets: list(&v["tickets"], crate::tickets::Ticket::read),
             rounds: list(&v["rounds"], said),
             epic_rounds: list(&v["epic_rounds"], said),
             decisions: list(&v["decisions"], decision),
