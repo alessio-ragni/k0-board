@@ -8,6 +8,7 @@
 use base64::Engine as _;
 use serde_json::{Value, json};
 
+use crate::commands::Command;
 use crate::conversation::{Change, Conversation};
 use crate::wire::{Mode, Picture};
 
@@ -120,6 +121,17 @@ pub fn phase(talk: &Conversation) -> Value {
     json!({"k0": "phase", "phase": format!("{:?}", talk.phase), "mode": talk.mode.flag(), "stopped": talk.stopped})
 }
 
+/// What can be typed after a `/` and the models there are, as the process here said when it
+/// started, with the model and the effort in force: an app that connects later never heard them.
+pub fn can(talk: &Conversation) -> Value {
+    json!({
+        "k0": "can",
+        "commands": talk.commands.iter().map(|c| json!([c.name, c.description, c.hint, c.own])).collect::<Vec<_>>(),
+        "models": talk.models.iter().map(|(id, name)| json!([id, name])).collect::<Vec<_>>(),
+        "model": talk.model, "effort": talk.effort,
+    })
+}
+
 /// Claude Code ended. `expected` when k0 itself let it go.
 pub fn closed(code: Option<i32>, complaint: &str, expected: bool) -> Value {
     json!({"k0": "closed", "code": code, "complaint": complaint, "expected": expected})
@@ -142,6 +154,21 @@ pub fn mirror(talk: &mut Conversation, event: &Value) -> Vec<Change> {
                 talk.mode = mode;
             }
             talk.stopped = event["stopped"] == true;
+            vec![Change::Around]
+        }
+        "can" => {
+            let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
+            let list = |v: &Value| v.as_array().cloned().unwrap_or_default();
+            talk.commands = list(&event["commands"])
+                .iter()
+                .map(|c| Command { name: text(&c[0]), description: text(&c[1]), hint: text(&c[2]), own: c[3] == true })
+                .collect();
+            talk.models = list(&event["models"]).iter().map(|m| (text(&m[0]), text(&m[1]))).collect();
+            for (said, kept) in [(&event["model"], &mut talk.model), (&event["effort"], &mut talk.effort)] {
+                if let Some(said) = said.as_str().filter(|t| !t.is_empty()) {
+                    *kept = said.to_string();
+                }
+            }
             vec![Change::Around]
         }
         "closed" => {
@@ -224,6 +251,17 @@ mod tests {
         let mut late = Conversation::new(Mode::Plan);
         mirror(&mut late, &phase(&talk));
         assert!(late.stopped, "and one that connects later is told");
+    }
+
+    #[test]
+    fn a_listener_learns_what_can_be_typed() {
+        let mut here = Conversation::new(Mode::Plan);
+        here.commands = crate::commands::own();
+        here.models = vec![("opus".into(), "Opus".into())];
+        here.effort = "high".into();
+        let mut there = Conversation::new(Mode::Ask);
+        mirror(&mut there, &can(&here));
+        assert_eq!((there.commands, there.models, there.effort), (here.commands, here.models, here.effort));
     }
 
     #[test]
