@@ -8,7 +8,7 @@
 
 const FEATURES = [
   { id:'waiting', name:'Who waits for you', scene:'waiting',
-    mac:'The board’s notes and the tabs, in the order of their colour: red, orange, yellow, blue, white.',
+    mac:'The board’s notes and the tabs, in the order of their colour: the strong red of one that stopped halfway (the tabs only), red, orange, yellow, blue, white.',
     phone:'The first screen. Each note says in one line what the session wants; one that only needs a word has a microphone.',
     tablet:'The same list, always in sight on the left.', web:'As on the tablet when the window is wide, as on the phone when it is narrow.', car:'k0 says it, or a list of 12 at most.',
     shots:['the board', 'board', 'forty repositories', 'forty repositories, text bigger', 'a long name', 'zoom-fit', 'zoom-30'] },
@@ -28,6 +28,10 @@ const FEATURES = [
     mac:'One line for a run of steps, which opens into all of them. By the box, what it is doing and for how long.',
     phone:'The same.', tablet:'The same.', web:'The same.', car:'k0 says who is at work, if you ask.',
     shots:['working', 'working, the clock by Send'] },
+  { id:'stopped', name:'A session that stopped halfway', scene:'stopped',
+    mac:'When Claude Code is closed from outside in the middle of the work, the tab turns a strong red and goes before all the others, until you write or press Resume, by the box. The Mac tells you, once however many stop together. The board’s note stays as it was.',
+    phone:'First among those who wait, in the same red, with Resume over the box.', tablet:'As on the phone.', web:'As on the phone.', car:'k0 says that it stopped halfway. Say “go on” and it picks the work up.',
+    shots:['a session stopped halfway'] },
   { id:'question', name:'A question', scene:'ask',
     mac:'A card, one question at a time, with your own words beside the choices. Answer stays in sight over the box.',
     phone:'The same card. Every box has a microphone.', tablet:'The same card, with microphones.', web:'The same card, with microphones.', car:'k0 reads it with its choices numbered; you say which.',

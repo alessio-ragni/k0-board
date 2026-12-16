@@ -87,25 +87,27 @@ pub fn shown_key(key: &str) -> String {
     format!("{}{held}{name}", if mac { "⌘" } else { "Ctrl+" })
 }
 
-/// Where a tab goes by its colour: red (waiting for the person), then yellow (their turn), then
-/// blue (Claude at work), then white (asleep).
+/// Where a tab goes by its colour: the strong red of one that stopped halfway, then red (a question
+/// for the person), orange (a plan or a permission), yellow (their turn), blue (Claude at work), and
+/// white (asleep).
 pub fn rank(stand: look::Stand) -> u8 {
     use look::Stand;
     match stand {
-        Stand::Answer => 0,
-        Stand::Approval => 1,
-        Stand::Idle => 2,
-        Stand::Working | Stand::Starting => 3,
-        Stand::Off => 4,
+        Stand::Stopped => 0,
+        Stand::Answer => 1,
+        Stand::Approval => 2,
+        Stand::Idle => 3,
+        Stand::Working | Stand::Starting => 4,
+        Stand::Off => 5,
     }
 }
 
 /// The tabs in the order they are shown: by colour (see [`rank`]); the red and the orange ones in the order they
-/// started waiting, every other colour in the order its tabs were opened. A tab moves only when
+/// stopped or started waiting, every other colour in the order its tabs were opened. A tab moves only when
 /// its colour changes. `all` is in opening order: (key, rank, waiting since).
 pub fn order<K: Copy>(all: &[(K, u8, u64)]) -> Vec<K> {
     let mut sorted: Vec<(usize, &(K, u8, u64))> = all.iter().enumerate().collect();
-    sorted.sort_by_key(|(opened, (_, rank, since))| (*rank, if *rank <= 1 { *since } else { 0 }, *opened));
+    sorted.sort_by_key(|(opened, (_, rank, since))| (*rank, if *rank <= 2 { *since } else { 0 }, *opened));
     sorted.into_iter().map(|(_, (k, _, _))| *k).collect()
 }
 
@@ -328,6 +330,8 @@ pub struct Wanted {
     pub command: Option<String>,
     /// Opened to be read only: its Claude runs elsewhere (k0 Dev, a story at work in k0).
     pub watching: bool,
+    /// It had stopped halfway when k0 was last closed.
+    pub stopped: bool,
 }
 
 impl Wanted {
@@ -345,6 +349,7 @@ impl Wanted {
             attached: false,
             command: None,
             watching: false,
+            stopped: false,
         }
     }
 
@@ -361,6 +366,7 @@ impl Wanted {
             attached: false,
             command: None,
             watching: false,
+            stopped: false,
         }
     }
 
@@ -377,6 +383,7 @@ impl Wanted {
             attached: false,
             command: None,
             watching: false,
+            stopped: one.stopped,
         }
     }
 
@@ -394,6 +401,7 @@ impl Wanted {
             attached: true,
             command: None,
             watching: false,
+            stopped: false,
         }
     }
 }
@@ -432,6 +440,10 @@ impl Opening {
         // next. One that was never picked, or was before k0 wrote it down: the last answer's effort.
         let (model, effort) = if resume { crate::memory::picks_for(&session_id) } else { (None, None) };
         let effort = effort.or_else(|| Some(past.effort.clone()).filter(|e| resume && !e.is_empty()));
+        // It had stopped halfway before k0 was started again, and nobody has gone back to it since.
+        if wanted.stopped && resume {
+            past.interrupted("It was in the middle of something.");
+        }
         past.model = model.clone().unwrap_or_default();
         past.effort = effort.clone().unwrap_or_default();
         Opening {
@@ -972,11 +984,12 @@ impl DeskView {
         order(&facts).into_iter().filter_map(|id| self.sessions.iter().find(|s| s.entity_id() == id).cloned()).collect()
     }
 
-    /// Which sessions wait for the person, and since when: the first to ask is the first tab.
+    /// Which sessions wait for the person, or stopped halfway, and since when: the first to ask is the first tab.
     fn note_waiting(&mut self, cx: &App) {
         for s in &self.sessions {
             let id = s.entity_id();
-            if s.read(cx).session().talk.phase == Phase::Waiting {
+            let talk = &s.read(cx).session().talk;
+            if talk.phase == Phase::Waiting || look::Stand::of(talk) == look::Stand::Stopped {
                 if !self.waiting_since.contains_key(&id) {
                     self.clock += 1;
                     self.waiting_since.insert(id, self.clock);
@@ -1817,14 +1830,15 @@ mod tests {
     use super::*;
 
     #[::core::prelude::v1::test]
-    fn red_then_orange_then_yellow_then_blue_then_white() {
-        // Opened in this order. c asked first, then a; p's plan came before q's; b is your turn; d works; e sleeps.
-        let all = [('a', 0, 7), ('q', 1, 5), ('b', 2, 0), ('c', 0, 3), ('p', 1, 1), ('d', 3, 0), ('e', 4, 0)];
-        assert_eq!(order(&all), ['c', 'a', 'p', 'q', 'b', 'd', 'e']);
+    fn stopped_then_red_then_orange_then_yellow_then_blue_then_white() {
+        // Opened in this order. c asked first, then a; p's plan came before q's; b is your turn; d works; e sleeps;
+        // s stopped halfway after all of them.
+        let all = [('a', 1, 7), ('q', 2, 5), ('b', 3, 0), ('c', 1, 3), ('p', 2, 1), ('d', 4, 0), ('e', 5, 0), ('s', 0, 9)];
+        assert_eq!(order(&all), ['s', 'c', 'a', 'p', 'q', 'b', 'd', 'e']);
         // Within a colour, the order they were opened: blue d before blue f, opened later.
-        let all = [('d', 3, 0), ('b', 4, 0), ('f', 3, 0)];
+        let all = [('d', 4, 0), ('b', 5, 0), ('f', 4, 0)];
         assert_eq!(order(&all), ['d', 'f', 'b']);
-        assert_eq!(order(&[('a', 3, 0), ('b', 3, 0)]), ['a', 'b'], "one colour, nothing moves");
+        assert_eq!(order(&[('a', 4, 0), ('b', 4, 0)]), ['a', 'b'], "one colour, nothing moves");
     }
 
     #[::core::prelude::v1::test]

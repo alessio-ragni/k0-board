@@ -51,7 +51,7 @@ function carTalk(id, list, no) { Object.assign(car, { screen:'voice', log:[], i:
 const greet = () => carTalk('hello', waiting().length
   ? [{k0:car.kind === 'voice' ? `${count()} for you. Shall we start from those, or do you want something new?` : `${count()} for you. Press what you want to do, and I’ll guide you.`, ui:sp(`${count()} for you`, car.kind === 'voice' ? PICK : null)}]
   : [{k0:'Nothing waits for you. Do you want something new?', ui:sp('Nothing waits for you', car.kind === 'voice' ? PICK : null)}])
-const WANTS = { ask:'has a question', approve:'needs an approval', turn:'waits for a word from you' }
+const WANTS = { stopped:'stopped halfway', ask:'has a question', approve:'needs an approval', turn:'waits for a word from you' }
 function who() {
   if (car.kind === 'buttons' || !waiting().length) { hush(); car.play = false; return void (car.screen = 'list') }
   carTalk('who', [{k0:waiting().slice(0, 4).map(s => `${spoken(s)} ${WANTS[s.st]}.`).join(' ') + ' Which one?', ui:sp('Who waits for you', [['car-list', 'Show the list'], ['car-hush', 'Stop']])}])

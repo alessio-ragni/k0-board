@@ -50,7 +50,7 @@ function steps(i, ix, s, d) {
 
 function talk(s, d) {
   const item = (i, ix) => i.you !== undefined ? `<div class="you ${i.open ? 'open' : ''}"><span class="said">${esc(i.you)}</span>${b('fold', '💬', {d, k:s.key, x:ix, c:'bubble', aria:i.open ? 'Fold the message' : 'Open the message'})}</div>`
-    : i.cl ? `<div class="cl">${claude(i.cl, s, d)}</div>` : i.steps ? steps(i, ix, s, d) : `<div class="card done">${i.done.map(l => `<div>${esc(l)}</div>`).join('')}</div>`
+    : i.bad ? `<div class="red">${esc(i.bad)}</div>` : i.cl ? `<div class="cl">${claude(i.cl, s, d)}</div>` : i.steps ? steps(i, ix, s, d) : `<div class="card done">${i.done.map(l => `<div>${esc(l)}</div>`).join('')}</div>`
   return `<div class="scroll talk" data-s="${d}-${s.key}" data-talk>${s.items.map(item).join('') || '<div class="quiet">Say what you want done.</div>'}${s.ask ? card(s, d) : ''}</div>`
 }
 
@@ -98,14 +98,15 @@ function composer(s, d) {
   const draft = draftOf(s, d), mac = d === 'mac', wide = big(d), a = s.ask, next = nextOf(s), kbd = k => mac ? ` <kbd>${keyOf(k)}</kbd>` : ''
   const pin = !a ? '' : a.type === 'plan' ? `<div class="go">${b('plan', "Go, don't ask", {d, k:s.key, x:'free', c:'btn p'})}${b('plan', 'Go, edits allowed', {d, k:s.key, x:'edits'})}${b('plan', wide ? 'Go, ask me each time' : 'Go, ask me', {d, k:s.key, x:'ask'})}${wide ? '<span class="quiet">or write below what should change</span>' : ''}</div>`
     : a.type === 'questions' ? `<div class="row">${b('answer', 'Answer', {d, k:s.key, c:a.at < a.qs.length - 1 ? 'btn' : 'btn p', off:!answerable(s), more:'data-answer'})}<span class="claude-asks">Claude asks: ${a.qs.length > 1 ? `${a.at + 1}/${a.qs.length} ` : ''}${esc(a.qs[a.at].q)}</span>${wide ? b('show', 'Show', {d, k:s.key, c:'plain'}) : ''}</div>` : ''
+  const back = s.st === 'stopped' ? b('resume', 'Resume', {d, k:s.key, c:'btn p'}) : ''
   const hint = mac || !a ? 'Write to Claude' : a.type === 'plan' ? 'What should change' : 'Goes after you answer'
   const alive = s.st === 'work' ? `<div class="alive" role="status"><span class="pulse"></span><span>${esc(s.doing)} · <span data-since="${s.since}">${clock(s.since)}</span></span></div>` : ''
   const stopB = s.st === 'work' || a ? b('stop', 'Stop', {d, k:s.key, c:'btn red'}) : '', mode = K0.modes[s.mode]
   const modeB = b('mode', `Mode: ${mode.name}${kbd('m')}`, {d, k:s.key, c:'btn', more:mode.colour ? `style="background:${mode.colour};border-color:${mode.colour};color:#fff"` : ''})
   const nextB = `<span class="two">${b('step', `Next: ${next}${kbd(K0.steps.find(x => x.name === next).key)}`, {d, k:s.key, x:next, off:!!a})}${b('menu', icon.down, {d, k:s.key, x:'steps', off:!!a, aria:'Every step'})}</span>`
-  return `<div class="foot st-${s.st} ${pin ? 'pin' : ''}">${pin}${s.queue ? `<div class="queued"><b>Queued — goes after you answer</b><span>${esc(s.queue)}</span>${b('unqueue', 'Cancel', {d, k:s.key, c:'plain'})}</div>` : ''}${wide ? '' : alive}
+  return `<div class="foot st-${s.st} ${pin ? 'pin' : ''}">${pin}${back && !mac ? `<div class="go">${back}</div>` : ''}${s.queue ? `<div class="queued"><b>Queued — goes after you answer</b><span>${esc(s.queue)}</span>${b('unqueue', 'Cancel', {d, k:s.key, c:'plain'})}</div>` : ''}${wide ? '' : alive}
     <div class="box"><div class="pops" data-pop="${d}">${popup(s, d)}</div><textarea rows="1" data-f="${d}:${s.key}:draft" aria-label="${hint}" placeholder="${hint}">${esc(draft)}</textarea>${mac ? '' : ready(draft) ? b('send', 'Send', {d, k:s.key, c:'btn p tall'}) : b('mic', icon.mic, {d, k:s.key, x:'draft', c:'mic', aria:'Speak instead of writing'})}</div>
-    <div class="row">${mac ? b('send', `Send <kbd>${keyOf('enter')}</kbd>`, {d, k:s.key, c:'btn p'}) + stopB + modeB + nextB : modeB + nextB + stopB}${wide ? `<div class="grow">${alive}</div>${b('menu', `Effort: ${s.effort[0].toUpperCase() + s.effort.slice(1)}`, {d, k:s.key, x:'effort', c:'plain'})}${b('menu', `Model: ${s.model}`, {d, k:s.key, x:'model', c:'plain'})}` : ''}</div></div>`
+    <div class="row">${mac ? b('send', `Send <kbd>${keyOf('enter')}</kbd>`, {d, k:s.key, c:'btn p'}) + back + stopB + modeB + nextB : modeB + nextB + stopB}${wide ? `<div class="grow">${alive}</div>${b('menu', `Effort: ${s.effort[0].toUpperCase() + s.effort.slice(1)}`, {d, k:s.key, x:'effort', c:'plain'})}${b('menu', `Model: ${s.model}`, {d, k:s.key, x:'model', c:'plain'})}` : ''}</div></div>`
 }
 
 function bar(s, d) {

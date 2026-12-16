@@ -223,6 +223,40 @@ fn said(items: &[Item]) -> String {
         .unwrap_or_default()
 }
 
+/// Its Claude killed in the middle of the work: the strong red, first of all the tabs, and Resume.
+fn a_session_stopped_halfway() {
+    use k0_desk::look::{Stand, state, state_name};
+    let asks = opening(std::env::temp_dir(), stand_in(), Conversation::new(Mode::Plan), false, "K31-Asks");
+    let falls = opening(std::env::temp_dir(), stand_in(), Conversation::new(Mode::Plan), false, "K32-Falls");
+    let mut r = desk_rig(vec![asks, falls]);
+    r.turn("question");
+    let views = r.cx.update(|cx| desk::desk(cx).unwrap().1.read(cx).sessions().to_vec());
+    let falls = views[1].clone();
+    r.view = falls.clone();
+    r.on(|w, cx| falls.update(cx, |v, cx| v.say("killed", &[], w, cx)));
+    r.until("stopped", |v| Stand::of(&v.session().talk) == Stand::Stopped);
+    assert_eq!(tab_titles(&mut r).iter().position(|t| t == "K32-Falls"), Some(0), "before the one with a question");
+    assert_ne!(state(Stand::Stopped), state(Stand::Answer));
+    assert_eq!(state_name(Stand::Stopped), "Stopped");
+    assert!(falls.read_with(&r.cx, |v, _| v.remembered().stopped), "and it stays so across a restart");
+    assert!(r.cx.update(|cx| falls.update(cx, |v, _| v.take_stop())), "the Mac is told");
+    assert!(!r.cx.update(|cx| falls.update(cx, |v, _| v.take_stop())), "once");
+
+    // Half a sentence wakes Claude, and the tab stays red: nobody has gone back to it yet.
+    let id = falls.entity_id();
+    r.on(|_, cx| desk::desk(cx).unwrap().1.update(cx, |d, cx| d.show(desk::Page::Session(id), cx)));
+    r.shot("a session stopped halfway");
+    r.on(|w, cx| falls.update(cx, |v, cx| v.focus_input(w, cx)));
+    r.write("wait");
+    r.until("awake", |v| v.session().talk.phase == Phase::Idle);
+    assert!(shown(&mut r, "resume"));
+    r.click("resume");
+    r.until("back at it", |v| v.session().talk.phase == Phase::Idle && !v.session().talk.stopped);
+    assert!(said(&r.items()).starts_with("resumed 1: You were interrupted"), "{}", said(&r.items()));
+    assert_eq!(falls.read_with(&r.cx, |v, cx| v.input_text(cx)), "wait", "what was being written is still there");
+    assert!(!shown(&mut r, "resume"));
+}
+
 fn writing_and_sending() {
     let mut r = rig(std::env::temp_dir(), stand_in(), Conversation::new(Mode::Plan), false);
     r.until("ready", |v| v.session().talk.phase == Phase::Idle);
@@ -1191,8 +1225,9 @@ fn updating_and_restarting() {
     assert_eq!(std::fs::read_to_string(installed.join("Contents/marker")).unwrap(), "99.1.0");
     // The new instance: the tabs written down come back, each on its conversation.
     update::keep_tabs(&update::take_tabs()).unwrap();
-    let written = update::take_tabs();
+    let mut written = update::take_tabs();
     assert_eq!(written.len(), 2);
+    written[0].stopped = true;
     update::keep_tabs(&written).unwrap();
     // Their conversations are on disk, where Claude Code keeps them (a scratch copy of its folder).
     let claude_home = scratch.join("claude");
@@ -1212,6 +1247,12 @@ fn updating_and_restarting() {
     let ids: Vec<String> = again.cx.update(|cx| desk::open_ids(cx));
     for t in &written {
         assert!(ids.contains(&t.session_id), "the same conversation: {}", t.session_id);
+    }
+    for t in &written {
+        let view = session_named(&mut again, &t.name);
+        let stand = view.read_with(&again.cx, |v, _| k0_desk::look::Stand::of(&v.session().talk));
+        assert_eq!(stand == k0_desk::look::Stand::Stopped, t.stopped, "{} stays as it was", t.name);
+        assert!(!again.cx.update(|cx| view.update(cx, |v, _| v.take_stop())), "nothing new to tell the Mac");
     }
     again.shot("the tabs back after a restart");
     unsafe { std::env::remove_var("CLAUDE_CONFIG_DIR") };
@@ -2647,6 +2688,7 @@ fn main() {
             ("writing and sending", writing_and_sending as fn()),
             ("tabs and keys", tabs_and_keys),
             ("the header and its buttons", the_header_and_its_buttons),
+            ("a session stopped halfway", a_session_stopped_halfway),
             ("alive while working", alive_while_working),
             ("one question after another", one_question_after_another),
             ("reading a file", reading_a_file),

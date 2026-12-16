@@ -6,6 +6,17 @@ backwards.
 
 ## [Unreleased]
 
+### Added
+
+- **A session that stops halfway turns red.** When something closed its Claude in the middle of the
+  work, the tab went white, like one asleep, and you had to find it yourself. Now it says
+  *Stopped*, in a red stronger than a question's, goes before every other tab, and the Mac tells
+  you, once even when many stop together. It stays red until you go back to it, after an update of
+  k0 too. One that was waiting for a command or an agent in the background counts as well: it used
+  to end without a word.
+- **Resume**, by the box of a session that stopped: Claude checks what was left half done and
+  carries on from there. Nothing starts again by itself.
+
 ### Changed
 
 - **A plan or a permission is orange, a question is red**, in the tab, the bar and the box of a

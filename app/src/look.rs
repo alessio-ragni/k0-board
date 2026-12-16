@@ -92,7 +92,8 @@ pub fn note_edge(cx: &App) -> Hsla {
 }
 
 /// Where a session stands, as a person sees it: its phase and, when it waits, what for. A question
-/// is red, a plan or a permission orange, as on the board.
+/// is red, a plan or a permission orange, as on the board. One whose Claude went away halfway is a
+/// stronger red, until somebody goes back to it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stand {
     Off,
@@ -101,10 +102,15 @@ pub enum Stand {
     Working,
     Answer,
     Approval,
+    Stopped,
 }
 
 impl Stand {
     pub fn of(talk: &Conversation) -> Stand {
+        // Awake again only because somebody began to type: it is still where it stopped.
+        if talk.stopped && matches!(talk.phase, Phase::Off | Phase::Starting | Phase::Idle) {
+            return Stand::Stopped;
+        }
         match talk.open_ask().map(|ix| &talk.items[ix]) {
             Some(k0_engine::conversation::Item::Ask(ask)) if talk.phase == Phase::Waiting => Stand::asked(&ask.kind),
             _ => talk.phase.into(),
@@ -139,6 +145,7 @@ pub fn state(stand: impl Into<Stand>) -> Hsla {
         Stand::Working => rgb(0xa9c9f5),
         Stand::Answer => rgb(0xfbb4b4),
         Stand::Approval => rgb(0xfdd0a2),
+        Stand::Stopped => rgb(0xf47c7c),
     }
     .into()
 }
@@ -202,5 +209,6 @@ pub fn state_name(stand: impl Into<Stand>) -> &'static str {
         Stand::Working => "Working",
         Stand::Answer => "Needs answer",
         Stand::Approval => "Needs approval",
+        Stand::Stopped => "Stopped",
     }
 }

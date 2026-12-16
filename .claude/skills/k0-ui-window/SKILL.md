@@ -34,7 +34,8 @@ development version.
 - **Pages** come next: Settings, then the page open (What's New, Changelog, Usage, Files). A page
   is a **white tab with ×**. It stays open while other tabs are in front, until its × is pressed;
   closing it brings back the tab that was in front before.
-- **Sessions** follow, in the order of their colour (red a question, orange a plan or a permission, yellow, blue, white) and of opening
+- **Sessions** follow, in the order of their colour (a strong red, *Stopped*, for one whose
+  Claude went away halfway, red a question, orange a plan or a permission, yellow, blue, white) and of opening
   within one; each tab carries its state's dot, its whole name, and ⌘1…⌘9.
 - **Every tab is as wide as its name**, which is cut only when it is wider than the whole strip.
 - **Every tab has the same shape**: rounded on top, the same height. The one in front is
@@ -88,7 +89,8 @@ There is no Done button anywhere: a page closes with its ×.
 - **The bar**: its state (coloured), the repository and the branch — `k0/main`, in the fixed-width
   face, the branch followed as it changes; on a story, the k0
   actions that are always there — **Verify ⌘⇧V** and **Done ⌘⇧D** — and the side panel's icon.
-- **The composer**, left to right: **Send ⌘↵**, **Mode ⌘M** (Plan ⇄ Don't ask; ⌘⇧M goes through all
+- **The composer**, left to right: **Send ⌘↵**, **Resume** (only on one that stopped halfway, which stays red
+  until it is pressed or something is sent), **Mode ⌘M** (Plan ⇄ Don't ask; ⌘⇧M goes through all
   four), on a story its **next step**, grey: *Next: Plan* until it has a plan, *Next: Work* after,
   and, in the same button past a line, a ▾ that lists every step in order (Discuss ⌘⇧S, Plan ⌘⇧P, Work ⌘⇧W, Ultrawork ⌘⇧U) and a
   line on each. It stays whatever the story's state, until it is closed or put aside. No buttons
