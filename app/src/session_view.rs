@@ -1785,6 +1785,14 @@ impl SessionView {
                     UatEvent::Start => this.k0_action("k0-uat", window, cx),
                     UatEvent::Open(path) => this.open_file(path.clone(), cx),
                 }));
+                // Ready, or ticked to the end: the next step says so at once.
+                self._subscriptions.push(cx.observe(&uat, |this, uat, cx| {
+                    let waits = uat.read(cx).uat().is_some_and(|u| matches!(u["state"].as_str(), Some("ready" | "running")));
+                    if this.uat_waits != waits {
+                        this.uat_waits = waits;
+                        cx.notify();
+                    }
+                }));
                 self.uat = Some(uat);
             }
         }

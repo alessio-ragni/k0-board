@@ -754,6 +754,7 @@ fn the_uat_beside_the_conversation() {
         uat.origin.x >= talk.right() && f32::from(uat.size.width) > 400.
     });
     assert!(half, "beside the conversation");
+    assert_eq!(next(&mut r), Some("UAT"), "ready: it is the next step");
     r.shot("a uat beside");
     let now = |r: &mut Rig| -> Value {
         let uat = r.view.read_with(&r.cx, |v, _| v.uat().cloned()).expect("the UAT is open");
