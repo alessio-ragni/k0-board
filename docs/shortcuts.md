@@ -9,7 +9,7 @@ it is. They cannot be changed yet.
 - **⌘ + a letter is an action of the window**: the first letter of what it does when it is free
   (⌘F Files, ⌘M Mode, ⌘K search as in most apps).
 - **⌘⇧ + a letter is a k0 action** on the story of the session in front, by its first letter:
-  ⌘⇧S Discuss, ⌘⇧P Plan, ⌘⇧W Work, ⌘⇧U Ultrawork, ⌘⇧V Verify, ⌘⇧D Done. They work on any story that is not closed or put
+  ⌘⇧S Discuss, ⌘⇧P Plan, ⌘⇧W Work, ⌘⇧U Ultrawork, ⌘⇧V Verify, ⌘⇧D Done; the UAT is ⌘⇧T, for *try*, since U is taken. They work on any story that is not closed or put
   aside, whatever its next step.
 - **⌘⌥ + an arrow moves you**: ⌘⌥← and ⌘⌥→ go to the session before and after.
 - **⌘ + a number goes to a place**: ⌘0 the board, ⌘1 … ⌘9 the session tabs as they are shown —
@@ -37,6 +37,7 @@ it is. They cannot be changed yet.
 | ⌘⇧P | Ctrl+Shift+P | Plan the story, asking what is missing (k0 action) |
 | ⌘⇧W | Ctrl+Shift+W | Work: do what the plan says (k0 action) |
 | ⌘⇧U | Ctrl+Shift+U | Ultrawork: the work led by this session and done by agents (k0 action) |
+| ⌘⇧T | Ctrl+Shift+T | UAT: try the product for real, step by step (k0 action) |
 | ⌘⇧V | Ctrl+Shift+V | Verify the story against its decisions (k0 action) |
 | ⌘⇧D | Ctrl+Shift+D | Done: close the story (k0 action) |
 | ⌘+ / ⌘− | Ctrl++ / Ctrl+− | Bigger or smaller text |

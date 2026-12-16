@@ -9,7 +9,7 @@
 //! git marks, the power guard, the idle sweep and the update check are phase B.
 
 use crate::App;
-use crate::services::{git, idle, launcher, mode, names, update, watcher};
+use crate::services::{git, idle, launcher, mode, names, tickets, update, watcher};
 use k0_core::finish::{self, Live};
 use k0_core::js::{self, Row};
 use k0_core::{Db, backlog, mirror};
@@ -211,6 +211,9 @@ pub fn tick_locked(app: &App, db: &Db) -> HashMap<String, Live> {
     finish_waiting(app, db, &live);
     if due(app, "update", HOUR) {
         update::check(app);
+    }
+    if tickets::may_validate(app, db) && due(app, "tickets", HOUR) {
+        tickets::validate(app, db);
     }
     watcher::forget_dead_sessions(app, &live);
     launcher::forget_rename_attempts(app, &live);

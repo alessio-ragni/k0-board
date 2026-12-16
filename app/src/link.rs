@@ -115,6 +115,12 @@ fn carry_out(order: Order, cx: &mut App) {
                 return reply(&order, Err("k0 has no tab for it, and was not told where it works".into()));
             }
             let session = order.session.clone();
+            // Another session wrote to it: it wakes in a tab behind the one the person is on.
+            if matches!(op, Op::Hear { .. }) {
+                return desk::open_behind(Wanted::ordered(&order), cx, move |done, cx| {
+                    reply(&order, done.and_then(|_| obey(&session, op, cx)));
+                });
+            }
             desk::open_then(Wanted::ordered(&order), cx, move |done, cx| {
                 reply(&order, done.and_then(|_| obey(&session, op, cx)));
             });

@@ -392,6 +392,12 @@ fn session_send(app: &App, session: &str, body: &Value) -> Res {
     if session.is_empty() || !RELAY_OPS.contains(&kind) {
         return send(400, json!({"ok": false, "error": format!("Nothing k0 can do with “{kind}”")}));
     }
+    on_the_tab(app, session, body)
+}
+
+/// Has the k0 app do `body.op` on the session's tab.
+pub(crate) fn on_the_tab(app: &App, session: &str, body: &Value) -> Res {
+    let op = &body["op"];
     if !app.desk.connected() {
         return send(503, json!({"ok": false, "error": "k0 is not open on this Mac"}));
     }
@@ -480,6 +486,9 @@ fn route(app: &App, req: &Req) -> Res {
     if resource == Some("spaces") && id_raw.is_none() && get {
         return send(200, services::sync::spaces(app).map_err(e)?);
     }
+    if resource == Some("tickets") {
+        return services::tickets::api(app, req, &seg);
+    }
     if resource == Some("changelog") && ((id_raw.is_none() && get) || (id_raw == Some("write") && (post || get))) {
         return services::changelog::api(app, req, id_raw);
     }
@@ -499,6 +508,9 @@ fn route(app: &App, req: &Req) -> Res {
     }
     if resource == Some("mobile") {
         return crate::mobile::local_api(app, req, &seg);
+    }
+    if resource == Some("session") && post && (action == Some("link") || matches!(id_raw, Some("tell" | "finish")) && action.is_none()) {
+        return services::talks::api(app, req, id_raw.unwrap_or_default());
     }
     if resource == Some("session") && action == Some("send") && post {
         return session_send(app, id_raw.unwrap_or_default(), &req.body()?);
@@ -1076,6 +1088,9 @@ fn backlog_api(app: &App, db: &Db, req: &Req, seg: &[&str]) -> Res {
             let note = mirror_story(app, db, sid);
             return wrote(json!({"run": js::num(run), "written": written, "violations": may["violations"]}), note);
         }
+        if third == Some("uat") {
+            return story_uat(app, db, sid, seg.get(5).copied(), get, post, patch, delete, || req.body());
+        }
         if third == Some("finish") && post {
             let body = body?;
             let asker = body.get("session_id").filter(|v| !v.is_null()).map(js::to_string);
@@ -1126,6 +1141,29 @@ fn backlog_api(app: &App, db: &Db, req: &Req, seg: &[&str]) -> Res {
         return wrote(row_or_null(after), note);
     }
 
+    if kind == Some("uat") && second == Some("step") && patch {
+        let step = third.and_then(|s| s.parse::<i64>().ok()).unwrap_or(0);
+        let mut body = body?;
+        let Some(story_id) = db.uat_step_story(step).map_err(e)? else {
+            return send(404, json!({"error": "That step is in no UAT"}));
+        };
+        if let Some(shot) = body.get("shot").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+            let Some(kept) = uat_picture(app, story_id, shot) else {
+                let at = uat_pictures(app, story_id);
+                return send(400, json!({"error": format!("A picture of this UAT is a file in {}.", at.display())}));
+            };
+            body.insert("shot".into(), kept.into());
+        }
+        return match db.patch_uat_step(step, &body).map_err(e)? {
+            Ok(v) => {
+                let note = mirror_story(app, db, story_id);
+                wrote(v, note)
+            }
+            Err(why) if why.contains("accepted the risks") => send(409, json!({"error": why, "risks": true})),
+            Err(why) => send(400, json!({"error": why})),
+        };
+    }
+
     if kind == Some("check") && has_id && patch {
         let body = body?;
         let Some(story_id) = db.check_item_story(id).map_err(e)? else {
@@ -1161,6 +1199,62 @@ fn backlog_api(app: &App, db: &Db, req: &Req, seg: &[&str]) -> Res {
         return wrote(backlog::public_story(db, &s).map_err(e)?, note);
     }
 
+    send(404, json!({"error": "No such endpoint"}))
+}
+
+/// Where the pictures of a story's UAT are: on this computer only, never in the repository.
+fn uat_pictures(app: &App, story: i64) -> std::path::PathBuf {
+    app.cfg.k0_home.join("cache").join("uat").join(story.to_string())
+}
+
+/// A picture that really is in that folder, by its whole path; anything else is refused.
+fn uat_picture(app: &App, story: i64, shot: &str) -> Option<String> {
+    let folder = uat_pictures(app, story).canonicalize().ok()?;
+    let file = folder.join(shot).canonicalize().ok()?;
+    (file.starts_with(&folder) && file.is_file()).then(|| file.to_string_lossy().into_owned())
+}
+
+/// `/api/backlog/story/:id/uat` and, under it, `accept`.
+#[allow(clippy::too_many_arguments)]
+fn story_uat(app: &App, db: &Db, sid: i64, under: Option<&str>, get: bool, post: bool, patch: bool, delete: bool, body: impl Fn() -> Result<Value, String>) -> Res {
+    let whole = |v: Value| -> Value {
+        let mut v = v;
+        if let Some(m) = v.as_object_mut() {
+            m.insert("pictures".into(), uat_pictures(app, sid).to_string_lossy().into_owned().into());
+        }
+        v
+    };
+    let there = db.uat(sid).map_err(e)?;
+    if under.is_none() && get {
+        // None yet is an answer, not an error: the window asks for it over and over.
+        return send(200, if there.is_null() { json!({"none": true}) } else { whole(there) });
+    }
+    let object = || -> Result<Row, String> { Ok(body()?.as_object().cloned().unwrap_or_default()) };
+    if under.is_none() && post {
+        return match db.set_uat(sid, &object()?).map_err(e)? {
+            Ok(v) => wrote(whole(v), mirror_story(app, db, sid)),
+            Err(why) => send(400, json!({"error": why})),
+        };
+    }
+    if there.is_null() {
+        return send(404, json!({"error": "This story has no UAT"}));
+    }
+    if under.is_none() && patch {
+        return match db.set_uat_state(sid, &js::str_or_empty(object()?.get("state"))).map_err(e)? {
+            Ok(v) => wrote(whole(v), mirror_story(app, db, sid)),
+            Err(why) => send(400, json!({"error": why})),
+        };
+    }
+    if under.is_none() && delete {
+        db.remove_uat(sid).map_err(e)?;
+        let _ = std::fs::remove_dir_all(uat_pictures(app, sid));
+        return wrote(json!({"ok": true}), mirror_story(app, db, sid));
+    }
+    if under == Some("accept") && post {
+        let yes = object()?.get("accepted").map(js::truthy).unwrap_or(true);
+        let v = db.accept_uat(sid, yes.then(js::now)).map_err(e)?;
+        return wrote(whole(v), mirror_story(app, db, sid));
+    }
     send(404, json!({"error": "No such endpoint"}))
 }
 

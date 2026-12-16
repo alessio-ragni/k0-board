@@ -52,12 +52,15 @@ development version.
 
 ## The board
 
-- **The app's face everywhere**, at the app's size: repository names, note titles, List and
-  Roadmap. Monospace is only for keys (`K42`) and figures.
+- **The app's face everywhere**, at the app's size: repository names, note titles, List,
+  Roadmap and Tickets. Monospace is only for keys (`K42`) and figures.
 - **Over a column**: the actions, the repository's **whole name** (a second line rather than `…`),
   the **number of its open epics** in a pill (nothing when there are none), **one mark without a
   number** — a dot for changes, an arrow up for commits not pushed, a tick when all is saved — that
   opens every file of the repository, and the globe.
+- **Tickets**, the last of the four switches, is only to read: no button there changes a ticket. Links
+  are a column of their own. What a client wrote is plain text, never markdown, and only `http(s)`
+  addresses are opened. The panel beside takes the links' and the story's columns in a small window.
 - **A note has no git mark.** Old and Others, at the right, keep the mark with its number.
 - **A note's type and module** are two small labels at its foot: the type outlined, the module
   filled, faint when its project no longer lists it. An empty one draws nothing. The bar filters by
@@ -91,8 +94,8 @@ There is no Done button anywhere: a page closes with its ×.
   actions that are always there — **Verify ⌘⇧V** and **Done ⌘⇧D** — and the side panel's icon.
 - **The composer**, left to right: **Send ⌘↵**, **Resume** (only on one that stopped halfway, which stays red
   until it is pressed or something is sent), **Mode ⌘M** (Plan ⇄ Don't ask; ⌘⇧M goes through all
-  four), on a story its **next step**, grey: *Next: Plan* until it has a plan, *Next: Work* after,
-  and, in the same button past a line, a ▾ that lists every step in order (Discuss ⌘⇧S, Plan ⌘⇧P, Work ⌘⇧W, Ultrawork ⌘⇧U) and a
+  four), on a story its **next step**, grey: *Next: Plan* until it has a plan, *Next: Work* after, *Next: UAT* while a UAT is ready to be done,
+  and, in the same button past a line, a ▾ that lists every step in order (Discuss ⌘⇧S, Plan ⌘⇧P, Work ⌘⇧W, Ultrawork ⌘⇧U, UAT ⌘⇧T) and a
   line on each. It stays whatever the story's state, until it is closed or put aside. No buttons
   for skills. Effort and Model on the right, filled in
   from the first frame. They are the session's own: a pick stays with it across restarts and is
@@ -107,6 +110,15 @@ There is no Done button anywhere: a page closes with its ×.
   at once. Any other command that takes something shows what, in a line over the box, until
   something is written.
 
+- **The list under `@`** is the same list with the other sessions in it: the dot of its state, the
+  whole name, the repository. Those with a tab first, then those on a story, then the rest; never a
+  story not started, done or put aside, never itself. Found by scattered letters. A pick writes the
+  name and never sends. A name that could be two sessions, or the number of a story nobody is on, is said
+  and not sent.
+- **What another session writes** stands on the left in an outline, *From K42-Name*, folded to a
+  line like yours. It never answers a card: it waits among the queued ones. A session woken
+  by another opens its tab behind, and the one in front stays.
+
 - **The side panel**: Context, Story (on a story), Files, in that order, always opening on Context.
   Context holds every figure about the session — the tokens, the week day by day — and Claude's
   task list; none of them is repeated in the bar or by the box. It says things in as few words as they
@@ -114,6 +126,11 @@ There is no Done button anywhere: a page closes with its ×.
   measured on where Claude compacts, and the line under it changes that. A day of the week is green
   below 80% of a seventh, yellow from there to a seventh, red past it. It has to read well at its
   narrowest, 230 px.
+- **Beside the conversation** there is one thing at a time, half the width or the whole, with its name, *Full width* and
+  *Close* on top: a file, or the story's **UAT**. A file opened over the UAT gives it back when closed. The UAT opens at
+  the first step left and then where it was; what Claude writes in it never moves what is being read, a part that is over
+  closes, and the number of a step quotes it in the box as the number of a line does. It is the story's: it has a row in
+  **Story**, and no tab of its own.
 - **Going to a session** — its tab, ⌘1…⌘9, ⌘⌥← ⌘⌥→ — puts the cursor in its box.
 
 ## Links and commands in the text

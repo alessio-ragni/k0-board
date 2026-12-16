@@ -154,6 +154,8 @@ impl Talk {
             Typing::Command(name) => {
                 commands::matching(&self.talk.commands, name).iter().map(|c| line(&c.name, &c.description, &c.hint, false)).collect()
             }
+            // The sessions after an `@`: the app does not list them yet. A name written whole works.
+            Typing::Session(_) => Vec::new(),
             Typing::Value { command: "model", typed } => self
                 .talk
                 .models
@@ -200,6 +202,8 @@ fn to_utf16(text: &str, at: usize) -> usize {
 fn item(item: &Item) -> Value {
     match item {
         Item::You { text, pictures } => json!({"kind": "you", "text": text, "pictures": pictures}),
+        // Shown by every version of the app: one that knew a kind of its own would be needed first.
+        Item::Session { name, text } => json!({"kind": "notice", "text": format!("From {name}: {text}"), "bad": false}),
         Item::Claude { text, live } => json!({"kind": "claude", "text": text, "live": live}),
         Item::Tool { id, name, about, output, state, steps } => json!({
             "kind": "tool", "id": id, "name": name, "about": about, "output": output, "steps": steps,

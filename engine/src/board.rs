@@ -10,6 +10,8 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
+use crate::between::Peer;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Story {
     pub id: i64,
@@ -203,6 +205,14 @@ impl Board {
     ) -> Result<(), String> {
         let body = json!({ "op": op.to_json(), "cwd": cwd, "name": name, "story": story });
         self.call("POST", &format!("/api/session/{session}/send"), Some(&body), Duration::from_secs(40)).map(drop)
+    }
+
+    /// Tells k0 that the person put two sessions in touch, with these words: from now on they may
+    /// write to each other, `between::MOST` messages in all.
+    pub fn link(&self, from: &Peer, to: &Peer, words: &str) -> Result<(), String> {
+        let side = |p: &Peer| json!({ "id": p.id, "name": p.name, "cwd": p.cwd, "story": p.story });
+        let body = json!({ "from": side(from), "to": side(to), "words": words });
+        self.call("POST", &format!("/api/session/{}/link", from.id), Some(&body), Duration::from_secs(10)).map(drop)
     }
 
     /// Listens to a session k0 runs: `on` gets every event, the first being `hello`, until the

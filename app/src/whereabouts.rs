@@ -26,11 +26,13 @@ pub fn read(story: i64) -> Result<Value, String> {
     client.whereabouts(story).map_err(|e| e.said)
 }
 
-/// Whether a story has a plan stored on it; nothing while k0 does not answer.
-pub fn has_plan(story: i64) -> Option<bool> {
+/// Whether a story has a plan stored on it, and whether its UAT is waiting to be done; nothing
+/// while k0 does not answer.
+pub fn has_plan(story: i64) -> Option<(bool, bool)> {
     let client = k0_board_view::api::Client { port: crate::serving::port() };
     let answer = client.call("GET", &format!("/api/backlog/story/{story}"), None).ok()?;
-    Some(answer["plan"].as_str().is_some_and(|p| !p.trim().is_empty()))
+    let uat = matches!(answer["uat"]["state"].as_str(), Some("ready" | "running"));
+    Some((answer["plan"].as_str().is_some_and(|p| !p.trim().is_empty()), uat))
 }
 
 fn text(v: &Value) -> String {
@@ -65,7 +67,7 @@ pub fn heading(label: &'static str, cx: &App) -> Div {
 }
 
 /// The tab's body, from what k0 answered — or what to say while there is no answer.
-pub fn body(answer: Option<&Result<Value, String>>, cx: &App) -> AnyElement {
+pub fn body(answer: Option<&Result<Value, String>>, open_uat: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static, cx: &App) -> AnyElement {
     let muted = cx.theme().muted_foreground;
     let Some(answer) = answer else {
         return div().text_sm().text_color(muted).child("Reading where it sits…").into_any_element();
@@ -79,6 +81,28 @@ pub fn body(answer: Option<&Result<Value, String>>, cx: &App) -> AnyElement {
     let list = |key: &str| v[key].as_array().cloned().unwrap_or_default();
     let (before, after, out) = (list("before"), list("after"), list("out"));
     let mut d = div().flex().flex_col();
+    if v["uat"].is_object() {
+        d = d.child(heading("UAT", cx)).child(
+            div()
+                .id("open-uat")
+                .role(Role::Button)
+                .aria_label("Open the UAT")
+                .test_support()
+                .p_2()
+                .rounded_md()
+                .cursor_pointer()
+                .hover(|s| s.bg(cx.theme().accent))
+                .child(crate::uat_view::progress(&v["uat"]))
+                .child(div().text_sm().text_color(muted).child(match v["uat"]["state"].as_str() {
+                    Some("finished") => "Finished",
+                    Some("waiting") => "Waiting for you",
+                    Some("running") => "Under way",
+                    Some("ready") => "Ready to be done",
+                    _ => "Being written",
+                }))
+                .on_click(open_uat),
+        );
+    }
     if epic.is_object() {
         let done = epic["progress"]["done"].as_i64().unwrap_or(0);
         let total = epic["progress"]["total"].as_i64().unwrap_or(0);

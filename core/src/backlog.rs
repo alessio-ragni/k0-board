@@ -438,6 +438,8 @@ pub fn story_view(db: &Db, id: i64) -> Result<Value> {
         "blocks": db.dependents_of(id)?.iter().map(dep_view).collect::<Vec<_>>(),
         "plan": or_empty(&story, "plan"),
         "log": log,
+        "tickets": db.tickets_of_story(id)?,
+        "uat": db.uat_summary(id)?,
         "sessions": db.list_sessions(id)?,
         "session": session_of(&story),
     }))
@@ -750,6 +752,7 @@ pub fn whereabouts(db: &Db, id: i64) -> Result<Value> {
         "before": db.dependencies_of(sid)?.iter().map(neighbour).collect::<Vec<_>>(),
         "after": db.dependents_of(sid)?.iter().map(neighbour).collect::<Vec<_>>(),
         "out": out,
+        "uat": db.uat_summary(sid)?,
     }))
 }
 
@@ -800,9 +803,9 @@ pub fn next_step(db: &Db, story: &Row, decided: Option<bool>) -> Result<Value> {
 }
 
 /// `k0-ultracode` is Ultrawork's old name: a session that still says it is taken as Ultrawork.
-pub const COMMANDS: [&str; 11] = [
+pub const COMMANDS: [&str; 12] = [
     "k0-story", "k0-epic", "k0-discuss", "k0-split", "k0-plan", "k0-work", "k0-ultrawork", "k0-ultracode", "k0-verify", "k0-next",
-    "k0-order",
+    "k0-order", "k0-uat",
 ];
 
 /// `commandPrompt(raw, key)`: `(prompt, name)` or the refusal.

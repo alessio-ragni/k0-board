@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
   <link rel="stylesheet" href="/site.css">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"How a story lives","description":"The development loop k0 gives Claude Code — discuss, plan, work, verify, Done — and what each step writes down so the next one can be checked.","url":"https://k0-board.com/features/lifecycle/","dateModified":"2026-12-15","isPartOf":{"@type":"WebSite","name":"k0","url":"https://k0-board.com/"},"about":{"@type":"SoftwareApplication","name":"k0","applicationCategory":"DeveloperApplication"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"How a story lives","description":"The development loop k0 gives Claude Code — discuss, plan, work, verify, Done — and what each step writes down so the next one can be checked.","url":"https://k0-board.com/features/lifecycle/","dateModified":"2026-12-16","isPartOf":{"@type":"WebSite","name":"k0","url":"https://k0-board.com/"},"about":{"@type":"SoftwareApplication","name":"k0","applicationCategory":"DeveloperApplication"}}</script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -71,6 +71,12 @@ D2 round after the sum   <span class="ok">kept</span>
 through the same five steps, each a command in Claude Code, and each leaves something written on the
 story for the next one to be held to.</p>
 <table><thead><tr><th>Step</th><th>What happens</th><th>What stays on the story</th></tr></thead><tbody><tr><td><strong>Discuss</strong></td><td>rounds of questions, each saying how many are left</td><td>every round, and the decisions, one sentence each</td></tr><tr><td><strong>Plan</strong></td><td>a plan you approve before anything is touched</td><td>the plan, with every question and its answer</td></tr><tr><td><strong>Work</strong></td><td>the work, <a href="/features/worktree/">in a worktree of its own</a>, merged back</td><td>a log, written as it goes</td></tr><tr><td><strong>Verify</strong></td><td>each decision against the finished work, one at a time</td><td>a verdict for each, with the evidence</td></tr><tr><td><strong>Done</strong></td><td>the story closes, and its session with it</td><td>when it closed</td></tr></tbody></table>
+<h2>The UAT, when the work is big</h2>
+<p><code>/k0-verify</code> is the check on paper. For something large there is also the <strong>UAT</strong>: the product tried for real, one
+gesture at a time. Claude writes it under the story and does it itself, in a browser you can watch, and comes to you
+only to sign in and for what it cannot do. It opens beside the conversation as a list to tick, with what was seen at
+each step. Anything that writes waits until you have accepted the risks. It starts only when you press <strong>UAT</strong>, or
+⌘⇧T, and most stories never need one.</p>
 <h2>Why it is a loop</h2>
 <p>A decision found broken does not slip through: the story cannot be marked Done until the work is put
 right, or you change your mind and a new decision takes the old one's place. Either way it is

@@ -350,13 +350,97 @@ static SCHEMA: LazyLock<String> = LazyLock::new(|| {
     modules    TEXT NOT NULL DEFAULT '[]',
     changed_at INTEGER NOT NULL DEFAULT 0
   );
-"
-    )
+
+  -- Tickets: what a client asked for, in a card of its own (tickets.rs). A ticket may point at the
+  -- story that does the work; a story that goes leaves its tickets where they are. Rows written by
+  -- a client arrive with no `settled_at`: this k0 applies the rules to them, then fills it in.
+  CREATE TABLE IF NOT EXISTS ticket (
+    id             INTEGER PRIMARY KEY,
+    key_num        INTEGER NOT NULL DEFAULT 0,
+    story_id       INTEGER REFERENCES story(id) ON DELETE SET NULL,
+    space_uid      TEXT,
+    project_path   TEXT,
+    status         TEXT NOT NULL DEFAULT 'New',
+    held_status    TEXT,
+    source         TEXT NOT NULL DEFAULT 'portal',
+    requester      TEXT NOT NULL DEFAULT '',
+    requester_id   TEXT,
+    title          TEXT NOT NULL DEFAULT '',
+    original       TEXT NOT NULL DEFAULT '',
+    type           TEXT NOT NULL DEFAULT '',
+    module         TEXT NOT NULL DEFAULT '',
+    blocking       INTEGER NOT NULL DEFAULT 0,
+    blocking_scope TEXT NOT NULL DEFAULT '',
+    requested_at   INTEGER NOT NULL DEFAULT 0,
+    created_at     INTEGER NOT NULL DEFAULT 0,
+    updated_at     INTEGER NOT NULL DEFAULT 0,
+    settled_at     INTEGER
+  );
+  CREATE TABLE IF NOT EXISTS ticket_comment (
+    id         INTEGER PRIMARY KEY,
+    ticket_id  INTEGER NOT NULL REFERENCES ticket(id) ON DELETE CASCADE,
+    voice      TEXT NOT NULL DEFAULT 'client',
+    author     TEXT NOT NULL DEFAULT '',
+    text       TEXT NOT NULL,
+    at         INTEGER NOT NULL,
+    settled_at INTEGER
+  );
+  CREATE TABLE IF NOT EXISTS ticket_link (
+    id        INTEGER PRIMARY KEY,
+    ticket_id INTEGER NOT NULL REFERENCES ticket(id) ON DELETE CASCADE,
+    url       TEXT NOT NULL,
+    label     TEXT NOT NULL DEFAULT '',
+    at        INTEGER NOT NULL
+  );
+  -- The last three columns are this machine's own: where its copy is, and how fetching it went.
+  CREATE TABLE IF NOT EXISTS ticket_attachment (
+    id           INTEGER PRIMARY KEY,
+    ticket_id    INTEGER NOT NULL REFERENCES ticket(id) ON DELETE CASCADE,
+    name         TEXT NOT NULL DEFAULT '',
+    mime         TEXT NOT NULL DEFAULT '',
+    size         INTEGER NOT NULL DEFAULT 0,
+    storage_path TEXT NOT NULL DEFAULT '',
+    at           INTEGER NOT NULL DEFAULT 0,
+    local_path   TEXT,
+    tried_at     INTEGER,
+    trouble      TEXT
+  );
+  CREATE TABLE IF NOT EXISTS ticket_event (
+    id         INTEGER PRIMARY KEY,
+    ticket_id  INTEGER NOT NULL REFERENCES ticket(id) ON DELETE CASCADE,
+    kind       TEXT NOT NULL DEFAULT 'status',
+    status     TEXT NOT NULL DEFAULT '',
+    by         TEXT NOT NULL DEFAULT 'k0',
+    at         INTEGER NOT NULL,
+    settled_at INTEGER
+  );
+  -- Rows that came down from the cloud before what they point at, as they came: they wait here, on
+  -- disk, until that arrives (tickets.rs in the server). A ticket is written all the same, without
+  -- its story: its row here is the link that waits.
+  CREATE TABLE IF NOT EXISTS ticket_early (
+    kind   TEXT NOT NULL,
+    uid    TEXT NOT NULL,
+    seq    INTEGER NOT NULL DEFAULT 0,
+    record TEXT NOT NULL,
+    PRIMARY KEY (kind, uid)
+  );
+  CREATE INDEX IF NOT EXISTS idx_ticket_story       ON ticket(story_id);
+  CREATE INDEX IF NOT EXISTS idx_ticket_comment     ON ticket_comment(ticket_id, at);
+  CREATE INDEX IF NOT EXISTS idx_ticket_link        ON ticket_link(ticket_id);
+  CREATE INDEX IF NOT EXISTS idx_ticket_attachment  ON ticket_attachment(ticket_id);
+  CREATE INDEX IF NOT EXISTS idx_ticket_event       ON ticket_event(ticket_id, at);
+{}"
+    , crate::uat::SCHEMA)
 });
 
 /// The tables the cloud keeps a copy of.
-pub const SYNCED: [&str; 9] =
-    ["epic", "story", "session", "decision", "decision_check", "round", "check_item", "dependency", "story_log"];
+pub const SYNCED: [&str; 14] = [
+    "epic", "story", "session", "decision", "decision_check", "round", "check_item", "dependency", "story_log",
+    "ticket", "ticket_comment", "ticket_link", "ticket_attachment", "ticket_event",
+];
+
+/// Those of them a k0 Cloud older than tickets refuses.
+pub const TICKET_TABLES: [&str; 5] = ["ticket", "ticket_comment", "ticket_link", "ticket_attachment", "ticket_event"];
 
 const UUID: &str = "lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' ||
   substr(lower(hex(randomblob(2))), 2) || '-' || substr('89ab', 1 + (abs(random()) % 4), 1) ||
@@ -800,7 +884,7 @@ impl Db {
         Ok(self.get("SELECT 1 FROM pref WHERE \"key\" = ?", &[text(&format!("schema.{name}"))])?.is_some())
     }
 
-    fn atomically(&self, f: impl FnOnce() -> Result<()>) -> Result<()> {
+    pub(crate) fn atomically(&self, f: impl FnOnce() -> Result<()>) -> Result<()> {
         self.exec("BEGIN IMMEDIATE")?;
         match f() {
             Ok(()) => self.exec("COMMIT"),
@@ -1020,11 +1104,11 @@ impl Db {
         self.cloud_keys.set(on);
     }
 
-    fn counter(&self, name: &str) -> Result<i64> {
+    pub(crate) fn counter(&self, name: &str) -> Result<i64> {
         Ok(self.get("SELECT next FROM key_seq WHERE project_path = ?", &[text(name)])?.and_then(|r| js::i(&r, "next")).unwrap_or(1))
     }
 
-    fn set_counter(&self, name: &str, next: i64) -> Result<()> {
+    pub(crate) fn set_counter(&self, name: &str, next: i64) -> Result<()> {
         self.run(
             "INSERT INTO key_seq (project_path, next) VALUES (?, ?)
      ON CONFLICT(project_path) DO UPDATE SET next = excluded.next",
@@ -1327,6 +1411,7 @@ impl Db {
             &[text(state), opt_text(if parked { reason } else { None }), completed, int(js::now()), int(id)],
         )?;
         self.record_event(id, "state", state, None)?;
+        self.tickets_follow(id, state)?;
         self.get_story(id)
     }
 

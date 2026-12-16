@@ -42,10 +42,14 @@ try {
   await click('[data-a=cmd]'); await sleep(40); ok('command in the box', await val('[data-f="mac:K4:draft"]') === '/k0-verify K4 ')
   await F('commands'); ok('list under /', /k0-verify[\s\S]*autocompact/.test(await text('.pop'))); await shot('mac-slash'); await type('[data-f="mac:K4:draft"]', 'why not? /k0-w'); ok('in the middle', /k0-work/.test(await text('.pop')) && !/verify/.test(await text('.pop'))); await click('[data-a=pick-cmd]'); ok('goes where the / is', await val('[data-f="mac:K4:draft"]') === 'why not? /k0-work ')
   await type('[data-f="mac:K4:draft"]', '/effort '); ok('values, the one in use ticked', /✓\s*medium/.test(await text('.pop'))); await click('.pop [data-x="/effort high"]'); ok('applied at once', /Effort: High/.test(await text('.mac')) && await val('[data-f="mac:K4:draft"]') === '')
+  await F('mates'); ok('list under @', /K4-Pricing-Page[\s\S]*Your turn/.test(await text('.pop')) && !/K19/.test(await text('.pop'))); ok('who wrote it', /From K4-Pricing-Page/.test(await text('.you.from'))); await shot('mac-at'); await type('[data-f="mac:K19:draft"]', 'Ask @prpa'); await click('[data-a=pick-cmd]'); ok('the name in the box', await val('[data-f="mac:K19:draft"]') === 'Ask @K4-Pricing-Page ')
   await F('context'); ok('panel', /96k of 1M tokens · 10%[\s\S]*62% left[\s\S]*2 of 3 done/.test(await text('.panel')), await text('.panel')); await click('[data-a=menu][data-x=compacts]'); await click('.compacts [data-x="/autocompact 300k"]'); ok('compacts', /96k of 300k tokens · 32%/.test(await text('.panel')))
   await F('story'); ok('story tab', /EPIC[\s\S]*Rust-Port[\s\S]*AFTER IT/.test(await text('.panel'))); await F('files'); await type('.files-q', 'css'); ok('files search', /site.css/.test(await text('.panel')) && !/index/.test(await text('.panel'))); await click('[data-a=panel]'); ok('panel shut', !(await text('.panel'))); await click('[data-a=panel]')
+  await F('uat'); ok('a uat beside', /2 of 5 · 1 for you[\s\S]*Accept the risks[\s\S]*2\. Making a PDF/.test(await text('.uat')), await text('.uat')); ok('next is the uat', /Next: UAT/.test(await text('.mac'))); await shot('mac-uat')
+  await click('.uat [data-a=uyes]'); ok('risks accepted', /✓ Accepted/.test(await text('.uat'))); await click('.uat [data-a=utick][data-x="2.1"]'); ok('ticked', /3 of 5/.test(await text('.uat'))); await click('.uat [data-a=uwrong][data-x="2.3"]'); await sleep(40); ok('wrong, and quoted', /1 failed/.test(await text('.uat')) && /> 2\.3 Close the file/.test(await val('[data-f="mac:K19:draft"]'))); await type('[data-f="mac:K19:draft"]', ''); await click('.uat [data-a=uat]'); ok('uat shut', !(await text('.uat')))
   await F('board'); ok('board', (await ev(`document.querySelectorAll('.columns .note').length`)) === 10); await shot('board'); await click('[data-a=filter][data-x=off]'); ok('filter', (await ev(`document.querySelectorAll('.columns .note').length`)) === 6); await click('[data-a=filter][data-x=off]')
   const notes = () => ev(`document.querySelectorAll('.columns .note').length`)
+  await F('tickets'); ok('a ticket', /WHAT THEY WROTE[\s\S]*COMMENTS[\s\S]*HISTORY/.test(await text('.tside'))); await shot('board-tickets'); await click('.trow[data-x=T11]'); ok('another', /T11/.test(await text('.tside'))); await click('.btop [data-a=tickets]'); ok('back to the columns', await notes() > 3, await notes())
   await F('labels'); ok('modules, under their button', /All modules[\s\S]*No module[\s\S]*Pages/.test(await text('.modules .pop'))); await shot('board-labels'); await click('.modules [data-x=mPages]'); ok('a module', await notes() === 3, await notes()); await click('.modules .chip'); await click('.modules .pop .line'); ok('all modules', await notes() === 10)
   await click('[data-a=type][data-x=Feature]'); await click('[data-a=type][data-x=""]'); ok('two types off together', await notes() === 4, await notes()); await click('[data-a=type][data-x=Feature]'); await click('[data-a=type][data-x=""]'); ok('types back', await notes() === 10)
   await F('search'); await type('[data-f="mac:find:q"]', 'footer'); ok('search', /Fix-Footer/.test(await text('.hits')) && !/Native/.test(await text('.hits'))); await click('[data-a=hit]'); ok('opens it', await ev('nav.mac.k') === 'K6')
@@ -68,27 +72,43 @@ try {
   await V('web'); await click('[data-a=web-wide][data-x=""]'); await F('plan'); await shot('web-narrow')
   // ── asleep
   await click('[data-a=reset]'); await click('[data-a=awake][data-x=""]'); for (const d of ['phone', 'tablet', 'web']) { await V(d); await F('plan'); ok(d + ' asleep', /isn’t answering/.test(await text('.device')) && !await ev(`!!document.querySelector('.device [data-a=plan]')`)) } await V('mac'); ok('the Mac always reaches itself', !/isn’t answering/.test(await text('.mac')))
-  // ── the car, both versions
-  const keys = { go:'K4', plan:'K14', question:'K12', permit:'K2', story:'K20' }
-  for (const kind of ['voice', 'buttons']) {
-    await click('[data-a=reset]'); await V('car'); await click(`[data-a=car-kind][data-x=${kind}]`); await click('[data-a=car-open]'); ok(kind + ': opens talking', await ev('car.screen') === 'voice' && /wait/.test(await text('.lines'))); await shot('car-' + kind + '-open')
-    await click('[data-a=car-play]'); await ev('carHome();draw()'); ok(kind + ': a way to make a story, and who waits', /New story[\s\S]*Who waits/.test(await text('.car'))); await shot('car-' + kind + '-home')
-    await click('.car [data-a=car-who]'); await sleep(50); if (kind === 'voice') { ok('voice: says who', /Native Board has a question/.test(await text('.lines'))); await click('.car [data-a=car-list]') } await shot('car-' + kind + '-list'); await click('.car [data-k=K14]'); ok(kind + ': from the list to the plan', /Approve the plan/.test(await text('.car')))
-    await click('.car [data-a=car-no]'); ok(kind + ': no', await st('K14') === 'approve' && /nothing has started/.test(await ev('car.no')))
-    for (const t of Object.keys(keys)) {
-      await click(`[data-a=car-talk][data-x=${t}]`); await click('[data-a=car-play]')
-      for (let i = 0; i < 14; i++) {
-        const u = await ev('({k0:car.steps[car.i].k0||"",yes:car.steps[car.i].yes,you:car.steps[car.i].you||"",n:document.querySelectorAll(".cvoice .cbtns button").length,ui:document.querySelector(".car").innerText,all:document.querySelectorAll(".car button").length})')
-        ok(`${kind} ${t}: one or two buttons, always something to press`, u.n >= 1 && u.n <= 2 && u.all > 2, JSON.stringify(u)); if (u.k0.length > 40) ok('never written in the car', !u.ui.includes(u.k0))
-        if (/Shall I/.test(u.k0) || /suppose/.test(u.you)) ok(`${kind} ${t}: nothing before a clear yes`, t === 'story' ? !(await st('K20')) : await st(keys[t]) === 'approve')
-        if (!await ev('car.i < car.steps.length-1')) break
-        await click('[data-a=car-next]')
-      }
-      ok(`${kind} ${t}: done`, await st(keys[t]) === 'work')
+  // ── the car
+  await click('[data-a=reset]'); await V('car'); await ev('sound=false'); const C = '[data-car] ', car = () => text('[data-car]'), lines = () => text('.lines'), nowUi = () => ev('({k0:car.log.at(-1)?.k0||"",you:car.log.at(-1)?.you||"",note:car.log.at(-1)?.note||"",n:document.querySelectorAll("[data-car] .cbtns button").length,ui:document.querySelector("[data-car]").innerText,all:document.querySelectorAll("[data-car] button").length,screen:car.screen})')
+  const pause = () => ev('hush();car.play=false;draw()'), next = () => click('[data-a=car-next]')
+  const pressable = (n, u) => { ok(n + ': always something to press, two big buttons at most', u.all > 2 && u.n <= 2 && (u.screen !== 'voice' || u.n >= 1), JSON.stringify(u)); if (u.k0.length > 40) ok(n + ': what is said is not written in the car', !u.ui.includes(u.k0)) }
+  await click(C + '[data-a=car-open]'); ok('car: opens in silence', await ev('car.screen') === 'home' && await ev('car.log.length') === 0); await shot('car-home')
+  ok('car: the groups, Talk and Continuous', /Talk[\s\S]*Continuous[\s\S]*New story[\s\S]*2\s*To approve[\s\S]*1\s*To answer[\s\S]*2\s*Finished/.test(await car()), await car()); ok('car: nobody at work to press', !/at work/i.test(await car()))
+  await click(C + '[data-x=finished]'); ok('car: finished is your turn and in review', /Pricing Page[\s\S]*File Viewer[\s\S]*In review/.test((await car()).replace(/([\s\S]*)(File Viewer[\s\S]*?ago|File Viewer[\s\S]*?h)([\s\S]*)(Pricing Page[\s\S]*)/, '$4$2')) , await car()); await shot('car-finished')
+  await click(C + '[data-a=car-home]'); await click(C + '[data-x=approve]'); await shot('car-list'); await click(C + '[data-k=K14]'); ok('car: from the list to the plan', /^k0\s+Tab Bar Colours, in k0-desk/.test(await lines()) && /Yes\s*No/.test(await car()), await lines()); await shot('car-plan')
+  await click(C + '[data-a=car-no]'); ok('car: no', await st('K14') === 'approve'); await pause()
+  // the choices, pressed
+  await click('[data-a=car-talk][data-x=question]'); ok('car: read by number', /One, state and time[\s\S]*something else/.test(await lines())); await shot('car-question'); await click(C + '[data-a=car-choices]'); ok('car: silent while they are up', !await ev('car.play')); await click(C + '[data-a=car-pick]', 1); await click(C + '[data-a=car-pick]', 2); await shot('car-choices'); await click(C + '[data-a=car-send]'); await pause(); ok('car: two picked', await ev(`get('K12').ask.qs[0].picked.join()`) === '1,2'); await next(); await click(C + '[data-a=car-choices]'); await click(C + '[data-a=car-pick]', 1); await pause(); ok('car: answered', await st('K12') === 'work'); await next(); ok('car: repeats what it sent', /Sent: memory in use, and the arrows. Then, nowhere/.test(await lines()), await lines())
+  await click('[data-a=car-talk][data-x=question]'); await click(C + '[data-a=car-choices]'); await click(C + '[data-a=car-else]'); await pause(); ok('car: other words', await ev(`get('K12').ask.qs[0].words`) === 'Keep the state and the arrows, hide the rest.')
+  // each conversation, line by line
+  const keys = { go:['K4', 'turn'], plan:['K14', 'approve'], question:['K12', 'ask'], permit:['K2', 'approve'], stopped:['K16', 'stopped'], close:['K19', 'off'], story:['K20', undefined] }
+  for (const [t, [k, was]] of Object.entries(keys)) {
+    await click(`[data-a=car-talk][data-x=${t}]`); await pause(); let here = true
+    for (let i = 0; i < 16; i++) {
+      const u = await nowUi(); pressable('car ' + t, u)
+      if (/Shall I/.test(u.k0) || /suppose/.test(u.you)) ok(`car ${t}: nothing before a clear yes`, await st(k) === was)
+      if (await ev('ended()')) break
+      await next()
     }
-    await ev('carHome();draw()'); await click('.car [data-a=' + (kind === 'voice' ? 'car-ask' : 'car-running') + ']'); await sleep(30); ok(kind + ': goes on', await ev('car.screen') === 'voice')
+    here = t === 'close' ? !(await ev(`!!get('K19')`)) : await st(k) === 'work'; ok(`car ${t}: done`, here); await next(); ok(`car ${t}: back to the first screen`, await ev('car.screen') === 'home')
   }
-  await click('[data-a=car-play]'); await ev('carHome();draw()'); await click('[data-a=theme][data-x=dark]'); await shot('car-dark')
+  ok('car: the kind of the story', await ev('labelsOf(get("K20")).join()') === 'Bug,')
+  await click('[data-a=car-talk][data-x=story]'); await pause(); await next(); await next(); ok('car: asks where', /In which repository/.test(await lines())); await click(C + '[data-a=car-choices]'); await click(C + '[data-a=car-pick]', 1); await pause(); ok('car: the repository pressed', await ev('car.form.repo') === 'payments')
+  // Continuous
+  await click('[data-a=reset]'); await click(C + '[data-a=car-open]'); await click(C + '[data-a=car-cont]'); await pause(); await shot('car-continuous'); const heard = []
+  for (let i = 0; i < 40 && !(await ev('car.over && ended()')); i++) { await next(); const u = await nowUi(); pressable('continuous', u); if (/, in /.test(u.k0)) heard.push(u.k0.match(/(?:Next\. )?(\w+ \w+)(?: \w+)?, in/)[1]); if (/doesn’t interrupt/.test(u.note)) { await shot('car-meanwhile'); ok('continuous: does not interrupt', /Tab Bar Colours/.test(u.ui), u.ui) } if (/^Quiet/.test(u.note)) { await shot('car-quiet'); ok('continuous: quiet, with everything to press', u.screen === 'home' && /Quiet until/.test(u.ui)) } }
+  ok('continuous: the longest wait first, then who stopped meanwhile, and who has finished is never brought up', heard.join() === 'Tab Bar,Refund Flow,Native Board,Dictation Inside,Fix Footer', heard.join())
+  await click(C + '[data-a=car-cont]'); ok('continuous: off', !await ev('car.cont') && await ev('car.screen') === 'home')
+  await click('[data-a=reset]'); await click('[data-a=car-talk][data-x=drive]'); await pause(); await next(); await click(C + '[data-a=car-no]'); await pause(); await next(); await next(); ok('continuous: a no goes on to the next', /Refund Flow/.test(await ev('car.log.at(-1).k0')) && await st('K14') === 'approve', await ev('car.log.at(-1).k0')); await click(C + '[data-a=car-home]')
+  // by itself, with nobody pressing
+  await click('[data-a=reset]'); await ev('get("K4").st="off";get("K2").st="off";get("K12").st="off";get("K16").st="off";get("K6").st="off"'); await click(C + '[data-a=car-open]'); await click(C + '[data-a=car-cont]'); for (let i = 0; i < 60 && await st('K14') === 'approve'; i++) await sleep(500); ok('continuous: goes on by itself', await st('K14') === 'work')
+  await click('[data-a=reset]'); ok('every screen', await ev(`document.querySelectorAll('.shots .car').length`) === 16 && !/undefined|NaN/.test(await text('.shots')))
+  await ev(`document.querySelector('.shots').scrollIntoView()`); await size(1512, 1500); await ev("dispatchEvent(new Event('resize'));document.querySelector('.shots').scrollIntoView()"); await sleep(80); await shot('car-every'); await click('[data-a=theme][data-x=dark]'); await ev(`document.querySelector('.shots').scrollIntoView()`); await shot('car-every-dark'); await size(1512, 950); await ev('scrollTo(0,0)')
+  await click('[data-a=awake][data-x=""]'); ok('car: says the Mac is away', /isn’t answering[\s\S]*Nothing has been sent/.test(await car())); await click(C + '[data-a=wake]')
   // ── every "See it", then widths
   await click('[data-a=reset]'); await V('features'); const n = await ev(`document.querySelectorAll('[data-a=see]').length`); for (let i = 0; i < n; i++) { await V('features'); await click('[data-a=see]', i); ok('see it ' + i, await ev(`view!=='features' && !!document.querySelector('.device')`)) }
   await click('[data-a=reset]'); await V('mac'); await F('board'); await shot('board-dark'); await V('all'); await shot('all-dark')

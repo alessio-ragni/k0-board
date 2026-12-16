@@ -49,6 +49,12 @@ broken is what the user needs to hear.
 With `now` or `subito`, or `"verified": true`, go straight on. Nothing is forced: a story with no
 decisions, or one checked and unchanged since, is closed without ceremony.
 
+## The UAT, when there is one
+
+Read `uat` in the story (`GET /api/backlog/story/<id>`). With steps failed, waiting for the user or never
+tried, say so in one line with their number — *the UAT has 2 steps that failed and 5 not tried* — and
+close all the same: it warns, it never refuses. `null` → say nothing about it.
+
 ## Before closing a handover — tell the sender
 
 When the story's body has a `## Handover` section, report to the sender before closing, as

@@ -1,4 +1,4 @@
-//! What can be typed after a `/`, wherever in the message it is.
+//! What can be typed after a `/` or an `@`, wherever in the message it is.
 //!
 //! Claude Code answers the first message of every process with the commands it accepts there,
 //! each with a line saying what it does: the skills, and the built-in commands that work without
@@ -140,12 +140,13 @@ pub fn waiting_for_more<'a>(all: &'a [Command], text: &str) -> Option<&'a Comman
     all.iter().find(|c| c.name == name && !c.hint.is_empty() && !VALUED.contains(&name))
 }
 
-/// What a list is offered for: the command being typed, or the value after `/model `, `/effort `
-/// and `/autocompact `.
+/// What a list is offered for: the command being typed, the value after `/model `, `/effort `
+/// and `/autocompact `, or the name of another session after an `@`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Typing {
     Command(String),
     Value { command: &'static str, typed: String },
+    Session(String),
 }
 
 /// What is being typed, and where in the text it is.
@@ -158,6 +159,11 @@ pub struct Typed {
     pub leads: bool,
     /// It is the whole message.
     pub alone: bool,
+}
+
+/// What a word can begin after.
+pub(crate) fn opens(c: char) -> bool {
+    c.is_whitespace() || matches!(c, '(' | '[' | '{' | '"' | '\'' | '`' | '«' | '“' | '‘')
 }
 
 /// What is being typed where the cursor is, at the start of the message or in the middle of it.
@@ -176,13 +182,16 @@ pub fn typing(text: &str, cursor: usize) -> Option<Typed> {
     if after.starts_with(|c: char| c.is_alphanumeric() || matches!(c, '-' | '_' | ':' | '/')) {
         return None;
     }
-    let opens = |c: char| c.is_whitespace() || matches!(c, '(' | '[' | '{' | '"' | '\'' | '`' | '«' | '“' | '‘');
     let start = before.char_indices().rev().find(|(_, c)| opens(*c)).map_or(0, |(i, c)| i + c.len_utf8());
-    let name = before[start..].strip_prefix('/').filter(|n| !n.contains('/'))?;
-    // `@` names nothing here: no list of files opens under it.
+    let word = &before[start..];
+    let what = match word.strip_prefix('@') {
+        Some(name) if name.chars().all(crate::between::in_tag) => Typing::Session(name.to_string()),
+        Some(_) => return None,
+        None => Typing::Command(word.strip_prefix('/').filter(|n| !n.contains('/'))?.to_string()),
+    };
     let leads = before[..start].trim().is_empty();
     Some(Typed {
-        what: Typing::Command(name.to_string()),
+        what,
         range: start..cursor,
         leads,
         alone: leads && after.trim().is_empty(),
@@ -333,6 +342,17 @@ mod tests {
         assert_eq!(at("then (/k0|)"), command("k0", false, false));
         assert_eq!(at("use /k0-work| now"), command("k0-work", false, false));
         assert_eq!(at("use /model op|"), None, "a model only as a message of its own");
+    }
+
+    #[test]
+    fn another_session_after_an_at() {
+        let session = |name: &str, leads, alone| Some((Typing::Session(name.into()), format!("@{name}"), leads, alone));
+        assert_eq!(at("@|"), session("", true, true));
+        assert_eq!(at("chiedi a @K4|"), session("K4", false, false));
+        assert_eq!(at("chiedi (@perché|) ora"), session("perché", false, false));
+        for text in ["me@ho|", "@src/ma|", "@K42 |", "@K4|2"] {
+            assert_eq!(at(text), None, "{text}");
+        }
     }
 
     #[test]

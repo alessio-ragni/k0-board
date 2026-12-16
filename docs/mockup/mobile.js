@@ -1,5 +1,7 @@
 'use strict'
 // Phone, tablet and web: one interface. Narrow it is the phone's, wide it is the tablet's.
+// The UAT is done on the Mac for now, where there is room to read it and a browser to follow.
+const HERE = K0.steps.filter(x => x.name !== 'UAT')
 
 const VERIFY = [{ number:'4', name:'Verify', about:'Checks the work against what you decided.' }, { number:'5', name:'Done', about:'Closes the story when the session has finished.' }]
 const gone = d => awake ? '' : `<div class="asleep" role="status"><b>Your Mac isn’t answering</b>It may be asleep, switched off or offline. This is how things stood 12 minutes ago.<br>${b('wake', 'Try again', {d})}</div>`
@@ -26,7 +28,7 @@ function sheet(d) {
   if (n.voice) return `<div class="veil"><div class="sheet" role="dialog" aria-label="Listening"><div class="wave" aria-hidden="true">${'<i></i>'.repeat(17)}</div><div class="heard" aria-live="polite">${n.voice.writing ? 'Your Mac is writing it down…' : 'Speak now.'}</div><div class="go even">${b('voice-no', 'Cancel', {d})}${b('voice-ok', 'Done', {d, c:'btn p', off:n.voice.writing})}</div></div></div>`
   const s = n.sheet && get(n.sheet)
   if (!s) return ''
-  return `<div class="veil" data-a="close" data-d="${d}"><div class="sheet" role="dialog" aria-label="${esc(name(s))}" data-a="stay"><div class="t">${esc(name(s))}</div>${s.st === 'none' ? `<div>${esc(s.tldr)}</div><div class="quiet">${s.repo} · ${s.board}</div>` : ''}${stepList(s, d, s.st === 'none' ? K0.steps : [...K0.steps, ...VERIFY])}${b('close', 'Close', {d, c:'btn full'})}</div></div>`
+  return `<div class="veil" data-a="close" data-d="${d}"><div class="sheet" role="dialog" aria-label="${esc(name(s))}" data-a="stay"><div class="t">${esc(name(s))}</div>${s.st === 'none' ? `<div>${esc(s.tldr)}</div><div class="quiet">${s.repo} · ${s.board}</div>` : ''}${stepList(s, d, s.st === 'none' ? HERE : [...HERE, ...VERIFY])}${b('close', 'Close', {d, c:'btn full'})}</div></div>`
 }
 
 function newStory(d) {

@@ -10,3 +10,4 @@ publish = false
 serde_json = { version = "1", features = ["preserve_order"] }
 rusqlite = { version = "0.37", features = ["bundled"] }
 regex = "1"
+sha2 = "0.10"

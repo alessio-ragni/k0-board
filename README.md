@@ -33,6 +33,11 @@ and settings are all tabs or panels inside it.
   click opens the story beside, and its session from there. At the bottom, **Out**: what was
   postponed or discarded, with its reason. Nothing is edited there, and nothing is estimated. An
   epic's panel has a **Roadmap** button too.
+- **Tickets**, the fourth switch, is what clients asked for: a row for each request with its number,
+  when and who, whether it blocks them, its links, its state and the story that does the work. A
+  click opens everything on it: what they wrote, links, files, comments, history, and how long the
+  first reply, the start and the end took. It is only to read. The type pills, the module and the
+  repository filter it like the stories, and a story's panel lists its tickets. See *Tickets* below.
 - Stories and epics can be **Postponed** or **Discarded**, always with a reason. They leave the
   way of the work — *next*, Ultrawork and the epic's progress skip them — and sit under the
   **Out** filter, off until it is switched on.
@@ -80,9 +85,9 @@ and settings are all tabs or panels inside it.
   `/` is; the one picked goes there and the rest of the message stays as it was.
 - At the bottom left, **Send** (⌘↵), then the **Mode** (a click, or ⌘M, goes between Plan and Don't ask, the two in use; ⌘⇧M goes
   through all four, coloured as Claude Code colours them), then, on a story, its **next step**: *Next: Plan* until it
-  has a plan, *Next: Work* after. A click does it; the ▾ beside it lists every step in order with a
+  has a plan, *Next: Work* after, *Next: UAT* once a UAT is ready to be done. A click does it; the ▾ beside it lists every step in order with a
   line on each — **Discuss** (⌘⇧S, optional), **Plan** (⌘⇧P, which discusses the story too when
-  nobody has), **Work** (⌘⇧W) and **Ultrawork** (⌘⇧U, for something complex) — and any of them can
+  nobody has), **Work** (⌘⇧W) **Ultrawork** (⌘⇧U, for something complex) and **UAT** (⌘⇧T, optional) — and any of them can
   be picked at any time. It stays there while the story is worked on, and goes only when the story
   is closed or put aside. Mode, the next step, Verify and Done are filled buttons, always in
   their colour (Verify and Done a shade darker than the bar);
@@ -93,6 +98,17 @@ and settings are all tabs or panels inside it.
   for the files Claude Code protects in every mode; only a question, a plan, or a command that would
   delete the home folder or the disk waits for you. The box you write in wears the state's colour too. A mode picked
   while the session sleeps is the one it wakes in.
+- **A story's UAT is a list to tick, not a file.** For big work `/k0-uat` writes it under the story: what to do,
+  step by step (1.1, 1.2…), what has to be seen, who does it, and the risks. It opens beside the conversation, half
+  the width, at the first step left, from **Next**, or from **Story** in the side panel. **Claude does it**: it opens
+  a browser you can follow, stops for you to sign in, plays two people at once when it takes two, and writes after
+  each step what it saw, with a picture. What it cannot do is marked *For you*. Until you press **Accept the risks**
+  (or say yes) k0 refuses to let it do a step that writes. You can tick steps yourself; **Doesn't work** marks one
+  and quotes it in the box, as a click on its number does. A part that is over closes; what Claude changes shows up
+  within two seconds, without moving what you are reading. Nobody starts it but you, small stories do without, and
+  a step that failed does not stop a story from being closed. `/k0-uat docs/uat/shop.md` brings an old file under the
+  story. It stays on this computer (the pictures in `~/.k0/cache/uat/`), with a copy in words in the story's `.k0/`
+  file; not on the phone, nor through k0 Cloud, yet. `/k0-verify` is another thing: the check against the decisions.
 - Files and web addresses in an answer can be clicked, in code or not, and an address without its
   `https://` too (`localhost:8084/admin`, `k0-board.com`). So can a story, in Claude's answers and in your
   messages: written as its key (`K1700`) or as its whole name, it is one link, shown by its whole
@@ -161,8 +177,15 @@ question has something: the ones left empty go as *not answered*. Once answered,
   Claude writes it again. While a question waits, a message waits too, in sight.
 - A session left alone for five minutes gives its memory back and wakes when you write in it.
 - Typing `/` lists the commands, with what each one does; after `/model `, `/effort `
-  and `/autocompact `, what each can be set to, the one in use ticked: a pick is applied at once. `@` opens
-  no list. `/login` signs in again, and the sessions follow.
+  and `/autocompact `, what each can be set to, the one in use ticked: a pick is applied at once.
+- **Typing `@` lists the other sessions**, open or asleep, found by a few letters of their name or by
+  their story's number. Name one in a message (*ask @K42-Fix-Login which port it uses*) and Claude
+  writes to it and gets its answer by itself: k0 wakes the other one if it sleeps, in a tab behind
+  yours, and passes the messages on even while it works; one with a question or a plan waiting for
+  you hears them after your answer. The other session only answers, unless your own words ask
+  it for work. After ten messages in all they stop and come back to you; your next `@` starts again.
+  Ask to close the other one and it checks its story against your decisions and closes, as with Done.
+- `/login` signs in again, and the sessions follow.
 - **Settings → Shortcuts** lists every key of the window: ⌘ on a Mac, Ctrl on Windows. They
   cannot be changed yet; the scheme they follow is in `docs/shortcuts.md`.
 - **What you copy keeps its formatting.** Bold, lists, links and the space between paragraphs go
@@ -270,10 +293,42 @@ The list of repositories comes from your computer: while k0 is signed in to k0 C
 the name and git address of every git repository it lists — never a path, never a file — and
 again whenever that list changes. The projects come back down the same way the board's rows do,
 within a few seconds, and `GET /api/spaces` lists them with each repository's folder on this
-computer. The board does not show them yet; telling a story's type and module apart, and the
-requests clients write, are built on them next.
+computer. Their modules are what a story's module
+is picked from.
 
 In the code a project is a *space*, because *project* already means one repository.
+
+## Tickets
+
+A ticket is a client's request, and it is not a story: it has a number of its own (**T12**, counted
+across the whole account), its own states, and it points at a story only when there is work to do.
+Several tickets can wait for one story.
+
+The states are the ones a client reads: *New, Needs info, In evaluation, Accepted, Blocked, In
+progress, In release, Online, Answered, Validated, Closed*. With a story behind it a ticket moves by
+itself, and never back:
+
+| The story is | The ticket becomes |
+|---|---|
+| Discussed, Planned | Accepted |
+| Working, Review | In progress |
+| Done | Online |
+| Postponed | Blocked (until the story is taken up again, then at least where it was) |
+| Discarded | Closed, unless the work was already online |
+| Backlog | nothing changes |
+
+Seven days Online or Answered without a word from the client, and it is Validated. A client who
+reopens one makes it New again.
+
+There is nothing to press: for now Claude answers tickets and moves them, through k0's API
+(`docs/contract.md` §4.7). The web addresses in what a client writes become the ticket's links by
+themselves; the text itself is never rewritten. Names, words and comments stay in k0's database and
+in k0 Cloud: a story's file in `.k0/` says only `tickets: [T12 Online]`.
+
+The page where clients write is not there yet. What it will leave in k0 Cloud this k0 already takes:
+the rows come down, the rules are applied here, and the files are kept in
+`~/.k0/cache/attachments/`. A k0 Cloud that does not know tickets yet is no trouble: they stay on
+this computer, numbered `T~1` until the cloud gives them their number, and the board syncs as always.
 
 ## Stories from outside, through k0 Cloud
 
@@ -317,9 +372,10 @@ To remove it: delete the app and `~/.k0-desk` (`%LOCALAPPDATA%\k0-desk` on Windo
 engine/   Claude Code without a screen: the messages, the process, the conversation, the history
 core/     k0's rules in Rust: stories, epics, decisions, arrows, settings, the .k0/ copy
           (a decision is a rule, out or theme; Postponed and Discarded need a reason; the roadmap
-          of a repository and where a story sits are read here)
+          of a repository and where a story sits are read here; tickets.rs has every rule of a
+          client's ticket)
 server/   k0's HTTP API on the loopback address, over core (docs/contract.md)
-board/    the board, drawn natively (Kanban, List, Roadmap); it tells the window what was asked
+board/    the board, drawn natively (Kanban, List, Roadmap, Tickets); it tells the window what was asked
           through BoardEvent
 mac/      the menu bar, notifications, Terminal helpers and k0 Dictate (docs/mac.md)
 app/      the window
@@ -342,7 +398,9 @@ site/     k0-board.com: the feature pages, and app/ — k0 Cloud on the web (boa
 supabase/ k0 Cloud's database: one `records` table of documents, written by the computers and,
           for projects (`space` rows), by the web page; the sync (server/src/services/sync.rs)
           moves rows both ways, and projects only ever come down. Stories left from outside wait
-          in `story_deposits` until server/src/services/deposits.rs writes them on the board
+          in `story_deposits` until server/src/services/deposits.rs writes them on the board.
+          Tickets are `records` too: a client only adds rows, and server/src/services/tickets.rs
+          applies the rules to them when they come down
 ```
 
 Two rules hold it together. **One conversation is never open in two places**: before resuming, it

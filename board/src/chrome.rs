@@ -72,7 +72,7 @@ fn round_icon(id: impl Into<ElementId>, g: Glyph, size: f32, l: &Look) -> Observ
 }
 
 /// A section heading in the panel: small capitals, muted.
-fn h3(text: impl Into<SharedString>, l: &Look) -> Div {
+pub(crate) fn h3(text: impl Into<SharedString>, l: &Look) -> Div {
     div().mt(px(22.)).mb(px(10.)).text_size(l.t(12.)).font_weight(FontWeight::BOLD).text_color(l.muted).child(text.into())
 }
 
@@ -90,7 +90,7 @@ pub(crate) fn state_pill(state: &str, l: &Look) -> Div {
         .child(state.to_string())
 }
 
-fn when(t: i64) -> String {
+pub(crate) fn when(t: i64) -> String {
     if t == 0 {
         return String::new();
     }
@@ -140,7 +140,9 @@ fn civil(z: i64) -> (i64, i64, i64) {
 impl Render for BoardView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let l = Look::of(cx);
-        let body = if self.is_roadmap() {
+        let body = if self.is_tickets() {
+            self.render_tickets(window, cx).into_any_element()
+        } else if self.is_roadmap() {
             self.render_roadmap(window, cx).into_any_element()
         } else if self.is_list() {
             self.render_list(window, cx).into_any_element()
@@ -342,8 +344,9 @@ impl BoardView {
                         })))
                     })
                     .when(backlog, |d| {
-                        let road = self.prefs.roadmap;
-                        let list = self.prefs.list && !road;
+                        let tickets = self.prefs.tickets;
+                        let road = self.prefs.roadmap && !tickets;
+                        let list = self.prefs.list && !road && !tickets;
                         let half = |id: &'static str, label: &'static str, lit: bool| {
                             div()
                                 .id(id).test_support()
@@ -366,9 +369,10 @@ impl BoardView {
                                 .border_1()
                                 .border_color(l.line)
                                 .bg(l.paper)
-                                .child(half("kanban", "Kanban", !list && !road).on_click(cx.listener(|this, _, _, cx| this.set_list(false, cx))))
+                                .child(half("kanban", "Kanban", !list && !road && !tickets).on_click(cx.listener(|this, _, _, cx| this.set_list(false, cx))))
                                 .child(half("list", "List", list).on_click(cx.listener(|this, _, _, cx| this.set_list(true, cx))))
-                                .child(half("roadmap", "Roadmap", road).on_click(cx.listener(|this, _, _, cx| this.set_roadmap(true, cx)))),
+                                .child(half("roadmap", "Roadmap", road).on_click(cx.listener(|this, _, _, cx| this.set_roadmap(true, cx))))
+                                .child(half("tickets-view", "Tickets", tickets).on_click(cx.listener(|this, _, _, cx| this.set_tickets(true, cx)))),
                         )
                     })
                     .when(backlog && self.prefs.lane.is_none(), |d| {
@@ -1201,6 +1205,7 @@ impl BoardView {
             Side::Editor(ed) => self.editor_panel(ed, l, window, cx).into_any_element(),
             Side::Story(_) => self.story_panel(l, cx).into_any_element(),
             Side::Epic(_) => self.epic_panel(l, cx).into_any_element(),
+            Side::Ticket(_) => self.ticket_panel(l, cx).into_any_element(),
         };
         div()
             .id("side").test_support()
@@ -1738,6 +1743,7 @@ impl BoardView {
                     ),
             )
             .child(counter)
+            .when(!v.tickets.is_empty(), |d| d.child(self.tickets_of_story(&v.tickets, l, cx)))
             .when(!v.body.is_empty(), |d| d.child(h3("WHY", l)).child(TextView::markdown("story-why", v.body.clone())))
             .when(!v.rounds.is_empty() || !v.epic_rounds.is_empty(), |d| {
                 d.child(h3("DISCUSSION", l))
@@ -1815,6 +1821,11 @@ impl BoardView {
                         )
                         .child(div().flex_none().text_size(l.t(11.5)).text_color(l.muted).child(c.by.to_uppercase()))
                 }))
+            })
+            .when(!v.uat.is_empty(), |d| {
+                d.child(h3("UAT", l)).child(div().id("story-uat").test_support().text_size(l.t(15.)).child(v.uat.clone())).child(
+                    div().text_size(l.t(13.)).text_color(l.muted).child("It opens from the story's session: Story, in the side panel."),
+                )
             })
             .when(!v.log.is_empty() || !v.sessions.is_empty(), |d| {
                 d.child(h3("LOG", l))

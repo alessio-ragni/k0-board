@@ -15,6 +15,8 @@ pub struct Prefs {
     pub list: bool,
     /// The Roadmap view, which stands over Kanban and List while it is on.
     pub roadmap: bool,
+    /// The Tickets view, which stands over the others while it is on.
+    pub tickets: bool,
     pub repo: String,
     /// `(key, repository path)` of the epic the board is standing in.
     pub lane: Option<(String, String)>,
@@ -34,6 +36,7 @@ impl Default for Prefs {
             folded: HashSet::new(),
             list: false,
             roadmap: false,
+            tickets: false,
             repo: String::new(),
             lane: None,
             load: true,
@@ -73,6 +76,7 @@ impl Prefs {
             folded: set(&v["folded"]).unwrap_or_default(),
             list: v["columns"] == "list",
             roadmap: v["roadmap"] == true,
+            tickets: v["tickets"] == true,
             repo: v["repo"].as_str().unwrap_or_default().to_string(),
             lane: v["lane"]["key"]
                 .as_str()
@@ -97,6 +101,7 @@ impl Prefs {
             "folded": sorted(&self.folded),
             "columns": if self.list { "list" } else { "kanban" },
             "roadmap": self.roadmap,
+            "tickets": self.tickets,
             "seen_out": true,
             "repo": self.repo,
             "lane": self.lane.as_ref().map(|(k, p)| json!({ "key": k, "path": p })),

@@ -4,7 +4,8 @@ k0 Mobile (iPhone, Android phone and tablet, web) and k0 Car (CarPlay) are for u
 sessions running on the Mac while away from it. They run no Claude of their own: they connect to k0,
 as any other app does (`docs/contract.md` §4.6). The names are provisional.
 
-- [`../mockup`](../mockup/README.md): how they look and behave, beside k0 on the Mac.
+- [`../mockup`](../mockup/README.md): how they look and behave, beside k0 on the Mac. `#car` has every
+  screen of the car side by side.
 - [`carplay-request.md`](carplay-request.md): the text for asking Apple for the CarPlay
   entitlement, and where each of Apple's rules is met. Nothing of k0 Car is written yet.
 
@@ -30,7 +31,7 @@ as any other app does (`docs/contract.md` §4.6). The names are provisional.
   iPhone's app, a library in Android's, WebAssembly in a browser. The car will use the same one.
 - **`mobile/app`** talks over the network and draws. One interface: narrow it is the phone's, from
   900 points up it is the tablet's, with the list always on the left.
-- **The second door** (`docs/contract.md` §4.7) has a short list of routes and no other. The first
+- **The second door** (`docs/contract.md` §4.8) has a short list of routes and no other. The first
   one, `127.0.0.1:4319`, is not changed by any of this.
 
 ## Who may come in

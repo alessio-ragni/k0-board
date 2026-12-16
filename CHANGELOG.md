@@ -8,6 +8,26 @@ backwards.
 
 ### Added
 
+- **A UAT that Claude does, under the story.** For big work, Claude writes what to try, step by step, and
+  then tries it: it opens the browser, waits for you to sign in, plays two people when it takes two, and
+  writes what it saw. It used to be a file you scrolled and went through by hand. Now it opens beside the
+  conversation as a list to tick, at the first step left; a part that is over closes, what Claude does
+  shows up by itself without moving what you are reading, and a click on a step's number quotes it in
+  the box. You are asked only for what it cannot do, and nothing is written before you accept the risks.
+  **UAT** is in the list beside Next, ⌘⇧T; it never starts by itself. On the Mac only, for now.
+- **Sessions talk to each other.** Type `@` and pick another session from the list, by a few letters of
+  its name or its story's number: *ask @K42-Fix-Login which port it uses*. Claude asks it, the other
+  one answers, and they go on until they are done, without you carrying messages. A session that sleeps is
+  woken, in a tab behind yours. The other one only answers, unless you wrote that it should do the
+  work. After ten messages they stop and come back to you. You can also ask to close the other session:
+  it checks its story against what you decided, then closes it. On the phone the name has to
+  be written whole: the list is not there yet.
+- **Tickets: what clients asked for, beside the stories.** A ticket is the request as the client sees
+  it, with a number of its own (T12), its own states and its links, comments and files. It points at
+  the story that does the work and moves with it, never back: planned, it is Accepted; being worked
+  on, In progress; done, Online. After seven days without a word from the client it is Validated.
+  **Tickets**, the fourth switch on the board, lists them, and a story's panel shows its own. They are
+  only to read: Claude opens, answers and moves them. The page where clients write comes next.
 - **A session that stops halfway turns red.** When something closed its Claude in the middle of the
   work, the tab went white, like one asleep, and you had to find it yourself. Now it says
   *Stopped*, in a red stronger than a question's, goes before every other tab, and the Mac tells

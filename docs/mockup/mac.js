@@ -19,7 +19,7 @@ function contextTab(s) {
 }
 function storyTab(s) {
   const row = x => `<div class="sits">${get(x[0]) ? b('link', `<code>${x[0]}</code> ${esc(x[1])}`, {d:'mac', k:x[0], c:'plain'}) : `<span><code>${x[0]}</code> ${esc(x[1])}</span>`}<div class="quiet">${x[2]}</div></div>`
-  return (s.epic ? heading('EPIC') + `<div class="sits"><span><code>${s.epic[0]}</code> <b>${s.epic[1]}</b></span><div class="quiet">${s.epic[2]} of ${s.epic[3]} done</div><div class="meter"><i class="good" style="width:${s.epic[2] / s.epic[3] * 100}%"></i></div></div>` : '<div class="quiet" style="margin-top:14px">No epic: this story stands on its own</div>')
+  return (s.uat ? heading('UAT') + b('uat', `<span>${uatSaid(s)}</span><small>${uatLeft(s).length ? 'Under way' : uatSteps(s).some(x => x.st === 'blocked') ? 'Waiting for you' : 'Finished'}</small>`, {d:'mac', x:'1', c:'file-row'}) : '') + (s.epic ? heading('EPIC') + `<div class="sits"><span><code>${s.epic[0]}</code> <b>${s.epic[1]}</b></span><div class="quiet">${s.epic[2]} of ${s.epic[3]} done</div><div class="meter"><i class="good" style="width:${s.epic[2] / s.epic[3] * 100}%"></i></div></div>` : '<div class="quiet" style="margin-top:14px">No epic: this story stands on its own</div>')
     + (s.before.length ? heading('BEFORE IT') + s.before.map(row).join('') : '') + (s.after.length ? heading('AFTER IT') + s.after.map(row).join('') : '')
     + (s.not.length ? heading('NOT DOING') + s.not.map(t => `<div class="sits quiet"><s>${esc(t)}</s></div>`).join('') : '') + b('none', 'Open roadmap', {c:'btn full', off:true, more:'title="The roadmap is not in the mockup"'})
 }
@@ -35,6 +35,17 @@ function panel(s) {
 }
 const viewer = f => `<aside class="viewer"><header><b>${esc(f.split('/').pop())}</b><span class="grow"></span>${/\.(md|html)$/.test(f) ? b('none', 'Export PDF', {c:'plain', more:'title="Saves it in Downloads"'}) : ''}${b('file', 'Close', {d:'mac', x:'', c:'plain'})}</header><pre>${esc(f)}\n\nThe file opens here, beside the conversation.</pre></aside>`
 
+// The UAT: opened from Story or by Next, half the width. What is done by Claude shows up by itself.
+const uatSaid = s => { const l = uatSteps(s), n = f => l.filter(f).length, bad = n(x => x.st === 'fail'), you = n(x => x.st === 'blocked'); return `${n(x => x.st === 'pass')} of ${l.length}${bad ? ` · ${bad} failed` : ''}${you ? ` · ${you} for you` : ''}` }
+function uat(s) {
+  const u = s.uat, left = uatLeft(s), doing = left.find(x => x.st === 'doing'), mark = { pass:'✓', fail:'✗', blocked:'?' }
+  const how = x => x.st === 'pass' ? x.by : x.st === 'fail' ? `${x.by}: doesn't work` : x.st === 'blocked' ? 'For you' : x.st === 'doing' ? 'Claude is on it' : ''
+  const step = x => `<div class="ustep ${x.st}">${b('utick', mark[x.st] || '', {d:'mac', k:s.key, x:x.n, c:'ubox', aria:`${x.n} works`})}${b('quote', x.n, {d:'mac', k:s.key, x:`> ${x.n} ${x.does}`, c:'unum', aria:`Write about ${x.n}`})}<div><div>${esc(x.does)}</div><div class="quiet">→ ${esc(x.sees)}</div><small>${x.test ? 'writes on test data&emsp;' : ''}${how(x) ? `<b>${how(x)}</b>&emsp;` : ''}${x.st === 'fail' ? '' : b('uwrong', "Doesn't work", {d:'mac', k:s.key, x:x.n, c:'btn tiny'})}</small>${x.note ? `<div class="unote">${esc(x.note)}</div>` : ''}</div></div>`
+  return `<aside class="viewer uat"><header><b>${esc(u.title)}</b><span class="grow"></span>${b('uat', 'Close', {d:'mac', x:'', c:'plain'})}</header><header><span class="quiet">${uatSaid(s)}</span>${left.length ? `<span>${doing ? 'Claude is at' : 'Next:'} ${left[0].n}</span>` : ''}<span class="grow"></span>${left.length && !doing ? b('udo', 'Claude does it', {d:'mac', k:s.key, c:'btn p'}) : ''}</header><div class="scroll ulist" data-s="mac-uat">
+    <div class="urisks ${u.ok ? 'ok' : ''}"><b>Risks</b><p>${esc(u.risks)}</p>${u.ok ? '<span class="quiet">✓ Accepted</span>' : b('uyes', 'Accept the risks', {d:'mac', k:s.key, c:'btn p'})}</div>
+    ${u.parts.map((p, i) => { const over = p.steps.every(x => x.st === 'pass'), open = p.open ?? !over; return `${b('ufold', `<i>${open ? '▾' : '▸'}</i><b>${i + 1}. ${esc(p.title)}</b><small>${over ? `✓ ${p.steps.length}` : `${p.steps.filter(x => x.st === 'pass').length} of ${p.steps.length}`}</small>`, {d:'mac', k:s.key, x:i, c:'upart'})}${open ? p.steps.map(step).join('') : ''}` }).join('')}</div></aside>`
+}
+
 // ── The board ──────────────────────────────────────────────────────────────
 const round = (i, l) => `<span class="round" title="${l}">${svg(i, 19)}</span>`
 const passes = s => { const [t, m] = labelsOf(s), n = nav.mac; return !n.types.includes(t) && (n.module === null || n.module === m) }
@@ -44,9 +55,22 @@ function moduleMenu() {
 }
 function board() {
   const off = nav.mac.off, states = [...Object.entries(K0.states).filter(([k]) => k !== 'stopped').map(([k, v]) => [k, v.name]), ['done', 'Done'], ['out', 'Out']]
-  const top = `<div class="btop"><span class="word">k0</span>${round('<path d="M12 5v14M5 12h14"/>', 'New')}${round('<path d="M4 6h16M4 12h11M4 18h7"/>', 'Changelog')}${round('<path d="M6 19V9M12 19V5M18 19v-7"/>', 'Usage')}<div class="filters">${states.map(([k, l]) => b('filter', `<i class="n-${k}"></i>${l}`, {d:'mac', x:k, c:'chip', more:`aria-pressed="${!(off.includes(k) || k === 'done' || k === 'out')}"`})).join('')}<br>${[...K0.types, ''].map(t => b('type', t || 'None', {d:'mac', x:t, c:'chip square', more:`aria-pressed="${!nav.mac.types.includes(t)}"`})).join('')}<span class="seg"><button type="button" aria-pressed="true">Kanban</button><button type="button" disabled title="Not in the mockup">List</button><button type="button" disabled title="Not in the mockup">Roadmap</button></span><span class="chip solid">All repositories</span>${moduleMenu()}</div><span class="grow"></span><span class="load"><i></i><span>RAM 70%<br>CPU 23%<br><small>closes at 12h</small></span></span><span class="power"><i>zᶻ</i><i>⌂</i><i class="on">◎</i><i>⛍</i></span></div>`
+  const top = `<div class="btop"><span class="word">k0</span>${round('<path d="M12 5v14M5 12h14"/>', 'New')}${round('<path d="M4 6h16M4 12h11M4 18h7"/>', 'Changelog')}${round('<path d="M6 19V9M12 19V5M18 19v-7"/>', 'Usage')}<div class="filters">${states.map(([k, l]) => b('filter', `<i class="n-${k}"></i>${l}`, {d:'mac', x:k, c:'chip', more:`aria-pressed="${!(off.includes(k) || k === 'done' || k === 'out')}"`})).join('')}<br>${[...K0.types, ''].map(t => b('type', t || 'None', {d:'mac', x:t, c:'chip square', more:`aria-pressed="${!nav.mac.types.includes(t)}"`})).join('')}<span class="seg">${b('tickets', 'Kanban', {d:'mac', x:'', c:'', more:`aria-pressed="${!nav.mac.tickets}"`})}<button type="button" disabled title="Not in the mockup">List</button><button type="button" disabled title="Not in the mockup">Roadmap</button>${b('tickets', 'Tickets', {d:'mac', x:'1', c:'', more:`aria-pressed="${nav.mac.tickets}"`})}</span><span class="chip solid">All repositories</span>${moduleMenu()}</div><span class="grow"></span><span class="load"><i></i><span>RAM 70%<br>CPU 23%<br><small>closes at 12h</small></span></span><span class="power"><i>zᶻ</i><i>⌂</i><i class="on">◎</i><i>⛍</i></span></div>`
   const small = s => b('open', `<div class="l1"><b>${s.key}</b><span>${s.mem || ''}</span><span>${s.ago}</span></div><div class="t">${esc(s.title)}</div>${labels(s)}${s.arrow ? '<div class="arrow" title="Waits on K12">↘</div>' : ''}`, {d:'mac', k:s.key, c:`note small n-${onMacBoard(s)}`})
+  if (nav.mac.tickets) return `<div class="bwrap">${top}${tickets()}</div>`
   return `<div class="bwrap">${top}<div class="scroll columns" data-s="mac-board">${REPOS.map(r => `<div><h5><span class="acts">＋ ⇥</span>${r}<span class="grow"></span><em>${EPICS[r]}</em><i class="${MARK[r][0]}" title="${MARK[r][2]}">${MARK[r][1]}</i></h5>${S.filter(s => s.repo === r && !off.includes(onMacBoard(s)) && passes(s)).sort((x, y) => (ORDER.indexOf(x.st) + 9) % 9 - (ORDER.indexOf(y.st) + 9) % 9).map(small).join('')}</div>`).join('')}<div class="rest"><h5>Old <small>2</small></h5><p>＋ notes</p><p>＋ old-tool</p></div><div class="rest"><h5>Others <small>3</small></h5><p>＋ dotfiles</p><p>＋ recipes</p><p>＋ scratch</p></div></div><span class="zoom">−&emsp;100%&emsp;＋</span></div>`
+}
+
+// ── Tickets ────────────────────────────────────────────────────────────────
+const ticketPill = st => `<em class="tpill n-${K0.tickets[st]}">${st}</em>`
+const ticketFacts = t => [t.when, t.who, t.type, t.module].filter(Boolean).join('  ·  ')
+function tickets() {
+  const n = nav.mac, on = TICKETS.filter(t => !n.types.includes(t.type) && (n.module === null || n.module === t.module)), t = TICKETS.find(t => t.key === n.ticket)
+  const rows = on.map(t => b('ticket', `<code>${t.key}</code><span class="what"><b>${esc(t.title)}</b><small>${t.blocks ? `<i>${t.blocks}</i>` : ''}${esc(ticketFacts(t))}</small></span><span class="to">${t.links.map(l => `<u title="${esc(l[1])}">${l[0]}</u>`).join('')}</span>${ticketPill(t.st)}<code class="of">${t.story || ''}</code>`, {d:'mac', x:t.key, c:'trow ' + (t.key === n.ticket ? 'on' : '')})).join('')
+  const side = t && `<aside class="tside scroll" data-s="mac-ticket">${b('ticket', '×', {d:'mac', x:t.key, c:'icon-b', aria:'Close the ticket'})}<p><code>${t.key}</code> ${ticketPill(t.st)} ${t.story ? b('open', t.story, {d:'mac', k:t.story, c:'plain'}) : ''}</p><h4>${esc(t.title)}</h4><div class="quiet">${esc(ticketFacts(t))}</div>${t.blocks ? `<i>${t.blocks}</i>` : ''}`
+    + heading('WHAT THEY WROTE') + `<p class="wrote">${esc(t.wrote)}</p>` + (t.links.length ? heading('LINKS') + t.links.map(l => `<p><u>${l[0]}&emsp;${esc(l[1])}</u></p>`).join('') : '') + (t.files.length ? heading('FILES') + t.files.map(f => `<p>${esc(f)}</p>`).join('') : '')
+    + heading('COMMENTS') + (t.said.map(c => `<div class="tsaid"><b>${esc(c[0])}</b><small>${c[1]}</small><p>${esc(c[2])}</p></div>`).join('') || '<div class="quiet">Nobody has written yet.</div>') + heading('HISTORY') + t.past.map(h => `<div class="tpast">${ticketPill(h[0])}<small>${h[1]}</small></div>`).join('') + `<div class="quiet">${t.times}</div></aside>`
+  return `<div class="tickets"><div class="scroll" data-s="mac-tickets"><h5>Tickets<small>${on.length} ${on.length === 1 ? 'ticket' : 'tickets'}</small></h5>${rows || '<div class="quiet">Nothing here: the filters have put it all away.</div>'}</div>${side || ''}</div>`
 }
 
 // ── The search, ⌘K ─────────────────────────────────────────────────────────
@@ -58,5 +82,5 @@ const search = () => nav.mac.find === null ? '' : `<div class="veil find" data-a
 
 function mac() {
   const n = nav.mac, s = n.v === 'session' && get(n.k)
-  return `<div class="device mac">${macStrip()}${s ? `${bar(s, 'mac')}<div class="desk ${n.file ? 'reading' : n.panel ? 'with-panel' : ''}"><div class="right">${talk(s, 'mac')}${composer(s, 'mac')}</div>${n.file ? viewer(n.file) : n.panel ? panel(s) : ''}</div>` : board()}${search()}</div>`
+  return `<div class="device mac">${macStrip()}${s ? `${bar(s, 'mac')}<div class="desk ${n.file || n.uat && s.uat ? 'reading' : n.panel ? 'with-panel' : ''}"><div class="right">${talk(s, 'mac')}${composer(s, 'mac')}</div>${n.file ? viewer(n.file) : n.uat && s.uat ? uat(s) : n.panel ? panel(s) : ''}</div>` : board()}${search()}</div>`
 }

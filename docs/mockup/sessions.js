@@ -55,17 +55,32 @@ const seed = () => [
   { key:'K17', title:'Menubar-Modes', repo:'k0-desk', st:'off', ago:'3 h', mode:'plan', planned:true, effort:'medium', model:'Opus 5.5', used:120, compacts:'1M', wants:'', tldr:'The power modes are in the menu bar.',
     epic:null, before:[], after:[], not:[], tasks:[], files:[['tray.rs', 'mac/src', 'changed']],
     items:[ {you:'Where had we got to?'}, {cl:'<h5>What I did</h5><ol><li>Put the four modes in the menu.</li><li>Wrote the test for each.</li></ol><h5>What’s left for you</h5><ol start="3"><li>Choose how big the text is in Driving.</li><li>Say whether Away also keeps the screen on.</li></ol>'} ] },
-  { key:'K19', title:'File-Viewer', repo:'k0-desk', st:'off', ago:'8 h', mode:'plan', planned:true, effort:'medium', model:'Opus 5.5', used:44, compacts:'1M', wants:'', tldr:'A file opens beside the conversation.', epic:null, before:[], after:[], not:[], tasks:[], files:[],
-    items:[ {you:'Open the files beside the conversation.'}, {cl:'<p>Done. A file opens on the right, or over the whole width.</p>'} ] },
+  { key:'K19', title:'File-Viewer', repo:'k0-desk', st:'off', board:'Review', ago:'8 h', mode:'plan', planned:true, effort:'medium', model:'Opus 5.5', used:44, compacts:'1M', wants:'', tldr:'A file opens beside the conversation.', epic:null, before:[], after:[], not:[], tasks:[], files:[],
+    uat:{ title:'Files beside the conversation', risks:'It writes one PDF in Downloads. Nobody else sees anything.', ok:false, parts:[
+      { title:'Opening a file', steps:[{ does:'Click a file in the panel', sees:'It opens on the right, half the width', st:'pass', by:'Claude' }, { does:'Press Full width', sees:'The conversation makes room', st:'pass', by:'You' }] },
+      { title:'Making a PDF', steps:[{ does:'Press Export PDF', sees:'The PDF is in Downloads', st:'todo', test:true }, { does:'Open it on your phone', sees:'The page fits the screen', st:'blocked', note:'It needs your phone.' }, { does:'Close the file', sees:'The panel is back', st:'todo' }] }] },
+    items:[ {you:'Open the files beside the conversation.'}, {cl:'<p>Done. A file opens on the right, or over the whole width.</p>'},
+      {from:'K4-Pricing-Page', said:'Which command opens a file from the page?'}, {cl:'<p>I told K4: a click on its name is enough, no command is needed.</p>'} ] },
   { key:'K5', title:'Blog-Rss', repo:'site', st:'none', board:'Planned', planned:true, ago:'6 h', mode:'plan', wants:'', tldr:'The blog can be followed from a feed reader.', items:[] },
   { key:'K8', title:'Split-Invoice-Lines', repo:'payments', st:'none', board:'Backlog', ago:'2 d', mode:'plan', wants:'', tldr:'An invoice shows one line for each thing bought.', items:[] },
 ]
 let S = seed()
 
+// What clients asked for: a ticket is not a story, it only points at the one that does the work.
+const TICKETS = [
+  { key:'T12', title:'The map does not open on the phone', st:'In progress', who:'Giulia', when:'11 Dec, 09:20', type:'Bug', module:'Pages', repo:'site', blocks:'Blocking, for everyone', story:'K4', links:[['Jam', 'https://jam.dev/c/abc'], ['Page', 'https://example.com/map']],
+    wrote:'It stays white and then closes. I recorded it: https://jam.dev/c/abc\nThe page is https://example.com/map', files:['screen of the phone.png'], said:[['AI', '12 Dec, 10:05', 'We found it, and we are on it.'], ['Client  ·  Giulia', '12 Dec, 11:40', 'Thank you. It happens on the tablet too.']],
+    past:[['New', '11 Dec, 09:20  ·  Client'], ['Accepted', '12 Dec, 10:00  ·  k0'], ['In progress', '12 Dec, 10:30  ·  k0']], times:'First reply in 24 h  ·  Taken on in 25 h' },
+  { key:'T11', title:'Export the list to a spreadsheet', st:'In evaluation', who:'Marco', when:'10 Dec, 17:02', type:'Feature', module:'', repo:'payments', links:[], wrote:'With the notes too, please.', files:[], said:[], past:[['New', '10 Dec, 17:02  ·  Client'], ['In evaluation', '10 Dec, 17:04  ·  AI']], times:'First reply in 2 min' },
+  { key:'T10', title:'How do I change a price?', st:'Answered', who:'Giulia', when:'8 Dec, 15:31', type:'Question', module:'', repo:'payments', links:[], wrote:'How do I change a price?', files:[], said:[['AI', '8 Dec, 15:33', 'From the order, with the pencil beside it.']], past:[['New', '8 Dec, 15:31  ·  Client'], ['Answered', '8 Dec, 15:33  ·  AI']], times:'First reply in 2 min' },
+]
+
 const COMMANDS = [
   ['/k0-verify', '[K42]', 'Checks the story against what you decided'], ['/k0-work', '[K42]', 'Does the work'], ['/k0-plan', '[K42]', 'Plans the story'], ['/k0-discuss', '[K42]', 'Talks it through first'], ['/k0-done', '[K42]', 'Closes the story'],
   ['/model', '', 'The model that answers'], ['/effort', '', 'How hard Claude thinks before it answers'], ['/autocompact', '', 'Where Claude compacts the conversation'], ['/plan', '[what to plan]', 'Goes into Plan'], ['/terminal', '', 'Moves the conversation to a terminal'],
 ]
+// The other sessions, under an @: found by letters in their order, scattered through the name.
+const others = (s, typed) => S.filter(o => o !== s && o.items.length && [...typed.toLowerCase()].reduce((at, c) => at < 0 ? at : `${o.key}-${o.title}`.toLowerCase().indexOf(c, at) + 1 || -1, 0) >= 0)
 const VALUES = {
   '/model': [['opus', 'Opus 5.5'], ['sonnet', 'Sonnet 5.5'], ['haiku', 'Haiku 5.5']],
   '/effort': K0.efforts.map(e => [e, '']),
@@ -86,7 +101,10 @@ const onBoard = s => s.st === 'none' ? 'off' : s.st === 'work' && s.mode === 'pl
 const onMacBoard = s => s.st === 'stopped' ? 'turn' : onBoard(s)
 const stateOf = s => s.st === 'none' ? s.board : s.st === 'off' ? 'Asleep' : K0.states[s.st].name
 const wantsOf = s => s.st === 'work' ? s.doing : s.st === 'off' ? 'Wakes when you write to it' : s.st === 'none' ? s.tldr : s.wants
-const nextOf = s => s.planned ? 'Work' : 'Plan'
+const nextOf = s => s.uat && uatLeft(s).length ? 'UAT' : s.planned ? 'Work' : 'Plan'
+// A UAT: its parts, each step with what to do, what has to be seen, and how it went.
+const uatSteps = s => s.uat.parts.flatMap((p, i) => p.steps.map((x, j) => Object.assign(x, { n:`${i + 1}.${j + 1}` })))
+const uatLeft = s => uatSteps(s).filter(x => x.st === 'todo' || x.st === 'doing')
 // As app/src/session_view.rs `clock` says it.
 const clock = t => { const n = Math.max(0, (Date.now() - t) / 1000 | 0); return n < 60 ? `${n}s` : n < 3600 ? `${n / 60 | 0}m ${String(n % 60).padStart(2, '0')}s` : `${n / 3600 | 0}h ${String((n % 3600) / 60 | 0).padStart(2, '0')}m` }
 

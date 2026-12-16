@@ -145,6 +145,9 @@ Then, in the base repository and nowhere else:
 4. **The counter-check.** `/k0-verify` on this story: the state goes to `Review`, every standing
    decision gets `kept`, `violated` or `na` with its evidence, and the run goes in one call. Do not
    set `Done`: `Done` is the button the user presses, and nothing else may press it.
+5. **The UAT.** When the story has one, bring its words in line with what was built, set it to `ready`
+   and say it is there. For big work with none, suggest it in one line. Never start it: `/k0-uat` is the
+   user's to ask for.
 
 Last, put the worktrees away — whatever happened, including after a failure:
 

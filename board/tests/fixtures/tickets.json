@@ -1,0 +1,156 @@
+[
+ {
+  "id": 12,
+  "key": "T12",
+  "title": "The map does not open on the phone",
+  "status": "In progress",
+  "source": "portal",
+  "requester": "Giulia",
+  "requested_at": 1796947200000,
+  "type": "Bug",
+  "module": "Map",
+  "blocking": true,
+  "blocking_scope": "everyone",
+  "project_path": "/Users/someone/code/k0-desk",
+  "space_uid": null,
+  "story": {
+   "id": 1,
+   "key": "K12",
+   "title": "x",
+   "state": "Working"
+  },
+  "links": [
+   {
+    "url": "https://jam.dev/c/abc",
+    "label": "Jam"
+   },
+   {
+    "url": "https://example.com/map?zone=4",
+    "label": "Page"
+   }
+  ],
+  "comments": 1,
+  "last_comment": {
+   "voice": "ai",
+   "author": "",
+   "text": "We found it: the map asks for too many houses at once. We are on it.",
+   "at": 1797033600000
+  },
+  "updated_at": 1797120000000
+ },
+ {
+  "id": 11,
+  "key": "T11",
+  "title": "A button to export the list of houses to a spreadsheet, with the photographs and the notes of every visit",
+  "status": "In evaluation",
+  "source": "portal",
+  "requester": "Marco",
+  "requested_at": 1796860800000,
+  "type": "Feature",
+  "module": "Houses",
+  "blocking": false,
+  "blocking_scope": "",
+  "project_path": "/Users/someone/code/k0-desk",
+  "space_uid": null,
+  "story": null,
+  "links": [],
+  "comments": 0,
+  "last_comment": null,
+  "updated_at": 1797120000000
+ },
+ {
+  "id": 10,
+  "key": "T10",
+  "title": "How do I change the price of a house?",
+  "status": "Answered",
+  "source": "portal",
+  "requester": "Giulia",
+  "requested_at": 1796688000000,
+  "type": "Question",
+  "module": "",
+  "blocking": false,
+  "blocking_scope": "",
+  "project_path": "/Users/someone/code/k0-desk",
+  "space_uid": null,
+  "story": null,
+  "links": [],
+  "comments": 1,
+  "last_comment": {
+   "voice": "ai",
+   "author": "",
+   "text": "We found it: the map asks for too many houses at once. We are on it.",
+   "at": 1797033600000
+  },
+  "updated_at": 1797120000000
+ },
+ {
+  "id": 9,
+  "key": "T9",
+  "title": "Which browser were you using?",
+  "status": "Needs info",
+  "source": "portal",
+  "requester": "Valentina",
+  "requested_at": 1796601600000,
+  "type": "Bug",
+  "module": "Map",
+  "blocking": true,
+  "blocking_scope": "requester",
+  "project_path": "/Users/someone/code/k0-desk",
+  "space_uid": null,
+  "story": null,
+  "links": [],
+  "comments": 0,
+  "last_comment": null,
+  "updated_at": 1797120000000
+ },
+ {
+  "id": 8,
+  "key": "T8",
+  "title": "New photographs",
+  "status": "Online",
+  "source": "portal",
+  "requester": "Marco",
+  "requested_at": 1796342400000,
+  "type": "Change",
+  "module": "Houses",
+  "blocking": false,
+  "blocking_scope": "",
+  "project_path": "/Users/someone/code/k0-desk",
+  "space_uid": null,
+  "story": {
+   "id": 2,
+   "key": "K14",
+   "title": "y",
+   "state": "Done"
+  },
+  "links": [
+   {
+    "url": "https://example.com/a",
+    "label": "Page"
+   }
+  ],
+  "comments": 0,
+  "last_comment": null,
+  "updated_at": 1797120000000
+ },
+ {
+  "id": 7,
+  "key": "T7",
+  "title": "The old login page",
+  "status": "Closed",
+  "source": "portal",
+  "requester": "Marco",
+  "requested_at": 1794528000000,
+  "type": "",
+  "module": "",
+  "blocking": false,
+  "blocking_scope": "",
+  "project_path": "/Users/someone/code/k0-desk",
+  "space_uid": null,
+  "story": null,
+  "links": [],
+  "comments": 0,
+  "last_comment": null,
+  "updated_at": 1797120000000
+ }
+]

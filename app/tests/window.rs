@@ -689,6 +689,150 @@ fn context_and_the_next_step() {
     assert!(!listed(&mut r));
 }
 
+/// A story's UAT, on a server of its own: opened half the width at the first step left, ticked,
+/// changed by Claude under the eyes of who reads it, and quoted in the box.
+fn the_uat_beside_the_conversation() {
+    use serde_json::{Value, json};
+    let base = std::env::temp_dir().join(format!("k0-desk-uat-{}", std::process::id()));
+    let repo = base.join("home/shop");
+    std::fs::create_dir_all(repo.join(".git")).unwrap();
+    let server = k0_server::start_with(k0_server::Config::scratch(&base), k0_server::services::run::Fake::new()).unwrap();
+    unsafe { std::env::set_var("K0_PORT", server.port().to_string()) };
+    let port = server.port();
+    let ask = move |method: &str, path: &str, body: Value| -> Value {
+        k0_board_view::api::Client { port }.call(method, path, Some(&body)).unwrap_or_else(|e| panic!("{method} {path}: {}", e.said))
+    };
+    let story = ask("POST", "/api/backlog/story", json!({ "project_path": repo, "title": "Trial" }));
+    let id = story["id"].as_i64().unwrap();
+    let key = story["key"].as_str().unwrap().to_string();
+    let url = format!("/api/backlog/story/{id}/uat");
+
+    let mut cx = app();
+    let one = k0_engine::links::StoryRef { name: format!("{key}-Trial"), state: "Working".into(), id };
+    cx.update(|cx| cx.set_global(desk::StoryNames([(key.clone(), one)].into())));
+    let mut past = Conversation::new(Mode::Edits);
+    past.say("Build the shop.", 0);
+    past.items.push(Item::Claude { live: false, text: "Built. There is a UAT ready, when you want it.".into() });
+    past.phase = Phase::Idle;
+    let mut o = opening(repo.clone(), stand_in(), past, true, "K1-Trial");
+    o.story = Some(id);
+    o.attached = true;
+    let mut made = None;
+    let window = cx
+        .open_window(size(px(1440.), px(900.)), |window, cx| {
+            let view = cx.new(|cx| SessionView::new(o, window, cx));
+            made = Some(view.clone());
+            cx.new(|cx| base::Root::new(view, window, cx))
+        })
+        .unwrap();
+    let mut r = Rig { cx, window: window.into(), view: made.unwrap(), shots: 0 };
+    r.cx.simulate_window_scale_factor_change(r.window, 2.);
+    let next = |r: &mut Rig| r.cx.update(|cx| r.view.read(cx).next_step(cx).map(|s| s.name));
+    assert_eq!(next(&mut r), Some("Plan"), "no UAT, nothing about one");
+    let open = |r: &mut Rig| {
+        let view = r.view.clone();
+        r.on(|w, cx| view.update(cx, |v, cx| v.open_uat(w, cx)));
+    };
+    open(&mut r);
+    wait_for(&mut r, "that there is none", |r| shown(r, "uat-none"));
+
+    // Claude writes it: it comes up by itself.
+    let looks: Vec<Value> = (1..=14).map(|i| json!({ "action": format!("Open page {i} of `localhost:8084/shop`"), "expect": format!("The things on page {i}"), "actor": "Anna" })).collect();
+    let whole = json!({ "title": "The shop, before it opens", "intro": "Two people: **Anna** buys, **Bruno** runs the shop.", "state": "ready",
+        "risks": "It writes on the test shop only: nobody else sees it.", "restore": "Empty the cart.", "parts": [
+            { "title": "Who are you", "steps": [{ "action": "Open the shop", "expect": "It asks who you are", "actor": "Anna" }, { "action": "Sign in", "expect": "Your name, at the top", "actor": "Anna" }] },
+            { "title": "Looking around", "about": "Nothing is bought here.", "steps": looks },
+            { "title": "Buying", "steps": [{ "action": "Press **Buy**", "expect": "A receipt", "actor": "Anna", "touches": "test" }, { "action": "See the order come in", "expect": "One order, paid", "actor": "Bruno" }] }] });
+    let made = ask("POST", &url, whole);
+    let step = |part: usize, n: usize| made["parts"][part]["steps"][n]["id"].as_i64().unwrap();
+    let (first, second) = (step(0, 0) as usize, step(0, 1) as usize);
+    let part = |i: usize| made["parts"][i]["id"].as_i64().unwrap() as usize;
+    wait_for(&mut r, "the steps", |r| shown(r, ("uat-tick", first)));
+    let half = r.on(|w, cx| {
+        w.render_frame(cx);
+        let (uat, talk) = (w.find("uat").bounds(), w.find("composer-box").bounds());
+        uat.origin.x >= talk.right() && f32::from(uat.size.width) > 400.
+    });
+    assert!(half, "beside the conversation");
+    assert_eq!(next(&mut r), Some("UAT"), "ready: it is the next step");
+    r.shot("a uat beside");
+    let now = |r: &mut Rig| -> Value {
+        let uat = r.view.read_with(&r.cx, |v, _| v.uat().cloned()).expect("the UAT is open");
+        uat.read_with(&r.cx, |u, _| u.uat().cloned().unwrap_or_default())
+    };
+
+    // Ticked by hand: written down as yours; the part over is closed, and can be opened.
+    r.click(("uat-tick", first));
+    r.click(("uat-tick", second));
+    wait_for(&mut r, "the first part over", |r| now(r)["parts"][0]["done"] == true);
+    assert_eq!((now(&mut r)["parts"][0]["steps"][0]["by"].as_str(), now(&mut r)["counts"]["next"].as_str()), (Some("user"), Some("2.1")));
+    assert!(!shown(&mut r, ("uat-tick", first)), "closed");
+    r.click(("uat-part", part(0)));
+    assert!(shown(&mut r, ("uat-tick", first)), "and opened again");
+    r.click(("uat-part", part(0)));
+
+    // The number quotes the step, and sends nothing.
+    let third = step(1, 0) as usize;
+    r.click(("uat-number", third));
+    assert_eq!(input(&mut r), "> 2.1 Open page 1 of `localhost:8084/shop`\n\n");
+    let view = r.view.clone();
+    r.on(|w, cx| view.update(cx, |v, cx| v.clear_input(w, cx)));
+
+    // The risks, accepted here.
+    r.click("uat-accept");
+    wait_for(&mut r, "the risks accepted", |r| now(r)["risks_accepted_at"].is_number());
+    assert!(!shown(&mut r, "uat-accept"));
+
+    // Scrolled down to where Claude is; what it writes meanwhile moves nothing.
+    for n in 0..12 {
+        ask("PATCH", &format!("/api/backlog/uat/step/{}", step(1, n)), json!({ "state": "pass", "note": "There." }));
+    }
+    ask("PATCH", &format!("/api/backlog/uat/step/{}", step(1, 12)), json!({ "state": "doing" }));
+    wait_for(&mut r, "Claude at 2.13", |r| now(r)["counts"]["next"] == "2.13");
+    r.click("uat-next");
+    let scrolled = |r: &mut Rig| {
+        r.on(|w, cx| w.render_frame(cx));
+        let uat = r.view.read_with(&r.cx, |v, _| v.uat().cloned()).unwrap();
+        uat.read_with(&r.cx, |u, _| u.scrolled())
+    };
+    let there = scrolled(&mut r);
+    assert!(there < -100., "gone down to it: {there}");
+    r.shot("claude doing the uat");
+    ask("PATCH", &format!("/api/backlog/uat/step/{}", step(1, 12)), json!({ "state": "blocked", "note": "It wants a code sent to your phone." }));
+    wait_for(&mut r, "one for you", |r| now(r)["counts"]["blocked"] == 1);
+    assert_eq!(scrolled(&mut r), there, "where one reads does not move");
+
+    // Closed and opened: where it was.
+    r.click("uat-close");
+    assert!(!shown(&mut r, "uat"));
+    wait_for(&mut r, "the next step", |r| next(r) == Some("UAT"));
+    if !r.view.read_with(&r.cx, |v, _| v.files_shown()) {
+        r.click("sidebar");
+    }
+    r.click("panel-story");
+    wait_for(&mut r, "the UAT under the story", |r| shown(r, "open-uat"));
+    r.shot("a uat under its story");
+    r.click("open-uat");
+    assert!(shown(&mut r, "uat"));
+    assert_eq!(scrolled(&mut r), there, "it opens where it was left");
+
+    // Something does not work: written down, and quoted for you to say what.
+    let last = step(1, 13) as usize;
+    r.click(("uat-wrong", last));
+    wait_for(&mut r, "it doesn't work", |r| now(r)["counts"]["failed"] == 1);
+    assert!(input(&mut r).starts_with("> 2.14 Open page 14"), "{}", input(&mut r));
+    r.on(|w, cx| view.update(cx, |v, cx| v.clear_input(w, cx)));
+
+    // Claude is sent to it, with the story's key.
+    r.click("uat-start");
+    r.until("sent", |v| v.session().talk.phase == Phase::Idle && v.session().talk.items.len() >= 4);
+    let sent = format!("/k0-uat {key}");
+    assert!(r.items().iter().any(|i| matches!(i, Item::You { text, .. } if *text == sent)), "{:?}", r.items());
+    server.shutdown();
+    unsafe { std::env::set_var("K0_PORT", "1") };
+    let _ = std::fs::remove_dir_all(base);
+}
+
 fn the_files_panel_is_dragged() {
     let mut past = Conversation::new(Mode::Edits);
     past.say("change it", 0);
@@ -1395,6 +1539,84 @@ fn the_list_under_a_slash() {
     let _ = std::fs::remove_dir_all(folder);
 }
 
+/// An `@` lists the other sessions, looked for by scattered letters; what one writes to another
+/// arrives as its own, waits behind a plan, and wakes one asleep without changing the tab in front.
+fn sessions_write_to_each_other() {
+    use k0_engine::between::{Peer, message};
+    use k0_engine::relay::Op;
+    let one = |name: &str| opening(std::env::temp_dir(), stand_in(), Conversation::new(Mode::Plan), false, name);
+    let mut r = desk_rig(vec![one("K51-Asks"), one("K52-Fix-Login"), one("notes of today")]);
+    let asks = session_named(&mut r, "K51-Asks");
+    let login = session_named(&mut r, "K52-Fix-Login");
+    r.view = asks.clone();
+    let id = asks.entity_id();
+    let desk = desk_of(&mut r);
+    r.on(|w, cx| desk.update(cx, |d, cx| d.go_to(id, w, cx)));
+    r.until("ready", |v| v.session().talk.phase == Phase::Idle);
+
+    r.write("ask @");
+    assert!(listed(&mut r), "an @ opens the list of the other sessions");
+    assert!(shown(&mut r, ("suggestion", 1usize)), "every other one");
+    r.shot("the sessions under an at sign");
+    r.write("k5");
+    assert!(listed(&mut r) && !shown(&mut r, ("suggestion", 1usize)), "by its number, and never itself");
+    r.write("fxlog");
+    assert!(listed(&mut r), "looked for by scattered letters");
+    let before = r.items().len();
+    r.press("enter");
+    assert_eq!(input(&mut r), "ask @K52-Fix-Login ", "the whole name, and nothing sent");
+    assert_eq!(r.items().len(), before);
+    r.write("which port");
+    r.press("enter");
+    r.until("sent", |v| v.session().talk.phase == Phase::Idle && v.session().talk.items.len() > 1);
+    assert!(r.items().contains(&Item::You { text: "ask @K52-Fix-Login which port".into(), pictures: 0 }), "{:?}", r.items());
+    assert!(said(&r.items()).contains("/api/session/tell?pid=$$&to="), "and Claude was told how: {}", said(&r.items()));
+    let count = r.items().len();
+    r.write("ask @K99 too");
+    r.press("enter");
+    assert_eq!(input(&mut r), "ask @K99 too", "a story nobody is on: not sent");
+    assert!(!r.items()[count..].iter().any(|i| matches!(i, Item::You { .. })));
+
+    // To one with a plan waiting for the person: the plan goes on waiting, and so does the message.
+    let from = Peer { id: "x".into(), name: "K51-Asks".into(), cwd: "/r".into(), story: None };
+    let hear = |text: &str| Op::Hear { text: message(&from, text, "ask @K52", true, 9) };
+    r.view = login.clone();
+    r.on(|w, cx| login.update(cx, |v, cx| v.say("plan", &[], w, cx)));
+    r.until("a plan", |v| v.session().talk.phase == Phase::Waiting);
+    let heard = hear("Which port?");
+    r.on(|w, cx| login.update(cx, |v, cx| v.obey(heard, w, cx))).unwrap();
+    let (waiting, queued) = r.cx.update(|cx| (login.read(cx).session().talk.open_ask().is_some(), login.read(cx).queued()));
+    assert!(waiting, "no answer to the plan");
+    assert_eq!(queued, ["Which port?"]);
+    let front = r.cx.update(|cx| desk.read(cx).current().map(|v| v.entity_id()));
+    assert_eq!(front, Some(id), "and the tab in front is still the one it was");
+    let plan = r.items().iter().find_map(|i| match i { Item::Ask(a) => Some(a.request_id.clone()), _ => None }).unwrap();
+    r.on(|w, cx| login.update(cx, |v, cx| v.approve_plan(&plan, Mode::Free, w, cx)));
+    let from_asks = Item::Session { name: "K51-Asks".into(), text: "Which port?".into() };
+    let wanted = from_asks.clone();
+    r.until("passed on", move |v| v.session().talk.items.contains(&wanted) && v.session().talk.phase == Phase::Idle);
+
+    // Asleep: it wakes by itself.
+    r.on(|w, cx| desk.update(cx, |d, cx| d.go_to(login.entity_id(), w, cx)));
+    r.shot("a message from another session");
+    let notes = session_named(&mut r, "notes of today");
+    r.view = notes.clone();
+    let heard = hear("And you?");
+    r.on(|w, cx| notes.update(cx, |v, cx| v.obey(heard, w, cx))).unwrap();
+    r.until("woken", |v| v.session().talk.phase == Phase::Idle && v.session().talk.items.iter().any(|i| matches!(i, Item::Session { .. })));
+    // One with no tab at all gets one, behind.
+    let far = k0_desk::desk::Wanted { name: "K53-Far".into(), ..k0_desk::desk::Wanted::fresh(std::env::temp_dir()) };
+    let front = r.cx.update(|cx| desk.read(cx).current().map(|v| v.entity_id()));
+    r.cx.update(|cx| k0_desk::desk::open_behind(far, cx, |done, _| done.unwrap()));
+    let end = Instant::now() + Duration::from_secs(30);
+    while r.cx.update(|cx| desk.read(cx).sessions().len()) < 4 {
+        assert!(Instant::now() < end, "never opened");
+        r.settle();
+        std::thread::sleep(Duration::from_millis(15));
+    }
+    assert_eq!(r.cx.update(|cx| desk.read(cx).current().map(|v| v.entity_id())), front, "the person stays where they were");
+}
+
 /// The bar says the repository and the branch, and follows a branch changed elsewhere.
 fn the_repository_and_the_branch() {
     let scratch = std::env::temp_dir().join(format!("k0-desk-branch-{}", std::process::id()));
@@ -1930,6 +2152,87 @@ fn the_real_thing(folder: PathBuf) {
     println!("the real Claude Code: done, {asked} permissions asked");
 }
 
+/// Two real Claudes, in `K0_DESK_TALK=<folder>`, with a k0 of their own in it: one asks the other
+/// what only it can read, then has it do something because the person's words say so.
+fn two_real_claudes(folder: PathBuf) {
+    use k0_server::services::run::{Child, Cmd, HttpReq, HttpResp, Output, Real, Runner, SpawnOpts};
+    /// The real processes to look at, and nothing started, stopped or fetched.
+    struct Looks;
+    impl Runner for Looks {
+        fn run(&self, cmd: &Cmd) -> Output {
+            if cmd.program.ends_with("/ps") { Real.run(cmd) } else { Output::failure(1, "not in a trial") }
+        }
+        fn spawn(&self, _: &Cmd, _: &SpawnOpts) -> Result<Child, String> {
+            Err("not in a trial".into())
+        }
+        fn signal(&self, pid: i32, sig: i32) -> Result<(), i32> {
+            if sig == 0 { Real.signal(pid, 0) } else { Err(1) }
+        }
+        fn http(&self, _: &HttpReq) -> Result<HttpResp, String> {
+            Err("not in a trial".into())
+        }
+    }
+    let port = 46000 + (std::process::id() % 900) as u16;
+    let (one, two) = (folder.join("one"), folder.join("two"));
+    for dir in [&one, &two, &folder.join("k0")] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    std::fs::write(two.join("colour.txt"), "teal\n").unwrap();
+    std::fs::write(folder.join("k0/config.json"), r#"{"terminal": "k0-desk"}"#).unwrap();
+    let server = k0_server::start_with(
+        k0_server::Config {
+            port,
+            k0_home: folder.join("k0"),
+            db: folder.join("k0/k0.db"),
+            config: folder.join("k0/config.json"),
+            // Where Claude Code says which sessions are running.
+            home: k0_engine::launch::home(),
+            root: folder.clone(),
+            cloud: false,
+        },
+        Arc::new(Looks),
+    )
+    .unwrap();
+    unsafe { std::env::set_var("K0_PORT", port.to_string()) };
+    let asks = opening(one, find_claude(), Conversation::new(Mode::Plan), false, "K91-Asks");
+    let mut knows = opening(two.clone(), find_claude(), Conversation::new(Mode::Free), false, "K92-Knows");
+    knows.launch.mode = Mode::Free;
+    let mut r = desk_rig(vec![asks, knows]);
+    r.cx.update(k0_desk::link::start);
+    let (a, b) = (session_named(&mut r, "K91-Asks"), session_named(&mut r, "K92-Knows"));
+    let show = |r: &mut Rig| {
+        for (who, v) in [("K91", &a), ("K92", &b)] {
+            let items = r.cx.update(|cx| v.read(cx).session().talk.items.clone());
+            items.iter().for_each(|i| println!("{who} {i:?}"));
+        }
+    };
+    let id = a.entity_id();
+    let desk = desk_of(&mut r);
+    r.on(|w, cx| desk.update(cx, |d, cx| d.go_to(id, w, cx)));
+    r.view = a.clone();
+    r.until("ready", |v| v.session().talk.phase == Phase::Idle);
+    // k0 has to know both tabs: the app tells it every couple of seconds.
+    for _ in 0..60 {
+        r.settle();
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let heard = |n: usize| move |v: &SessionView| {
+        v.session().talk.phase == Phase::Idle && v.session().talk.items.iter().filter(|i| matches!(i, Item::Session { .. })).count() >= n
+    };
+    r.write("Ask @K92-Knows which colour is written in the file colour.txt of its folder, then tell me the colour. ");
+    r.press("enter");
+    r.until("an answer from the other", heard(1));
+    show(&mut r);
+    assert!(said(&r.items()).to_lowercase().contains("teal"), "{}", said(&r.items()));
+    r.write("Have @K92-Knows create a file done.txt in its folder with the word yes in it, and tell me when it is there. ");
+    r.press("enter");
+    r.until("the work done", heard(2));
+    show(&mut r);
+    assert_eq!(std::fs::read_to_string(two.join("done.txt")).unwrap().trim(), "yes");
+    println!("two real Claudes: they talked, and one worked for the other");
+    server.shutdown();
+}
+
 /// There and back with a real board and a real terminal: `K0_DESK_BOARD=<port>` of a k0 made for
 /// the purpose, with one story in it. A terminal window opens on the screen, and is closed again.
 fn the_board(port: u16) {
@@ -2166,6 +2469,23 @@ fn the_board_in_the_window(dark: bool) {
     let d = desk_of(&mut r);
     assert_eq!(page(&mut r), Page::Board);
     r.shot(if dark { "board dark" } else { "board" });
+
+    // Under an `@`, the stories somebody can be asked about: with a session, and not over.
+    r.cx.update(|cx| {
+        let near = k0_desk::peers::all(d.entity_id(), "", cx);
+        let stories = d.read(cx).board_view().read(cx).board().unwrap().stories().to_vec();
+        let mut expected = 0;
+        for s in &stories {
+            let over = matches!(s.state.as_str(), "Done" | "Postponed" | "Discarded");
+            let offered = near.iter().find(|n| n.peer.story == Some(s.id));
+            assert_eq!(offered.is_some(), s.session_id.is_some() && !over, "{} {} {:?}", s.key, s.state, s.session_id);
+            if let Some(n) = offered {
+                assert!(n.peer.name.starts_with(&format!("{}-", s.key)), "{}", n.peer.name);
+                expected += 1;
+            }
+        }
+        assert!(expected > 0 && expected < stories.len(), "{expected} of {}", stories.len());
+    });
 
     // ⌘K on the board is the window's one search, not the board's own finder.
     r.press("cmd-k");
@@ -2720,7 +3040,8 @@ fn main() {
         std::env::set_var("K0_CLOUD", "off");
         std::env::set_var("K0_PORT", std::env::var("K0_DESK_BOARD").unwrap_or("1".into()));
     }
-    if std::env::var_os("K0_DESK_REAL").is_none() && std::env::var_os("K0_DESK_BOARD").is_none() {
+    let talk = std::env::var_os("K0_DESK_TALK");
+    if talk.is_none() && std::env::var_os("K0_DESK_REAL").is_none() && std::env::var_os("K0_DESK_BOARD").is_none() {
         // A session the window opens by itself starts the stand-in, never Claude Code.
         unsafe { std::env::set_var("K0_DESK_CLAUDE", stand_in().unwrap()) };
     }
@@ -2733,6 +3054,8 @@ fn main() {
         println!("ok: the live board, dark");
     } else if let Ok(port) = std::env::var("K0_DESK_BOARD") {
         the_board(port.parse().unwrap());
+    } else if let Some(folder) = talk {
+        two_real_claudes(folder.into());
     } else if let Some(folder) = std::env::var_os("K0_DESK_REAL") {
         the_real_thing(folder.into());
     } else {
@@ -2757,6 +3080,7 @@ fn main() {
             ("the files panel is dragged", the_files_panel_is_dragged),
             ("where it sits", where_it_sits),
             ("context and the next step", context_and_the_next_step),
+            ("the uat beside the conversation", the_uat_beside_the_conversation),
             ("your messages on the right", your_messages_on_the_right),
             ("a line is quoted with a click", a_line_is_quoted_with_a_click),
             ("a selection is copied with its formatting", a_selection_is_copied_with_its_formatting),
@@ -2768,12 +3092,20 @@ fn main() {
             ("the tabs scroll", the_tabs_scroll),
             ("updating and restarting", updating_and_restarting),
             ("the list under a slash", the_list_under_a_slash),
+            ("sessions write to each other", sessions_write_to_each_other),
             ("the repository and the branch", the_repository_and_the_branch),
             ("signing in again", signing_in_again),
             ("bringing everything here", bringing_everything_here),
             ("no claude here", no_claude_here),
             ("the gallery", the_gallery),
-            ("the board in the window", || the_board_in_the_window(false)),
+            ("the board in the window", || {
+                the_board_in_the_window(false);
+                // The same tour in the dark, for the pictures. Here and not at the end: once a test
+                // has started `link`, a story's session is asked of k0 instead of opened.
+                if std::env::var_os("K0_DESK_SHOTS").is_some() {
+                    the_board_in_the_window(true);
+                }
+            }),
             ("the embedded server", the_embedded_server),
             ("k0 mobile in the settings", k0_mobile_in_the_settings),
             ("a session remembers its model and effort", a_session_remembers_its_model_and_effort),
@@ -2789,11 +3121,6 @@ fn main() {
             unsafe { std::env::set_var("K0_PORT", "1") };
         }
         println!("window: {ran} passed");
-        if std::env::var_os("K0_DESK_SHOTS").is_some() && std::env::var("K0_DESK_ONLY").ok().is_none_or(|o| "the board in the window".contains(o.as_str())) {
-            // The same tour in the dark, for the pictures.
-            the_board_in_the_window(true);
-            println!("ok: the board in the window, dark");
-        }
     }
     let _ = std::fs::remove_dir_all(home);
 }
