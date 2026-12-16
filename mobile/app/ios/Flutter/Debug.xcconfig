@@ -7,3 +7,5 @@ K0_CORE = -Wl,-u,_k0_open -Wl,-u,_k0_close -Wl,-u,_k0_room -Wl,-u,_k0_call -Wl,-
 OTHER_LDFLAGS[sdk=iphoneos*] = $(inherited) $(K0_CORE) "$(SRCROOT)/native/device/libk0_mobile_core.a"
 OTHER_LDFLAGS[sdk=iphonesimulator*] = $(inherited) $(K0_CORE) "$(SRCROOT)/native/simulator/libk0_mobile_core.a"
 STRIP_STYLE = non-global
+// The simulator on an Apple chip, the only one the core is built for.
+EXCLUDED_ARCHS[sdk=iphonesimulator*] = x86_64

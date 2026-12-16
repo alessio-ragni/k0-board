@@ -97,7 +97,9 @@ class _TrialState extends State<Trial> {
           ListTile(
             title: Text('${s['key']} ${s['title']} · ${s['stand']}'),
             subtitle: Text('${s['wants']}'),
-            onTap: () => setState(() => session = Session(widget.mac, s['session'] as String)),
+            onTap: () => setState(() {
+              session = Session(widget.mac, s['session'] as String)..addListener(() => setState(() {}));
+            }),
           ),
       ]);
 
