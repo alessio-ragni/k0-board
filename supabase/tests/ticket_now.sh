@@ -31,6 +31,12 @@ for C in New:client:Closed Accepted:owner:Closed Blocked:client:Closed 'In progr
   is "$FROM closed by $BY" "$(head status)" "${REST#*:}"
 done
 
+for C in Accepted:client:Closed 'In progress:client:Blocked' 'In progress:owner:Blocked' 'In progress:api:Closed'; do
+  HELD=${C%%:*}; REST=${C#*:}; BY=${REST%%:*}
+  start Blocked; sql "update records set data = data || '{\"held_status\":\"$HELD\"}', changed_at = changed_at + 1 where uid = '$T'"; event "\"kind\":\"closed\",\"by\":\"$BY\",\"at\":2"
+  is "blocked after $HELD, closed by $BY" "$(head status)" "${REST#*:}"
+done
+
 start Online
 event '"kind":"reopened","by":"client","at":6'
 event '"kind":"validated","by":"client","at":5'

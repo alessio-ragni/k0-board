@@ -67,11 +67,11 @@ words written, and the cursor stays in the box. The numbers never follow what is
   opens every file of the repository, and the globe.
 - **Tickets**, the last of the four switches, is only to read: no button there changes a ticket. Links
   are a column of their own. What a client wrote is plain text, never markdown, and only `http(s)`
-  addresses are opened. The panel beside takes the links' and the story's columns in a small window.
+  addresses are opened. The panel's history names who did what. The panel beside takes the links' and the story's columns in a small window.
 - **A note has no git mark.** Old and Others, at the right, keep the mark with its number.
 - **A note's type and module** are two small labels at its foot: the type outlined, the module
   filled, faint when its project no longer lists it. An empty one draws nothing. The bar filters by
-  them: a pill per type, and *None*, beside the states' pills, and one menu for the module, there
+  them: a pill per type (a project's own after the five; the editor offers those of the story's repository only), and *None*, beside the states' pills, and one menu for the module, there
   only when some repository has modules. The menu opens under its own button.
 
 ## The k0 menu

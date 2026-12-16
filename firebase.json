@@ -11,6 +11,7 @@
       "serve.mjs",
       "md.mjs",
       "deploy.sh",
+      "tests/**",
       "features/*.md",
       "features/*.art.html"
     ],
@@ -24,6 +25,10 @@
       },
       {
         "source": "**/*.html",
+        "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }]
+      },
+      {
+        "source": "app/*.@(js|css)",
         "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }]
       }
     ]

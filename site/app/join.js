@@ -2,7 +2,7 @@
 // no server is ever sent, and waits in this tab while the person is away signing in with Google.
 // Opening the link only shows what it opens: whoever runs the project reads the name and email of who
 // joins, so joining is a click, also for somebody who is signed in already.
-import { api, clientOf, el, emailIn, handleReturn, header, invitation, LABELS, me, signIn, SignedOut, token } from './cloud.js'
+import { api, el, emailIn, handleReturn, header, invitation, LABELS, me, REQUESTS, signIn, SignedOut, token } from './cloud.js?v=2'
 
 const root = document.getElementById('root')
 const KEPT = 'k0.cloud.invite'
@@ -31,12 +31,11 @@ async function join(code) {
   try {
     const joined = await api('/rest/v1/rpc/k0_join', { method: 'POST', body: { code } })
     forget()
-    const person = await me()
     if (joined.own) {
-      return show(person, el('h1', {}, 'This is your own project'),
+      return show(await me(), el('h1', {}, 'This is your own project'),
         el('p', {}, 'The link works. Send it to the people of “' + joined.name + '”.'))
     }
-    show(person, ...clientOf(person.projects))
+    location.replace(REQUESTS + '#' + joined.space)
   } catch (e) {
     if (e instanceof SignedOut) return start()
     // Who they are is asked only of somebody who is in: k0 takes it for a request to be let in.

@@ -3,7 +3,7 @@
 // made and stopped at once, not with the project's Save. docs/tickets-api.md is the manual.
 //
 // It draws itself again on its own, so that nothing being written elsewhere on the page is lost.
-import { api, el } from './cloud.js'
+import { api, el } from './cloud.js?v=2'
 
 const MANUAL = 'https://github.com/alessio-ragni/k0-board/blob/main/docs/tickets-api.md'
 const EVENTS = {

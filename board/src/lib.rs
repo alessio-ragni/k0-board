@@ -1479,6 +1479,15 @@ impl BoardView {
         if own || listed { ed.module.clone() } else { String::new() }
     }
 
+    /// The type the editor stands on, by the same rule: a project's own does not follow a story into
+    /// a repository that lacks it.
+    pub(crate) fn editor_kind(&self, ed: &Editor) -> String {
+        let Some(path) = &ed.project else { return ed.kind.clone() };
+        let own = ed.story.as_ref().is_some_and(|s| s.project_path == *path && s.kind == ed.kind);
+        let listed = self.board.as_ref().is_none_or(|b| b.settled.types_for(path).contains(&ed.kind));
+        if own || listed { ed.kind.clone() } else { String::new() }
+    }
+
     /// Saves the story; `then` is Quick Start or Discuss, which go once it is written.
     pub(crate) fn save(&mut self, then: Option<&'static str>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(Side::Editor(ed)) = self.side.clone() else { return };
@@ -1507,8 +1516,9 @@ impl BoardView {
         let had_session = ed.story.as_ref().and_then(|s| s.session_id.clone());
         // Only what changed is sent: a module its project has since dropped stays as it was.
         let mut labels = serde_json::Map::new();
-        if backlog && ed.kind != ed.story.as_ref().map(|s| s.kind.clone()).unwrap_or_default() {
-            labels.insert("type".into(), json!(ed.kind));
+        let kind = self.editor_kind(&ed);
+        if backlog && kind != ed.story.as_ref().map(|s| s.kind.clone()).unwrap_or_default() {
+            labels.insert("type".into(), json!(kind));
         }
         let module = self.editor_module(&ed);
         if backlog && module != ed.story.as_ref().map(|s| s.module.clone()).unwrap_or_default() {

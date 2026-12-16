@@ -21,8 +21,8 @@ and settings are all tabs or panels inside it.
 - **Type and module.** With the backlog on, a post-it wears its type (Bug, Feature, Change,
   Question, Chore) and its module, the area of the application it is about, taken from the
   modules of the project its repository is in on k0 Cloud; a repository in no project has no
-  modules. The story's editor picks them, the List shows them beside the state, and the bar
-  filters by them: a pill per type (and *None*), switched off together like the status pills, and
+  modules, and a project can add types of its own. The story's editor picks them, the List shows them beside the
+  state, and the bar filters by them: a pill per type (and *None*), switched off together like the status pills, and
   a menu of modules. A module the project has since dropped stays on the story, faded.
 - **Roadmap**, the third switch beside Kanban and List, is one repository's road: its open epics
   in their order as a strip of stages, each as long as its stories and filling as they close;
@@ -299,7 +299,10 @@ application — the modules — it talks about. A repository belongs to one proj
 
 Projects are made and changed on the web, at **k0-board.com/app/projects.html**, signed in with the
 same account as k0: **New project**, a name, the repositories ticked from the list, the modules
-(a name and, if you like, a line on what that area covers), **Save**. A repository another project
+(a name and, if you like, a line on what that area covers), **Save**. Two more settings are there when
+you want them: **Extra types**, added to everybody's five for the stories and tickets of that project
+only, and the **days** a request waits for the client before it is validated by itself (seven, if you
+say nothing). A repository another project
 already has is greyed out with that project's name beside it. Nothing about projects is edited in
 the app.
 
@@ -326,6 +329,24 @@ They are people of that project, not users of k0: they have no board, and never 
 a repository or somebody else's email. Nothing they wrote is deleted by removing them or by deleting
 the project; when one asks for it, [docs/client-data.md](docs/client-data.md) says how.
 
+### The page of their requests
+
+**k0-board.com/app/requests.html** is where they land, and the only page they have. *New request* takes
+text, images and PDFs pasted, dropped or picked, the links in the text, a module if they know it, and two
+questions: *is it blocking?*, *for everyone or only for you?* If a file does not arrive, the request is in
+all the same and only that file is sent again.
+
+The list has three tabs: **Open**, with what waits for their answer on top; **To validate**, what is Online
+or Answered; **Done**. A dot marks a request whose status, comments or files changed since that person last
+opened it. On top are the median times of the last 90 days — first reply, taken on, closed — with a
+dash where there is nothing to measure. On a request they comment, add files, correct its type and
+module, and, whoever they are among those who see it, say *It works* or reopen it saying why. They can
+close it until the work starts. Every request has an address of its own.
+
+**Requests** in the menu is the same page for you: every project, every request. You can open one for
+somebody else, one of the project's people or just a name, and its history says that you did. Comments
+are the one thing you do not write there: they come from k0. Nobody is sent an email about a request.
+
 ## Tickets
 
 A ticket is a client's request, and it is not a story: it has a number of its own (**T12**, counted
@@ -345,19 +366,21 @@ itself, and never back:
 | Discarded | Closed, unless the work was already online |
 | Backlog | nothing changes |
 
-Seven days Online or Answered without a word from the client, and it is Validated. A client who
-reopens one makes it New again.
+Seven days Online or Answered without a word from the client, or the days its project says, and it is
+Validated. A client who reopens one makes it New again, and can close one nobody is working on yet; if the
+work has started in the meantime nothing moves, and the history says they asked.
 
 There is nothing to press: for now Claude answers tickets and moves them, through k0's API
 (`docs/contract.md` §4.7). The web addresses in what a client writes become the ticket's links by
 themselves; the text itself is never rewritten. Names, words and comments stay in k0's database and
 in k0 Cloud: a story's file in `.k0/` says only `tickets: [T12 Online]`.
 
-The page where clients write is not there yet, but what it will call is: k0 Cloud lets the people of a
-project read its requests, open one, comment, attach pictures and PDFs, validate and reopen it saying
-why ([docs/client-api.md](docs/client-api.md)). They only ever add: the rows come down, the rules are
-applied here, and the files are kept in `~/.k0/cache/attachments/`. A k0 Cloud that does not know tickets yet is no trouble: they stay on
-this computer, numbered `T~1` until the cloud gives them their number, and the board syncs as always.
+What a client does on their page reaches this computer by itself. It calls k0 Cloud
+([docs/client-api.md](docs/client-api.md)), which only ever adds: the rows come down, the rules are
+applied here, and the files are kept in `~/.k0/cache/attachments/`. With the computer off the page goes on
+working, and shows at once what people did there; only what you and Claude do waits. A k0 Cloud that does
+not know tickets yet is no trouble: they stay on this computer, numbered `T~1` until the cloud gives
+them their number, and the board syncs as always.
 
 ### Tickets and your own programs
 
@@ -439,7 +462,7 @@ probe/    the scripts the first measurements were made with
 mobile/       k0 on a phone, a tablet and in a browser, not announced yet: the core they share with the
               window (Rust) and the app (Flutter); docs/mobile/README.md
 docs/mockup/  k0 drawn on every device, kept as k0 is: `cargo test` fails when the two part ways
-site/     k0-board.com: the feature pages, and app/ — k0 Cloud on the web (board, Projects, Keys, admin, join)
+site/     k0-board.com: the feature pages, and app/ — k0 Cloud on the web (board, Projects, Requests, Keys, admin, join)
 supabase/ k0 Cloud's database: one `records` table of documents, written by the computers and,
           for projects (`space` rows), by the web page; the sync (server/src/services/sync.rs)
           moves rows both ways, and projects only ever come down. Stories left from outside wait
@@ -448,7 +471,10 @@ supabase/ k0 Cloud's database: one `records` table of documents, written by the 
           (docs/client-api.md) or, for a program, `k0_ticket_*` (docs/tickets-api.md), and
           server/src/services/tickets.rs applies the rules to them when they come down.
           `k0_ticket_now` says what a ticket is until then. Webhooks leave from here
-          (`pg_cron`, functions/webhook), never from a computer. rollback/ takes a migration back `space_members` and `space_invites` say who a project lets in
+          (`pg_cron`, functions/webhook), never from a computer. `space_members` and `space_invites` say who a project
+          lets in, `client_seen` what each of them has opened. rollback/ has, for the last migrations,
+          the script that takes one back: the newest comes off first (the page of the requests, then
+          the API), and tests/rollback.sh tries them in that order
 ```
 
 Two rules hold it together. **One conversation is never open in two places**: before resuming, it

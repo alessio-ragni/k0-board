@@ -617,7 +617,7 @@ fn projects_are_made_on_the_portal_and_come_down() {
     // Renamed on the portal; then an older copy arriving late changes nothing.
     portal_writes(&w, uid, json!({"name": "Anna Rossi", "repos": [mine.uid], "modules": []}), false, 200);
     sync::round(app);
-    app.db.lock().unwrap().put_space(uid, "Stale", &json!([]), &json!([]), 150).unwrap();
+    app.db.lock().unwrap().put_space(uid, &json!({"name": "Stale"}), 150).unwrap();
     let (_, list) = k0_server::testing::call(app, "GET", "/api/spaces", None);
     assert_eq!(list[0]["name"], "Anna Rossi", "the later change is kept");
     assert_eq!(list[0]["repos"].as_array().unwrap().len(), 1);
@@ -745,9 +745,23 @@ fn a_story_takes_its_module_from_its_project() {
     let story = board["stories"].as_array().unwrap().iter().find(|s| s["id"] == json!(id)).cloned().unwrap();
     assert_eq!((story["type"].clone(), story["module"].clone()), (json!("Change"), json!("")));
 
+    // The project adds a type of its own.
+    portal_writes(&w, uid, json!({"name": "Client", "repos": [mine.uid], "modules": [], "types": ["Content"], "validate_days": 3}), false, 200);
+    sync::round(app);
+    let (code, after) = call("PATCH", &format!("/api/backlog/story/{id}"), json!({"type": "Content"}));
+    assert_eq!((code, after["type"].clone()), (200, json!("Content")), "{after}");
+    let (code, ticket) = call("POST", "/api/tickets", json!({"project_path": w.repo, "original": "New words", "type": "Content"}));
+    assert_eq!((code, ticket["type"].clone()), (200, json!("Content")), "{ticket}");
+    let (_, board) = k0_server::testing::call(app, "GET", "/api/board", None);
+    let all = json!(["Bug", "Feature", "Change", "Question", "Chore", "Content"]);
+    let column = board["columns"].as_array().unwrap().iter().find(|c| c["path"] == json!(w.repo)).cloned().unwrap();
+    assert_eq!((column["types"].clone(), board["types"].clone()), (all.clone(), all));
+
     let elsewhere = w.dir.join("home/other");
     std::fs::create_dir_all(elsewhere.join(".git")).unwrap();
     let other = elsewhere.to_string_lossy().into_owned();
+    let (code, why) = call("POST", "/api/story", json!({"project_path": other, "title": "Y", "type": "Content"}));
+    assert_eq!(code, 400, "another repository has not got it: {why}");
     let (code, why) = call("POST", "/api/story", json!({"project_path": other, "title": "Y", "module": "Map"}));
     assert_eq!(code, 400, "a repository in no project has no modules");
     assert!(why["error"].as_str().unwrap().contains("in no project"), "{why}");

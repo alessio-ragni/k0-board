@@ -1,6 +1,7 @@
 #!/bin/sh
-# Takes the tickets API back on a Supabase on this computer (never the one online) and compares what
-# is left with a database that never had it. It resets that database, twice.
+# Takes the page of the requests back, and then the tickets API, in that order, on a Supabase on this
+# computer (never the one online), and compares what is left each time with a database that never had
+# it. It resets that database, more than once.
 #
 #   supabase start -x studio,imgproxy,edge-runtime,logflare,vector,realtime,mailpit,postgres-meta
 #   sh supabase/tests/rollback.sh
@@ -25,16 +26,23 @@ supabase db reset --version 20261216180000 >/dev/null 2>&1
 look > "$TMP/never"
 supabase db reset --version 20261216200000 >/dev/null 2>&1
 look > "$TMP/with"
+supabase db reset --version 20261216210000 >/dev/null 2>&1
+look > "$TMP/portal"
 # Something in each of the places that go.
 psql "$DB_URL" -v ON_ERROR_STOP=1 -qAt <<'S' >/dev/null
 insert into auth.users (id, aud, role, email, raw_user_meta_data, raw_app_meta_data) values (gen_random_uuid(), 'authenticated', 'authenticated', 'back@back.test', '{}', '{"provider":"google"}');
 insert into records (workspace_id, kind, uid, data) select w.id, 'ticket', gen_random_uuid(), jsonb_build_object('space_uid', gen_random_uuid(), 'original', 'x', 'status', 'New', 'requested_at', 1) from workspaces w;
 insert into api_keys (workspace_id, created_by, name, scope, space_uid, hint, key_hash) select w.id, w.owner_id, 'x', 'tickets', gen_random_uuid(), 'k0_', 'x' from workspaces w;
+insert into client_acts (account_id, kind) select id, 'change' from accounts;
+insert into client_seen (account_id, workspace_id, ticket, mark) select a.id, w.id, gen_random_uuid(), 'New 0 0' from accounts a, workspaces w;
 insert into ticket_webhooks (workspace_id, space_uid, url, events, secret_id) select w.id, gen_random_uuid(), 'https://example.com', '{ticket.created}', vault.create_secret('x', 'k0_webhook_x') from workspaces w;
 S
+BAD=0
+if psql "$DB_URL" -v ON_ERROR_STOP=1 -1 -qAt -f supabase/rollback/20261216210000_k0_portal.sql >/dev/null; then look > "$TMP/api"; else : > "$TMP/api"; fi
+if cmp -s "$TMP/with" "$TMP/portal"; then echo "FAIL the portal changed nothing?"; BAD=1; fi
+if diff "$TMP/with" "$TMP/api"; then echo "ok   the portal goes, and the API is as it was"; else echo "FAIL without the portal it is not as it was"; BAD=1; fi
 psql "$DB_URL" -v ON_ERROR_STOP=1 -1 -qAt -f supabase/rollback/20261216200000_k0_tickets_api.sql >/dev/null
 look > "$TMP/back"
-BAD=0
 if cmp -s "$TMP/never" "$TMP/with"; then echo "FAIL the two migrations changed nothing?"; BAD=1; fi
 if diff "$TMP/never" "$TMP/back"; then echo "ok   nothing of it is left, and nothing else is missing"; else echo "FAIL it is not as it was"; BAD=1; fi
 LEFT=$(psql "$DB_URL" -qAt -c "select (select count(*) from records where kind = 'ticket'), (select count(*) from api_keys), (select count(*) from vault.secrets where name like 'k0_webhook%'), (select count(*) from cron.job)")

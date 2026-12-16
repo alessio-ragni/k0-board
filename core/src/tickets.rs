@@ -28,12 +28,6 @@ pub const VOICES: [&str; 3] = ["client", "ai", "owner"];
 /// Who a blocking request blocks: everybody, or only the person who wrote it.
 pub const SCOPES: [&str; 2] = ["everyone", "requester"];
 
-/// How long a ticket that is Online or Answered waits for the client before it counts as validated.
-/// The one place it is read from: a project's own number of days will come in here.
-pub fn validate_after(_space_uid: Option<&str>) -> i64 {
-    7 * 86_400_000
-}
-
 const TEXT_LIMIT: usize = 50_000;
 const LINE_LIMIT: usize = 200;
 
@@ -609,7 +603,7 @@ impl Db {
         let mut stories = vec![];
         for r in rows {
             let since = js::i(&r, "since").unwrap_or(now);
-            if now - since < validate_after(js::s(&r, "space_uid")) {
+            if now - since < self.validate_after(js::s(&r, "space_uid"))? {
                 continue;
             }
             if self.move_ticket(js::i(&r, "id").unwrap_or(0), "Validated", ("k0", ""), now, Some(&format!("quiet:{since}")))? {
@@ -664,7 +658,7 @@ impl Db {
                 let to = match js::s(&e, "kind") {
                     Some("validated") if there == rank("Online") => Some("Validated"),
                     Some("reopened") if there >= rank("Online") => Some("New"),
-                    Some("closed") if may_close(status, by.0) => Some("Closed"),
+                    Some("closed") if may_close(status, js::s(&t, "held_status"), by.0) => Some("Closed"),
                     Some("closed") if there < rank("Closed") => {
                         let uid = cause.as_ref().map(|c| derived_uid(&format!("ticket-event:{}:close_refused:{c}", js::s(&t, "uid").unwrap_or(""))));
                         self.ticket_event(id, "close_refused", "", ("k0", by.1), at, uid.as_deref())?;
@@ -717,11 +711,13 @@ impl Db {
 }
 
 /// Whether "close it" counts where the ticket stands. A program's does until the ticket is over; a
-/// person's only until somebody has started working on it.
-fn may_close(status: &str, by: &str) -> bool {
+/// person's only until somebody has started working on it, and one Blocked halfway has been started:
+/// `held` is where it was. `k0_may_close` in supabase/migrations says the same.
+fn may_close(status: &str, held: Option<&str>, by: &str) -> bool {
+    let at = if status == "Blocked" { held.unwrap_or("New") } else { status };
     match by {
         "api" => rank(status) < rank("Closed"),
-        _ => status == "Blocked" || (0..rank("In progress")).contains(&rank(status)),
+        _ => (0..rank("In progress")).contains(&rank(at)),
     }
 }
 
@@ -736,7 +732,12 @@ fn times(t: &Row, events: &[Row], comments: &[Row]) -> Value {
             .filter_map(|e| js::i(e, "at"))
     };
     let spoken = comments.iter().filter(|c| js::s(c, "voice") != Some("client")).filter_map(|c| js::i(c, "at"));
-    let first = spoken.chain(status_at(|s| s != "New")).min();
+    // What the client did themselves, such as closing it, is no answer.
+    let answered = events
+        .iter()
+        .filter(|e| js::s(e, "kind") == Some("status") && js::s(e, "status") != Some("New") && js::s(e, "by") != Some("client"))
+        .filter_map(|e| js::i(e, "at"));
+    let first = spoken.chain(answered).min();
     let taken = status_at(|s| s == "In progress").min();
     let over = if rank(js::s(t, "status").unwrap_or("New")) == 7 { status_at(|s| rank(s) == 7).max() } else { None };
     let one = |at: Option<i64>| at.map(|at| json!({"at": at, "after": (at - from).max(0)}));

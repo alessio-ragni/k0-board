@@ -9,9 +9,9 @@ hand, with Claude, by whoever runs k0 Cloud. There is no button, on purpose.
 | Where | What |
 |---|---|
 | `auth.users`, `accounts` | name, email, picture |
-| `space_members`, `client_acts` | which projects they are in, how much they sent in the last day |
+| `space_members`, `client_acts`, `client_seen` | which projects they are in, how much they sent in the last day, which requests they have opened |
 | `records`, kind `ticket` | their requests: `requester_id` is their account, `requester` their name |
-| `records`, kinds `ticket_*` | what is on those requests, and **their comments on other people's**, which carry the name alone |
+| `records`, kinds `ticket_*` | what is on those requests, and **their comments on other people's**, which carry the name alone, as the history does for who confirmed, reopened, closed or corrected one (`who`) |
 | `api_tickets` | the email a program gave for a request it opened for them ([tickets-api.md](tickets-api.md)) |
 | the bucket `ticket-attachments` | their files |
 | the owner's computers | the same rows in k0's database, the files in `~/.k0/cache/attachments/<ticket>/` |
@@ -66,6 +66,9 @@ What follows is everything. Take a backup, show the list to the owner, and only 
    delete from api_tickets where requester_email = lower('person@example.com');
    ```
 
+   Their name in the history of requests that stay goes the same way: the same `update` without
+   `deleted`, and `data = data - 'who'`, where `kind = 'ticket_event'` and `data->>'who' = '<name>'`.
+
    The stream of events and the webhooks hold references only: with the rows gone there is nothing to
    read in them.
 
@@ -73,7 +76,7 @@ What follows is everything. Take a backup, show the list to the owner, and only 
    *Tickets*, then delete their folders in `~/.k0/cache/attachments/`. One that stays off would keep
    its copy.
 
-5. **The account.** This takes away their projects and their counts too:
+5. **The account.** This takes away their projects, their counts and what they have opened too:
 
    ```sql
    delete from auth.users where id = '<account id>';

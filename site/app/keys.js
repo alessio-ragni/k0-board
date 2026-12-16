@@ -1,7 +1,7 @@
 // Keys: what a program of yours needs to leave a story on your board from outside. A key is shown
 // once, when it is made; the cloud keeps only its hash, so a lost one is revoked and made again.
 // The keys for a client's requests belong to their project and are on its page (connect.js).
-import { api, el, gate, header, URL_BASE } from './cloud.js'
+import { api, el, gate, header, URL_BASE } from './cloud.js?v=2'
 
 const root = document.getElementById('root')
 let person = null

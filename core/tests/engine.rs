@@ -862,9 +862,13 @@ fn a_story_has_a_type_and_a_module() {
     assert!(refused.is_err(), "a type that is not in the list");
     assert_eq!(db.get_story(id(&s)).unwrap().unwrap()["type"], "", "and nothing was written");
 
-    assert_eq!(k0_core::db::type_refusal(&r, &json!("Feature")), None);
-    assert_eq!(k0_core::db::type_refusal(&r, &json!("")), None);
-    assert!(k0_core::db::type_refusal(&r, &json!("feature")).unwrap().contains("Bug, Feature, Change, Question, Chore"));
+    let types = k0_core::db::types_with(&[]);
+    assert_eq!(k0_core::db::type_refusal(&types, &json!("Feature")), None);
+    assert_eq!(k0_core::db::type_refusal(&types, &json!("")), None);
+    assert!(k0_core::db::type_refusal(&types, &json!("feature")).unwrap().contains("Bug, Feature, Change, Question, Chore"));
+    let more = k0_core::db::types_with(&[" Content ".into(), "bug".into(), "".into(), "content".into()]);
+    assert_eq!(more.last().map(String::as_str), Some("Content"), "its own come last, once, and never twice the same word");
+    assert_eq!(more.len(), 6);
     let modules = vec!["Billing".to_string(), "Maps".to_string()];
     assert_eq!(k0_core::db::module_refusal(&modules, &json!("Maps")), None);
     assert_eq!(k0_core::db::module_refusal(&modules, &json!("")), None);
@@ -1001,6 +1005,21 @@ fn a_ticket_nobody_answers_validates_itself_after_seven_days() {
     assert!(db.validate_quiet_tickets(now + 8 * DAY).unwrap().is_empty());
     assert_eq!(db.validate_quiet_tickets(now + 9 * DAY + 1000).unwrap(), [id(&s)]);
     assert_eq!(stands(&db, t), "Validated");
+    // A project says its own number of days.
+    db.put_space("a-project", &json!({"name": "Client", "validate_days": 2}), 1).unwrap();
+    db.put_space("another", &json!({"name": "Other", "validate_days": 0}), 1).unwrap();
+    let of = |uid: &str| {
+        let t = ticket(&db, None);
+        db.run("UPDATE ticket SET space_uid = ? WHERE id = ?", &[rusqlite::types::Value::Text(uid.into()), rusqlite::types::Value::Integer(t)]).unwrap();
+        db.patch_ticket(t, &row(json!({"status": "Answered"})), None).unwrap();
+        t
+    };
+    let (short, usual) = (of("a-project"), of("another"));
+    let now = js::now();
+    db.validate_quiet_tickets(now + DAY).unwrap();
+    assert_eq!(stands(&db, short), "Answered");
+    db.validate_quiet_tickets(now + 2 * DAY + 1000).unwrap();
+    assert_eq!((stands(&db, short).as_str(), stands(&db, usual).as_str()), ("Validated", "Answered"), "no days at all is not a number of days");
     let quiet = ticket(&db, None);
     assert!(db.validate_quiet_tickets(now + 99 * DAY).unwrap().is_empty() && stands(&db, quiet) == "New", "only what was answered");
 }
@@ -1053,8 +1072,24 @@ fn a_close_from_the_cloud_counts_until_the_work_starts_and_a_programs_always() {
         let v = db.ticket_view(t).unwrap();
         let last = v["events"].as_array().unwrap().iter().find(|e| e["status"] == "Closed");
         assert_eq!(last.map(|e| (e["by"].as_str(), e["who"].as_str())), (to == "Closed").then_some((Some(by), Some("Anna"))));
+        if (from, to) == ("New", "Closed") {
+            assert!(v["times"]["first_reply"].is_null() && v["times"]["closed"].is_object(), "closing it oneself is no answer");
+        }
         let refused = v["events"].as_array().unwrap().iter().filter(|e| e["kind"] == "close_refused" && e["who"] == "Anna").count();
         assert_eq!(refused, (to != "Closed" && from != "Validated") as usize, "the history says it came too late: {from}, {by}");
+    }
+}
+
+#[test]
+fn a_ticket_blocked_halfway_through_the_work_is_not_the_clients_to_close() {
+    let (db, _d) = fresh("ticket-close-blocked");
+    for (before, by, to) in [("Accepted", "client", "Closed"), ("In progress", "client", "Blocked"), ("In progress", "owner", "Blocked"), ("In progress", "api", "Closed")] {
+        let t = ticket(&db, None);
+        db.patch_ticket(t, &row(json!({"status": before})), None).unwrap();
+        db.patch_ticket(t, &row(json!({"status": "Blocked"})), None).unwrap();
+        change(&db, t, &format!("INSERT INTO ticket_event (ticket_id, kind, by, who, at) VALUES (?, 'closed', '{by}', 'Anna', 2000)"));
+        db.settle_tickets().unwrap();
+        assert_eq!(stands(&db, t), to, "blocked after {before}, closed by {by}");
     }
 }
 

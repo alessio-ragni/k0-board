@@ -4,12 +4,13 @@
 //
 // Its people and its invite links are not part of that row: each change to them is made at once, and
 // leaves what is being written in the project as it is.
-import { api, el, gate, header } from './cloud.js'
-import { connectSection, loadConnect } from './connect.js'
+import { api, el, gate, header } from './cloud.js?v=2'
+import { connectSection, loadConnect } from './connect.js?v=2'
 
 const root = document.getElementById('root')
 let person = null
-let projects = [] // { uid, name, repos: [uid], modules: [{ name, hint }], fresh }
+let projects = [] // { uid, name, repos: [uid], modules: [{ name, hint }], types: [text], days, kept, fresh }
+                  // `kept` is the row as it came, so that saving loses nothing this page does not know of
 let repos = [] // { uid, name, remote }
 let people = [] // { space, account, name, email, sees, joined_at, removed_at }
 let invites = [] // { space, id, code, sees, expires_at, joined }
@@ -82,7 +83,10 @@ async function load() {
     uid: r.uid,
     name: (r.data && r.data.name) || '',
     repos: Array.isArray(r.data && r.data.repos) ? r.data.repos : [],
-    modules: Array.isArray(r.data && r.data.modules) ? r.data.modules : []
+    modules: Array.isArray(r.data && r.data.modules) ? r.data.modules : [],
+    types: Array.isArray(r.data && r.data.types) ? r.data.types : [],
+    days: (r.data && r.data.validate_days) || '',
+    kept: r.data || {}
   })).sort((a, b) => a.name.localeCompare(b.name))
   await asked
 }
@@ -93,8 +97,21 @@ function takenBy(repo, except) {
   return p ? (p.name || 'another project') : null
 }
 
+// Everybody's types: `STORY_TYPES` in core/src/db.rs.
+const TYPES = ['Bug', 'Feature', 'Change', 'Question', 'Chore']
+
+// The types a project adds: each word once, and none that everybody has already.
+function ownTypes(list) {
+  const seen = new Set(TYPES.map(t => t.toLowerCase()))
+  return list.map(t => String(t).trim()).filter(t => t && !seen.has(t.toLowerCase()) && seen.add(t.toLowerCase()))
+}
+
 function documentOf(p) {
+  const { validate_days, ...kept } = p.kept || {}
   return {
+    ...kept,
+    ...(p.days ? { validate_days: Number(p.days) } : {}),
+    types: ownTypes(p.types),
     name: p.name.trim(),
     repos: p.repos,
     modules: p.modules.map(m => ({ name: m.name.trim(), hint: (m.hint || '').trim() })).filter(m => m.name)
@@ -103,6 +120,10 @@ function documentOf(p) {
 
 async function save(p, button) {
   if (!p.name.trim()) { message = { error: 'A project needs a name.' }; return render() }
+  if (p.days !== '' && !(Number.isInteger(Number(p.days)) && p.days >= 1 && p.days <= 365)) {
+    message = { error: 'The days before a request is validated by itself go from 1 to 365.' }
+    return render()
+  }
   button.disabled = true
   const body = { data: documentOf(p), changed_at: Date.now(), deleted: false }
   try {
@@ -166,6 +187,24 @@ function moduleList(p) {
   return el('div', { class: 'modules' }, rows,
     el('button', { type: 'button', onclick: () => { p.modules.push({ name: '', hint: '' }); render() } },
       'Add module'))
+}
+
+function typeList(p) {
+  return el('div', { class: 'modules' },
+    el('p', { class: 'empty' }, 'Every project has ' + TYPES.slice(0, -1).join(', ') + ' and ' + TYPES.at(-1) + '.'),
+    p.types.map((t, i) => el('div', { class: 'module type' },
+      el('input', { type: 'text', value: t, placeholder: 'Type, e.g. Content', 'aria-label': 'Type name', maxlength: 40,
+        oninput: e => { p.types[i] = e.target.value } }),
+      el('button', { type: 'button', 'aria-label': 'Remove type',
+        onclick: () => { p.types.splice(i, 1); render() } }, 'Remove'))),
+    el('button', { type: 'button', onclick: () => { p.types.push(''); render() } }, 'Add type'))
+}
+
+function daysField(p) {
+  return el('label', { class: 'days' },
+    el('input', { type: 'number', min: 1, max: 365, step: 1, value: p.days, placeholder: '7',
+      'aria-label': 'Days before a request is validated by itself', oninput: e => { p.days = e.target.value } }),
+    el('span', {}, 'days without a word from the client, once a request is online or answered. Seven if you leave it empty.'))
 }
 
 function seesPicker(value, label, onpick) {
@@ -260,6 +299,10 @@ function projectCard(p) {
     repoList(p),
     el('h3', {}, 'Modules'),
     moduleList(p),
+    el('h3', {}, 'Extra types'),
+    typeList(p),
+    el('h3', {}, 'Days before a request is validated by itself'),
+    daysField(p),
     el('h3', {}, 'People'),
     peopleList(p),
     el('h3', {}, 'API & webhooks'),
@@ -270,7 +313,7 @@ function projectCard(p) {
 
 function render() {
   const add = el('button', { type: 'button', class: 'primary', onclick: () => {
-    projects.unshift({ uid: crypto.randomUUID(), name: '', repos: [], modules: [], fresh: true })
+    projects.unshift({ uid: crypto.randomUUID(), name: '', repos: [], modules: [], types: [], days: '', fresh: true })
     message = null
     render()
   } }, 'New project')

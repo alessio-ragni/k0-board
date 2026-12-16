@@ -84,7 +84,7 @@ and `state_since`. `publicStory`, `publicEpic`, `storyView` etc. are the shapes 
 | `GET /api/board?since=<stamp>` | A (git, servers, machine, mode, update, platform are B hooks) | `{...settled, stamp, ...living}`; when `since` equals the sha1 (base64url) of `JSON.stringify(settled)`: `{same: true, stamp, ...living}` |
 | `GET /api/status` | A | `{urgent, waiting: [{id,title,project,status,window}], mode}` |
 | `GET /api/projects` | A | `listProjects()`: `[{name, path, last_used, known}]` |
-| `GET /api/spaces` | Rust only | the projects brought down from k0 Cloud: `[{uid, name, repos: [{uid, name, path, paths}], modules: [{name, hint}]}]`; `paths` are all the folders a repository is in here (clones with the same origin are one repository), `path` the first; `name` and `path` are `null`, and `paths` empty, for a repository this machine does not have |
+| `GET /api/spaces` | Rust only | the projects brought down from k0 Cloud: `[{uid, name, repos: [{uid, name, path, paths}], modules: [{name, hint}], types: ["…"], validate_days}]` (`types` are only those it adds; `validate_days` is null when it says nothing, and then it is 7); `paths` are all the folders a repository is in here (clones with the same origin are one repository), `path` the first; `name` and `path` are `null`, and `paths` empty, for a repository this machine does not have |
 
 `settled` = `{columns, stories, projects, closeIdleAfterHours, platform, update, backlog, epics, types}`:
 
@@ -94,11 +94,13 @@ and `state_since`. `publicStory`, `publicEpic`, `storyView` etc. are the shapes 
   close_asked (bool), close_asked_by, opened_with, completed_at, created_at, updated_at,
   status_since, git` and, only with the backlog on, `epic_key, epic_title, deps
   [{id,key,title,state}], blocked, next_step`.
-- `columns`: one per distinct `project_path` of those stories, `{path, name, git, server, modules}`,
+- `columns`: one per distinct `project_path` of those stories, `{path, name, git, server, modules, types}`,
   sorted by name (`localeCompare`). `modules` (Rust only) are the names of the modules of the
-  project the repository is in, `[]` when it is in none.
-- `projects`: `listProjects()` filtered on `known`, each with `git` and (Rust only) `modules`.
-- `types` (Rust only): the types a story can have, `["Bug", "Feature", "Change", "Question", "Chore"]`.
+  project the repository is in, `[]` when it is in none; `types` (Rust only) those a story there can
+  have: the five, then the ones its project adds.
+- `projects`: `listProjects()` filtered on `known`, each with `git` and (Rust only) `modules` and `types`.
+- `types` (Rust only): every type on this board, `["Bug", "Feature", "Change", "Question", "Chore"]` and
+  then what the projects add, each word once.
 - `closeIdleAfterHours`: the setting.
 - `platform`: `{name, capabilities, notes}` of the platform adapter (B).
 - `update`: `{version, jump, latest}` (B; `jump()` writes pref `update.last_seen` the first time).
@@ -318,7 +320,7 @@ out, for tests and simulators.
   `privacy`). Every decision row the API answers carries `kind, theme, later_story_id` and the
   resolved `later_key, later_state` (null without a later story). Rust only.
 - **Type and module** (Rust only, K1273): every story has a `type` — `Bug, Feature, Change,
-  Question, Chore`, or `""` for none — and a `module`, one of the names of the modules of the
+  Question, Chore` or one its project adds, or `""` for none — and a `module`, one of the names of the modules of the
   project its repository is in (§12 of the schema, `GET /api/spaces`), or `""`. A module its
   project later drops stays on the story. The modules are matched to a repository by what the
   cloud sync has already learnt about it; it never runs `git` to find out.
@@ -409,7 +411,7 @@ The schema, triggers and migrations are `db.js`'s, reproduced statement by state
     filled, unique indexes `idx_<t>_uid`, triggers `sync_<t>_insert|update|delete` — the SQL text
     is identical to Node's so `sqlite_master` is the same whichever program created the file.
 11. Missing keys allocated (`key_num = 0`, in `created_at, id` order).
-12. Rust only: `space (uid PRIMARY KEY, name, repos JSON, modules JSON, changed_at)` — the projects
+12. Rust only: `space (uid PRIMARY KEY, name, repos JSON, modules JSON, types JSON, validate_days, changed_at)` — the projects
     as they came down from k0 Cloud. Not a synced table: no `uid` trigger, no outbox; a row is
     replaced only by a change at least as recent (`changed_at`), and deleted when the cloud says
     so.
@@ -477,7 +479,7 @@ it, and the server reads the key on the `From:` line, for `whereabouts`. The k0 
 | — power guard, every minute | `mode.guard()` | B |
 | — idle sweep, every minute (offset 30 s) | closes terminals idle past `closeIdleTerminalsAfterHours` | B |
 | — update check, hourly (asks npm at most daily) | | B |
-| — tickets, hourly (Rust only) | validates the ones no client has answered for seven days; with k0 Cloud, only within two minutes of a round that brought everything down. A machine whose tickets were ever numbered by k0 Cloud (pref `cloud.tickets`) and that is signed out validates none until it signs in again: a client may have answered there | |
+| — tickets, hourly (Rust only) | validates the ones no client has answered for the days their project says, seven when it says nothing; with k0 Cloud, only within two minutes of a round that brought everything down. A machine whose tickets were ever numbered by k0 Cloud (pref `cloud.tickets`) and that is signed out validates none until it signs in again: a client may have answered there | |
 | Usage reader (`usage.start`) | reads transcripts into `usage_*` | B |
 | Cloud sync (`sync.start`, every 5 s) | outbox → Supabase, pull; in Rust also the repositories as `project` rows (read once a minute, sent when they change) and `space` rows brought down, and stories left from outside (`deposits.rs`, [cloud-api.md](cloud-api.md)) written in Backlog; and tickets (`tickets.rs`): their rows wait in the outbox until `k0_reserve_tickets` answers, then everything is read once more from the start and numbers are given; a ticket the cloud already has keeps the number it has there. Rows that come before their ticket wait in `ticket_early`, for as many rounds as it takes. A ticket that comes before its story is written without it, and until the story comes its `story_id_uid` goes up as the cloud had it, never null, unless `story_key` is changed here. When a round has brought everything down, what can be tied is tied and what clients wrote is settled. Their files (25 MB at most) come last | B |
 | Machine and dev-server sampling (3–4 s while watched) | process table, listeners | B |
