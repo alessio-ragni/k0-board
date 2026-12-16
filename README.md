@@ -310,10 +310,11 @@ In the code a project is a *space*, because *project* already means one reposito
 
 **People**, in the same page, is who a client's project lets in. **New invite link** makes a link to
 send: it lasts 30 days, lets in whoever has it, as many as they are, and **Turn off** stops it
-before. Whoever opens it and signs in with Google is in at once, with nobody to approve them, and
-you get an email saying who joined what. Before making the link you choose what they will see,
+before. Whoever opens it, signs in with Google and clicks *Join the project* is in at once, with nobody
+to approve them, and you get an email saying who joined what. Before making the link you choose what they will see,
 *Everything* in the project or *Only their own* requests, and for each person you change it whenever
-you like. **Remove** shuts somebody out, the link included, until **Let back in**.
+you like. **Remove** shuts that account out until **Let back in**. A link that is still on would let
+the same person in with another account, so Remove asks whether to turn it off too.
 
 They are people of that project, not users of k0: they have no board, and never see a story, a plan,
 a repository or somebody else's email. Nothing they wrote is deleted by removing them or by deleting

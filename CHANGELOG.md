@@ -29,10 +29,11 @@ backwards.
   **Tickets**, the fourth switch on the board, lists them, and a story's panel shows its own. They are
   only to read: Claude opens, answers and moves them. The page where clients write comes next.
 - **Invite your clients to their project.** On k0-board.com, Projects now has its *People*: make a link,
-  send it, and whoever opens it and signs in with Google is in, without you approving anybody. It
+  send it, and whoever opens it, signs in with Google and clicks *Join* is in, without you approving anybody. It
   lasts 30 days and you can turn it off before. You choose whether they see everything in the project
-  or only their own requests, change it for one person at a time, and remove somebody. An email tells
-  you who joined. They have no board and never see your stories. The page where they write comes next.
+  or only their own requests, change it for one person at a time, and remove somebody: if a link is
+  still on, you are asked whether to turn it off too, since with another account it would let them back
+  in. An email tells you who joined. They have no board and never see your stories. The page where they write comes next.
 - **A session that stops halfway turns red.** When something closed its Claude in the middle of the
   work, the tab went white, like one asleep, and you had to find it yourself. Now it says
   *Stopped*, in a red stronger than a question's, goes before every other tab, and the Mac tells

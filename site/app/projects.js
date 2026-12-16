@@ -13,6 +13,7 @@ let repos = [] // { uid, name, remote }
 let people = [] // { space, account, name, email, sees, joined_at, removed_at }
 let invites = [] // { space, id, code, sees, expires_at, joined }
 let peopleTrouble = null
+let leaving = null // { space, account }: who is about to be removed, while a link that is on is decided
 const sees = new Map() // project uid → what the next link will show
 let message = null
 
@@ -39,6 +40,32 @@ async function change(call, body, done) {
     await loadPeople()
   } catch (e) {
     message = { error: e.message }
+  }
+  render()
+}
+
+const linksOf = space => invites.filter(i => i.space === space)
+
+// Removing shuts an account out, and a link lets in whoever has it: so what is said at the end comes
+// from the links that are on after it, not from the ones that were asked to go off.
+async function removePerson(p, m, who, links) {
+  const call = (name, body) => api('/rest/v1/rpc/' + name, { method: 'POST', body })
+  let problem = null
+  try {
+    await call('k0_set_person', { space: p.uid, account: m.account, removed: true })
+    leaving = null
+    for (const i of links) await call('k0_revoke_invite', { invite: i.id })
+  } catch (e) {
+    problem = e.message
+  }
+  await loadPeople()
+  const out = people.some(x => x.space === p.uid && x.account === m.account && x.removed_at)
+  if (!out || peopleTrouble) message = problem ? { error: problem } : { ok: who + ' is out.' }
+  else {
+    const said = who + ' is out' + (linksOf(p.uid).length
+      ? ' with this account, but an invite link is still on: whoever has it can come in with another account.'
+      : ', and no invite link is on. To invite somebody else, make a new one.') + ' What they wrote is kept.'
+    message = problem ? { error: said + ' ' + problem } : { ok: said }
   }
   render()
 }
@@ -147,7 +174,9 @@ function seesPicker(value, label, onpick) {
 
 function personRow(p, m) {
   const who = m.name || m.email || 'Somebody'
-  return el('tr', { class: m.removed_at ? 'gone' : null },
+  const links = linksOf(p.uid)
+  const asked = leaving && leaving.space === p.uid && leaving.account === m.account && !m.removed_at
+  const row = el('tr', { class: m.removed_at ? 'gone' : null },
     el('td', {}, m.name || ''),
     el('td', {}, m.email || ''),
     el('td', {}, m.removed_at ? 'Removed ' + day(m.removed_at) : 'Since ' + day(m.joined_at)),
@@ -156,9 +185,35 @@ function personRow(p, m) {
     el('td', {}, m.removed_at
       ? el('button', { type: 'button', onclick: () => change('k0_set_person',
         { space: p.uid, account: m.account, removed: false }, who + ' can come in again.') }, 'Let back in')
-      : el('button', { type: 'button', class: 'danger', onclick: () => change('k0_set_person',
-        { space: p.uid, account: m.account, removed: true },
-        who + ' can no longer come in, not even with the link. What they wrote is kept.') }, 'Remove')))
+      : el('button', { type: 'button', class: 'danger', disabled: asked, onclick: () => {
+        if (!links.length) return removePerson(p, m, who, [])
+        leaving = { space: p.uid, account: m.account }
+        render()
+      } }, 'Remove')))
+  return asked ? [row, leavingRow(p, m, who, links)] : row
+}
+
+// Asked only while a link is on: turning it off also stops those who have it and did not come in yet.
+function leavingRow(p, m, who, links) {
+  const one = links.length === 1
+  const button = (words, kind, onclick) => {
+    const b = el('button', { type: 'button', class: kind }, words)
+    b.addEventListener('click', () => {
+      for (const x of b.parentNode.children) x.disabled = true
+      onclick()
+    })
+    return b
+  }
+  return el('tr', { class: 'leaving' }, el('td', { colspan: 5 },
+    el('p', {}, 'Removing ' + who + ' shuts out this account. ' +
+      (one ? 'The invite link is' : links.length + ' invite links are') +
+      ' still on: with another account, ' + (one ? 'it lets' : 'they let') + ' them back in.'),
+    el('p', {}, 'Turned off, ' + (one ? 'it stops' : 'they stop') + ' working for everybody who has not come in yet; ' +
+      'whoever is in stays in.'),
+    el('div', { class: 'actions' },
+      button('Remove and turn off the link' + (one ? '' : 's'), 'danger', () => removePerson(p, m, who, links)),
+      button('Remove, leave the link' + (one ? '' : 's') + ' on', null, () => removePerson(p, m, who, [])),
+      button('Cancel', null, () => { leaving = null; render() }))))
 }
 
 function inviteRow(i) {
@@ -179,13 +234,13 @@ function peopleList(p) {
   if (p.fresh) return el('p', { class: 'empty' }, 'Save the project, then invite its people.')
   if (peopleTrouble) return el('p', { class: 'error' }, 'The people could not be read: ' + peopleTrouble)
   const mine = people.filter(m => m.space === p.uid)
-  const links = invites.filter(i => i.space === p.uid)
+  const links = linksOf(p.uid)
   return el('div', { class: 'people' },
     mine.length
       ? el('table', { class: 'list' },
         el('thead', {}, el('tr', {}, ['Name', 'Email', '', 'Sees', ''].map(h => el('th', {}, h)))),
-        el('tbody', {}, mine.map(m => personRow(p, m))))
-      : el('p', { class: 'empty' }, 'Nobody yet. Whoever opens an invite link and signs in with Google is in at once.'),
+        el('tbody', {}, mine.flatMap(m => personRow(p, m))))
+      : el('p', { class: 'empty' }, 'Nobody yet. Whoever opens an invite link, signs in with Google and joins is in at once.'),
     links.map(inviteRow),
     el('div', { class: 'invite-new' },
       el('button', { type: 'button', onclick: () => change('k0_new_invite',

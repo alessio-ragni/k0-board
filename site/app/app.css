@@ -270,6 +270,9 @@ main.projects .lead { color: var(--muted); margin: 8px 0 16px; }
 .module { display: grid; grid-template-columns: minmax(140px, 1fr) minmax(0, 3fr) auto; gap: 8px; width: 100%; }
 .people { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
 .people .gone td { color: var(--muted); }
+.people .leaving .actions { margin-top: 0; flex-wrap: wrap; }
+.people .leaving .actions .danger { margin-left: 0; }
+.people .leaving p { margin: 0 0 6px; font-size: .88rem; }
 .people select { font: inherit; font-size: .88rem; }
 .invite { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 8px 12px; align-items: center; width: 100%; }
 .invite .secret { font-size: .8rem; }

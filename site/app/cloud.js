@@ -99,6 +99,15 @@ export async function token() {
   return refreshing
 }
 
+// The email of whoever is signed in, as their own token says it: k0 Cloud is not asked, because asking
+// who somebody is (`me`) is also how they ask to be let in.
+export function emailIn(t) {
+  try {
+    const body = atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))
+    return JSON.parse(new TextDecoder().decode(Uint8Array.from(body, c => c.charCodeAt(0)))).email || ''
+  } catch { return '' }
+}
+
 export async function signOut() {
   const t = await token()
   if (t) await authFetch('/auth/v1/logout', {}, t).catch(() => {})

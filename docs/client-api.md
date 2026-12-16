@@ -2,7 +2,8 @@
 
 A client is a person of a project: somebody who opened an invite link and signed in with Google.
 They have no board and read no table. Everything they can do is one of the functions below, in
-`supabase/migrations/20261216150000_k0_people.sql`; the pages of k0-board.com/app call them, and so
+`supabase/migrations/20261216150000_k0_people.sql` (the limits on files are in
+`20261216180000_k0_file_limits.sql`); the pages of k0-board.com/app call them, and so
 can anything else signed in as that person.
 
 Every call is a `POST` with a JSON body to `https://pegjzrbsogextluajmjm.supabase.co/rest/v1/rpc/…`,
@@ -29,7 +30,7 @@ they are the one who asked. Files go through it too.
 | | |
 |---|---|
 | `k0_invite {code}` | for anybody, signed in or not: `{name, trouble}`, the project's name and, when the link no longer works, why |
-| `k0_join {code}` | `{space, name, own}`. In at once, with what the link shows; a second time changes nothing. `own` is true for the owner, who does not become a client. Refused: a link that does not exist (404), turned off, expired or of a deleted project (410), a person who was removed (403) |
+| `k0_join {code}` | `{space, name, own}`. In at once, with what the link shows; a second time changes nothing. `own` is true for the owner, who does not become a client. Refused: a link that does not exist (404), turned off, expired or of a deleted project (410), a person who was removed (403). Whoever runs the project is told the person's name and email, so a page calls it on a click and never because the link was opened |
 | `k0_client_spaces {}` | the projects the person is in: `[{space, name, sees, modules: ["…"]}]`, `sees` being `all` or `own`. `k0_me` carries the same list as `projects` |
 
 ## Reading
@@ -69,7 +70,8 @@ first file, in the answer of `k0_client_upload_path {space, ticket, file}`, whic
 
 1. `k0_client_upload_path` → the path.
 2. `POST /storage/v1/object/ticket-attachments/<path>` with the file as the body and its
-   `content-type`. If the answer is that it is already there, go on.
+   `content-type`. If the answer is that it is already there, go on. Over one of the limits below
+   it is refused, with the HTTP status `400`, `"statusCode": "403"` and a `message` that can be shown.
 3. `k0_client_attach`. Its size and type are read from the bucket, not taken from the page.
 
 To read one: `GET /storage/v1/object/authenticated/ticket-attachments/<path>`, with the same headers.
@@ -85,6 +87,11 @@ a page.
 | A request | 20,000 characters, 20 files |
 | A comment, or the reason for reopening | 10,000 characters |
 | One person | 10 requests an hour and 50 a day; 60 comments an hour; 100 files a day |
+| A project | 1 GB of files, all its requests together |
+
+The limits on files are in one place, `k0_file_limits()`. They are held by a trigger on
+`storage.objects` and not by its policy: Storage asks the policy with a row it rolls back and writes
+the real one as an administrator, so only a trigger counts files that are sent together.
 
 ## When it is not a 200
 
@@ -104,7 +111,9 @@ The body is `{"message": "…"}`, a sentence that can be shown as it is.
 
 The *People* section of k0-board.com/app/projects.html uses `k0_people {ws}`, `k0_set_person {space,
 account, sees?, removed?}`, `k0_new_invite {space, sees?}` and `k0_revoke_invite {invite}`. A link lasts
-30 days and lets in any number of people. Nothing here deletes anything: see
+30 days and lets in any number of people. Removing a person shuts out that account, not the link they
+came with: while it is on, it lets them in with another one, so the page asks whether to turn it off
+too. Nothing here deletes anything: see
 [client-data.md](client-data.md) for when somebody asks for that.
 
 ## Trying it

@@ -57,7 +57,7 @@ That is the marketing site only: the k0 app itself still makes no request for fo
 - **`app/projects.html`** — the projects: their repositories, their modules and their people, with the
   invite links. The people are changed at once, the rest with Save.
 - **`app/join.html`** — where an invite link leads. The code is after the `#`, so no server is ever sent
-  it; it waits in the tab during the trip to Google. Somebody let in this way has no board: the
+  it; it waits in the tab during the trip to Google. Nobody joins by opening it: there is a button. Somebody let in this way has no board: the
   other pages show them the projects they are in.
 - **`app/keys.html`** — the keys a program of yours needs to leave a story on the board from outside:
   made with a name and shown once, revoked from the same list (docs/cloud-api.md).

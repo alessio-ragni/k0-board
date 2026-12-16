@@ -158,6 +158,45 @@ refused "a path made up" "$(send "$ANNA" "$WS/$A/../x" a.png image/png)"
 refused "over one that is there" "$(send "$ANNA" "$AT" a.png image/png)"
 sql "insert into storage.objects (bucket_id, name, owner_id) select 'ticket-attachments', '$WS/$A/' || gen_random_uuid(), 'x' from generate_series(1, 19)"
 refused "the twenty-first" "$(send "$ANNA" "$WS/$A/$(uid)" a.png image/png)"
+has "  and says why" "$(cat "$TMP/sent")" 'at most 20 files'
+is "one that is there already is said so, even when full" "$(send "$ANNA" "$AT" a.png image/png >/dev/null; field error < "$TMP/sent")" Duplicate
+
+# Sent together, they are all asked about before any of them is there.
+together() { # <how many> <ticket, or - for a new one each> <token>: prints how many got in
+  rm -f "$TMP"/p.*; N=0
+  while [ $N -lt "$1" ]; do
+    N=$((N + 1)); T=$2; [ "$T" != - ] || T=$(sed -n "${N}p" "$TMP/tickets")
+    curl -sS -o /dev/null -w '%{http_code}\n' -X POST "$API_URL/storage/v1/object/ticket-attachments/$WS/$T/$(uid)" -H "apikey: $ANON_KEY" -H "Authorization: Bearer $3" -H 'content-type: image/png' --data-binary "@$TMP/a.png" > "$TMP/p.$N" &
+  done
+  wait; cat "$TMP"/p.* | grep -c '^200' || true
+}
+ticket() { sql "insert into records (workspace_id, kind, uid, data) values ('$WS', 'ticket', '$1', '{\"space_uid\":\"${2:-$SPACE}\",\"status\":\"New\"}')"; }
+files() { sql "select count(*) from storage.objects where bucket_id = 'ticket-attachments' and name like '$WS/$1/%'"; }
+fill() { # <ticket> <how many> <owner> <bytes each>: files that are only their rows
+  sql "insert into storage.objects (bucket_id, name, owner_id, metadata) select 'ticket-attachments', '$WS/$1/' || gen_random_uuid(), '$3', '{\"size\":$4}' from generate_series(1, $2)"
+}
+C=$(uid); ticket "$C"
+is "forty at once on one request: twenty" "$(together 40 "$C" "$ANNA") $(files "$C")" '20 20'
+: > "$TMP/tickets"; N=0
+while [ $N -lt 20 ]; do N=$((N + 1)); T=$(uid); ticket "$T"; echo "$T" >> "$TMP/tickets"; done
+for N in 1 2 3 4; do T=$(uid); ticket "$T"; fill "$T" 18 "$(id anna)" 1; done
+# Hers so far: 1, 20 and 72.
+is "twenty at once, each on its own request: up to 100 a day" "$(together 20 - "$ANNA")" 7
+refused "the hundred and first" "$(send "$ANNA" "$WS/$(head -1 "$TMP/tickets")/$(uid)" a.png image/png)"
+has "  and says why" "$(cat "$TMP/sent")" 'at most 100 a day'
+is "somebody else still can" "$(send "$BEA" "$WS/$(head -1 "$TMP/tickets")/$(uid)" a.png image/png)" 200
+LEFT=$(sql "select (k0_file_limits()).project_bytes - sum((metadata->>'size')::bigint) from storage.objects where bucket_id = 'ticket-attachments' and name like '$WS/%'")
+D=$(uid); ticket "$D"; fill "$D" 1 x $((LEFT - 27))
+is "ten at once in a project with room for three" "$(together 10 - "$BEA")" 3
+refused "a project that is full" "$(send "$BEA" "$WS/$D/$(uid)" a.png image/png)"
+has "  and says why" "$(cat "$TMP/sent")" 'no room'
+send "$OUT" "$WS/$D/$(uid)" a.png image/png >/dev/null
+hasnt "which a stranger is not told" "$(cat "$TMP/sent")" 'no room'
+E=$(uid); ticket "$E" "$OTHER"
+sql "insert into space_members (workspace_id, space_uid, account_id) values ('$WS', '$OTHER', '$(id bea)')"
+is "another project of the same board has its own room" "$(send "$BEA" "$WS/$E/$(uid)" a.png image/png)" 200
+# The rows made up here go, so that what follows finds the board as it was.
+sql "begin; set local storage.allow_delete_query = 'true'; delete from storage.objects where bucket_id = 'ticket-attachments' and name like '$WS/%' and name <> '$AT'; delete from space_members where space_uid = '$OTHER'; delete from records where workspace_id = '$WS' and kind = 'ticket' and data->>'original' is null; commit"
 
 echo '-- order'
 # A write still going on holds back the next one, so no number is seen before a lower one.
@@ -191,6 +230,13 @@ no "removed, they read nothing" 403 'not in this project' "$BEA" k0_client_ticke
 refused "nor a file" "$(get "$BEA" "$AT")"
 no "nor come back with the link" 403 'no longer have access' "$BEA" k0_join "{\"code\":\"$OWN\"}"
 is "what they wrote stays" "$(sql "select count(*) from records where uid = '$B' and not deleted")" 1
+# Only the account is shut out: with another one the same link still works, until it is turned off.
+BIS=$(person bis@people.test 'Bea again')
+is "the link lets in another account of theirs" "$(call "$BIS" k0_join "{\"code\":\"$OWN\"}" | field name)" Shop
+call "$OWNER" k0_set_person "{$S,\"account\":\"$(id bis)\",\"removed\":true}" >/dev/null
+call "$OWNER" k0_revoke_invite "{\"invite\":\"$(sql "select id from space_invites where code = '$OWN'")\"}" >/dev/null
+TER=$(person ter@people.test 'Bea once more')
+no "and no more once it is off" 410 'turned off' "$TER" k0_join "{\"code\":\"$OWN\"}"
 call "$OWNER" k0_set_person "{$S,\"account\":\"$(id bea)\",\"removed\":false}" >/dev/null
 is "until they are let back in" "$(call "$BEA" k0_client_spaces '{}' | field length)" 1
 ROWS=$(sql "select count(*) from records where workspace_id = '$WS'")
