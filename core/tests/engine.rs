@@ -754,6 +754,43 @@ fn where_a_story_sits() {
 }
 
 #[test]
+fn a_handover_is_seen_from_both_sides() {
+    let (db, _d) = fresh("handovers");
+    let told = |title: &str, from: &str| {
+        let body = format!("TLDR: {title}, please.\n\n## Handover\n- From: {from}\n- Why: it waits · K1 · on it\n\n## What is needed\n1. It");
+        db.create_story(NewStory { title: title.into(), project_path: "/tmp/b".into(), body: Some(body), ..Default::default() }).unwrap()
+    };
+    let sender = story(&db, "/tmp/a", "sender"); // K1
+    let done = told("first", "a · K1 · session K1-Sender"); // K2
+    let open = told("second", "a · K1 · session K1-Sender (closed)"); // K3
+    let nobody = told("third", "a · no story · session Sender"); // K4
+    let lost = told("fourth", "a · K99 · session Gone"); // K5
+    // Named like a key, the repository is not the sender; nor is a longer key that begins the same.
+    let other = told("fifth", "K1 · K10 · session K10-Other"); // K6
+    let waits = story(&db, "/tmp/b", "only waits, speaks of a ## Handover"); // K7
+    assert!(db.add_dependency(id(&sender), id(&open)).unwrap());
+    assert!(db.add_dependency(id(&waits), id(&open)).unwrap());
+    db.patch_story(id(&done), &row(json!({"state": "Done"}))).unwrap();
+
+    let keys = |v: &Value| v.as_array().unwrap().iter().map(|s| s["key"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    let w = backlog::whereabouts(&db, id(&sender)).unwrap();
+    assert_eq!(w["handovers"]["from"], Value::Null);
+    assert_eq!(keys(&w["handovers"]["to"]), ["K3", "K2"], "the open one first, with an arrow or without");
+    assert_eq!(
+        w["handovers"]["to"][0],
+        json!({"id": id(&open), "key": "K3", "title": "second", "state": "Backlog", "project_path": "/tmp/b", "repo_name": "b", "tldr": "second, please."})
+    );
+    assert_eq!(keys(&w["before"]), ["K3"], "the arrows are said as they were");
+    let w = backlog::whereabouts(&db, id(&done)).unwrap();
+    assert_eq!(w["handovers"]["from"]["key"], "K1");
+    assert_eq!(w["handovers"]["from"]["repo_name"], "a");
+    assert_eq!(w["handovers"]["to"], json!([]));
+    for s in [&nobody, &lost, &other, &waits] {
+        assert_eq!(backlog::whereabouts(&db, id(s)).unwrap()["handovers"], json!({"from": null, "to": []}), "{s:?}");
+    }
+}
+
+#[test]
 fn the_k0_folder_keeps_what_was_left_out() {
     let (db, dir) = fresh("mirror-out");
     let r = repo(&dir, "repo");

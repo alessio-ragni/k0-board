@@ -511,7 +511,12 @@ fn whereabouts_k0() -> (u16, Arc<std::sync::atomic::AtomicUsize>) {
                     "repo_name": "k0-road",
                     "epic": { "id": 3, "key": "K3", "title": "Rust-Port", "why": "", "progress": { "done": 1, "total": 4 } },
                     "before": [{ "id": 40, "key": "K40", "title": "Engine", "state": "Done", "project_path": "/tmp/k0-road" }],
-                    "after": [{ "id": 44, "key": "K44", "title": "Window", "state": "Planned", "project_path": "/tmp/k0-road" }],
+                    "after": [{ "id": 44, "key": "K44", "title": "Window", "state": "Planned", "project_path": "/tmp/k0-road" },
+                              { "id": 50, "key": "K50", "title": "Checkout", "state": "Working", "project_path": "/tmp/shop", "repo_name": "shop" }],
+                    "handovers": {
+                        "from": { "id": 50, "key": "K50", "title": "Checkout", "state": "Working", "project_path": "/tmp/shop", "repo_name": "shop", "tldr": "A customer pays without leaving the page." },
+                        "to": [{ "id": 51, "key": "K51", "title": "Rate-Limits-Migration", "state": "Backlog", "project_path": "/tmp/shop-api", "repo_name": "shop-api", "tldr": "Apply the migration that keeps one address from asking a thousand times a minute, already written and tried without saving." }]
+                    },
                     "out": [{ "label": "K3·D5", "text": "No web view inside the app.", "later_key": "K47" }]
                 })
                 .to_string()
@@ -574,12 +579,82 @@ fn where_it_sits() {
     }
     assert!(asked.load(std::sync::atomic::Ordering::SeqCst) >= 1);
     assert!(r.on(|w, _| w.try_find(("where-after", 0usize)).is_some() && w.try_find("open-roadmap").is_some()));
+    // Who handed it over and what it handed over, said once: not again among what comes after.
+    assert!(shown(&mut r, ("where-handed-by", 0usize)) && shown(&mut r, ("where-handed-to", 0usize)));
+    assert!(!shown(&mut r, ("where-after", 1usize)), "K50 is at the top already");
     r.shot("where it sits");
     r.click("panel-files");
     assert!(r.on(|w, cx| {
         w.render_frame(cx);
         w.try_find(("where-before", 0usize)).is_none()
     }), "Files is in front again");
+}
+
+/// From a story to the one it handed over and back, a click each way, the Story tab in front on
+/// both; one that is done opens on the board, in sight.
+fn a_handover_is_a_click_away() {
+    let root = std::env::temp_dir().join(format!("k0-desk-handover-{}", std::process::id()));
+    let k0 = old_k0(&root);
+    unsafe { std::env::set_var("K0_PORT", k0.port.to_string()) };
+    let on = |story: i64, name: &str| {
+        let mut o = opening(std::env::temp_dir(), stand_in(), Conversation::new(Mode::Plan), true, name);
+        o.launch.session_id = format!("s-handover-{story}");
+        o.story = Some(story);
+        o
+    };
+    let mut r = desk_rig(vec![on(5, "K17-Menubar-Modes"), on(6, "K18-Search-Everything")]);
+    let end = |id: i64, key: &str, title: &str, state: &str| {
+        serde_json::json!({ "id": id, "key": key, "title": title, "state": state, "project_path": "/tmp/elsewhere", "repo_name": "elsewhere", "tldr": "What it is about." })
+    };
+    let sits = |from: serde_json::Value, to: serde_json::Value| {
+        serde_json::json!({ "story": { "project_path": "/tmp/here" }, "epic": null, "before": [], "after": [], "out": [], "handovers": { "from": from, "to": to } })
+    };
+    {
+        let mut board: serde_json::Value = serde_json::from_str(BOARD_FIXTURE).unwrap();
+        for s in board["stories"].as_array_mut().unwrap() {
+            if let Some(id @ (5 | 6)) = s["id"].as_i64() {
+                s["session_id"] = format!("s-handover-{id}").into();
+                s["session_alive"] = 1.into();
+            }
+        }
+        let mut pages = k0.pages.lock().unwrap();
+        pages.insert("board".into(), board);
+        let to = serde_json::json!([end(6, "K18", "Search-Everything", "Discussed"), end(8, "K20", "Old-Experiment", "Done")]);
+        pages.insert("backlog/story/5/whereabouts".into(), sits(serde_json::Value::Null, to));
+        pages.insert("backlog/story/6/whereabouts".into(), sits(end(5, "K17", "Menubar-Modes", "Backlog"), serde_json::json!([])));
+    }
+    let d = desk_of(&mut r);
+    wait_for(&mut r, "the board with both sessions", |r| {
+        r.cx.update(|cx| d.read(cx).board_view().read(cx).board().is_some_and(|b| [5, 6].iter().all(|id| b.story(*id).is_some_and(|s| s.session_id.is_some()))))
+    });
+    let tab = |r: &mut Rig, story: i64| r.cx.update(|cx| d.read(cx).sessions().iter().find(|s| s.read(cx).story() == Some(story)).cloned()).unwrap();
+    let (sender, receiver) = (tab(&mut r, 5), tab(&mut r, 6));
+    let there = |r: &mut Rig, view: &Entity<SessionView>| {
+        let tab = r.cx.update(|cx| (view.read(cx).files_shown(), view.read(cx).panel_tab()));
+        assert_eq!((page(r), tab), (Page::Session(view.entity_id()), (true, k0_desk::whereabouts::PanelTab::Story)));
+    };
+    r.on(|_, cx| d.update(cx, |d, cx| d.show(Page::Session(sender.entity_id()), cx)));
+    r.view = sender.clone();
+    show_files(&mut r);
+    r.click("panel-story");
+    wait_for(&mut r, "what it handed over", |r| shown(r, ("where-handed-to", 1usize)));
+    r.shot("a handover, from who sent it");
+    r.click(("where-handed-to", 0usize));
+    there(&mut r, &receiver);
+    wait_for(&mut r, "who handed it over", |r| shown(r, ("where-handed-by", 0usize)));
+    r.shot("a handover, from who got it");
+    r.click(("where-handed-by", 0usize));
+    there(&mut r, &sender);
+    // Gone to by its tab, a session keeps the tab of the panel it had.
+    r.on(|_, cx| receiver.update(cx, |v, cx| v.show_panel_tab(k0_desk::whereabouts::PanelTab::Context, cx)));
+    r.on(|_, cx| d.update(cx, |d, cx| d.show(Page::Session(receiver.entity_id()), cx)));
+    assert_eq!(r.cx.update(|cx| receiver.read(cx).panel_tab()), k0_desk::whereabouts::PanelTab::Context);
+    r.on(|_, cx| d.update(cx, |d, cx| d.show(Page::Session(sender.entity_id()), cx)));
+    wait_for(&mut r, "what it handed over, again", |r| shown(r, ("where-handed-to", 1usize)));
+    r.click(("where-handed-to", 1usize));
+    assert_eq!(page(&mut r), Page::Board, "a story that is done is looked at on the board");
+    r.shot("a handover that is done");
+    let _ = std::fs::remove_dir_all(root);
 }
 
 /// Context in front, the next step beside Mode whatever the story's state, and no figures left
@@ -2366,6 +2441,7 @@ fn old_k0(root: &std::path::Path) -> OldK0 {
                     Some(v) => (200, v.clone()),
                     None => (501, serde_json::json!({ "error": "not yet" })),
                 },
+                ("GET", p) if p.ends_with("/whereabouts") => (200, given.lock().unwrap().get(&page).cloned().unwrap_or_default()),
                 _ => {
                     kept.lock().unwrap().push((method.clone(), path.clone(), body.clone()));
                     (200, serde_json::json!({ "ok": true }))
@@ -3079,6 +3155,7 @@ fn main() {
             ("the clock runs from the send", the_clock_runs_from_the_send),
             ("the files panel is dragged", the_files_panel_is_dragged),
             ("where it sits", where_it_sits),
+            ("a handover is a click away", a_handover_is_a_click_away),
             ("context and the next step", context_and_the_next_step),
             ("the uat beside the conversation", the_uat_beside_the_conversation),
             ("your messages on the right", your_messages_on_the_right),

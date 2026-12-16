@@ -712,9 +712,48 @@ fn neighbour(d: &Row) -> Value {
     })
 }
 
+/// The key of the story that handed this one over, from its text: the `- From: <repository> ·
+/// <key> · session <name>` line of its `## Handover` part. None for a story nobody handed over, or
+/// one sent by a session that was on no story.
+pub fn handed_by(body: &str) -> Option<String> {
+    let mut lines = body.lines().map(str::trim).skip_while(|l| *l != "## Handover").skip(1);
+    let from = lines.by_ref().take_while(|l| !l.starts_with("## ")).find_map(|l| l.strip_prefix("- From:"))?;
+    // The repository comes first, and may itself be called like a key.
+    let key = from.split('·').skip(1).map(str::trim).find(|w| {
+        w.strip_prefix('K').is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+    })?;
+    Some(key.to_string())
+}
+
+/// One end of a handover: the story, and what it is about.
+fn handover_end(s: &Row) -> Value {
+    let mut v = neighbour(s);
+    v["tldr"] = tldr(js::s(s, "body").unwrap_or("")).into();
+    v
+}
+
+/// Who handed this story over, and the stories it handed over itself, those still open first. Read
+/// from the stories' text and not from the arrows: an arrow may be taken away, and one between two
+/// repositories is not always a handover.
+fn handovers(db: &Db, story: &Row) -> Result<Value> {
+    let sid = js::i(story, "id").unwrap_or(0);
+    let from = match handed_by(js::s(story, "body").unwrap_or("")) {
+        Some(key) => story_anywhere(db, Some(&key.into()))?.filter(|s| js::i(s, "id") != Some(sid)),
+        None => None,
+    };
+    let mine = js::s(story, "key").unwrap_or("");
+    let mut to: Vec<Row> = db.handed_over()?;
+    to.retain(|s| js::i(s, "id") != Some(sid) && handed_by(js::s(s, "body").unwrap_or("")).as_deref() == Some(mine));
+    to.sort_by_key(|s| js::s(s, "state") == Some("Done") || is_parked(js::s(s, "state")));
+    Ok(json!({
+        "from": from.as_ref().map(handover_end),
+        "to": to.iter().map(handover_end).collect::<Vec<_>>(),
+    }))
+}
+
 /// `GET /api/backlog/story/:id/whereabouts`: where a story sits — its epic and how far that has
-/// got, the stories it waits on and the ones waiting on it (in any repository), and what its epic
-/// left out.
+/// got, the stories it waits on and the ones waiting on it (in any repository), who handed it over
+/// and what it handed over, and what its epic left out.
 pub fn whereabouts(db: &Db, id: i64) -> Result<Value> {
     let Some(story) = db.get_story(id)? else { return Ok(Value::Null) };
     let sid = js::i(&story, "id").unwrap_or(id);
@@ -751,6 +790,7 @@ pub fn whereabouts(db: &Db, id: i64) -> Result<Value> {
         "epic": its_epic,
         "before": db.dependencies_of(sid)?.iter().map(neighbour).collect::<Vec<_>>(),
         "after": db.dependents_of(sid)?.iter().map(neighbour).collect::<Vec<_>>(),
+        "handovers": handovers(db, &story)?,
         "out": out,
         "uat": db.uat_summary(sid)?,
     }))

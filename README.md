@@ -163,7 +163,8 @@ question has something: the ones left empty go as *not answered*. Once answered,
   week is cut at midnight; when it begins in the evening, that evening counts with the day after.
   k0 writes down each reading Claude Code gives (`~/.k0/usage/limits.jsonl`, which feeds the Usage
   page too); days with none are estimated from what Claude did in them, and drawn paler. On a story
-  the next tab is **Story**: the story from its road — its epic and how far that has come, the
+  the next tab is **Story**: the story from its road — who handed it over and what it handed over
+  (below), its epic and how far that has come, the
   stories before and after it, what the epic decided not to do, each a click away — and **Open
   roadmap**. Then **Files**: what Claude changed here, with a search (fuzzy, as in the old k0) and
   two switches, *Only modified* (on at first; off, the list and the search cover the whole
@@ -210,7 +211,14 @@ its questions about the context to the sender's session while that is open, and 
 the choices that are yours; at the end it tells the sender what it did. They talk through the
 Logs of the two stories, each session watching its own, so what was said stays on the board. The
 sender listens for two hours at a time; later than that, or with the sender closed, the questions
-come to you. k0 has to be running: without it nothing is handed over.
+come to you.
+
+Both stories show the handover, first thing under **Story** in the side panel: **HANDED OVER BY** on
+the one that got the work, **HANDED OVER TO** on the one that sent it, the open ones first, each with
+its repository, its state and what it is about. A click goes to the other session, with Story in
+front there too, so a click comes back; a story that is done opens on the board.
+
+k0 has to be running: without it nothing is handed over.
 
 ## Versions and updates
 

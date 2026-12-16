@@ -1,6 +1,7 @@
 //! Story, the second tab of a session's side panel: the story this session works on,
-//! seen from the road — its epic and how far that has come, the stories it waits on and the ones
-//! waiting on it, and what the epic decided not to do. Every story named is a click away, and
+//! seen from the road — who handed it over and what it handed over to other repositories, its epic
+//! and how far that has come, the stories it waits on and the ones waiting on it, and what the epic
+//! decided not to do. Every story named is a click away, its session opening on Story too, and
 //! "Open roadmap" shows the whole road on the board. Read from
 //! `GET /api/backlog/story/:id/whereabouts`; nothing is written from here.
 
@@ -39,11 +40,14 @@ fn text(v: &Value) -> String {
     v.as_str().unwrap_or_default().to_string()
 }
 
-/// One story named in the panel: key, title and state, opened with a click.
-fn story_row(id: (&'static str, usize), v: &Value, cx: &App) -> impl IntoElement + use<> {
+/// One story named in the panel: key, title, its repository when it is not `here`, its state and,
+/// for a handover, what it is about. Opened with a click.
+fn story_row(id: (&'static str, usize), v: &Value, here: &str, cx: &App) -> impl IntoElement + use<> {
     let key = text(&v["key"]);
-    let state = text(&v["state"]);
-    let open = key.clone();
+    let elsewhere = if v["project_path"].as_str() == Some(here) { String::new() } else { text(&v["repo_name"]) };
+    let state = [elsewhere, text(&v["state"])].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
+    let about = text(&v["tldr"]);
+    let (open, story) = (key.clone(), v["id"].as_i64().unwrap_or(0));
     div()
         .id(id)
         .test_support()
@@ -59,7 +63,8 @@ fn story_row(id: (&'static str, usize), v: &Value, cx: &App) -> impl IntoElement
                 .child(div().min_w_0().truncate().child(text(&v["title"]))),
         )
         .when(!state.is_empty(), |d| d.child(div().text_sm().text_color(cx.theme().muted_foreground).child(state)))
-        .on_click(move |_, _, cx| desk::open_story_key(open.clone(), cx))
+        .when(!about.is_empty(), |d| d.child(div().mt_1().text_sm().line_clamp(2).child(about)))
+        .on_click(move |_, _, cx| desk::open_story_beside(open.clone(), story, cx))
 }
 
 pub fn heading(label: &'static str, cx: &App) -> Div {
@@ -80,6 +85,13 @@ pub fn body(answer: Option<&Result<Value, String>>, open_uat: impl Fn(&ClickEven
     let epic = &v["epic"];
     let list = |key: &str| v[key].as_array().cloned().unwrap_or_default();
     let (before, after, out) = (list("before"), list("after"), list("out"));
+    let handed_by: Vec<Value> = v["handovers"]["from"].is_object().then(|| v["handovers"]["from"].clone()).into_iter().collect();
+    let handed_to = v["handovers"]["to"].as_array().cloned().unwrap_or_default();
+    // A handover is said once, at the top, and not again among what comes before and after.
+    let rest = |all: &[Value]| -> Vec<Value> {
+        all.iter().filter(|s| !handed_by.iter().chain(&handed_to).any(|h| h["id"] == s["id"])).cloned().collect()
+    };
+    let (other_before, other_after) = (rest(&before), rest(&after));
     let mut d = div().flex().flex_col();
     if v["uat"].is_object() {
         d = d.child(heading("UAT", cx)).child(
@@ -103,6 +115,11 @@ pub fn body(answer: Option<&Result<Value, String>>, open_uat: impl Fn(&ClickEven
                 .on_click(open_uat),
         );
     }
+    for (label, id, ends) in [("HANDED OVER BY", "where-handed-by", &handed_by), ("HANDED OVER TO", "where-handed-to", &handed_to)] {
+        if !ends.is_empty() {
+            d = d.child(heading(label, cx)).children(ends.iter().enumerate().map(|(i, s)| story_row((id, i), s, &repo, cx)));
+        }
+    }
     if epic.is_object() {
         let done = epic["progress"]["done"].as_i64().unwrap_or(0);
         let total = epic["progress"]["total"].as_i64().unwrap_or(0);
@@ -123,16 +140,20 @@ pub fn body(answer: Option<&Result<Value, String>>, open_uat: impl Fn(&ClickEven
     } else {
         d = d.child(div().pt_2().text_sm().text_color(muted).child("This story belongs to no epic."));
     }
-    d = d.child(heading("BEFORE IT", cx));
+    if before.is_empty() || !other_before.is_empty() {
+        d = d.child(heading("BEFORE IT", cx));
+    }
     if before.is_empty() {
         d = d.child(div().px_2().text_sm().text_color(muted).child("Nothing: it waits on no other story."));
     }
-    d = d.children(before.iter().enumerate().map(|(i, s)| story_row(("where-before", i), s, cx)));
-    d = d.child(heading("AFTER IT", cx));
+    d = d.children(other_before.iter().enumerate().map(|(i, s)| story_row(("where-before", i), s, &repo, cx)));
+    if after.is_empty() || !other_after.is_empty() {
+        d = d.child(heading("AFTER IT", cx));
+    }
     if after.is_empty() {
         d = d.child(div().px_2().text_sm().text_color(muted).child("Nothing waits on it."));
     }
-    d = d.children(after.iter().enumerate().map(|(i, s)| story_row(("where-after", i), s, cx)));
+    d = d.children(other_after.iter().enumerate().map(|(i, s)| story_row(("where-after", i), s, &repo, cx)));
     if !out.is_empty() {
         d = d.child(heading("NOT DOING", cx)).children(out.iter().map(|o| {
             let later = o["later_key"].as_str().map(str::to_string);

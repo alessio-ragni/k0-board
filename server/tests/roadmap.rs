@@ -104,6 +104,7 @@ fn the_roadmap_door() {
     assert_eq!(w["before"][0]["key"], "K3");
     assert_eq!(w["before"][0]["project_path"], repo.as_str());
     assert_eq!(w["after"], json!([]));
+    assert_eq!(w["handovers"], json!({"from": null, "to": []}));
     assert_eq!(w["out"][0]["text"], "No admin view now");
     let (code, v) = s.call("GET", "/api/backlog/story/999/whereabouts", None);
     assert_eq!((code, v), (404, json!({"error": "Story not found"})));

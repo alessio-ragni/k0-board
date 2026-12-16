@@ -367,8 +367,11 @@ out, for tests and simulators.
   story of the repo, `reason` = `state_reason`.
 - **whereabouts** (with `uat`, as in storyView): `{story {id, key, title, state, state_reason, project_path}, repo_name, epic {id,
   key, title, why, state, progress {done, total}}|null, before [stories it waits on], after
-  [stories waiting on it], out [as the roadmap's out, [] without an epic]}`; `before`/`after`
+  [stories waiting on it], handovers {from, to}, out [as the roadmap's out, [] without an epic]}`; `before`/`after`
   items are `{id, key, title, state, project_path, repo_name}` and may be in other repositories.
+  `handovers`: `from` is the story that handed this one over (or null), `to` those it handed over,
+  the ones still open first; the same items plus `tldr`. Read from the `- From:` line (§8), with or
+  without an arrow; `before`/`after` are not changed by it.
 - **next_step** (`nextStep`): null when the session is alive, the state is Done/Review/Postponed/Discarded, or Working
   with no session; `Resume` when a session id exists; Planned→`k0-work`; Discussed→`k0-plan`;
   Backlog→`k0-plan` if anything standing was decided (own or epic) else `k0-discuss`.
@@ -456,8 +459,8 @@ read back by `importRepo` into an empty repository.
 
 A story handed over from another repository (`/k0-handover`) is an ordinary story whose `body`
 carries a `## Handover` section (`- From: <folder> · <key> · session <name>`), one level down in
-the file like any heading in prose, plus an arrow from the sender's story to it. The server knows
-nothing of it; the skills read it. The k0 app's `settings.json` has `handover_autostart` (default
+the file like any heading in prose, plus an arrow from the sender's story to it. The skills read
+it, and the server reads the key on the `From:` line, for `whereabouts`. The k0 app's `settings.json` has `handover_autostart` (default
 `false`): when true, `/k0-handover` starts the new story's session in Plan. The same file has
 `closing_summary` (default `true`): new conversations are started with the closing rule
 (`engine/src/closing.rs`).

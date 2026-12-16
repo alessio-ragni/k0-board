@@ -119,13 +119,17 @@ There is no Done button anywhere: a page closes with its ×.
   line like yours. It never answers a card: it waits among the queued ones. A session woken
   by another opens its tab behind, and the one in front stays.
 
-- **The side panel**: Context, Story (on a story), Files, in that order, always opening on Context.
+- **The side panel**: Context, Story (on a story), Files, in that order, always opening on Context,
+  except for a session gone to from another's Story, which opens on Story: the way back is one click.
   Context holds every figure about the session — the tokens, the week day by day — and Claude's
   task list; none of them is repeated in the bar or by the box. It says things in as few words as they
   take, above all when there is nothing to say, and never a size that is a guess. The bar is
   measured on where Claude compacts, and the line under it changes that. A day of the week is green
   below 80% of a seventh, yellow from there to a seventh, red past it. It has to read well at its
   narrowest, 230 px.
+- **Story says a handover first**, on both stories: *HANDED OVER BY*, *HANDED OVER TO*, the open ones
+  first, with the repository, the state and two lines at most of what it is about. What is there is not
+  said again under *BEFORE IT* and *AFTER IT*, where a story of another repository carries its name too.
 - **Beside the conversation** there is one thing at a time, half the width or the whole, with its name, *Full width* and
   *Close* on top: a file, or the story's **UAT**. A file opened over the UAT gives it back when closed. The UAT opens at
   the first step left and then where it was; what Claude writes in it never moves what is being read, a part that is over

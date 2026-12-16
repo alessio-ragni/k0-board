@@ -491,12 +491,15 @@ impl BoardView {
     }
 
     /// A story named by its key (`K1700`) taken to work as a click on it would: its tab if it has
-    /// one, a new session if not. False when the board does not know the key.
+    /// one, a new session if not. False when there is something to look at on the board instead: it
+    /// does not know the key, the story is done and its panel opens, or it waits on another and k0
+    /// asks first.
     pub fn open_key(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let found = self.board.as_ref().and_then(|b| b.stories().iter().find(|s| s.key.eq_ignore_ascii_case(key)).map(|s| s.id));
-        let Some(id) = found else { return false };
-        self.act_on(logic::Found::Story(id), "terminal", window, cx);
-        true
+        let found = self.board.as_ref().and_then(|b| b.stories().iter().find(|s| s.key.eq_ignore_ascii_case(key)).cloned());
+        let Some(s) = found else { return false };
+        let asks = s.session_id.is_none() && s.deps.iter().any(|d| d.state != "Done");
+        self.act_on(logic::Found::Story(s.id), "terminal", window, cx);
+        !s.done() && !asks
     }
 
     /// Kanban or List, as the switch on the bar does.
