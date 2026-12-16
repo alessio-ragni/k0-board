@@ -1395,6 +1395,82 @@ fn the_list_under_a_slash() {
     let _ = std::fs::remove_dir_all(folder);
 }
 
+/// An `@` lists the other sessions, looked for by scattered letters; what one writes to another
+/// arrives as its own, waits behind a plan, and wakes one asleep without changing the tab in front.
+fn sessions_write_to_each_other() {
+    use k0_engine::between::{Peer, message};
+    use k0_engine::relay::Op;
+    let one = |name: &str| opening(std::env::temp_dir(), stand_in(), Conversation::new(Mode::Plan), false, name);
+    let mut r = desk_rig(vec![one("K51-Asks"), one("K52-Fix-Login"), one("notes of today")]);
+    let asks = session_named(&mut r, "K51-Asks");
+    let login = session_named(&mut r, "K52-Fix-Login");
+    r.view = asks.clone();
+    let id = asks.entity_id();
+    let desk = desk_of(&mut r);
+    r.on(|w, cx| desk.update(cx, |d, cx| d.go_to(id, w, cx)));
+    r.until("ready", |v| v.session().talk.phase == Phase::Idle);
+
+    r.write("ask @");
+    assert!(listed(&mut r), "an @ opens the list of the other sessions");
+    assert!(shown(&mut r, ("suggestion", 1usize)) && !shown(&mut r, ("suggestion", 2usize)), "both, and not itself");
+    r.shot("the sessions under an at sign");
+    r.write("fxlog");
+    assert!(listed(&mut r) && !shown(&mut r, ("suggestion", 1usize)), "looked for by scattered letters");
+    let before = r.items().len();
+    r.press("enter");
+    assert_eq!(input(&mut r), "ask @K52-Fix-Login ", "the whole name, and nothing sent");
+    assert_eq!(r.items().len(), before);
+    r.write("which port");
+    r.press("enter");
+    r.until("sent", |v| v.session().talk.phase == Phase::Idle && v.session().talk.items.len() > 1);
+    assert!(r.items().contains(&Item::You { text: "ask @K52-Fix-Login which port".into(), pictures: 0 }), "{:?}", r.items());
+    assert!(said(&r.items()).contains("/api/session/tell?pid=$$&to="), "and Claude was told how: {}", said(&r.items()));
+    let count = r.items().len();
+    r.write("ask @K99 too");
+    r.press("enter");
+    assert_eq!(input(&mut r), "ask @K99 too", "a story nobody is on: not sent");
+    assert!(!r.items()[count..].iter().any(|i| matches!(i, Item::You { .. })));
+
+    // To one with a plan waiting for the person: the plan goes on waiting, and so does the message.
+    let from = Peer { id: "x".into(), name: "K51-Asks".into(), cwd: "/r".into(), story: None };
+    let hear = |text: &str| Op::Hear { text: message(&from, text, "ask @K52", true, 9) };
+    r.view = login.clone();
+    r.on(|w, cx| login.update(cx, |v, cx| v.say("plan", &[], w, cx)));
+    r.until("a plan", |v| v.session().talk.phase == Phase::Waiting);
+    let heard = hear("Which port?");
+    r.on(|w, cx| login.update(cx, |v, cx| v.obey(heard, w, cx))).unwrap();
+    let (waiting, queued) = r.cx.update(|cx| (login.read(cx).session().talk.open_ask().is_some(), login.read(cx).queued()));
+    assert!(waiting, "no answer to the plan");
+    assert_eq!(queued, ["Which port?"]);
+    let front = r.cx.update(|cx| desk.read(cx).current().map(|v| v.entity_id()));
+    assert_eq!(front, Some(id), "and the tab in front is still the one it was");
+    let plan = r.items().iter().find_map(|i| match i { Item::Ask(a) => Some(a.request_id.clone()), _ => None }).unwrap();
+    r.on(|w, cx| login.update(cx, |v, cx| v.approve_plan(&plan, Mode::Free, w, cx)));
+    let from_asks = Item::Session { name: "K51-Asks".into(), text: "Which port?".into() };
+    let wanted = from_asks.clone();
+    r.until("passed on", move |v| v.session().talk.items.contains(&wanted) && v.session().talk.phase == Phase::Idle);
+
+    // Asleep: it wakes by itself.
+    r.on(|w, cx| desk.update(cx, |d, cx| d.go_to(login.entity_id(), w, cx)));
+    r.shot("a message from another session");
+    let notes = session_named(&mut r, "notes of today");
+    r.view = notes.clone();
+    let heard = hear("And you?");
+    r.on(|w, cx| notes.update(cx, |v, cx| v.obey(heard, w, cx))).unwrap();
+    r.until("woken", |v| v.session().talk.phase == Phase::Idle && v.session().talk.items.iter().any(|i| matches!(i, Item::Session { .. })));
+    // One with no tab at all gets one, behind.
+    let far = k0_desk::desk::Wanted { name: "K53-Far".into(), ..k0_desk::desk::Wanted::fresh(std::env::temp_dir()) };
+    let front = r.cx.update(|cx| desk.read(cx).current().map(|v| v.entity_id()));
+    r.cx.update(|cx| k0_desk::desk::open_behind(far, cx, |done, _| done.unwrap()));
+    let end = Instant::now() + Duration::from_secs(30);
+    while r.cx.update(|cx| desk.read(cx).sessions().len()) < 4 {
+        assert!(Instant::now() < end, "never opened");
+        r.settle();
+        std::thread::sleep(Duration::from_millis(15));
+    }
+    assert_eq!(r.cx.update(|cx| desk.read(cx).current().map(|v| v.entity_id())), front, "the person stays where they were");
+}
+
 /// The bar says the repository and the branch, and follows a branch changed elsewhere.
 fn the_repository_and_the_branch() {
     let scratch = std::env::temp_dir().join(format!("k0-desk-branch-{}", std::process::id()));
@@ -2717,6 +2793,7 @@ fn main() {
             ("the tabs scroll", the_tabs_scroll),
             ("updating and restarting", updating_and_restarting),
             ("the list under a slash", the_list_under_a_slash),
+            ("sessions write to each other", sessions_write_to_each_other),
             ("the repository and the branch", the_repository_and_the_branch),
             ("signing in again", signing_in_again),
             ("bringing everything here", bringing_everything_here),

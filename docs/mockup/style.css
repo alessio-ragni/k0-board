@@ -139,6 +139,8 @@ main{padding:22px 24px 40px}
 .you{align-self:flex-end;max-width:86%;background:var(--note);border-radius:9px;padding:8px 8px 8px 13px;display:flex;gap:8px;align-items:flex-end}
 .you .said{min-width:0;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow-wrap:anywhere;white-space:pre-wrap}
 .mac .you .said{-webkit-line-clamp:1}
+.you.from{align-self:flex-start;background:none;border:1px solid var(--border)}
+.you.from .quiet{flex:none}
 .you.open .said,.mac .you.open .said{-webkit-line-clamp:unset}
 .bubble{flex:none;padding:0 5px}
 .cl{overflow-wrap:anywhere}

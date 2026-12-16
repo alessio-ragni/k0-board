@@ -110,6 +110,15 @@ There is no Done button anywhere: a page closes with its ×.
   at once. Any other command that takes something shows what, in a line over the box, until
   something is written.
 
+- **The list under `@`** is the same list with the other sessions in it: the dot of its state, the
+  whole name, the repository. Those with a tab first, then those on a story, then the rest; never a
+  story not started, done or put aside, never itself. Found by scattered letters. A pick writes the
+  name and never sends. A name that could be two sessions, or the number of a story nobody is on, is said
+  and not sent.
+- **What another session writes** stands on the left in an outline, *From K42-Name*, folded to a
+  line like yours. It never answers a card: it waits among the queued ones. A session woken
+  by another opens its tab behind, and the one in front stays.
+
 - **The side panel**: Context, Story (on a story), Files, in that order, always opening on Context.
   Context holds every figure about the session — the tokens, the week day by day — and Claude's
   task list; none of them is repeated in the bar or by the box. It says things in as few words as they

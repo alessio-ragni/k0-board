@@ -448,7 +448,7 @@ fn home(app: &App, since: Option<&str>) -> Res {
 
 /// Whether the session can be spoken to from here: it runs in k0, or sleeps. One open in a Terminal
 /// is that Terminal's, and opening it here too would split the conversation in two.
-fn reachable(app: &App, story: &Row) -> bool {
+pub(crate) fn reachable(app: &App, story: &Row) -> bool {
     !js::t(story, "session_alive")
         || !js::t(story, "session_pid")
         || desk::is_desk(js::s(story, "terminal_window_id"))

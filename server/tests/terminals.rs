@@ -461,3 +461,121 @@ fn a_tab_opened_by_another_app_is_known_to_the_board() {
     let row = db.get_session_by_claude_id("sid-w").unwrap().unwrap();
     assert_eq!(row["terminal_window_id"], "desk:sid-w", "closing from the board finds the tab");
 }
+
+// ── sessions that write to each other ────────────────────────────────────────
+
+/// A Claude Code session running as process `pid`, as its own file says.
+fn running(s: &Scratch, session: &str, pid: i64) {
+    let dir = s.home().join(".claude/sessions");
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = json!({"pid": pid, "sessionId": session, "cwd": "/r", "status": "idle", "updatedAt": 1});
+    std::fs::write(dir.join(format!("{pid}.json")), file.to_string()).unwrap();
+}
+
+/// Sessions `a` (process 4100) and `b` (4200), the shells 4101 and 4201 in them, and a k0 app that
+/// has both in tabs.
+fn two_sessions(s: &Scratch) {
+    running(s, "a", 4100);
+    running(s, "b", 4200);
+    s.fake.on_signal(|_, _| Some(Ok(())));
+    s.fake.on_run(|c| {
+        c.line().contains("-axo").then(|| {
+            Output::success("4100 1 10 0:00.10 claude\n4101 4100 10 0:00.01 zsh\n4200 1 10 0:00.10 claude\n4201 4200 10 0:00.01 zsh\n9000 1 10 0:00.01 zsh\n")
+        })
+    });
+    s.app.desk.report(&json!({"windows": [{"session": "a", "name": "K1-Ask", "cwd": "/r"}, {"session": "b", "name": "K2-Two", "cwd": "/r"}]}));
+}
+
+fn put_in_touch(s: &Scratch) {
+    let body = json!({"from": {"id": "a", "name": "K1-Ask", "cwd": "/r"}, "to": {"id": "b", "name": "K2-Two", "cwd": "/r"}, "words": "ask @K2-Two the port"});
+    assert_eq!(s.call("POST", "/api/session/a/link", Some(body)), (200, json!({"ok": true, "left": 10})));
+}
+
+fn tell(s: &Scratch, pid: i64, to: &str, text: &str) -> (u16, Value) {
+    s.call("POST", &format!("/api/session/tell?pid={pid}&to={to}"), Some(json!({"text": text})))
+}
+
+#[test]
+fn two_sessions_write_to_each_other_once_put_in_touch() {
+    use k0_engine::between::{self, Read};
+    let s = scratch("talks");
+    two_sessions(&s);
+    let (stop, t) = fake_desk(&s);
+    let (code, out) = tell(&s, 4101, "b", "which port?");
+    assert_eq!(code, 409, "nobody put them in touch: {out}");
+    put_in_touch(&s);
+    assert_eq!(tell(&s, 9000, "b", "which port?").0, 404, "not from a session");
+    assert_eq!(tell(&s, 4101, "b", "  ").0, 400);
+    assert_eq!(tell(&s, 4101, "c", "hi").0, 409, "only the one that was named");
+    assert_eq!(tell(&s, 4101, "b", "which port?"), (200, json!({"ok": true, "left": 9})));
+    assert_eq!(tell(&s, 4201, "a", "4319"), (200, json!({"ok": true, "left": 8})));
+    for left in (0..8).rev() {
+        assert_eq!(tell(&s, 4101, "b", "and?").1["left"], left);
+    }
+    let (code, out) = tell(&s, 4201, "a", "one more");
+    assert_eq!(code, 409, "ten, both ways together");
+    assert!(out["error"].as_str().unwrap().contains("tell the user"), "{out}");
+    // Read back from disk, as after k0 starts again.
+    let kept: Value = serde_json::from_slice(&std::fs::read(s.app.cfg.k0_home.join("talks.json")).unwrap()).unwrap();
+    assert_eq!((kept[0]["left"].clone(), kept[0]["words"].clone()), (json!(0), json!("ask @K2-Two the port")));
+    put_in_touch(&s);
+    assert_eq!(tell(&s, 4201, "a", "again").1["left"], 9, "the person's next @ starts again");
+    stop.store(true, Ordering::SeqCst);
+    let orders: Vec<Value> = t.join().unwrap().into_iter().filter(|o| o["kind"] == "relay").collect();
+    assert_eq!(orders.len(), 11);
+    assert_eq!((orders[0]["session"].clone(), orders[0]["op"]["op"].clone()), (json!("b"), json!("hear")));
+    let first = orders[0]["op"]["text"].as_str().unwrap();
+    assert_eq!(between::read(first), Read::From { name: "K1-Ask", text: "which port?" });
+    assert!(first.contains("> ask @K2-Two the port"), "with the person's own words: {first}");
+    assert_eq!(orders[1]["session"], "a");
+}
+
+#[test]
+fn a_link_is_still_there_after_k0_starts_again() {
+    let s = scratch("talks-again");
+    two_sessions(&s);
+    std::fs::create_dir_all(&s.app.cfg.k0_home).unwrap();
+    let kept = json!([{"from": {"id": "a", "name": "K1-Ask", "cwd": "/r"}, "to": {"id": "b", "name": "K2-Two", "cwd": "/r"}, "words": "w", "left": 4}]);
+    std::fs::write(s.app.cfg.k0_home.join("talks.json"), kept.to_string()).unwrap();
+    let (stop, t) = fake_desk(&s);
+    assert_eq!(tell(&s, 4101, "b", "hi").1["left"], 3);
+    stop.store(true, Ordering::SeqCst);
+    t.join().unwrap();
+}
+
+#[test]
+fn a_message_that_does_not_arrive_is_not_counted() {
+    let s = scratch("talks-lost");
+    two_sessions(&s);
+    put_in_touch(&s);
+    let app = s.app.clone();
+    let refusing = std::thread::spawn(move || {
+        let orders = app.desk.next(Some("5000"));
+        app.desk.answer(&json!({"id": orders[0]["id"], "ok": false, "error": "That window is gone"}));
+    });
+    let (code, out) = tell(&s, 4101, "b", "hi");
+    refusing.join().unwrap();
+    assert_eq!((code, out["error"].as_str()), (502, Some("That window is gone")));
+    let (stop, t) = fake_desk(&s);
+    assert_eq!(tell(&s, 4101, "b", "hi").1["left"], 9);
+    stop.store(true, Ordering::SeqCst);
+    t.join().unwrap();
+}
+
+#[test]
+fn the_other_session_is_asked_to_check_and_close_its_story() {
+    let s = scratch("talks-finish");
+    two_sessions(&s);
+    put_in_touch(&s);
+    let (stop, t) = fake_desk(&s);
+    let finish = |pid: i64, to: &str, now: &str| s.call("POST", &format!("/api/session/finish?pid={pid}&to={to}{now}"), None);
+    assert_eq!(finish(4101, "b", "").0, 409, "on no story there is nothing to close");
+    let id = story(&s, "/r", json!({}));
+    s.app.db.lock().unwrap().attach_session(id, "b", None).unwrap();
+    assert_eq!(finish(4201, "a", "").0, 409, "the one named closes nobody");
+    assert_eq!(finish(4101, "b", "").1["asked"], "/k0-done");
+    assert_eq!(finish(4101, "b", "&now").1["asked"], "/k0-done now");
+    stop.store(true, Ordering::SeqCst);
+    let said: Vec<Value> = t.join().unwrap().into_iter().filter(|o| o["kind"] == "relay").map(|o| o["op"]["text"].clone()).collect();
+    assert_eq!(said, [json!("/k0-done"), json!("/k0-done now")], "its own Done, which checks first");
+}
