@@ -556,12 +556,12 @@ fn projects_are_made_on_the_portal_and_come_down() {
 
     let uid = "44444444-4444-4444-8444-444444444444";
     let modules = json!([{"name": "Search", "hint": "finding auctions"}, {"name": "Map", "hint": ""}]);
-    portal_writes(&w, uid, json!({"name": "Valerio", "repos": [mine.uid, "elsewhere-uid"], "modules": modules}), false, 100);
+    portal_writes(&w, uid, json!({"name": "Anna", "repos": [mine.uid, "elsewhere-uid"], "modules": modules}), false, 100);
     sync::round(app);
     let (_, list) = k0_server::testing::call(app, "GET", "/api/spaces", None);
     assert_eq!(list.as_array().unwrap().len(), 1, "the project came down");
     let p = &list[0];
-    assert_eq!((p["uid"].clone(), p["name"].clone()), (json!(uid), json!("Valerio")));
+    assert_eq!((p["uid"].clone(), p["name"].clone()), (json!(uid), json!("Anna")));
     assert_eq!(p["modules"], modules, "with its modules as the portal wrote them");
     assert_eq!(p["repos"][0], json!({"uid": mine.uid, "name": "repo", "path": w.repo}), "a repository here has its folder");
     assert_eq!(p["repos"][1], json!({"uid": "elsewhere-uid", "name": null, "path": null}), "one this machine lacks has none");
@@ -569,11 +569,11 @@ fn projects_are_made_on_the_portal_and_come_down() {
     assert!(w.sb.lock().unwrap().record(&format!("space:{uid}")).unwrap()["machine"] == "", "nor rewritten by this machine");
 
     // Renamed on the portal; then an older copy arriving late changes nothing.
-    portal_writes(&w, uid, json!({"name": "Valerio Pisano", "repos": [mine.uid], "modules": []}), false, 200);
+    portal_writes(&w, uid, json!({"name": "Anna Rossi", "repos": [mine.uid], "modules": []}), false, 200);
     sync::round(app);
     app.db.lock().unwrap().put_space(uid, "Stale", &json!([]), &json!([]), 150).unwrap();
     let (_, list) = k0_server::testing::call(app, "GET", "/api/spaces", None);
-    assert_eq!(list[0]["name"], "Valerio Pisano", "the later change is kept");
+    assert_eq!(list[0]["name"], "Anna Rossi", "the later change is kept");
     assert_eq!(list[0]["repos"].as_array().unwrap().len(), 1);
 
     portal_writes(&w, uid, json!({}), true, 300);

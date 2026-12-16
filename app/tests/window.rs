@@ -753,8 +753,8 @@ fn a_line_is_quoted_with_a_click() {
 /// Every way an answer writes a web address is a link in its line: the click is the link's own, and
 /// the rest of the line is still there to be quoted.
 fn an_address_is_a_link_wherever_it_is_written() {
-    let said = "**Cosa resta a te**\n\n- `localhost:8084/crm/utente/e09f5ae5-dcad-42c0` (il tuo profilo da cliente) e premi «Invia Incarico»\n\
-                - `https://asterealtime.com` in code\n- localhost:8084/admin with no code\n- k0-board.com with no scheme\n- `logger.info` is code\n";
+    let said = "**Cosa resta a te**\n\n- `localhost:8084/orders/view/a1b2c3d4-0000-42c0` (il tuo ordine) e premi «Invia»\n\
+                - `https://my-shop.com` in code\n- localhost:8084/admin with no code\n- k0-board.com with no scheme\n- `logger.info` is code\n";
     let mut past = Conversation::new(Mode::Plan);
     past.items.push(Item::Claude { live: false, text: said.into() });
     past.phase = Phase::Idle;

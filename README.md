@@ -181,7 +181,14 @@ newer one (`k0-X.Y.Z-macos.zip`) into `~/.k0-desk/updates/`, checks its signatur
 *Wait* (until they finish) or *Update now*. Either way the running app is kept in `~/.k0-desk/updates/previous/`,
 the new one takes its place — `~/Applications/k0.app` once installed — starts, and reopens every
 tab on its conversation. A tag `vX.Y.Z`
-makes `.github/workflows/release.yml` build, zip and publish the release (the `release` skill).
+makes `.github/workflows/release.yml` build, zip and publish the release.
+
+Two commands of this repository do all of it. **`/release-dev`** prepares the next version on this
+Mac alone: changelog, number, the site's pages, every check, the push of the `release-candidate/…`
+branch, the build behind *Update k0*, the site on localhost. **`/release-public`** sends it to
+everybody, after one yes: `main`, the tag, k0-board.com. `main` is what is public; work lands on the
+candidate. Before a push, `scripts/private-check.sh` looks for keys, home folders, addresses and the
+names listed in `~/.k0/private-words`, which stays out of the repository.
 
 A build of your own goes the same way: `scripts/mac-app.sh --install` with k0 running does not
 touch the app in use, it leaves the build in `~/.k0-desk/updates/local/`, and within ten seconds

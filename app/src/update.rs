@@ -189,6 +189,15 @@ pub fn staged(dir: &Path, seen: Option<&str>) -> Option<(PathBuf, String)> {
     Some((bundle_in(dir)?, stamp))
 }
 
+/// The version a bundle says it is, from its `Info.plist`.
+pub fn version_of(bundle: &Path) -> Option<String> {
+    let plist = std::fs::read_to_string(bundle.join("Contents/Info.plist")).ok()?;
+    let (_, after) = plist.split_once("<key>CFBundleShortVersionString</key>")?;
+    let (_, value) = after.split_once("<string>")?;
+    let (version, _) = value.split_once("</string>")?;
+    Some(version.trim().to_string()).filter(|v| !v.is_empty())
+}
+
 /// How often a build left by hand is looked for.
 pub const LOCAL_EVERY: Duration = Duration::from_secs(10);
 
@@ -436,7 +445,7 @@ pub fn start(cx: &mut App) {
             };
             seen = Some(stamp);
             cx.update(|cx| match checked {
-                Ok(()) => set(State::Ready { version: "local build".into(), bundle }, cx),
+                Ok(()) => set(State::Ready { version: version_of(&bundle).unwrap_or_else(|| "local build".into()), bundle }, cx),
                 Err(why) => set(State::Failed(format!("The local build does not verify: {why}")), cx),
             });
         }
@@ -597,6 +606,11 @@ mod tests {
         std::fs::write(dir.join("stamp"), "100\n").unwrap();
         assert_eq!(staged(&dir, None), Some((dir.join("k0.app"), "100".into())));
         assert_eq!(staged(&dir, Some("100")), None, "already offered");
+        assert_eq!(version_of(&dir.join("k0.app")), None, "no Info.plist, no version");
+        std::fs::create_dir_all(dir.join("k0.app/Contents")).unwrap();
+        let plist = "<dict>\n  <key>CFBundleName</key><string>k0</string>\n  <key>CFBundleShortVersionString</key><string>1.2.0</string>\n</dict>";
+        std::fs::write(dir.join("k0.app/Contents/Info.plist"), plist).unwrap();
+        assert_eq!(version_of(&dir.join("k0.app")).as_deref(), Some("1.2.0"), "the button says which one it brings");
         std::fs::remove_dir_all(dir.join("k0.app")).unwrap();
         std::fs::write(dir.join("stamp"), "200").unwrap();
         assert_eq!(staged(&dir, Some("100")), None, "gone into place: nothing more");
