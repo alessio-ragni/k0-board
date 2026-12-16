@@ -92,11 +92,60 @@ pub fn matching<'a>(all: &'a [Command], typed: &str) -> Vec<&'a Command> {
     starts
 }
 
-/// What a list is offered for: the command being typed, or the model after `/model `.
+/// The commands whose values k0 can list.
+pub const VALUED: [&str; 3] = ["model", "effort", "autocompact"];
+
+/// What `/autocompact` is offered with. It takes any other size from 100k up, written by hand.
+pub const COMPACT_SIZES: [(&str, &str); 4] = [
+    ("auto", "The size Claude Code picks for the model"),
+    ("200k", "Summarises early: lighter, forgets sooner"),
+    ("500k", "Half of a million-token model"),
+    ("1m", "All a million-token model holds"),
+];
+
+/// `500k`, `1m`, `200000`, or `200` for 200k: a size as `/autocompact` reads it, in tokens.
+pub fn size(said: &str) -> Option<u64> {
+    let said = said.trim().to_lowercase();
+    let (digits, times) = match said.strip_suffix('k') {
+        Some(d) => (d, 1000.),
+        None => match said.strip_suffix('m') {
+            Some(d) => (d, 1_000_000.),
+            None => (said.as_str(), 1.),
+        },
+    };
+    if digits.is_empty() || !digits.chars().all(|c| c.is_ascii_digit() || c == '.') {
+        return None;
+    }
+    let n = digits.parse::<f64>().ok()? * times;
+    let n = if times == 1. && (100. ..=1000.).contains(&n) { n * 1000. } else { n };
+    (n >= 100_000.).then_some(n.round() as u64)
+}
+
+/// A message that is a command with a value: `/effort high` is `("effort", "high")`.
+pub fn value_of(text: &str) -> Option<(&'static str, &str)> {
+    let (name, value) = text.trim().strip_prefix('/')?.split_once(char::is_whitespace)?;
+    let name = VALUED.into_iter().find(|v| *v == name)?;
+    let value = value.trim();
+    (!value.is_empty() && !value.contains(char::is_whitespace)).then_some((name, value))
+}
+
+/// Whether this message changes a setting k0 shows.
+pub fn sets_something(text: &str) -> bool {
+    text.trim().strip_prefix('/').and_then(|t| t.split_once(char::is_whitespace)).is_some_and(|(name, _)| VALUED.contains(&name))
+}
+
+/// The command just written, waiting for what goes after it: its hint stays in sight.
+pub fn waiting_for_more<'a>(all: &'a [Command], text: &str) -> Option<&'a Command> {
+    let name = text.strip_prefix('/')?.strip_suffix(' ')?;
+    all.iter().find(|c| c.name == name && !c.hint.is_empty() && !VALUED.contains(&name))
+}
+
+/// What a list is offered for: the command being typed, or the value after `/model `, `/effort `
+/// and `/autocompact `.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Typing {
     Command(String),
-    Model(String),
+    Value { command: &'static str, typed: String },
 }
 
 /// What is being typed, and where in the text it is.
@@ -117,10 +166,11 @@ pub struct Typed {
 pub fn typing(text: &str, cursor: usize) -> Option<Typed> {
     let (before, after) = (text.get(..cursor)?, text.get(cursor..)?);
     if after.is_empty()
-        && let Some(model) = before.strip_prefix("/model ")
-        && !model.contains(char::is_whitespace)
+        && let Some((name, typed)) = before.strip_prefix('/').and_then(|t| t.split_once(' '))
+        && let Some(command) = VALUED.into_iter().find(|v| *v == name)
+        && !typed.contains(char::is_whitespace)
     {
-        return Some(Typed { what: Typing::Model(model.into()), range: 0..cursor, leads: true, alone: true });
+        return Some(Typed { what: Typing::Value { command, typed: typed.into() }, range: 0..cursor, leads: true, alone: true });
     }
     // Inside a word, or with the rest of a path after it, nothing is being finished.
     if after.starts_with(|c: char| c.is_alphanumeric() || matches!(c, '-' | '_' | ':' | '/')) {
@@ -143,12 +193,13 @@ pub fn typing(text: &str, cursor: usize) -> Option<Typed> {
 /// look, so a home folder is never walked whole.
 pub fn files(cwd: &std::path::Path) -> Vec<String> {
     let mut git = std::process::Command::new("git");
-    git.args(["ls-files", "--cached", "--others", "--exclude-standard"]).current_dir(cwd);
+    // NUL-separated, or git writes an accented name as octal escapes between quotes.
+    git.args(["ls-files", "--cached", "--others", "--exclude-standard", "-z"]).current_dir(cwd);
     crate::launch::quiet(&mut git);
     if let Ok(out) = git.output()
         && out.status.success()
     {
-        return String::from_utf8_lossy(&out.stdout).lines().map(str::to_string).take(20000).collect();
+        return String::from_utf8_lossy(&out.stdout).split('\0').filter(|p| !p.is_empty()).map(str::to_string).take(20000).collect();
     }
     let mut found = Vec::new();
     walk(cwd, cwd, 0, &mut found);
@@ -228,6 +279,28 @@ mod tests {
         assert_eq!(names("").len(), 5);
     }
 
+    #[test]
+    fn sizes_as_autocompact_reads_them() {
+        for (said, tokens) in [("500k", 500_000), ("1m", 1_000_000), ("1M", 1_000_000), ("1.5m", 1_500_000), ("200000", 200_000), ("200", 200_000)] {
+            assert_eq!(size(said), Some(tokens), "{said}");
+        }
+        for said in ["", "auto", "50k", "99", "k", "-5m", "1e9", "lots"] {
+            assert_eq!(size(said), None, "{said}");
+        }
+    }
+
+    #[test]
+    fn a_command_and_its_value() {
+        assert_eq!(value_of("/effort high"), Some(("effort", "high")));
+        assert_eq!(value_of("/effort"), None);
+        assert_eq!(value_of("/effort ultracode on"), None, "Claude Code's to read");
+        assert_eq!(value_of("/k0-work K42"), None);
+        assert!(sets_something("/effort ultracode on") && !sets_something("set /effort high"));
+        let all = [Command { name: "k0-work".into(), description: String::new(), hint: "[K42]".into(), own: false }];
+        assert_eq!(waiting_for_more(&all, "/k0-work ").map(|c| c.hint.as_str()), Some("[K42]"));
+        assert!(waiting_for_more(&all, "/k0-work").is_none() && waiting_for_more(&all, "/k0-work K").is_none());
+    }
+
     /// What is typed at the `|`, and the word it takes the place of.
     fn at(marked: &str) -> Option<(Typing, String, bool, bool)> {
         let cursor = marked.find('|').unwrap();
@@ -243,7 +316,11 @@ mod tests {
     fn at_the_start_of_the_message() {
         assert_eq!(at("/k0|"), command("k0", true, true));
         assert_eq!(at("/|"), command("", true, true));
-        assert_eq!(at("/model op|"), Some((Typing::Model("op".into()), "/model op".into(), true, true)));
+        let value = |command, typed: &str, whole: &str| Some((Typing::Value { command, typed: typed.into() }, whole.to_string(), true, true));
+        assert_eq!(at("/model op|"), value("model", "op", "/model op"));
+        assert_eq!(at("/effort |"), value("effort", "", "/effort "));
+        assert_eq!(at("/autocompact 5|"), value("autocompact", "5", "/autocompact 5"));
+        assert_eq!(at("/effort ultracode on|"), None, "more than a value");
         assert_eq!(at("/k0-work K42|"), None);
         assert_eq!(at("/k0| and the rest"), command("k0", true, false), "gone back to it");
     }

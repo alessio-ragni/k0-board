@@ -78,7 +78,7 @@ impl BoardView {
                     .gap(px(10.))
                     .border_b_1()
                     .border_color(l.line)
-                    .child(div().font_family(l.hand()).text_size(l.t(crate::look::HAND_COLUMN)).text_color(l.heading).child(r.name.clone()))
+                    .child(div().font_weight(FontWeight::SEMIBOLD).text_size(l.t(crate::look::COLUMN_NAME)).text_color(l.heading).child(r.name.clone()))
                     .child(div().ml_auto().text_size(l.t(13.)).text_color(l.muted).child(format!("{live} open")))
                     .into_any_element(),
             );
@@ -240,9 +240,8 @@ impl BoardView {
                     .min_w_0()
                     .truncate()
                     .pl(px(15. * deep as f32))
-                    .font_family(l.mono())
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_size(l.t(14.3))
+                    .text_size(l.t(14.))
                     .child(s.title.clone()),
             )
             .child(div().flex_none().w(px(95.)).child(state_pill(&s.state, l)))

@@ -12,17 +12,18 @@ pub fn u(px: f32) -> Rems {
 /// The app's text size at which the board is drawn at its own sizes: ⌘+ and ⌘− scale it from here.
 pub const BASE_TEXT: f32 = 16.0;
 
-/// The column names and the Old and Others lists, in the hand. Noteworthy is a good deal larger
-/// than the web board's Caveat at the same size, so these are smaller numbers for the same look.
-pub const HAND_COLUMN: f32 = 18.0;
-pub const HAND_ROW: f32 = 15.5;
+/// The names of the repositories — over a column, and in the Old and Others lists — and a note's
+/// title, all in the app's own face.
+pub const COLUMN_NAME: f32 = 15.0;
+pub const REPO_ROW: f32 = 14.0;
+pub const NOTE_TITLE: f32 = 15.0;
 
 #[derive(Clone, Debug)]
 pub struct Look {
     pub dark: bool,
     /// How much bigger than at its own sizes the board's text is, as the app's text size says.
     pub scale: f32,
-    /// The face the app writes in; the hand and the monospace stay where k0 puts them.
+    /// The face the app writes in, and the board with it: monospace is only for keys and figures.
     pub sans: SharedString,
     pub bg: Hsla,
     pub paper: Hsla,
@@ -146,11 +147,6 @@ impl Look {
     pub fn mono(&self) -> SharedString {
         "Menlo".into()
     }
-
-    /// The hand the column names are written in. Caveat on the web; the closest the Mac carries.
-    pub fn hand(&self) -> SharedString {
-        "Noteworthy".into()
-    }
 }
 
 /// The board's text against the app's: 1 at the app's default size, larger with ⌘+.
@@ -165,6 +161,5 @@ mod tests {
         assert_eq!(super::text_scale(16.), 1.0);
         assert_eq!(super::text_scale(20.), 1.25);
         assert_eq!(super::text_scale(4.), 0.6);
-        assert!(super::HAND_COLUMN < 23. && super::HAND_ROW < 22., "smaller than they were");
     }
 }

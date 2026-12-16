@@ -1,14 +1,16 @@
 //! k0's other pages, inside the window: what you have been doing (Changelog), what your sessions
-//! consumed (Usage), what changed in k0 (What's New), and the changed files of a repository or a
-//! story. Each reads one route of k0's API; while the server does not have it yet (`501`), the
-//! page says so calmly instead of failing.
+//! consumed (Usage), what changed in k0 (What's New), and the files of a repository. The first
+//! three read one route of k0's API each; while the server does not have it yet (`501`), the page
+//! says so calmly instead of failing. The files are read here, from the folder and from git.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::text::{TextView, TextViewState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -22,8 +24,8 @@ pub enum Kind {
     Changelog,
     Usage,
     WhatsNew,
-    /// The changed files of a repository, from a story's session when there is one.
-    Files { project: PathBuf, story: Option<i64> },
+    /// The files of a repository, the changed ones first.
+    Files { project: PathBuf },
 }
 
 impl Kind {
@@ -42,7 +44,7 @@ impl Kind {
             Kind::Changelog => "Changelog".into(),
             Kind::Usage => "Usage".into(),
             Kind::WhatsNew => format!("What's New · k0 {}", crate::update::VERSION),
-            Kind::Files { project, .. } => format!("Files · {}", name_of(project)),
+            Kind::Files { project } => format!("Files · {}", name_of(project)),
         }
     }
 
@@ -52,7 +54,7 @@ impl Kind {
             Kind::Changelog => "What you have been doing: commits, uncommitted work and stories, repository by repository.",
             Kind::Usage => "What your sessions consumed: tokens and their price, by day, model, repository and session.",
             Kind::WhatsNew => "What changed in k0 since you last looked.",
-            Kind::Files { .. } => "The files changed in this repository. Click one to read it beside the list.",
+            Kind::Files { .. } => "Every file of the repository, the changed ones first. Click one to read it.",
         }
     }
 
@@ -65,23 +67,17 @@ impl Kind {
         }
     }
 
-    /// The address it reads, for a choice.
-    pub fn route(&self, choice: &str, now_ms: i64) -> String {
-        match self {
+    /// The address it reads, for a choice. None for the files, which are read from the folder.
+    pub fn route(&self, choice: &str, now_ms: i64) -> Option<String> {
+        Some(match self {
             Kind::Changelog => format!("/api/changelog?period={choice}"),
             Kind::Usage => {
                 let days: i64 = choice.parse().unwrap_or(7);
                 format!("/api/usage?from={}&to={now_ms}", now_ms - days * 86_400_000)
             }
             Kind::WhatsNew => "/api/whatsnew".into(),
-            Kind::Files { project, story } => {
-                let mut route = format!("/api/files?repo={}&only=changed", k0_board_view::api::encode(&project.to_string_lossy()));
-                if let Some(id) = story {
-                    route.push_str(&format!("&story={id}"));
-                }
-                route
-            }
-        }
+            Kind::Files { .. } => return None,
+        })
     }
 
     /// Where its write-up is asked for and read, when it has one.
@@ -106,6 +102,22 @@ pub enum Loaded {
     NotYet,
     Failed(String),
     Data(Value),
+    Files(Arc<Vec<Listed>>),
+}
+
+/// A file in the list of a repository's files.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Listed {
+    pub path: String,
+    pub state: FileState,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileState {
+    Same,
+    Changed,
+    New,
+    Deleted,
 }
 
 pub fn loaded(answer: Result<Answer, Trouble>) -> Loaded {
@@ -418,35 +430,48 @@ pub fn plain(text: &str) -> String {
     out
 }
 
-/// The changed files: k0's answer, `changed: [path]`.
-pub fn changed(v: &Value) -> Vec<String> {
-    v["changed"].as_array().into_iter().flatten().filter_map(|p| p.as_str().map(str::to_string)).collect()
-}
-
-/// `git status --porcelain` read into paths, for when k0 cannot list them yet.
-pub fn porcelain(out: &str) -> Vec<String> {
-    out.lines()
-        .filter(|l| l.len() > 3)
-        .map(|l| {
-            let path = &l[3..];
-            // A rename says `old -> new`: the new name is the file there is.
-            path.rsplit(" -> ").next().unwrap_or(path).trim_matches('"').to_string()
-        })
-        .collect()
-}
-
-fn git_changed(project: &Path) -> Result<Vec<String>, String> {
-    let out = std::process::Command::new("git")
-        .arg("-C")
-        .arg(project)
-        .args(["status", "--porcelain", "--untracked-files=all"])
-        .stdin(std::process::Stdio::null())
-        .output()
-        .map_err(|e| e.to_string())?;
-    if !out.status.success() {
-        return Err("It is not a git repository.".into());
+/// `git status --porcelain -z`, read into paths: `XY path`, each ended by a NUL, and for a rename
+/// the old name after it.
+pub fn porcelain(out: &str) -> Vec<Listed> {
+    let mut parts = out.split('\0').filter(|p| !p.is_empty());
+    let mut found = Vec::new();
+    while let Some(entry) = parts.next() {
+        let (Some(marks), Some(path)) = (entry.get(..2), entry.get(3..)) else { continue };
+        if marks.contains(['R', 'C']) {
+            parts.next();
+        }
+        let state = match marks {
+            "??" => FileState::New,
+            m if m.contains('D') => FileState::Deleted,
+            m if m.starts_with('A') => FileState::New,
+            _ => FileState::Changed,
+        };
+        found.push(Listed { path: path.to_string(), state });
     }
-    Ok(porcelain(&String::from_utf8_lossy(&out.stdout)))
+    found
+}
+
+/// What changed, as git tells it; nothing where there is no git.
+fn git_changed(project: &Path) -> Vec<Listed> {
+    let mut git = std::process::Command::new("git");
+    git.arg("-C").arg(project).args(["--no-optional-locks", "status", "--porcelain", "-z", "--untracked-files=all"]);
+    git.stdin(std::process::Stdio::null());
+    k0_engine::launch::quiet(&mut git);
+    match git.output() {
+        Ok(out) if out.status.success() => porcelain(&String::from_utf8_lossy(&out.stdout)),
+        _ => Vec::new(),
+    }
+}
+
+/// Every file of a folder, the changed ones first.
+pub fn files_of(project: &Path) -> Vec<Listed> {
+    let mut list = git_changed(project);
+    // git counts from the top of the repository, whatever folder it is asked in: only a
+    // repository's own folder is ever opened here.
+    let known: std::collections::HashSet<String> = list.iter().map(|f| f.path.clone()).collect();
+    let rest = k0_engine::commands::files(project);
+    list.extend(rest.into_iter().filter(|p| !known.contains(p)).map(|path| Listed { path, state: FileState::Same }));
+    list
 }
 
 // ── The page ─────────────────────────────────────────────────────────────────
@@ -473,8 +498,10 @@ pub struct PageView {
     loaded: Loaded,
     writing: Writing,
     written: Option<Entity<TextViewState>>,
-    /// Files: the list is git's own, because k0 cannot list them yet.
-    from_git: bool,
+    /// Files: what is looked for, and whether only the changed ones are listed. The box is made
+    /// when it is first drawn, which takes a window.
+    query: Option<Entity<InputState>>,
+    only_modified: bool,
     /// What's New: the versions before the latest shown too.
     earlier: bool,
     file: Option<Entity<Viewer>>,
@@ -485,7 +512,7 @@ impl PageView {
     pub fn new(kind: Kind, port: u16, cx: &mut Context<Self>) -> Self {
         let choice = kind.choices().first().map(|(k, _)| k.to_string()).unwrap_or_default();
         let mut this =
-            PageView { kind, port, choice, loaded: Loaded::Loading, writing: Writing::Idle, written: None, from_git: false, earlier: false, file: None, _poll: None };
+            PageView { kind, port, choice, loaded: Loaded::Loading, writing: Writing::Idle, written: None, query: None, only_modified: false, earlier: false, file: None, _poll: None };
         this.load(cx);
         this
     }
@@ -520,27 +547,22 @@ impl PageView {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
         let route = kind.route(&self.choice, now);
         let reading = cx.background_executor().spawn(async move {
+            let route = match (&kind, route) {
+                (Kind::Files { project }, _) => return Loaded::Files(Arc::new(files_of(project))),
+                (_, route) => route.unwrap_or_default(),
+            };
             let answer = loaded(serving::get(port, &route));
-            match (&kind, &answer) {
-                // k0 cannot list a repository's files yet: git can.
-                (Kind::Files { project, .. }, Loaded::NotYet | Loaded::Failed(_)) => match git_changed(project) {
-                    Ok(list) => (Loaded::Data(json!({ "changed": list })), true),
-                    Err(why) => (Loaded::Failed(why), false),
-                },
-                (Kind::WhatsNew, Loaded::Data(_)) => {
-                    // Opened is read: the mark on the board goes out.
-                    let _ = serving::request(port, "POST", "/api/whatsnew/seen", Some(&json!({})), Duration::from_secs(5));
-                    (answer, false)
-                }
-                _ => (answer, false),
+            if let (Kind::WhatsNew, Loaded::Data(_)) = (&kind, &answer) {
+                // Opened is read: the mark on the board goes out.
+                let _ = serving::request(port, "POST", "/api/whatsnew/seen", Some(&json!({})), Duration::from_secs(5));
             }
+            answer
         });
         cx.spawn(async move |this, cx| {
-            let (answer, from_git) = reading.await;
+            let answer = reading.await;
             let not_yet = answer == Loaded::NotYet;
             let _ = this.update(cx, |this, cx| {
                 this.loaded = answer;
-                this.from_git = from_git;
                 cx.notify();
             });
             // Not in the server yet: asked again now and then, so it appears by itself.
@@ -610,7 +632,7 @@ impl PageView {
     }
 
     fn open_file(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        let Kind::Files { project, .. } = &self.kind else { return };
+        let Kind::Files { project } = &self.kind else { return };
         let full = project.join(&path);
         let cwd = project.clone();
         self.file = Some(cx.new(|cx| Viewer::new(full, cwd, cx)));
@@ -645,8 +667,9 @@ impl PageView {
                 Kind::Changelog => self.changelog_body(&changelog(&v), cx),
                 Kind::Usage => self.usage_body(&usage(&v), cx),
                 Kind::WhatsNew => self.whats_new_body(&whats_new(&v), cx),
-                Kind::Files { .. } => self.files_body(changed(&v), cx),
+                Kind::Files { .. } => div().into_any_element(),
             },
+            Loaded::Files(list) => self.files_body(&list, cx),
         }
     }
 
@@ -655,7 +678,7 @@ impl PageView {
             Kind::Changelog => "the history of your repositories",
             Kind::Usage => "what your sessions consume",
             Kind::WhatsNew => "the list of its releases",
-            Kind::Files { .. } => "the list of changed files",
+            Kind::Files { .. } => "the files of the repository",
         }
     }
 
@@ -857,42 +880,95 @@ impl PageView {
             .into_any_element()
     }
 
-    fn files_body(&mut self, list: Vec<String>, cx: &mut Context<Self>) -> AnyElement {
+    fn files_body(&mut self, list: &[Listed], cx: &mut Context<Self>) -> AnyElement {
         let muted = cx.theme().muted_foreground;
-        if list.is_empty() {
-            return self.calm("Nothing changed", "There are no uncommitted changes in this repository.".into(), cx);
-        }
+        let query = self.query.as_ref().map(|q| q.read(cx).value().trim().to_string()).unwrap_or_default();
         let open = self.file.as_ref().map(|f| f.read(cx).path.clone());
         let project = match &self.kind {
-            Kind::Files { project, .. } => project.clone(),
+            Kind::Files { project } => project.clone(),
             _ => PathBuf::new(),
         };
-        div()
-            .flex()
-            .flex_col()
-            .when(self.from_git, |d| d.child(div().mb_2().text_xs().text_color(muted).child("Listed by git: the uncommitted changes.")))
-            .children(list.into_iter().enumerate().map(|(i, path)| {
-                let on = open.as_ref().is_some_and(|o| *o == project.join(&path));
-                let p = PathBuf::from(&path);
+        let only = self.only_modified;
+        let listed: Vec<&Listed> = list.iter().filter(|f| !only || f.state != FileState::Same).collect();
+        let picked: Vec<&Listed> = if query.is_empty() {
+            listed
+        } else {
+            let names: Vec<String> = listed.iter().map(|f| f.path.clone()).collect();
+            let by_path: std::collections::HashMap<&str, &Listed> = listed.iter().map(|f| (f.path.as_str(), *f)).collect();
+            k0_engine::commands::matching_files(&names, &query).into_iter().filter_map(|p| by_path.get(p.as_str()).copied()).collect()
+        };
+        let more = picked.len().saturating_sub(FILES_DRAWN);
+        let rows: Vec<AnyElement> = picked
+            .iter()
+            .take(FILES_DRAWN)
+            .enumerate()
+            .map(|(i, f)| {
+                let on = open.as_ref().is_some_and(|o| *o == project.join(&f.path));
+                let p = PathBuf::from(&f.path);
+                let (said, colour) = match f.state {
+                    FileState::Same => ("", muted),
+                    FileState::Changed => ("changed", cx.theme().warning),
+                    FileState::New => ("new", cx.theme().success),
+                    FileState::Deleted => ("deleted", cx.theme().danger),
+                };
+                let gone = f.state == FileState::Deleted;
                 div()
                     .id(("page-file", i))
                     .test_support()
+                    .flex()
+                    .gap_3()
                     .px_3()
                     .py_1()
                     .rounded_md()
                     .text_sm()
-                    .cursor_pointer()
                     .when(on, |d| d.bg(cx.theme().accent))
-                    .hover(|d| d.bg(cx.theme().accent))
-                    .child(path)
-                    .on_click(cx.listener(move |this, _, _, cx| this.open_file(p.clone(), cx)))
-            }))
+                    .child(div().min_w_0().when(gone, |d| d.text_color(muted).line_through()).child(f.path.clone()))
+                    .when(!said.is_empty(), |d| d.child(div().flex_none().text_color(colour).child(said)))
+                    .when(!gone, |d| {
+                        d.cursor_pointer()
+                            .hover(|d| d.bg(cx.theme().accent))
+                            .on_click(cx.listener(move |this, _, _, cx| this.open_file(p.clone(), cx)))
+                    })
+                    .into_any_element()
+            })
+            .collect();
+        let empty = match (rows.is_empty(), only && query.is_empty()) {
+            (false, _) => None,
+            (true, true) => Some("Nothing changed"),
+            (true, false) => Some("No files"),
+        };
+        div()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_4()
+                    .mb_2()
+                    .children(self.query.as_ref().map(|q| div().w(px(320.)).child(Input::new(q).small())))
+                    .child(crate::look::switch("page-only-modified", "Only modified", only).on_click(cx.listener(|this, _, _, cx| {
+                        this.only_modified = !this.only_modified;
+                        cx.notify();
+                    }))),
+            )
+            .when_some(empty, |d, said| d.child(self.calm(said, String::new(), cx)))
+            .children(rows)
+            .when(more > 0, |d| d.child(div().px_3().py_1().text_sm().text_color(muted).child(format!("And {more} more: search to find them."))))
             .into_any_element()
     }
 }
 
+/// How many files are drawn at once.
+const FILES_DRAWN: usize = 300;
+
 impl Render for PageView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if matches!(self.kind, Kind::Files { .. }) && self.query.is_none() {
+            let query = cx.new(|cx| InputState::new(window, cx).placeholder("Search files"));
+            cx.subscribe(&query, |_, _, _: &InputEvent, cx| cx.notify()).detach();
+            self.query = Some(query);
+        }
         let muted = cx.theme().muted_foreground;
         let choices = self.kind.choices();
         let chosen = self.choice.clone();
@@ -986,11 +1062,10 @@ mod tests {
 
     #[::core::prelude::v1::test]
     fn the_routes() {
-        assert_eq!(Kind::Changelog.route("week", 0), "/api/changelog?period=week");
-        assert_eq!(Kind::Usage.route("7", 10 * DAY), format!("/api/usage?from={}&to={}", 3 * DAY, 10 * DAY));
-        assert_eq!(Kind::WhatsNew.route("", 0), "/api/whatsnew");
-        let files = Kind::Files { project: "/tmp/my repo".into(), story: Some(4) };
-        assert_eq!(files.route("", 0), "/api/files?repo=%2Ftmp%2Fmy%20repo&only=changed&story=4");
+        assert_eq!(Kind::Changelog.route("week", 0).unwrap(), "/api/changelog?period=week");
+        assert_eq!(Kind::Usage.route("7", 10 * DAY).unwrap(), format!("/api/usage?from={}&to={}", 3 * DAY, 10 * DAY));
+        assert_eq!(Kind::WhatsNew.route("", 0).unwrap(), "/api/whatsnew");
+        assert_eq!(Kind::Files { project: "/tmp/my repo".into() }.route("", 0), None, "read from the folder");
         assert_eq!(Kind::Usage.writer("7"), None);
     }
 
@@ -1037,8 +1112,17 @@ mod tests {
 
     #[::core::prelude::v1::test]
     fn changed_files() {
-        assert_eq!(changed(&json!({"changed": ["a.rs", "b/c.md"]})), ["a.rs", "b/c.md"]);
-        assert_eq!(porcelain(" M app/src/desk.rs\n?? new file.txt\nR  old.rs -> new.rs\n"), ["app/src/desk.rs", "new file.txt", "new.rs"]);
+        let f = |path: &str, state| Listed { path: path.into(), state };
+        assert_eq!(
+            porcelain(" M app/src/desk.rs\0?? caffè nero.txt\0R  new.rs\0old.rs\0 D gone.rs\0A  added.rs\0"),
+            [
+                f("app/src/desk.rs", FileState::Changed),
+                f("caffè nero.txt", FileState::New),
+                f("new.rs", FileState::Changed),
+                f("gone.rs", FileState::Deleted),
+                f("added.rs", FileState::New),
+            ]
+        );
     }
 
     #[::core::prelude::v1::test]

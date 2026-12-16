@@ -6,7 +6,7 @@ kicker: same stories, two shapes
 home: yes
 order: 20
 since: 0.5.0
-updated: 2026-12-15
+updated: 2026-12-16
 related: backlog, statuses, always-on
 ---
 
@@ -18,8 +18,8 @@ of what you are looking at and never *what* you are looking at: the state pills,
 and the epic lane apply to both, so nothing appears or vanishes when you switch.
 
 **Kanban is for working.** The board you already know — one column per repository, notes that
-reorder themselves by who is waiting for you. A note at rest is small: its **key**, like `K42`, its
-git mark and how long it has been in its state on the top line, the title, and one thin line under it. The
+reorder themselves by who is waiting for you. A note at rest is small: its **key**, like `K42`,
+and how long it has been in its state on the top line, the title, and one thin line under it. The
 repository is not repeated on it — it is at the top of the column — so a column holds many more.
 With a [backlog](/features/backlog/) behind it a note also carries a **flag** in the bottom corner, a
 warning when something it **waits on** is not finished and, once it opens, its **epic**, as a small
@@ -46,7 +46,7 @@ in what order*, and that wants everything at once, in rows you can run your eye 
   flag's colour, so you can find it from across the room; click again to take it off.
 - Click an epic's label and the board becomes that epic: a strip under the top bar shows a progress
   bar, `4 of 11 done`, and the way back out. It is still there the next time you open k0.
-- At the top of a column, `7 epics` is how many that repository still has to finish. Click it, choose
+- At the top of a column, the number beside the name is how many epics that repository still has to finish. Click it, choose
   one, and it opens beside the board with its decisions, its stories and the
   [Ultrawork](/features/ultrawork/) button. [⌘K](/features/quick-find/) finds them too.
 - In List, click a row and the story opens **beside it** — its rounds, decisions, plan, checklist

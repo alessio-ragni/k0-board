@@ -511,7 +511,8 @@ fn the_finder() {
         r.events(),
         [BoardEvent::OpenStory { story_id: 9, session_id: Some("s-4".into()), project: PathBuf::from(format!("{R}site")) }]
     );
-    // The label on a column: its unfinished epics.
+    // The number on a column: its unfinished epics, and nothing where there are none.
+    assert!(!r.has(SharedString::from(format!("epics-{R}notes"))), "no epic, no number");
     r.click(SharedString::from(format!("epics-{R}site")));
     assert!(r.has("finder"));
     r.shot("finder-epics");
@@ -554,9 +555,10 @@ fn the_bar_the_globe_and_new_things() {
         r.events(),
         [BoardEvent::RunCommand { story_id: None, project: PathBuf::from(format!("{R}payments")), command: "k0-epic".into(), line: "/k0-epic".into() }]
     );
-    // The git mark is the door to the files.
-    r.click(SharedString::from(format!("git-{R}k0-desk-1")));
-    assert_eq!(r.events(), [BoardEvent::OpenFiles { project: PathBuf::from(format!("{R}k0-desk")), story_id: Some(1) }]);
+    // The git mark of a repository is the door to its files; a note has none.
+    r.click(SharedString::from(format!("git-{R}k0-desk")));
+    assert_eq!(r.events(), [BoardEvent::OpenFiles { project: PathBuf::from(format!("{R}k0-desk")) }]);
+    assert!(!r.has(SharedString::from(format!("git-{R}k0-desk-1"))), "no git mark on a note");
     // A double click on a note's arrow handle takes all its arrows away.
     let at = r.bounds(note(3)).center();
     r.on(|w, cx| w.pointer_move(at, None, cx));
@@ -571,8 +573,30 @@ fn the_bar_the_globe_and_new_things() {
     r.shot("driving");
 }
 
+/// A repository's name is read whole over its column, however long: on a second line if it must.
+fn a_long_name_is_never_cut() {
+    let mut r = rig(false);
+    r.frame();
+    let name = SharedString::from(format!("name-{R}k0-desk"));
+    let short = r.bounds(name.clone());
+    {
+        let mut f = r.fake.lock().unwrap();
+        for c in f.board["columns"].as_array_mut().unwrap() {
+            if c["path"] == format!("{R}k0-desk") {
+                c["name"] = json!("lennys-newsletterpodcastdata-all-of-it");
+            }
+        }
+    }
+    r.with(|v, _, cx| v.redraw(cx));
+    r.until("the long name", |v| v.board().is_some_and(|b| b.settled.columns.iter().any(|c| c.name.starts_with("lennys"))));
+    r.frame();
+    let long = r.bounds(name);
+    assert!(long.size.height > short.size.height * 1.5, "on two lines: {short:?} → {long:?}");
+    r.shot("a long name");
+}
+
 /// A real board has some forty repositories: the names in Old and Others are read down a long
-/// list, in the hand, and grow with the app's text (⌘+).
+/// list, and grow with the app's text (⌘+).
 fn forty_repositories_and_the_text_size(dark: bool) {
     let mut r = rig(dark);
     {
@@ -626,6 +650,7 @@ fn main() {
         ("the editor", Box::new(|| the_editor(false))),
         ("the bar, the globe and new things", Box::new(the_bar_the_globe_and_new_things)),
         ("the editor, dark", Box::new(|| the_editor(true))),
+        ("a long name is never cut", Box::new(a_long_name_is_never_cut)),
         ("forty repositories and the text size", Box::new(|| forty_repositories_and_the_text_size(false))),
         ("forty repositories, dark", Box::new(|| forty_repositories_and_the_text_size(true))),
     ];

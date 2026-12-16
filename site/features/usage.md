@@ -5,7 +5,7 @@ summary: See what your Claude Code sessions consumed — by day, model, effort a
 kicker: where did the week go
 order: 100
 since: 0.5.0
-updated: 2026-12-15
+updated: 2026-12-16
 related: changelog, idle-close, modes
 ---
 
@@ -28,8 +28,8 @@ answers **where did the week go?**, over the last 7, 30 or 90 days.
 
 How full your limits are is not on that page: it is beside the work. Open the side panel of any
 session with **⌘F** and **Context** says what is left of the week, with a square for each of its
-seven days — red for one that took more than a seventh of it, green for one that did not — the
-moment it starts again, and how much a day that leaves. Above it, how full this conversation is, in
+seven days — green for one well within its seventh, yellow for one close to it, red for one past it —
+and the moment it starts again. Above it, how full this conversation is, in
 tokens.
 
 ## Why it costs nothing to find out

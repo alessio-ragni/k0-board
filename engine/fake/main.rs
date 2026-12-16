@@ -45,6 +45,8 @@ fn main() {
     // conversation was left in ("default"), whatever the flag says.
     let stuck = resumed && flag("--resume").is_some_and(|id| id.starts_with("stuck-"));
     let mut mode = if stuck { "default".into() } else { flag("--permission-mode").unwrap_or_else(|| "plan".into()) };
+    // Where it compacts: a million-token model, unless `/autocompact` says.
+    let mut compacts: Option<u64> = None;
     let mut heard = 0;
     println!("a hook that prints something that is not JSON");
     for line in std::io::stdin().lock().lines() {
@@ -60,11 +62,16 @@ fn main() {
                             {"name":"k0-work","description":"Does the work (user)","descriptionEnding":" (user)","argumentHint":"[K42]"},
                             {"name":"compact","description":"Summarise the conversation","argumentHint":""},
                             {"name":"model","description":"Change the model","argumentHint":"[model]"},
+                            {"name":"effort","description":"Set the effort","argumentHint":"<low|medium|high>"},
+                            {"name":"autocompact","description":"Set how full the context gets","argumentHint":"[auto|<tokens>]"},
                         ],
                         "models": [{"value":"opus","displayName":"Opus 5.5"},{"value":"haiku","displayName":"Haiku 5.5"}],
                     })
                 } else if what == "get_settings" {
                     json!({ "effective": {}, "applied": { "model": model, "effort": effort } })
+                } else if what == "get_context_usage" {
+                    json!({ "maxTokens": compacts.unwrap_or(1_000_000), "isAutoCompactEnabled": true,
+                        "autocompactSource": if compacts.is_some() { "settings" } else { "model-default" } })
                 } else if what == "set_model" {
                     model = resolved(msg["request"]["model"].as_str().unwrap_or("opus"));
                     json!({ "model": model })
@@ -104,6 +111,12 @@ fn main() {
                 heard += 1;
                 say(json!({"type":"system","subtype":"init","model":model,"permissionMode":mode}));
                 let said = msg["message"]["content"].as_str().unwrap_or("pictures").to_string();
+                if let Some(size) = said.strip_prefix("/autocompact ") {
+                    compacts = k0_engine::commands::size(size);
+                    text(&format!("Auto-compact window set to {size}"));
+                    done();
+                    continue;
+                }
                 match said.as_str() {
                     "question" => ask(
                         "q1",

@@ -166,6 +166,7 @@ pub fn mirror(talk: &mut Conversation, event: &Value) -> Vec<Change> {
                 }
                 Some(Op::Model(model)) => {
                     talk.model = model;
+                    talk.forget_window();
                     vec![Change::Around]
                 }
                 Some(Op::Effort(effort)) => {

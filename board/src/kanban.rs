@@ -9,7 +9,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 
-use crate::chrome::{files_of, tip};
+use crate::chrome::tip;
 use crate::glyph::{Glyph, glyph};
 use crate::look::{Look, u};
 use crate::model::{Column, Git, Server, Story};
@@ -444,16 +444,15 @@ impl BoardView {
                 .child(small(format!("fold-{path}").into(), Glyph::Fold, away).on_click(cx.listener(move |this, _, _, cx| this.put_away(&p3, cx))))
             })
             .child({
+                // The whole name, always: one too long for the column goes on a second line.
                 let n = div()
                     .id(SharedString::from(format!("name-{path}"))).test_support()
-                    .flex_1()
                     .min_w_0()
-                    .truncate()
-                    .font_family(l.hand())
-                    .text_size(u(crate::look::HAND_COLUMN))
+                    .text_size(u(crate::look::COLUMN_NAME))
+                    .font_weight(FontWeight::SEMIBOLD)
                     .text_color(heading)
                     .child(name.clone());
-                match url {
+                let n = match url {
                     Some(url) => n
                         .border_b_1()
                         .border_dashed()
@@ -463,7 +462,8 @@ impl BoardView {
                         .on_click(move |_, _, cx| cx.open_url(&url))
                         .into_any_element(),
                     None => n.into_any_element(),
-                }
+                };
+                div().flex_1().min_w_0().flex().child(n)
             })
             .when(epics_left > 0, |d| {
                 let n2 = name.clone();
@@ -471,21 +471,22 @@ impl BoardView {
                     div()
                         .id(SharedString::from(format!("epics-{path}"))).test_support()
                         .flex_none()
-                        .ml(u(8.))
-                        .px(u(7.))
-                        .py(u(3.))
+                        .ml(u(6.))
+                        .px(u(6.))
                         .rounded_full()
+                        .border_1()
+                        .border_color(l.line)
                         .text_size(u(12.2))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(l.muted)
                         .cursor_pointer()
                         .hover(|d| d.bg(hsla(0., 0., 0., 0.07)).text_color(l.ink))
-                        .tooltip(tip(format!("Not finished yet in {name} — click to see them")))
-                        .child(if epics_left == 1 { "1 epic".to_string() } else { format!("{epics_left} epics") })
+                        .tooltip(tip(format!("{epics_left} open {} in {name} — click to see them", if epics_left == 1 { "epic" } else { "epics" })))
+                        .child(epics_left.to_string())
                         .on_click(cx.listener(move |this, _, window, cx| this.finder_for(Some((p4.clone(), n2.clone())), window, cx))),
                 )
             })
-            .child(div().ml(u(8.)).child(self.git_chip(col.git.as_ref(), PathBuf::from(&path), None, l, cx)))
+            .child(div().ml(u(4.)).child(self.git_chip(col.git.as_ref(), PathBuf::from(&path), false, l, cx)))
             .when_some(col.server.clone(), |d, s| d.child(self.globe_mark(&s, &path, l, cx)));
         let column_path = path.clone();
         div()
@@ -530,17 +531,19 @@ impl BoardView {
             .when(can, |d| d.on_click(cx.listener(move |this, e: &ClickEvent, _, cx| this.globe(&p, up, e.click_count(), cx))))
     }
 
-    /// The git mark, and the door to the files: a dot, an arrow up, or a tick; a lens without git.
-    pub(crate) fn git_chip(&self, g: Option<&Git>, folder: PathBuf, story: Option<i64>, l: &Look, cx: &mut Context<Self>) -> impl IntoElement {
+    /// The git mark, and the door to the files: a dot for changes, an arrow up for commits not
+    /// pushed, or a tick; a lens without git. `count` says how many too: in the lists at the right,
+    /// where nothing else tells one repository from another.
+    pub(crate) fn git_chip(&self, g: Option<&Git>, folder: PathBuf, count: bool, l: &Look, cx: &mut Context<Self>) -> impl IntoElement {
         let (kind, n) = logic::git_kind(g);
         let (glyph_of, color) = match kind {
             logic::GitKind::Dirty => (Glyph::Dirty, l.alert),
             logic::GitKind::Push => (Glyph::Push, l.alert),
             logic::GitKind::Ok => (Glyph::Ok, l.calm),
-            logic::GitKind::None => (Glyph::Files, hsla(0., 0., if l.dark && story.is_none() { 1. } else { 0. }, 0.32)),
+            logic::GitKind::None => (Glyph::Files, hsla(0., 0., if l.dark { 1. } else { 0. }, 0.32)),
         };
         div()
-            .id(SharedString::from(format!("git-{}-{}", folder.display(), story.unwrap_or(0)))).test_support()
+            .id(SharedString::from(format!("git-{}", folder.display()))).test_support()
             .flex_none()
             .flex()
             .items_center()
@@ -555,11 +558,11 @@ impl BoardView {
             .hover(|d| d.bg(hsla(0., 0., 0., 0.09)))
             .tooltip(tip(logic::git_detail(g)))
             .child(glyph(glyph_of, u(12.), color))
-            .when_some(n, |d, n| d.child(n.to_string()))
+            .when_some(n.filter(|_| count), |d, n| d.child(n.to_string()))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
-                this.emit(BoardEvent::OpenFiles { project: folder.clone(), story_id: story }, cx)
+                this.emit(BoardEvent::OpenFiles { project: folder.clone() }, cx)
             }))
     }
 
@@ -705,7 +708,7 @@ impl BoardView {
                     this.go_to_work(&story, window, cx);
                 }
             }))
-            // The head: key, git, weight, age.
+            // The head: key, weight, age.
             .child(
                 div()
                     .flex_none()
@@ -728,7 +731,6 @@ impl BoardView {
                                 .child(s.key.clone()),
                         )
                     })
-                    .child(self.git_chip(s.git.as_ref(), files_of(s), Some(id), l, cx))
                     .when_some(load, |d, load| {
                         d.child(
                             div()
@@ -755,9 +757,8 @@ impl BoardView {
                 div()
                     .flex_none()
                     .pr(u(26.))
-                    .font_family(l.mono())
-                    .font_weight(FontWeight::BOLD)
-                    .text_size(u(16.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_size(u(crate::look::NOTE_TITLE))
                     .text_color(if flagged { warn } else { ink })
                     .when(s.status == "COMPLETED", |d| d.line_through())
                     .child(s.title.clone()),
@@ -1080,11 +1081,11 @@ impl BoardView {
                     .items_center()
                     .mb(u(14.))
                     .ml(u(4.))
-                    .font_family(l.hand())
-                    .text_size(u(crate::look::HAND_COLUMN))
+                    .text_size(u(crate::look::COLUMN_NAME))
+                    .font_weight(FontWeight::SEMIBOLD)
                     .text_color(l.heading)
                     .child(title)
-                    .child(div().ml(u(7.)).font_family(l.sans.clone()).text_size(u(12.2)).font_weight(FontWeight::SEMIBOLD).text_color(l.muted).child(n.to_string())),
+                    .child(div().ml(u(7.)).text_size(u(12.2)).font_weight(FontWeight::SEMIBOLD).text_color(l.muted).child(n.to_string())),
             )
             .children(rows.into_iter().map(|(path, name, git, live)| {
                 let geo = self.geo.clone();
@@ -1131,15 +1132,14 @@ impl BoardView {
                             .id(SharedString::from(format!("{title}-name-{path}"))).test_support()
                             .flex_1()
                             .min_w_0()
-                            .font_family(l.hand())
-                            .text_size(u(crate::look::HAND_ROW))
+                            .text_size(u(crate::look::REPO_ROW))
                             .text_color(if live { l.alert } else { l.muted })
                             .when(live, |d| d.font_weight(FontWeight::BOLD))
                             .hover(|d| d.text_color(l.ink))
                             .when(old, |d| d.cursor_pointer().tooltip(tip(back)))
                             .child(name),
                     )
-                    .child(self.git_chip(git.as_ref(), PathBuf::from(&path), None, l, cx))
+                    .child(self.git_chip(git.as_ref(), PathBuf::from(&path), true, l, cx))
                     .when(old, |d| d.cursor_pointer().on_click(cx.listener(move |this, _, _, cx| this.bring_back(&p2, cx))))
             }))
     }

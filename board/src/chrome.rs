@@ -3,7 +3,6 @@
 //! the ⌘K finder, the house question, the menus, the toast. Here they are panels inside the
 //! view: nothing opens a window of its own.
 
-use std::path::PathBuf;
 
 use gpui_kit::base::input::{MoveDown, MoveUp};
 use gpui_kit::component::Sizable as _;
@@ -544,7 +543,7 @@ impl BoardView {
             .border_b_1()
             .border_color(if l.dark { hsla(h, 0.2, 0.28, 1.) } else { hsla(h, 0.34, 0.84, 1.) })
             .child(div().flex_none().font_family(l.mono()).font_weight(FontWeight::BOLD).text_size(l.t(13.5)).text_color(text).child(e.key.clone()))
-            .child(div().min_w_0().truncate().font_family(l.hand()).text_size(l.t(crate::look::HAND_COLUMN)).child(e.title.clone()))
+            .child(div().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).text_size(l.t(crate::look::COLUMN_NAME)).child(e.title.clone()))
             .child(div().flex_none().text_size(l.t(13.5)).text_color(l.muted).child(e.project_name.clone()))
             .child(
                 div()
@@ -1819,13 +1818,4 @@ fn kbd(key: &'static str, what: &'static str, l: &Look) -> Div {
                 .child(key),
         )
         .child(what)
-}
-
-/// The note's files: its own worktree's while one exists, its repository's otherwise.
-pub(crate) fn files_of(s: &Story) -> PathBuf {
-    if s.git.as_ref().is_some_and(|g| g.own) && !s.work_path.is_empty() {
-        PathBuf::from(&s.work_path)
-    } else {
-        PathBuf::from(&s.project_path)
-    }
 }

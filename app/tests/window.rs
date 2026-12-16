@@ -593,6 +593,24 @@ fn context_and_the_next_step() {
     });
     r.on(|w, cx| w.drag(edge, edge + point(px(400.), px(0.)), cx));
     r.shot("context, narrow");
+    // Where it compacts, under the figure, and what it can be set to.
+    let sized = |r: &mut Rig, window, compacts| {
+        let view = r.view.clone();
+        r.cx.update(|cx| view.update(cx, |v, cx| v.sized(window, compacts, cx)));
+    };
+    use k0_engine::conversation::Compacts;
+    sized(&mut r, Some(500_000), Some(Compacts::Chosen));
+    r.click("compacts");
+    for ix in 0..4usize {
+        assert!(shown(&mut r, ("compact-option", ix)));
+    }
+    r.shot("where it compacts");
+    r.click("compacts");
+    assert!(!shown(&mut r, ("compact-option", 0usize)));
+    // Not known: the tokens alone, and no line to change.
+    sized(&mut r, None, None);
+    assert!(shown(&mut r, "context") && !shown(&mut r, "compacts"));
+    r.shot("context, size not known");
 
     // Being worked on, and still there: Plan, until there is a plan.
     let next = |r: &mut Rig| r.cx.update(|cx| r.view.read(cx).next_step(cx).map(|s| s.name));
@@ -960,8 +978,10 @@ fn the_list_under_a_slash() {
     assert!(listed(&mut r), "a slash opens the list");
     r.press("tab");
     assert_eq!(input(&mut r), "/k0-work ", "Tab takes the line, and waits for what goes after it");
+    assert!(shown(&mut r, "command-hint") && !listed(&mut r), "what it waits for stays in sight");
+    r.shot("what a command waits for");
     r.write("K42");
-    assert!(!listed(&mut r), "the list goes once the arguments start");
+    assert!(!listed(&mut r) && !shown(&mut r, "command-hint"), "the list goes once the arguments start");
     r.press("enter");
     r.until("sent", |v| v.session().talk.phase == Phase::Idle && v.session().talk.items.len() == 2);
     assert_eq!(said(&r.items()), "new 1: /k0-work K42");
@@ -979,8 +999,37 @@ fn the_list_under_a_slash() {
     r.press("down");
     r.shot("the list under a slash, the arrows on its second line");
     r.press("enter");
-    r.until("model", |v| v.session().talk.phase == Phase::Idle && v.session().talk.items.len() == 4);
-    assert_eq!(said(&r.items()), "new 2: /model haiku", "↓ then Enter sends the one picked");
+    r.until("model", |v| v.session().talk.model.contains("haiku") && v.session().talk.context_window.is_some());
+    assert_eq!((input(&mut r).as_str(), r.items().len()), ("", 2), "↓ then Enter applies the one picked, and says nothing to Claude");
+
+    // Each opens on the value in use: Enter by itself changes nothing.
+    r.write("/eff");
+    r.press("tab");
+    assert_eq!(input(&mut r), "/effort ");
+    assert!(listed(&mut r), "picked, its values are there at once");
+    r.shot("the efforts, the one in use ticked");
+    r.press("enter");
+    r.settle();
+    assert_eq!(r.view.read_with(&r.cx, |v, _| v.session().talk.effort.clone()), "medium");
+    r.write("/effort hi");
+    r.press("enter");
+    r.until("effort", |v| v.session().talk.effort == "high");
+    assert_eq!(r.items().len(), 2);
+
+    // Where Claude compacts: its own command, then asked what is in force.
+    r.write("/autocompact ");
+    r.shot("where Claude can compact");
+    r.write("500");
+    r.press("enter");
+    r.until("compact", |v| v.session().talk.context_window == Some(500_000) && v.session().talk.phase == Phase::Idle);
+    r.write("/autocompact 300k");
+    assert!(listed(&mut r), "any size, written by hand");
+    r.press("enter");
+    r.until("by hand", |v| v.session().talk.context_window == Some(300_000) && v.session().talk.phase == Phase::Idle);
+    r.write("tell me about /effort ");
+    assert!(!listed(&mut r), "in the middle of a message it is only words");
+    let view = r.view.clone();
+    r.on(|w, cx| view.update(cx, |v, cx| v.clear_input(w, cx)));
 
     r.write("/co");
     r.press("escape");
@@ -1874,17 +1923,40 @@ fn the_board_in_the_window(dark: bool) {
     emit(&mut r, k0_board_view::BoardEvent::OpenStory { story_id: 5, session_id: Some(k17_session), project: k18.clone() });
     assert_eq!(page(&mut r), Page::Session(k17.entity_id()));
 
-    // The files of a repository: k0 cannot list them yet, git can.
+    // The files of a repository: all of them, the changed ones first, whatever their kind.
     let repo = root.join("files-repo");
     std::fs::create_dir_all(&repo).unwrap();
     let git = |args: &[&str]| std::process::Command::new("git").arg("-C").arg(&repo).args(args).output().unwrap();
     git(&["init", "-q"]);
-    std::fs::write(repo.join("NOTES.md"), "# Notes\n\nWritten by the test.\n").unwrap();
-    emit(&mut r, k0_board_view::BoardEvent::OpenFiles { project: repo.clone(), story_id: None });
+    std::fs::write(repo.join("same.rs"), "fn same() {}\n").unwrap();
+    std::fs::write(repo.join("gone.rs"), "fn gone() {}\n").unwrap();
+    git(&["add", "-A"]);
+    git(&["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-qm", "first"]);
+    std::fs::remove_file(repo.join("gone.rs")).unwrap();
+    std::fs::create_dir_all(repo.join("new folder")).unwrap();
+    std::fs::write(repo.join("new folder/caffè.rs"), "fn caffe() {}\n").unwrap();
+    std::fs::write(repo.join("new folder/NOTES.md"), "# Notes\n\nWritten by the test.\n").unwrap();
+    emit(&mut r, k0_board_view::BoardEvent::OpenFiles { project: repo.clone() });
     assert_eq!(page(&mut r), Page::Other);
-    wait_for(&mut r, "the changed files", |r| shown(r, ("page-file", 0usize)));
-    r.click(("page-file", 0usize));
+    wait_for(&mut r, "the files", |r| shown(r, ("page-file", 3usize)));
+    assert!(!shown(&mut r, ("page-file", 4usize)), "each file once");
     let extra = r.cx.update(|cx| d.read(cx).extra().cloned()).unwrap();
+    let listed = r.cx.update(|cx| match extra.read(cx).loaded() {
+        k0_desk::pages::Loaded::Files(list) => list.iter().map(|f| (f.path.clone(), f.state)).collect::<Vec<_>>(),
+        other => panic!("{other:?}"),
+    });
+    use k0_desk::pages::FileState;
+    for one in [("gone.rs", FileState::Deleted), ("new folder/caffè.rs", FileState::New), ("new folder/NOTES.md", FileState::New)] {
+        assert!(listed[..3].contains(&(one.0.to_string(), one.1)), "{one:?} in {listed:?}");
+    }
+    assert_eq!(listed[3], ("same.rs".to_string(), FileState::Same));
+    r.shot(if dark { "every file dark" } else { "every file" });
+    r.click("page-only-modified");
+    assert!(shown(&mut r, ("page-file", 2usize)) && !shown(&mut r, ("page-file", 3usize)), "the changed ones alone");
+    r.click("page-only-modified");
+    // One that is there: the notes.
+    let notes = listed.iter().position(|f| f.0.ends_with("NOTES.md")).unwrap();
+    r.click(("page-file", notes));
     wait_for(&mut r, "the file beside", |r| r.cx.update(|cx| extra.read(cx).file().is_some_and(|f| f.read(cx).is_ready())));
     r.shot(if dark { "files dark" } else { "files" });
 

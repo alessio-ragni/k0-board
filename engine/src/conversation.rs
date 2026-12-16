@@ -157,6 +157,16 @@ pub struct Limits {
     pub five_hours: Option<(f64, i64)>,
 }
 
+/// How Claude decides when to summarise the conversation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Compacts {
+    /// The size Claude Code picks for the model.
+    Auto,
+    /// The one set with `/autocompact`.
+    Chosen,
+    Never,
+}
+
 #[derive(Debug)]
 pub struct Conversation {
     pub items: Vec<Item>,
@@ -190,15 +200,14 @@ pub struct Conversation {
     pub thinking: bool,
     /// How many tokens the conversation fills now: what the last answer was given to read.
     pub context_used: Option<u64>,
-    /// How many it can hold, when Claude Code says; see [`Conversation::context_share`].
+    /// How many it can hold before Claude summarises it, once Claude Code has said.
     pub context_window: Option<u64>,
+    /// Where it is summarised, as Claude Code says; nothing until it has been asked.
+    pub compacts: Option<Compacts>,
     streaming: Option<usize>,
     /// Changes to the list asked for and not yet answered: one that fails changes nothing.
     asked_tasks: std::collections::HashMap<String, (String, Value)>,
 }
-
-/// The window of a model that does not hold a million tokens.
-const SMALL_WINDOW: u64 = 200_000;
 
 const TIMERS: [&str; 3] = ["CronCreate", "ScheduleWakeup", "Monitor"];
 const WRITERS: [&str; 4] = ["Write", "Edit", "MultiEdit", "NotebookEdit"];
@@ -227,26 +236,23 @@ impl Conversation {
             thinking: false,
             context_used: None,
             context_window: None,
+            compacts: None,
             streaming: None,
             asked_tasks: Default::default(),
         }
     }
 
-    /// How full the conversation is, from 0 to 1, of [`Conversation::context_size`].
+    /// How full the conversation is, from 0 to 1. Nothing while its size is not known:
+    /// a size k0 made up would change under the reader's eyes.
     pub fn context_share(&self) -> Option<f64> {
         let used = self.context_used?;
-        Some(used as f64 / self.context_size() as f64)
+        Some(used as f64 / self.context_window? as f64)
     }
 
-    /// How much the conversation can hold: what Claude Code said at the end of a turn; until it
-    /// says, a million tokens for a `[1m]` model or for a conversation already past two hundred
-    /// thousand — it would have been compacted otherwise — and two hundred thousand for the rest.
-    pub fn context_size(&self) -> u64 {
-        if let Some(window) = self.context_window.filter(|w| *w > 0) {
-            return window;
-        }
-        let big = self.model.ends_with("[1m]") || self.context_used.is_some_and(|u| u > SMALL_WINDOW);
-        if big { 1_000_000 } else { SMALL_WINDOW }
+    /// The size belonged to another model: nothing is known until Claude Code says again.
+    pub fn forget_window(&mut self) {
+        self.context_window = None;
+        self.compacts = None;
     }
 
     /// An answer's `usage`: what it was given to read is how full the conversation is.
@@ -347,6 +353,18 @@ impl Conversation {
                 let applied = &answer["applied"];
                 if let Some(effort) = applied["effort"].as_str() {
                     self.effort = effort.to_string();
+                    out.push(Change::Around);
+                }
+                // The answer to `get_context_usage`.
+                if let Some(window) = answer["maxTokens"].as_u64().filter(|w| *w > 0) {
+                    self.context_window = Some(window);
+                    self.compacts = Some(if answer["isAutoCompactEnabled"] == false {
+                        Compacts::Never
+                    } else if answer["autocompactSource"] == "settings" {
+                        Compacts::Chosen
+                    } else {
+                        Compacts::Auto
+                    });
                     out.push(Change::Around);
                 }
                 if let Some(model) = applied["model"].as_str().or(answer["model"].as_str()) {
@@ -617,7 +635,9 @@ impl Conversation {
         let said = line["result"].as_str().unwrap_or_default();
         self.needs_login = (line["is_error"] == true || line["subtype"] != "success") && signed_out(said);
         // The window of the model that answered: the largest one named, the others being helpers.
-        if let Some(window) = line["modelUsage"].as_object().and_then(|m| m.values().filter_map(|u| u["contextWindow"].as_u64().or(u["contextWindowSize"].as_u64())).max()) {
+        // Only for a Claude Code that did not say where it compacts, which may be well before.
+        if self.compacts.is_none()
+            && let Some(window) = line["modelUsage"].as_object().and_then(|m| m.values().filter_map(|u| u["contextWindow"].as_u64().or(u["contextWindowSize"].as_u64())).max()) {
             self.context_window = Some(window);
         }
         if said.ends_with("isn't available in this environment.") {
