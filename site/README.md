@@ -42,9 +42,8 @@ Every feature of k0 has a short page at `/features/<slug>/`, and they are all li
   was edited and not rebuilt. A related feature that has no page stops the build: it would be a
   broken link on a public page.
 
-The words of a page are written by the `site-feature` skill in `.claude/skills/`, from the story's
-decisions, the manual and the changelog; whether a story deserves a page is decided while it is
-discussed, and the release checks that every feature it brings has one.
+The words of a page come from the story's decisions and the changelog. `/release-dev` goes through
+what a version brings, makes every page true of it, and writes the one a new feature lacks.
 
 The marketing pages load their fonts (Caveat, Instrument Sans, JetBrains Mono) from Google Fonts.
 That is the marketing site only: the k0 app itself still makes no request for fonts.
@@ -90,5 +89,5 @@ npm run site:deploy
 ```
 
 It refuses a site that was not rebuilt, publishes it to Firebase from this machine, then asks the
-live site for every address in the sitemap and compares the sitemap online with this one. The
-release runs it as its last step; `docs/cloud.md` has the same thing written out by hand.
+live site for every address in the sitemap and compares the sitemap online with this one. `/release-public`
+runs it once the version is out; `/release-dev` never does.

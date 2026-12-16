@@ -1,6 +1,6 @@
 ---
 name: changelog
-description: Writes the CHANGELOG.md entry for the work just done on k0, in the voice of somebody telling a k0 user what they will notice, brings README.md and docs/ up to date in the same pass, and — whenever the work lands on the main branch — decides the next version number by itself and closes the entry into it. Use this skill whenever the user says they want to commit, merge, push or release, in whatever words and whatever language — "commit this", "merge it into main", "push it", "cut a release", "committa", "pusha", "fai una release". Do not use it when the user is only asking what changed, when the change touches nothing but .claude/, or when it is a repair to the changelog itself.
+description: Writes the CHANGELOG.md entry for the work just done on k0, in the voice of somebody telling a k0 user what they will notice, brings README.md and docs/ up to date in the same pass, and — when a release candidate is being prepared — decides the version number by itself and closes the entry into it. Use this skill whenever the user says they want to commit, merge or push, in whatever words and whatever language — "commit this", "push it", "committa", "pusha" — and as a step of /release-dev. Do not use it when the user is only asking what changed, when the change touches nothing but .claude/, or when it is a repair to the changelog itself.
 ---
 
 # The changelog
@@ -62,18 +62,22 @@ cargo test --workspace -- --include-ignored
 
 Never `--no-verify`, never a skipped test, never a weakened assertion to get a run green.
 
-**5 · On the main branch, close the version.** Whenever the work is landing on `main` — a commit
-made there, or a branch merged into it — the number is decided here and now, without asking:
+**5 · Close the version, when `/release-dev` asks for it** — never on an ordinary commit: until then
+the entry stays under `[Unreleased]`. The number is decided here and now, without asking:
 
-- while k0 is at `0.x`: something removed, or a behaviour that no longer works, is a minor;
-  new behaviour is a minor; fixes alone (and work nobody can see) are a patch;
+- it is counted from the last version that was **published** (the last tag `v*`), not from the last
+  candidate: something that breaks what people rely on is a major; new behaviour, or something
+  removed, is a minor; fixes alone (and work nobody can see) are a patch;
+- **one number for the whole candidate.** When `Cargo.toml` is already ahead of the last tag, this
+  candidate has its number: what is under `[Unreleased]` joins that version's sections, its date
+  becomes today's, and the number moves only if the new work asks for a bigger step;
 - bump `[workspace.package] version` in `Cargo.toml` and let `Cargo.lock` follow
   (`cargo metadata --format-version 1 >/dev/null` is enough to rewrite it);
 - turn `## [Unreleased]` into `## [x.y.z] — YYYY-MM-DD`, leave a fresh empty `## [Unreleased]`
   above it, and open the version with two or three sentences on what it is about;
 - say the number and why in one line.
 
-The tag is not made here: making it is what publishes, and that is the `release` skill.
+The tag is not made here: making it is what publishes, and that is `/release-public`.
 
 **6 · Show what you wrote.** Print the diff of `CHANGELOG.md`. Never push.
 
@@ -91,7 +95,7 @@ The tag is not made here: making it is what publishes, and that is the `release`
 - **Tried is not the same as written**: if it was checked on a real machine, say how; if not, say so.
 - **What was removed or switched off is stated as plainly as what was added.**
 - **No emoji, no superlatives, no selling.**
-- **Past entries are never rewritten.** A correction is a new entry that says what it corrects.
+- **Past entries are never rewritten** once their version is published. A correction is a new entry that says what it corrects.
 - **Work nobody can see** still leaves one short line that says so, and why it was worth doing.
 
 ## Reporting back

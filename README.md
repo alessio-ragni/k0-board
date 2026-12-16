@@ -33,11 +33,11 @@ and settings are all tabs or panels inside it.
 - **⌘1…⌘9 are the sessions**, in the order shown, by colour: red first (waiting for you: a
   question, a plan, a permission — in the order they started waiting), then yellow (your turn),
   then blue (Claude at work), then white (asleep); within a colour, the order their tabs were
-  opened. A tab moves only when its colour changes, never when you go from one to another. Every session has a tab, all of the same width;
-  only those that fit are shown, the one in front always among them, and the update on the right is
-  never pushed out. Settings is a page like the others — a white tab with its ×, after the board's — opened
+  opened. A tab moves only when its colour changes, never when you go from one to another. Every session has a tab, as wide as its
+  name; when they do not all fit, the mouse wheel over them scrolls them sideways, and going to one
+  brings it into sight. The board's tab on the left and the update on the right stay where they are. Settings is a page like the others — a white tab with its ×, after the board's — opened
   with ⌘, or **k0 → Settings…**; its first section is the version and **Check for Updates** (or
-  **Restart to Update**). The window's rules are in `.claude/skills/k0-ui-window/SKILL.md`. At the end, *+N more* counts the tabs not shown and the live
+  **Restart to Update**). The window's rules are in `.claude/skills/k0-ui-window/SKILL.md`. At the end, *+N more* counts the tabs out of sight and the live
   sessions with no tab here (in a terminal, say), and opens the search, where they all are. ⌘⌥← and
   ⌘⌥→ go to the session before and after.
 - **⌘K is the one search**, from anywhere, the board included. It lists the sessions open in a
@@ -181,7 +181,14 @@ newer one (`k0-X.Y.Z-macos.zip`) into `~/.k0-desk/updates/`, checks its signatur
 *Wait* (until they finish) or *Update now*. Either way the running app is kept in `~/.k0-desk/updates/previous/`,
 the new one takes its place — `~/Applications/k0.app` once installed — starts, and reopens every
 tab on its conversation. A tag `vX.Y.Z`
-makes `.github/workflows/release.yml` build, zip and publish the release (the `release` skill).
+makes `.github/workflows/release.yml` build, zip and publish the release.
+
+Two commands of this repository do all of it. **`/release-dev`** prepares the next version on this
+Mac alone: changelog, number, the site's pages, every check, the push of the `release-candidate/…`
+branch, the build behind *Update k0*, the site on localhost. **`/release-public`** sends it to
+everybody, after one yes: `main`, the tag, k0-board.com. `main` is what is public; work lands on the
+candidate. Before a push, `scripts/private-check.sh` looks for keys, home folders, addresses and the
+names listed in `~/.k0/private-words`, which stays out of the repository.
 
 A build of your own goes the same way: `scripts/mac-app.sh --install` with k0 running does not
 touch the app in use, it leaves the build in `~/.k0-desk/updates/local/`, and within ten seconds

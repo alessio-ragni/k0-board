@@ -453,8 +453,8 @@ mod tests {
             "in code, with what follows it"
         );
         assert_eq!(
-            linkify_named("lancia /branch-commit-push in astika", &d, &none, &known),
-            "lancia [/branch-commit-push](<k0:command//branch-commit-push>) in astika"
+            linkify_named("lancia /branch-commit-push in my-shop", &d, &none, &known),
+            "lancia [/branch-commit-push](<k0:command//branch-commit-push>) in my-shop"
         );
         assert_eq!(linkify_named("lancia /unknown-thing", &d, &none, &known), "lancia /unknown-thing", "only the ones it knows");
         assert_eq!(linkify_named("see /Users/x", &d, &none, &known), "see /Users/x", "a path is not a command");
@@ -563,12 +563,12 @@ mod tests {
     fn addresses_in_code_and_without_their_scheme_become_links() {
         let d = dir();
         for (written, address) in [
-            ("localhost:8084/crm/utente/e09f5ae5-dcad", "http://localhost:8084/crm/utente/e09f5ae5-dcad"),
-            ("https://asterealtime.com", "https://asterealtime.com"),
+            ("localhost:8084/orders/view/a1b2c3d4-0000", "http://localhost:8084/orders/view/a1b2c3d4-0000"),
+            ("https://my-shop.com", "https://my-shop.com"),
             ("http://localhost:8084", "http://localhost:8084"),
             ("localhost:8084", "http://localhost:8084"),
             ("127.0.0.1:4319/x?a=1", "http://127.0.0.1:4319/x?a=1"),
-            ("asterealtime.com", "https://asterealtime.com"),
+            ("my-shop.com", "https://my-shop.com"),
             ("www.k0.dev", "https://www.k0.dev"),
             ("k0-board.com/app/keys.html", "https://k0-board.com/app/keys.html"),
         ] {

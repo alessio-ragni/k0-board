@@ -723,33 +723,30 @@ fn updates_row(cx: &mut Context<DeskView>) -> AnyElement {
     line.children(button).children(said.map(|s| div().id("updates-said").test_support().text_sm().text_color(muted).child(s))).into_any_element()
 }
 
-/// A session's tab, always this wide: its name is cut to fit.
-pub const TAB_WIDTH: f32 = 200.;
-/// What the bar keeps for the board's tab and "+N more" (with the gaps and margins).
-const TAB_ROOM_BOARD: f32 = 150.;
-const TAB_ROOM_MORE: f32 = 120.;
+/// The room "+N more" takes, always the same, so that its number never moves the tabs.
+const MORE_REMS: f32 = 5.5;
 /// The update's words and buttons are never wider than this.
 const UPDATE_WIDEST: f32 = 380.;
 
-/// The room the update takes on the right, as it stands now.
-fn update_room(cx: &App) -> f32 {
-    use crate::update::State;
-    match crate::update::state(cx) {
-        State::Ready { .. } => 120.,
-        State::Current | State::Fetching(_) | State::Failed(_) => 0.,
-        _ => UPDATE_WIDEST + 8.,
-    }
+/// What the strip of tabs showed the last time it was laid out.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Strip {
+    /// The sessions' tabs not wholly in sight.
+    pub hidden: usize,
+    /// The tabs are wider than the bar, "+N more" left out of the sum.
+    pub overflows: bool,
+    /// How wide the strip is.
+    pub width: f32,
 }
 
-/// Which of `count` tabs are shown when `fit` of them fit: the first ones, in their order, and the
-/// one in front always among them, in place of the last that would have been.
-pub fn shown_tabs(count: usize, front: Option<usize>, fit: usize) -> Vec<usize> {
-    let mut shown: Vec<usize> = (0..count.min(fit)).collect();
-    if let Some(front) = front.filter(|f| *f >= shown.len() && !shown.is_empty()) {
-        shown.pop();
-        shown.push(front);
-    }
-    shown
+/// `tabs` are the left and right of every tab in the strip, where they would be unscrolled, the
+/// first `pages` of them not sessions; `view` the left and right of the strip, `offset` how far it
+/// is scrolled (negative to the right), `more` the room "+N more" is taking from it now.
+pub fn strip(tabs: &[(f32, f32)], pages: usize, view: (f32, f32), offset: f32, more: f32) -> Strip {
+    let hidden = tabs.iter().skip(pages).filter(|(left, right)| left + offset < view.0 - 1. || right + offset > view.1 + 1.).count();
+    let width = view.1 - view.0;
+    let all = tabs.first().zip(tabs.last()).map_or(0., |(first, last)| last.1 - first.0);
+    Strip { hidden, overflows: all > width + more + 1., width }
 }
 
 /// A tab: one among the others, or the one in front — filled with its session's state, the colour
@@ -790,6 +787,12 @@ pub struct DeskView {
     confirm_switch: bool,
     title: String,
     /// The strip of tabs, which scrolls sideways when they do not all fit.
+    strip: ScrollHandle,
+    /// What it showed when it was last laid out.
+    strip_was: Strip,
+    /// The tab last brought into sight, its place and the strip's width then: only when one of them
+    /// changes is it brought again, so that scrolling away from it is never undone.
+    strip_at: Option<(Page, usize, f32)>,
     /// The sessions waiting for the person, with the moment they started to.
     waiting_since: HashMap<EntityId, u64>,
     _subscriptions: Vec<Subscription>,
@@ -841,6 +844,9 @@ impl DeskView {
             extra: None,
             confirm_switch: false,
             title: String::new(),
+            strip: ScrollHandle::new(),
+            strip_was: Strip::default(),
+            strip_at: None,
             _subscriptions: subscriptions,
         }
         .with_notice(cx)
@@ -1022,6 +1028,7 @@ impl DeskView {
             self.back = page;
         }
         self.page = page;
+        self.strip_at = None;
         self.search = None;
         cx.notify();
     }
@@ -1046,6 +1053,7 @@ impl DeskView {
     pub fn toggle_settings(&mut self, cx: &mut Context<Self>) {
         self.settings_open = true;
         self.search = None;
+        self.strip_at = None;
         self.page = Page::Settings;
         cx.notify();
     }
@@ -1172,19 +1180,23 @@ impl DeskView {
         cx.notify();
     }
 
-    fn tab_bar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn tab_bar(&mut self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let tabs = self.tabs(cx);
-        // Only the tabs there is room for; the rest are counted in "+N more". The right-hand side
-        // — the update, Settings — never gives way.
-        let width = f32::from(window.viewport_size().width);
-        let fixed = TAB_ROOM_BOARD
-            + if self.extra.is_some() { TAB_WIDTH + 8. } else { 0. }
-            + if self.settings_open { TAB_WIDTH + 8. } else { 0. }
-            + update_room(cx)
-            + TAB_ROOM_MORE;
-        let active = tabs.iter().position(|v| self.page == Page::Session(v.entity_id()));
-        let shown = shown_tabs(tabs.len(), active, ((width - fixed) / (TAB_WIDTH + 4.)).floor().max(1.) as usize);
-        let hidden = tabs.len() - shown.len();
+        // Settings and the page open come before the sessions in the strip.
+        let pages = usize::from(self.settings_open) + usize::from(self.extra.is_some());
+        let front = match self.page {
+            Page::Board => None,
+            Page::Settings => Some(0),
+            Page::Other => Some(usize::from(self.settings_open)),
+            Page::Session(id) => tabs.iter().position(|v| v.entity_id() == id).map(|ix| pages + ix),
+        };
+        let at = front.map(|ix| (self.page, ix, self.strip_was.width));
+        if at != self.strip_at {
+            self.strip_at = at;
+            if let Some(ix) = front {
+                self.strip.scroll_to_item(ix);
+            }
+        }
         let muted = cx.theme().muted_foreground;
         let key = |n: &str| if cfg!(target_os = "macos") { format!("⌘{n}") } else { format!("Ctrl {n}") };
         // The tab in front is a tab: it reaches down and joins what it shows, in that one's colour.
@@ -1218,27 +1230,29 @@ impl DeskView {
         };
         let tab = |id: ElementId, active: bool, cx: &App| tab_in(id, tab_look(active, None), cx);
         let on_board = self.page == Page::Board;
-        // The tabs that fit, in their order; none is cut and nothing scrolls.
+        // The board's tab stays where it is; the others scroll beside it.
+        let board = tab("tab-board".into(), on_board, cx)
+            .aria_label("Board")
+            .flex_none()
+            .child(div().font_weight(FontWeight::SEMIBOLD).child("k0"))
+            // k0 Dev says so, so that it is never taken for the k0 one works in.
+            .when(crate::dev(), |d| {
+                d.child(div().px_1().rounded_sm().text_xs().font_weight(FontWeight::BOLD).bg(cx.theme().warning).text_color(look::ink()).child("DEV"))
+            })
+            .child(div().text_xs().text_color(muted).child(key("0")))
+            .on_click(cx.listener(|this, _, _, cx| this.show(Page::Board, cx)));
+        // Every tab as wide as its name. The wheel over them, or a swipe, scrolls them sideways.
         let mut bar = div()
             .id("tab-strip")
-            .overflow_hidden()
+            .test_support()
+            .overflow_x_scroll()
+            .track_scroll(&self.strip)
             .flex()
             .items_center()
             .h_full()
             .gap_1()
             .min_w_0()
-            .flex_1()
-            .child(
-                tab("tab-board".into(), on_board, cx)
-                    .aria_label("Board")
-                    .child(div().font_weight(FontWeight::SEMIBOLD).child("k0"))
-                    // k0 Dev says so, so that it is never taken for the k0 one works in.
-                    .when(crate::dev(), |d| {
-                        d.child(div().px_1().rounded_sm().text_xs().font_weight(FontWeight::BOLD).bg(cx.theme().warning).text_color(look::ink()).child("DEV"))
-                    })
-                    .child(div().text_xs().text_color(muted).child(key("0")))
-                    .on_click(cx.listener(|this, _, _, cx| this.show(Page::Board, cx))),
-            );
+            .flex_1();
         // Settings is a page like the others: a white tab with its ×, right after the board's.
         if self.settings_open {
             bar = bar.child(
@@ -1271,7 +1285,8 @@ impl DeskView {
             bar = bar.child(
                 tab("tab-page".into(), active, cx)
                     .aria_label(extra.read(cx).kind.title())
-                    .max_w(px(240.))
+                    .flex_none()
+                    .max_w_full()
                     .child(div().min_w_0().truncate().child(extra.read(cx).kind.title()))
                     .child(
                         div()
@@ -1298,9 +1313,6 @@ impl DeskView {
             );
         }
         for (ix, view) in tabs.iter().enumerate() {
-            if !shown.contains(&ix) {
-                continue;
-            }
             let id = view.entity_id();
             let session = view.read(cx);
             let phase = session.session().talk.phase;
@@ -1311,7 +1323,8 @@ impl DeskView {
                 tab_in(("tab", ix + 1).into(), tab_look(active, Some(phase)), cx)
                     .aria_label(name.clone())
                     .flex_none()
-                    .w(px(TAB_WIDTH))
+                    // Cut only when the name alone is wider than the whole strip.
+                    .max_w_full()
                     // The dot says a tab's state; the one in front is all that colour already.
                     .when(!active, |d| d.child(div().size(px(9.)).flex_none().rounded_full().bg(look::state(phase))))
                     .child(div().min_w_0().truncate().child(name))
@@ -1342,17 +1355,48 @@ impl DeskView {
         }
         // Live sessions without a tab here — in a terminal, say: one click away, in the search.
         let open = self.sessions.iter().map(|s| s.read(cx).session().launch.session_id.clone()).collect::<Vec<_>>();
-        let elsewhere = self.board.read(cx).live_elsewhere(&open) + hidden;
-        if elsewhere > 0 {
-            bar = bar.child(
+        let elsewhere = self.board.read(cx).live_elsewhere(&open);
+        let drawn = self.strip_was;
+        let count = elsewhere + drawn.hidden;
+        let room = rems(MORE_REMS);
+        let more = (elsewhere > 0 || drawn.overflows).then(|| {
+            let slot = div().w(room).h_full().flex_none().flex().items_center();
+            if count == 0 {
+                return slot;
+            }
+            slot.child(
                 tab("tab-more".into(), false, cx)
                     .aria_label("More sessions")
                     .flex_none()
+                    .whitespace_nowrap()
                     .text_color(muted)
-                    .child(format!("+{elsewhere} more"))
+                    .child(format!("+{count} more"))
                     .on_click(cx.listener(|this, _, window, cx| this.search(window, cx))),
-            );
-        }
+            )
+        });
+        // What is in sight is known only once the tabs are laid out: measured right after them, and
+        // drawn again when it is not what "+N more" says.
+        let taken = if more.is_some() { f32::from(room.to_pixels(window.rem_size())) } else { 0. };
+        let (handle, this, all) = (self.strip.clone(), cx.weak_entity(), pages + tabs.len());
+        let measure = canvas(
+            move |_, _, cx| {
+                let spans: Vec<(f32, f32)> =
+                    (0..all).filter_map(|ix| handle.bounds_for_item(ix)).map(|b| (f32::from(b.left()), f32::from(b.right()))).collect();
+                let view = handle.bounds();
+                let now = strip(&spans, pages, (f32::from(view.left()), f32::from(view.right())), f32::from(handle.offset().x), taken);
+                if now != drawn {
+                    cx.defer(move |cx| {
+                        let _ = this.update(cx, |this, cx| {
+                            this.strip_was = now;
+                            cx.notify();
+                        });
+                    });
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_0();
         // No line under the tabs: the tab in front runs straight into the bar of its colour.
         TitleBar::new().border_b_0().child(
             div()
@@ -1362,11 +1406,16 @@ impl DeskView {
                 .w_full()
                 .pr_3()
                 .gap_2()
-                .child(bar)
-                // Fixed on the right, whatever the tabs do: the update, when there is one, and Settings.
+                // No gap around "+N more": its room is all it takes from the strip.
+                .child(div().flex().flex_1().min_w_0().h_full().items_center().child(board.mr_1()).child(bar).children(more).child(measure))
                 // On the right only the update, when there is one; Settings is in the k0 menu and on ⌘,.
                 .child(div().flex().flex_none().items_center().gap_2().children(update_notice(cx).map(|n| div().max_w(px(UPDATE_WIDEST)).overflow_hidden().child(n)))),
         )
+    }
+
+    /// What the strip of tabs shows now, for the tests.
+    pub fn strip_shown(&self) -> Strip {
+        self.strip_was
     }
 
     /// How a tab looks, for the tests: in front or not, and in which colour.
@@ -1767,12 +1816,18 @@ mod tests {
     }
 
     #[::core::prelude::v1::test]
-    fn only_the_tabs_that_fit_and_the_one_in_front_among_them() {
-        assert_eq!(shown_tabs(3, Some(0), 10), vec![0, 1, 2], "room for all");
-        assert_eq!(shown_tabs(8, Some(1), 3), vec![0, 1, 2]);
-        assert_eq!(shown_tabs(8, Some(6), 3), vec![0, 1, 6], "the one in front takes the last place");
-        assert_eq!(shown_tabs(8, None, 3), vec![0, 1, 2], "on the board");
-        assert_eq!(shown_tabs(5, Some(4), 1), vec![4], "one place: the one in front");
+    fn the_tabs_out_of_sight_are_counted() {
+        // A page, then four sessions of different widths, 600 in all.
+        let tabs = [(100., 180.), (184., 300.), (304., 480.), (484., 560.), (564., 700.)];
+        let seen = |view, offset, more| strip(&tabs, 1, view, offset, more);
+        assert_eq!(seen((100., 700.), 0., 0.), Strip { hidden: 0, overflows: false, width: 600. }, "room for all");
+        assert_eq!(seen((100., 500.), 0., 0.).hidden, 2, "past the right edge");
+        assert_eq!(seen((100., 400.), 0., 0.).hidden, 3, "half in sight is not in sight");
+        assert_eq!(seen((100., 500.), -150., 0.).hidden, 2, "one past each edge");
+        assert_eq!(seen((100., 500.), -200., 0.).hidden, 1, "at the end; the page is not counted");
+        assert!(seen((100., 500.), 0., 88.).overflows);
+        assert!(!seen((100., 620.), 0., 88.).overflows, "they fit once \"+N more\" is gone");
+        assert_eq!(strip(&[], 0, (100., 500.), 0., 0.), Strip { hidden: 0, overflows: false, width: 400. });
     }
 
     #[::core::prelude::v1::test]

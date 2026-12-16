@@ -35,14 +35,17 @@ development version.
   is a **white tab with ×**. It stays open while other tabs are in front, until its × is pressed;
   closing it brings back the tab that was in front before.
 - **Sessions** follow, in the order of their colour (red, yellow, blue, white) and of opening
-  within one; each tab carries its state's dot, its name cut to the tab's width, and ⌘1…⌘9.
-- **Every tab has the same shape**: rounded on top, the same height and width. The one in front is
+  within one; each tab carries its state's dot, its whole name, and ⌘1…⌘9.
+- **Every tab is as wide as its name**, which is cut only when it is wider than the whole strip.
+- **Every tab has the same shape**: rounded on top, the same height. The one in front is
   filled (with its session's state colour, or white for the board and pages) and has no dot, since
   it is all that colour; one behind shows its dot, and its outline only under the pointer — never
   the fill of a button.
-- **Only the tabs that fit are drawn**, all of the same width; the one in front is always among
-  them. The rest, with the live sessions that have no tab here, are counted in **+N more**, which
-  opens the search. Nothing scrolls sideways.
+- **The tabs scroll sideways** when they do not all fit: the mouse wheel over them, or a swipe.
+  The board's tab stays still on the left, **+N more** and the update on the right. Going to a tab
+  brings it into sight; after that it can be scrolled away, and no redraw brings it back.
+- **+N more** counts the sessions' tabs not wholly in sight and the live sessions that have no tab
+  here, and opens the search.
 - **On the right, only the update**: the Update button when one is downloaded, or what it is
   doing. It never gets pushed out. Settings is not there: it is a page.
 

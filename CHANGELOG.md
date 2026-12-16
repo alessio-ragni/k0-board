@@ -6,18 +6,26 @@ backwards.
 
 ## [Unreleased]
 
+## [1.2.0] — 2026-12-16
+
+What a session is costing you is beside the work: how full the conversation is, how the week is
+going, what Claude is doing. The commands that take a value show the values, and each session keeps
+the effort and the model you gave it. Work that belongs to another repository, or that comes from a
+program of yours, arrives on the board as a story.
+
 ### Added
 
 - **Stories from outside.** A program of yours can leave a story on the board with a key, even
   while your computer is off: it gets its K number at once, waits in k0 Cloud, and lands in Backlog
   in the right repository when k0 runs. Keys are made and revoked on k0-board.com/app/keys.html;
   docs/cloud-api.md says how to send one.
-- **Context, the first tab of the side panel**: how full the conversation is, in tokens; what is
-  left of the week, with a square for each of its seven days, red for a day that took more than a
-  seventh of it and green for one that did not; and Claude's own task list, ticked off as it goes.
-  The panel always opens on it. **Info** is now called **Story**.
+- **Context, the first tab of the side panel**: how full the conversation is, in tokens, measured on
+  the size at which Claude summarises it; what is left of the week, with a square for each of its
+  seven days, green for a day well within its seventh, yellow for one close to it, red for one past
+  it; and Claude's own task list, ticked off as it goes. The panel always opens on it. **Info** is
+  now called **Story**.
 - **One button for a story's next step**, beside Mode: *Next: Plan* until there is a plan, *Next:
-  Work* after. The ▾ lists Discuss, Plan, Work and Ultrawork in order, with a line on each. It no
+  Work* after. Its ▾ lists Discuss, Plan, Work and Ultrawork in order, with a line on each. It no
   longer disappears as soon as the session starts.
 - **Handover between repositories, as stories.** A session that finds work belonging to another
   repository hands it over with `/k0-handover`: a story on that repository's board with all the
@@ -37,16 +45,14 @@ backwards.
   changes, an arrow for commits not pushed, a tick. Notes no longer carry it.
 - **The mark opens every file of the repository**, the changed ones first, with a search and *Only
   modified*.
-- **Context says it in fewer words**, and a day of the week is yellow when it comes close to its
-  seventh, red past it.
 - **A line of a list shows the hand of a link** under the pointer, and its button is smaller.
-- **Next and its ▾ are one button**, with a line between them, and the side panel's tabs are smaller.
 - **Settings is a tab**, white and with its ×, opened with ⌘, or from the k0 menu; it is no longer
   a button on the right. Its first line is the version, with **Check for Updates**.
 - **The k0 menu says where the update stands**: *Check for Updates…*, then *Restart to Update* once
   one is downloaded. *About k0* opens What's New, and the last item is just *Quit*.
-- **Only the tabs that fit are shown**, all of one width and shape, the one in front always among
-  them; the rest are counted in *+N more*. Update is never pushed off the window any more.
+- **Every tab shows its whole name**, and is as wide as it needs. When they do not all fit, the
+  mouse wheel over them scrolls them, and going to one brings it into sight; *+N more* counts those
+  out of sight. Update is never pushed off the window any more.
 - **What's New shows the latest version**, the earlier ones behind a button, and Claude tells you
   what is different for you only when you press *Explain the differences*.
 - **Copy, on a block of code, looks like a button**, with its icon.
@@ -58,6 +64,8 @@ backwards.
 - **A command clicked in a conversation goes into the box with a space after it**, so the list of
   commands does not open over it.
 - **`/k0-plan` discusses a story nobody has discussed**, instead of sending you to `/k0-discuss`.
+- **An update built on your own Mac says its number** on the *Update k0* button, where it said
+  *local build*.
 - **k0 writes down how the week is going by itself**: the Usage page's weekly line had stopped
   for those who work in k0's window.
 

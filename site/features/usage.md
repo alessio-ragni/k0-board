@@ -30,7 +30,8 @@ How full your limits are is not on that page: it is beside the work. Open the si
 session with **⌘F** and **Context** says what is left of the week, with a square for each of its
 seven days — green for one well within its seventh, yellow for one close to it, red for one past it —
 and the moment it starts again. Above it, how full this conversation is, in
-tokens.
+tokens, measured on the size at which Claude summarises it. *Compacts at 1M*, under the bar, says that
+size, and a click changes it.
 
 ## Why it costs nothing to find out
 

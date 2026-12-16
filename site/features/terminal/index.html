@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
   <link rel="stylesheet" href="/site.css">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"The session, one tab away","description":"k0 runs each Claude Code session in a tab beside the board: double-click its note to go to it, answer its questions with a click, paste pictures, or take it to a terminal.","url":"https://k0-board.com/features/terminal/","dateModified":"2026-12-15","isPartOf":{"@type":"WebSite","name":"k0","url":"https://k0-board.com/"},"about":{"@type":"SoftwareApplication","name":"k0","applicationCategory":"DeveloperApplication"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"The session, one tab away","description":"k0 runs each Claude Code session in a tab beside the board: double-click its note to go to it, answer its questions with a click, paste pictures, or take it to a terminal.","url":"https://k0-board.com/features/terminal/","dateModified":"2026-12-16","isPartOf":{"@type":"WebSite","name":"k0","url":"https://k0-board.com/"},"about":{"@type":"SoftwareApplication","name":"k0","applicationCategory":"DeveloperApplication"}}</script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -68,7 +68,13 @@
 in as you are, in the right repository and under the story's name, and shows the conversation in a
 tab next to the board. There is one window: ⌘0 is the board, ⌘1 to ⌘9 are the sessions.</p>
 <p>A new session is born in <strong>Plan</strong>. <strong>Mode</strong>, beside the box, goes between Plan and Don't ask with a
-click or ⌘M; ⌘⇧M goes through all four. The effort and the model are on the right.</p>
+click or ⌘M; ⌘⇧M goes through all four. The effort and the model are on the right, and <strong>each session
+keeps its own</strong>: close k0, update it, open the tab again, and it is still on the ones you gave it.</p>
+<h2>Commands that tell you what they take</h2>
+<p>Type <code>/</code> anywhere in a message and the commands are listed, each with a line on what it does. Three of
+them are settings, and after their name come the values, the one in use ticked: <code>/model</code>, <code>/effort</code>,
+and <code>/autocompact</code>, the size at which Claude summarises the conversation to make room. Pick one and it
+is applied at once. Any other command that takes something says what, until you start writing it.</p>
 <h2>Why one click matters</h2>
 <p>With ten sessions open the hard part is not the work, it is <em>which one is which</em>. The note tells
 you which one needs you; a double click on it brings that tab to the front. The tabs tell you the

@@ -6,7 +6,7 @@ kicker: double-click, you're there
 home: yes
 order: 60
 since: 0.1.0
-updated: 2026-12-15
+updated: 2026-12-16
 related: statuses, files, dictation
 ---
 
@@ -17,7 +17,15 @@ in as you are, in the right repository and under the story's name, and shows the
 tab next to the board. There is one window: ⌘0 is the board, ⌘1 to ⌘9 are the sessions.
 
 A new session is born in **Plan**. **Mode**, beside the box, goes between Plan and Don't ask with a
-click or ⌘M; ⌘⇧M goes through all four. The effort and the model are on the right.
+click or ⌘M; ⌘⇧M goes through all four. The effort and the model are on the right, and **each session
+keeps its own**: close k0, update it, open the tab again, and it is still on the ones you gave it.
+
+## Commands that tell you what they take
+
+Type `/` anywhere in a message and the commands are listed, each with a line on what it does. Three of
+them are settings, and after their name come the values, the one in use ticked: `/model`, `/effort`,
+and `/autocompact`, the size at which Claude summarises the conversation to make room. Pick one and it
+is applied at once. Any other command that takes something says what, until you start writing it.
 
 ## Why one click matters
 
