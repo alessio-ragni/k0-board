@@ -1397,19 +1397,22 @@ impl DeskView {
         )
         .absolute()
         .size_0();
-        // No line under the tabs: the tab in front runs straight into the bar of its colour.
+        // No line under the tabs: the tab in front runs straight into the bar of its colour. What is
+        // in the bar is laid over it, so that the tabs, however wide together, never widen it.
         TitleBar::new().border_b_0().child(
-            div()
-                .flex()
-                .items_center()
-                .h_full()
-                .w_full()
-                .pr_3()
-                .gap_2()
-                // No gap around "+N more": its room is all it takes from the strip.
-                .child(div().flex().flex_1().min_w_0().h_full().items_center().child(board.mr_1()).child(bar).children(more).child(measure))
-                // On the right only the update, when there is one; Settings is in the k0 menu and on ⌘,.
-                .child(div().flex().flex_none().items_center().gap_2().children(update_notice(cx).map(|n| div().max_w(px(UPDATE_WIDEST)).overflow_hidden().child(n)))),
+            div().relative().w_full().h_full().child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .flex()
+                    .items_center()
+                    .pr_3()
+                    .gap_2()
+                    // No gap around "+N more": its room is all it takes from the strip.
+                    .child(div().flex().flex_1().min_w_0().h_full().items_center().child(board.mr_1()).child(bar).children(more).child(measure))
+                    // On the right only the update, when there is one; Settings is in the k0 menu and on ⌘,.
+                    .child(div().flex().flex_none().items_center().gap_2().children(update_notice(cx).map(|n| div().max_w(px(UPDATE_WIDEST)).overflow_hidden().child(n)))),
+            ),
         )
     }
 
