@@ -14,7 +14,6 @@ pub mod memory;
 #[cfg(target_os = "macos")]
 pub mod menubar;
 pub mod mobile;
-pub mod moving;
 pub mod pages;
 pub mod peers;
 pub mod serving;

@@ -58,6 +58,10 @@ backwards.
   other story, its repository, where it stands and what it is about. A click takes you to its
   session and a click brings you back. The handovers you already have show up too.
 
+- **One repository at a time in the search.** ⌘K now shows, under the box, the repositories with
+  sessions open and how many each has: *k0 (14)*. Click one and the list keeps only what is its own,
+  also while you type; click it again for everything.
+
 ### Changed
 
 - **A plan or a permission is orange, a question is red**, in the tab, the bar and the box of a
@@ -70,6 +74,11 @@ backwards.
 - **k0 is drawn on every device in one place**, for whoever works on k0: the Mac, the phone, the
   tablet, the web and the car, kept the same by the tests. Nothing to see in the app yet: the phone
   app will be built from it.
+
+### Removed
+
+- **Bring everything here**, the button in the search that moved every session from the terminals
+  into k0 at once. Opening a story that runs in a terminal still brings that one here.
 
 ### Fixed
 

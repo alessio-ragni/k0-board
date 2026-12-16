@@ -374,6 +374,7 @@ textarea{flex:1;min-width:0;width:100%;background:var(--background);border:1px s
 .mac .find .sheet{width:640px;height:500px;padding:0;gap:0;border-radius:4px}
 .q{display:flex;gap:10px;padding:14px 20px}
 .q input{flex:1;border:1px solid var(--border);border-radius:6px;padding:4px 10px;background:var(--background)}
+.repos{display:flex;flex-wrap:wrap;gap:8px;padding:0 20px 12px}
 .hits{flex:1;overflow-y:auto;scrollbar-width:thin}
 .hit{display:flex;align-items:center;gap:11px;padding:5px 20px;border-bottom:1px solid var(--border)}
 .hit:first-child{background:var(--accent)}

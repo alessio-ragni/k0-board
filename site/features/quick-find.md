@@ -6,7 +6,7 @@ kicker: type, enter, there
 home: yes
 order: 65
 since: 0.9.0
-updated: 2026-12-15
+updated: 2026-12-16
 related: terminal, views, ultrawork
 ---
 
@@ -44,6 +44,8 @@ answer: Enter takes you to that session's tab, the same as a
 - **An epic** is found the same way, by number or by name, even when all of its stories are in a
   backlog you have hidden. Enter opens it beside the board: why it exists, its decisions, its stories,
   and the button that hands it all to [a conductor](/features/ultrawork/).
+- **One repository at a time**: under the box are the repositories with sessions open, and how many
+  each has. Click one and only what belongs to it stays in the list; click it again for all of them.
 - With nothing typed, it lists the sessions open in a tab, then the open stories you touched last,
   then the conversations you opened here before. **Open a folder…** starts a session in any folder.
 

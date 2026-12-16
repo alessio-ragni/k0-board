@@ -1798,61 +1798,37 @@ fn signing_in_again() {
     assert!(shown, "a Sign in button where the error was");
 }
 
-/// A process standing in for a Claude in a terminal: not a child of this one, so that once it is
-/// stopped it is gone, not left waiting to be reaped.
-fn somebody_in_a_terminal() -> u32 {
-    let out = std::process::Command::new("sh").args(["-c", "sleep 300 >/dev/null 2>&1 & echo $!"]).output().unwrap();
-    String::from_utf8_lossy(&out.stdout).trim().parse().unwrap()
-}
-
-fn running(pid: u32) -> bool {
-    std::process::Command::new("kill").args(["-0", &pid.to_string()]).status().is_ok_and(|s| s.success())
-}
-
-fn bringing_everything_here() {
-    if cfg!(windows) {
-        return;
-    }
-    let home = std::env::temp_dir().join(format!("k0-desk-claude-{}", std::process::id()));
-    let sessions = home.join("sessions");
-    std::fs::create_dir_all(&sessions).unwrap();
-    let file = |pid: u32, id: &str, name: &str, status: &str| {
-        let body = serde_json::json!({ "pid": pid, "sessionId": id, "cwd": std::env::temp_dir(), "name": name,
-            "status": status, "kind": "interactive", "entrypoint": "cli" });
-        std::fs::write(sessions.join(format!("{pid}.json")), body.to_string()).unwrap();
+/// ⌘K, a repository pressed: only its lines, and the box goes on being written in.
+fn the_search_by_repository() {
+    let scratch = std::env::temp_dir().join(format!("k0-desk-repos-{}", std::process::id()));
+    let (shop, api) = (scratch.join("shop"), scratch.join("api"));
+    std::fs::create_dir_all(&shop).unwrap();
+    std::fs::create_dir_all(&api).unwrap();
+    let opened = |dir: &PathBuf, name: &str| opening(dir.clone(), None, Conversation::new(Mode::Plan), false, name);
+    let mut r = desk_rig(vec![opened(&shop, "Cart"), opened(&api, "Login"), opened(&shop, "Totals")]);
+    let d = desk_of(&mut r);
+    r.press("cmd-k");
+    let search = r.cx.update(|cx| d.read(cx).search_view().unwrap());
+    let labels = |r: &mut Rig| r.cx.update(|cx| search.read(cx).repositories(cx).into_iter().map(|(_, l)| l).collect::<Vec<_>>());
+    let tabs = |r: &mut Rig| {
+        r.cx.update(|cx| {
+            let all = search.read(cx).entries(cx).into_iter();
+            all.filter_map(|e| match e { k0_desk::launcher::Entry::Open(_, name, ..) => Some(name), _ => None }).collect::<Vec<_>>()
+        })
     };
-    let (resting, working) = (somebody_in_a_terminal(), somebody_in_a_terminal());
-    file(resting, "loose-1", "Loose-One", "idle");
-    file(working, "loose-2", "Loose-Two", "busy");
-    unsafe { std::env::set_var("CLAUDE_CONFIG_DIR", &home) };
-
-    let mut r = rig(std::env::temp_dir(), None, Conversation::new(Mode::Plan), false);
-    r.cx.update(k0_desk::moving::bring_all);
-    let named = |r: &mut Rig, name: &str| {
-        r.cx.update(|cx| desk::windows(cx).iter().any(|(_, v)| v.read(cx).session().launch.name == name))
-    };
-    let end = Instant::now() + Duration::from_secs(30);
-    while !named(&mut r, "Loose-One") {
-        assert!(Instant::now() < end, "the idle one never moved");
-        r.settle();
-        std::thread::sleep(Duration::from_millis(30));
-    }
-    assert!(!running(resting), "its Claude was stopped in the terminal");
-    assert!(running(working), "the busy one is left alone");
-    assert!(!named(&mut r, "Loose-Two"));
-    let summary = r.cx.update(|cx| k0_desk::moving::summary(cx)).unwrap_or_default();
-    assert!(summary.contains("1 will follow"), "{summary}");
-
-    file(working, "loose-2", "Loose-Two", "idle");
-    let end = Instant::now() + Duration::from_secs(30);
-    while !named(&mut r, "Loose-Two") {
-        assert!(Instant::now() < end, "the busy one never followed once free");
-        r.settle();
-        std::thread::sleep(Duration::from_millis(30));
-    }
-    assert!(!running(working));
-    unsafe { std::env::remove_var("CLAUDE_CONFIG_DIR") };
-    let _ = std::fs::remove_dir_all(home);
+    assert_eq!(labels(&mut r), ["shop (2)", "api (1)"], "the one with the most first");
+    assert_eq!(tabs(&mut r).len(), 3);
+    r.click(("search-repo", 0usize));
+    assert_eq!(tabs(&mut r), ["Cart", "Totals"]);
+    r.shot("search, one repository");
+    r.write("tot");
+    assert_eq!(tabs(&mut r), ["Totals"], "the keyboard is still in the box");
+    assert_eq!(labels(&mut r), ["shop (2)", "api (1)"], "and the numbers stay");
+    r.click(("search-repo", 1usize));
+    assert!(tabs(&mut r).is_empty(), "one repository at a time");
+    r.click(("search-repo", 1usize));
+    assert_eq!(tabs(&mut r), ["Totals"], "pressed again, all of them");
+    let _ = std::fs::remove_dir_all(scratch);
 }
 
 fn no_claude_here() {
@@ -3246,7 +3222,7 @@ fn main() {
             ("sessions write to each other", sessions_write_to_each_other),
             ("the repository and the branch", the_repository_and_the_branch),
             ("signing in again", signing_in_again),
-            ("bringing everything here", bringing_everything_here),
+            ("the search by repository", the_search_by_repository),
             ("no claude here", no_claude_here),
             ("the gallery", the_gallery),
             ("the board in the window", || {

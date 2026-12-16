@@ -42,20 +42,6 @@ pub fn run(claude: &Path, args: &[&str]) -> std::io::Result<()> {
     cmd.spawn().map(drop)
 }
 
-/// Closes the Terminal window a process was running in, once it has stopped. Found by its tty,
-/// the one thing a window and a process both know. Only Terminal, only on a Mac.
-pub fn close_window_of(tty: &str) {
-    if !cfg!(target_os = "macos") || tty.is_empty() || tty.contains('?') {
-        return;
-    }
-    let tty = if tty.starts_with("/dev/") { tty.to_string() } else { format!("/dev/{tty}") };
-    let script = format!(
-        "tell application \"Terminal\"\nrepeat with w in windows\nrepeat with t in tabs of w\nif tty of t is {} then\ntry\nclose w saving no\nend try\nend if\nend repeat\nend repeat\nend tell",
-        apple(&tty)
-    );
-    let _ = Command::new("osascript").args(["-e", &script]).output();
-}
-
 fn sh(text: &str) -> String {
     format!("'{}'", text.replace('\'', r"'\''"))
 }

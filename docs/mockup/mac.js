@@ -76,10 +76,15 @@ function tickets() {
 
 // ── The search, ⌘K ─────────────────────────────────────────────────────────
 function found() {
-  const q = (nav.mac.find || '').toLowerCase(), on = S.filter(s => (name(s) + ' ' + s.repo + ' ' + s.tldr).toLowerCase().includes(q))
+  const q = (nav.mac.find || '').toLowerCase(), on = S.filter(s => !nav.mac.find_repo || s.repo === nav.mac.find_repo).filter(s => (name(s) + ' ' + s.repo + ' ' + s.tldr).toLowerCase().includes(q))
   return on.sort((x, y) => (ORDER.indexOf(x.st) + 9) % 9 - (ORDER.indexOf(y.st) + 9) % 9).map(s => `<div class="hit"><span class="dot st-${s.st}"></span><span><b>${esc(name(s))}</b><small>${s.repo} · ${s.st === 'none' ? `${s.board} · a story` : `${stateOf(s)} · open in a tab`}</small></span>${b('hit', s.st === 'none' ? 'Open' : 'Show', {d:'mac', k:s.key, c:s.st === 'none' ? 'btn' : 'btn p'})}</div>`).join('') || '<div class="quiet" style="padding:14px 20px">Nothing by that name</div>'
 }
-const search = () => nav.mac.find === null ? '' : `<div class="veil find" data-a="unfind" data-d="mac"><div class="sheet" role="dialog" aria-label="Search" data-a="stay"><div class="q"><input data-f="mac:find:q" placeholder="K42, a word of a title or of the notes, an epic, a repository, a session…" aria-label="Search" value="${esc(nav.mac.find)}">${b('none', 'Open a folder…', {})}</div><div class="hits" data-hits>${found()}</div><footer>↵ session&emsp;⌘↵ on the board&emsp;↑↓ move&emsp;esc close</footer></div></div>`
+// The repositories with sessions open, the most first: one pressed keeps only its lines.
+function findRepos() {
+  const n = {}; for (const s of S) if (s.st !== 'none') n[s.repo] = (n[s.repo] || 0) + 1
+  return Object.entries(n).sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0])).map(([r, i]) => b('find-repo', `${esc(r)} (${i})`, {d:'mac', x:r, c:nav.mac.find_repo === r ? 'btn p' : 'btn', more:`aria-pressed="${nav.mac.find_repo === r}"`})).join('')
+}
+const search = () => nav.mac.find === null ? '' : `<div class="veil find" data-a="unfind" data-d="mac"><div class="sheet" role="dialog" aria-label="Search" data-a="stay"><div class="q"><input data-f="mac:find:q" placeholder="K42, a word of a title or of the notes, an epic, a repository, a session…" aria-label="Search" value="${esc(nav.mac.find)}">${b('none', 'Open a folder…', {})}</div><div class="repos">${findRepos()}</div><div class="hits" data-hits>${found()}</div><footer>↵ session&emsp;⌘↵ on the board&emsp;↑↓ move&emsp;esc close</footer></div></div>`
 
 function mac() {
   const n = nav.mac, s = n.v === 'session' && get(n.k)
