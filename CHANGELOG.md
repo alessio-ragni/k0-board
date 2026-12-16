@@ -40,6 +40,7 @@ backwards.
 - **Context says it in fewer words**, and a day of the week is yellow when it comes close to its
   seventh, red past it.
 - **A line of a list shows the hand of a link** under the pointer, and its button is smaller.
+- **Next and its ▾ are one button**, with a line between them, and the side panel's tabs are smaller.
 - **Settings is a tab**, white and with its ×, opened with ⌘, or from the k0 menu; it is no longer
   a button on the right. Its first line is the version, with **Check for Updates**.
 - **The k0 menu says where the update stands**: *Check for Updates…*, then *Restart to Update* once

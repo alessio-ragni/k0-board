@@ -2332,6 +2332,7 @@ impl SessionView {
                 .py_1()
                 .rounded_md()
                 .cursor_pointer()
+                .text_sm()
                 .font_weight(FontWeight::SEMIBOLD)
                 .when(!on, |d| d.text_color(cx.theme().muted_foreground).hover(|s| s.bg(cx.theme().accent)))
                 .when(on, |d| d.bg(cx.theme().accent))
@@ -2474,9 +2475,9 @@ impl SessionView {
             div()
                 .flex()
                 .flex_none()
-                .gap(px(2.))
-                .child(pill("next".into(), label, bg, fg, edge, enabled, cx.listener(move |this, _, window, cx| this.k0_action(step.command, window, cx))))
-                .child(pill("next-list".into(), "▾".into(), bg, fg, edge, enabled, cx.listener(|this, _, _, cx| this.toggle_menu(Menu::Next, cx))))
+                // One button in two parts, a line between them: the step, and the list of all.
+                .child(part(Part::Left, "next".into(), label, bg, fg, edge, enabled, cx.listener(move |this, _, window, cx| this.k0_action(step.command, window, cx))))
+                .child(part(Part::Right, "next-list".into(), "▾".into(), bg, fg, edge, enabled, cx.listener(|this, _, _, cx| this.toggle_menu(Menu::Next, cx))))
                 .into_any_element(),
         )
     }
@@ -3261,6 +3262,28 @@ fn pill(
     enabled: bool,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
+    part(Part::Whole, id, label, bg, fg, edge, enabled, on_click)
+}
+
+/// Which part of a button this is: the left one leaves the line between the two to the right one.
+#[derive(Clone, Copy, PartialEq)]
+enum Part {
+    Whole,
+    Left,
+    Right,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn part(
+    which: Part,
+    id: ElementId,
+    label: String,
+    bg: Hsla,
+    fg: Hsla,
+    edge: Hsla,
+    enabled: bool,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> AnyElement {
     div()
         .id(id)
         .role(Role::Button)
@@ -3271,8 +3294,12 @@ fn pill(
         .items_center()
         .h_6()
         .px_2()
-        .rounded_md()
         .border_1()
+        .map(|d| match which {
+            Part::Whole => d.rounded_md(),
+            Part::Left => d.rounded_l_md().border_r_0(),
+            Part::Right => d.rounded_r_md(),
+        })
         .border_color(edge)
         .bg(bg)
         .text_color(fg)

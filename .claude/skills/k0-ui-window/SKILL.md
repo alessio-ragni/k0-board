@@ -83,7 +83,7 @@ There is no Done button anywhere: a page closes with its ×.
   actions that are always there — **Verify ⌘⇧V** and **Done ⌘⇧D** — and the side panel's icon.
 - **The composer**, left to right: **Send ⌘↵**, **Mode ⌘M** (Plan ⇄ Don't ask; ⌘⇧M goes through all
   four), on a story its **next step**, grey: *Next: Plan* until it has a plan, *Next: Work* after,
-  with a ▾ that lists every step in order (Discuss ⌘⇧S, Plan ⌘⇧P, Work ⌘⇧W, Ultrawork ⌘⇧U) and a
+  and, in the same button past a line, a ▾ that lists every step in order (Discuss ⌘⇧S, Plan ⌘⇧P, Work ⌘⇧W, Ultrawork ⌘⇧U) and a
   line on each. It stays whatever the story's state, until it is closed or put aside. No buttons
   for skills. Effort and Model on the right, filled in
   from the first frame.

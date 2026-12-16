@@ -621,6 +621,8 @@ fn context_and_the_next_step() {
         x("mode") < x("next") && x("next") < x("next-list") && x("next-list") < x("effort")
     });
     assert!(order, "Mode, then the next step, then Effort");
+    let (step, list) = r.on(|w, _| (w.find("next").bounds(), w.find("next-list").bounds()));
+    assert_eq!(step.right(), list.left(), "one button in two parts, no gap");
     r.click("next-list");
     for ix in 0..4usize {
         assert!(shown(&mut r, ("step", ix)));
