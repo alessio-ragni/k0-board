@@ -344,6 +344,78 @@ fn a_picture_is_pasted() {
     assert_eq!(said(&r.items()), "new 1: pictures");
 }
 
+/// Files held over an element and let go there, as the Finder does it.
+fn drop_on(r: &mut Rig, id: impl Into<ElementId>, files: &[PathBuf]) {
+    let id = id.into();
+    let at = r.on(|w, cx| {
+        w.render_frame(cx);
+        w.find(id).bounds().center()
+    });
+    let paths = ExternalPaths(files.iter().cloned().collect());
+    r.on(|w, cx| w.dispatch_event(PlatformInput::FileDrop(FileDropEvent::Entered { position: at, paths }), cx));
+    r.on(|w, cx| w.render_frame(cx));
+    r.shot("a file held over the session");
+    r.on(|w, cx| w.dispatch_event(PlatformInput::FileDrop(FileDropEvent::Submit { position: at }), cx));
+    r.on(|w, cx| w.dispatch_event(PlatformInput::FileDrop(FileDropEvent::Exited), cx));
+}
+
+/// A folder of its own, with a PDF whose name has spaces and accents, and a picture.
+fn files_to_drop(name: &str) -> (PathBuf, PathBuf, PathBuf) {
+    let dir = std::env::temp_dir().join(format!("k0-drop-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (pdf, png) = (dir.join("245_PN Agenda Nord 2026-27 perché (inizio) corso_KET_153553.pdf"), dir.join("photo.png"));
+    std::fs::write(&pdf, "%PDF").unwrap();
+    std::fs::write(&png, include_bytes!("../../assets/icon.ico")).unwrap();
+    (dir, pdf, png)
+}
+
+fn a_file_is_dropped() {
+    let (dir, pdf, png) = files_to_drop("box");
+    let mut r = rig(std::env::temp_dir(), stand_in(), Conversation::new(Mode::Plan), false);
+    r.until("ready", |v| v.session().talk.phase == Phase::Idle);
+
+    // Anywhere on the session: its name in the box, and the next words go after it.
+    drop_on(&mut r, "session", std::slice::from_ref(&pdf));
+    r.write("read it");
+    r.shot("a file in the box");
+    let want = format!("[File: {}] read it", pdf.display());
+    assert_eq!(input(&mut r), want);
+    r.press("enter");
+    r.until("turn", |v| v.session().talk.phase == Phase::Idle && v.session().talk.items.len() == 2);
+    assert!(matches!(&r.items()[0], Item::You { text, pictures: 0 } if *text == want), "{:?}", r.items()[0]);
+    assert!(said(&r.items()).contains(&pdf.display().to_string()), "Claude reads where it is: {}", said(&r.items()));
+    r.shot("a file in a message sent");
+
+    // On the box itself: a file, a picture and a folder together.
+    drop_on(&mut r, "composer-box", &[pdf.clone(), png, dir.clone()]);
+    assert_eq!(input(&mut r), format!("[File: {}] [Image 1] [File: {}] ", pdf.display(), dir.display()));
+    r.press("enter");
+    r.until("turn", |v| v.session().talk.phase == Phase::Idle && v.session().talk.items.len() == 4);
+    assert!(matches!(&r.items()[2], Item::You { pictures: 1, .. }), "{:?}", r.items()[2]);
+
+    // Copied in the Finder and pasted. Deleted, the whole mark goes.
+    let copied = ClipboardItem { entries: vec![ClipboardEntry::ExternalPaths(ExternalPaths([pdf.clone()].into_iter().collect()))] };
+    r.cx.update(|cx| cx.write_to_clipboard(copied));
+    r.press(if cfg!(target_os = "macos") { "cmd-v" } else { "ctrl-v" });
+    assert_eq!(input(&mut r), format!("[File: {}] ", pdf.display()));
+    r.press("backspace");
+    r.press("backspace");
+    assert_eq!(input(&mut r), "");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+fn a_file_dropped_in_own_words() {
+    let (dir, pdf, _) = files_to_drop("words");
+    let mut r = rig(std::env::temp_dir(), stand_in(), Conversation::new(Mode::Plan), false);
+    r.turn("question");
+    drop_on(&mut r, ("own-words", 0usize), std::slice::from_ref(&pdf));
+    r.write("this");
+    let words = r.view.read_with(&r.cx, |v, cx| v.words_text("q1", 0, cx));
+    assert_eq!(words, Some(format!("[File: {}] this", pdf.display())));
+    assert_eq!(input(&mut r), "", "and not in the message box too");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 fn a_window_reopened_sleeps_until_somebody_writes() {
     let mut past = Conversation::new(Mode::Ask);
     past.say("before", 0);
@@ -3149,6 +3221,8 @@ fn main() {
             ("a window reopened sleeps until somebody writes", a_window_reopened_sleeps_until_somebody_writes),
             ("answering with keys", answering_with_keys),
             ("a picture is pasted", a_picture_is_pasted),
+            ("a file is dropped", a_file_is_dropped),
+            ("a file dropped in own words", a_file_dropped_in_own_words),
             ("lists write themselves", lists_write_themselves),
             ("a picture in own words", a_picture_in_own_words),
             ("a message waits for the question", a_message_waits_for_the_question),
