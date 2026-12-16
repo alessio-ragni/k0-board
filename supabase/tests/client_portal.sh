@@ -116,6 +116,10 @@ echo '-- closing'
 C=$(call "$BEA" k0_client_close "{$S,\"ticket\":\"$B\"}")
 is "one nobody works on is closed" "$(printf %s "$C" | field status)/$(printf %s "$C" | field events.last.who)" Closed/Bea
 is "and measured at once" "$(printf %s "$C" | field times.closed | cut -c1-5)" '{"at"'
+is "closing it oneself is not a first reply" "$(printf %s "$C" | field times.first_reply)" null
+sql "update records set data = data || '{\"settled_at\":1}', changed_at = changed_at + 1 where workspace_id = '$WS' and data->>'ticket_id_uid' = '$B'; insert into records (workspace_id, kind, uid, data) values ('$WS', 'ticket_event', '00000000-0000-4000-8000-0000000000c1', jsonb_build_object('ticket_id_uid', '$B', 'kind', 'status', 'status', 'Closed', 'by', 'client', 'at', k0_ms(), 'settled_at', 1)); update records set data = data || '{\"status\":\"Closed\"}', changed_at = changed_at + 1 where uid = '$B'"
+is "nor once the computer has read it" "$(one "$BEA" "$B" times.first_reply)" null
+C=$(call "$BEA" k0_client_ticket "{$S,\"ticket\":\"$B\"}")
 is "twice is once" "$(call "$BEA" k0_client_close "{$S,\"ticket\":\"$B\"}" | field events.length)" "$(printf %s "$C" | field events.length)"
 mac "$T" 'In progress'
 no "not once the work has started" 409 'until the work on it starts' "$ANNA" k0_client_close "{$S,\"ticket\":\"$T\"}"
@@ -136,6 +140,8 @@ hasnt "no address anywhere" "$(call "$ANNA" k0_client_tickets "{$S}")$V" '@'
 hasnt "nothing of the inside" "$V" secret
 
 echo '-- files and limits'
+is "a file is named for what it is" "$(sql "select string_agg(k0_file_name(n, t), ' ' order by o) from (values (1, 'a.PDF', 'application/pdf'), (2, 'photo.jpeg', 'image/jpeg'), (3, 'invoice.html', 'application/pdf'), (4, 'pdf', 'application/pdf'), (5, null, 'image/png'), (6, '../x' || chr(8238) || 'gnp.exe', 'image/png'), (7, 'a.html', 'text/html')) v (o, n, t)")" \
+  'a.PDF photo.jpeg invoice.html.pdf pdf.pdf file.png ..xgnp.exe.png a.html.bin'
 is "the owner sends files too" "$(call "$OWNER" k0_client_upload_path "{$S,\"ticket\":\"$T\",\"file\":\"$(uid)\"}" | cut -c2-37)" "$WS"
 sql "insert into client_acts (account_id, kind) select '$(id anna)', 'change' from generate_series(1, 120)"
 no "changes are counted" 429 'Too many changes' "$ANNA" k0_client_edit "{$S,\"ticket\":\"$T\",\"type\":\"Bug\"}"

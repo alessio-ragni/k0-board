@@ -1,5 +1,5 @@
 // Who has signed up, who has asked to, and the switch that lets them in.
-import { api, el, gate, header } from './cloud.js'
+import { api, el, gate, header } from './cloud.js?v=2'
 
 const root = document.getElementById('root')
 let person = null

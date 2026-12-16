@@ -3,12 +3,11 @@
 // browser's Back works, and a request can be sent to a colleague.
 //
 // Every door is in docs/client-api.md; the rules that need no page are in requests-model.js.
-import { api, el, fileAt, gate, header, SignedOut, upload } from './cloud.js'
-import * as m from './requests-model.js'
+import { api, DRAFTS, el, fileAt, gate, header, SignedOut, upload } from './cloud.js?v=2'
+import * as m from './requests-model.js?v=2'
 
 const REFRESH_MS = 30_000
 const ADDRESS = 'k0.cloud.requests' // where the person was going, while they are away signing in
-const DRAFT = 'k0.cloud.draft.' // what was being written, so that nothing that goes wrong loses it
 const MAX_FILES = 20
 const MAX_BYTES = 10 * 1024 * 1024
 const KINDS = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', heic: 'image/heic', pdf: 'application/pdf' }
@@ -88,7 +87,8 @@ function keep(r) {
   if (requests) requests = requests.some(x => x.id === r.id) ? requests.map(x => (x.id === r.id ? headOf(r) : x)) : [headOf(r), ...requests]
   render()
 }
-const headOf = r => ({ ...r, comments: r.comments.length, unread: false })
+// Only what the list has, so that the two can be compared (`refresh`).
+const headOf = ({ original, attachments, events, ...r }) => ({ ...r, comments: r.comments.length, unread: false })
 
 function failed(e) {
   if (e instanceof SignedOut) return leave()
@@ -121,12 +121,13 @@ const said = text => el('div', { class: 'said' }, m.pieces(text).map(p => (p.url
 const blocks = r => (!r.blocking ? '' : r.blocking_scope === 'everyone' ? 'Blocking everyone' : 'Blocking ' + (r.mine ? 'you' : r.requester || 'one person'))
 const http = url => /^https?:\/\//i.test(url)
 
-// A box whose words survive a reload of the page, under a name of their own.
+// A box whose words survive a reload of the page, under a name of their own and of who wrote them:
+// another account in the same tab never finds them.
 function remembered(name, attrs) {
-  const box = el('textarea', attrs)
-  box.value = store.get(DRAFT + name) || ''
-  box.addEventListener('input', () => store.set(DRAFT + name, box.value))
-  box.clear = () => { box.value = ''; store.set(DRAFT + name, '') }
+  const box = el('textarea', attrs), key = DRAFTS + person.id + '.' + name
+  box.value = store.get(key) || ''
+  box.addEventListener('input', () => store.set(key, box.value))
+  box.clear = () => { box.value = ''; store.set(key, '') }
   return box
 }
 // One box for each request, kept while the page is open: drawing the page again never empties it.
@@ -190,7 +191,7 @@ function fetched(path) {
 function fileLink(f) {
   return el('button', { type: 'button', class: 'file', title: 'Download', onclick: async e => {
     const button = e.currentTarget
-    try { el('a', { href: await fetched(f.path), download: f.name }).click() } catch { button.append(' — could not be read. Try again.') }
+    try { el('a', { href: await fetched(f.path), download: m.fileName(f.name, f.mime) }).click() } catch { button.append(' — could not be read. Try again.') }
   } }, f.name, el('span', { class: 'meta' }, ' ' + (f.size > 1e6 ? (f.size / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(f.size / 1000)) + ' KB')))
 }
 // A picture as a small one that opens; one the browser cannot show (HEIC, in most) as a file.
@@ -288,10 +289,12 @@ async function act(name, body) {
     const r = await rpc(name, { space: at.space, ticket: at.request, ...body })
     busy = false
     if (still(at)) { doing = null; keep(r) }
+    else render() // on another request by now: its buttons waited too
     return true
   } catch (e) {
     busy = false
     if (still(at) || e instanceof SignedOut) failed(e)
+    else render()
     return false
   }
 }

@@ -4,7 +4,7 @@
 //
 // Its people and its invite links are not part of that row: each change to them is made at once, and
 // leaves what is being written in the project as it is.
-import { api, el, gate, header } from './cloud.js'
+import { api, el, gate, header } from './cloud.js?v=2'
 
 const root = document.getElementById('root')
 let person = null

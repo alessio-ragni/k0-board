@@ -69,6 +69,9 @@ That is the marketing site only: the k0 app itself still makes no request for fo
   and Revoke,
   and the list of access requests.
 
+A browser asks again for these files at every visit (`firebase.json`), so a page never meets an old
+`cloud.js`. The `?v=2` is for who had them before that, when they were kept for an hour: no need to change it.
+
 `app/cloud.js` is shared by all of them: sign-in (PKCE), the session, and the fetch helpers. They are
 served at `https://k0-board.com/app/`, which is where *Sign in* on the home page leads.
 

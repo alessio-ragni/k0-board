@@ -108,7 +108,14 @@ export function emailIn(t) {
   } catch { return '' }
 }
 
+// What somebody was writing and has not sent yet, kept in this tab: whoever signs out takes it along.
+export const DRAFTS = 'k0.cloud.draft.'
+function forgetDrafts() {
+  try { for (const k of Object.keys(sessionStorage)) if (k.startsWith(DRAFTS)) sessionStorage.removeItem(k) } catch {}
+}
+
 export async function signOut() {
+  forgetDrafts()
   const t = await token()
   if (t) await authFetch('/auth/v1/logout', {}, t).catch(() => {})
   clearSession()

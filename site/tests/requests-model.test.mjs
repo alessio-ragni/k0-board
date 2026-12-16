@@ -42,6 +42,11 @@ test('the history: how long each status lasted, and who', () => {
   assert.deepEqual([going[0].lasted, going[0].going], [20, true])
   assert.match(m.history({ status: 'New', events: [e('close_refused', 3, { by: 'k0' })] }, 9)[0].note, /Maria asked to close it/)
 })
+test('a file is named for what it is', () => {
+  const n = m.fileName
+  assert.deepEqual([n('a.PDF', 'application/pdf'), n('photo.jpeg', 'image/jpeg'), n('invoice.html', 'application/pdf'), n('pdf', 'application/pdf'), n('', 'image/png'), n('../x\u202egnp.exe', 'image/png'), n('a.html', 'text/html')],
+    ['a.PDF', 'photo.jpeg', 'invoice.html.pdf', 'pdf.pdf', 'file.png', '..xgnp.exe.png', 'a.html.bin'])
+})
 test('links, as k0 finds them', () => {
   const said = 'Guarda qui: https://jam.dev/c/abc, poi (https://example.com/a_(b)) e HTTPS://Example.com/x?y=1.\nDi nuovo https://jam.dev/c/abc! http:// no'
   assert.deepEqual(m.linksIn(said), ['https://jam.dev/c/abc', 'https://example.com/a_(b)', 'HTTPS://Example.com/x?y=1'])

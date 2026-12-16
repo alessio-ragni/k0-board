@@ -93,18 +93,18 @@ $$;
 
 -- ── What a request shows ─────────────────────────────────────────────────────
 
--- When the client first heard back, when the work was taken on and when it was over, each with how
+-- When the client first heard back (what they did themselves is no answer), when the work was taken on and when it was over, each with how
 -- long it took: times in core/src/tickets.rs, counting too what no computer has read yet.
 create or replace function public.k0_ticket_times(t public.records, status_now text) returns jsonb
 language sql stable security definer set search_path = public as $$
   with e as (
-    select r.data->>'kind' as kind, r.data->>'status' as status, (r.data->>'at')::bigint as at, r.data->>'settled_at' as settled
+    select r.data->>'kind' as kind, r.data->>'status' as status, r.data->>'by' as side, (r.data->>'at')::bigint as at, r.data->>'settled_at' as settled
       from k0_ticket_parts(t, 'ticket_event') r
   ), said as (
     select (c.data->>'at')::bigint as at from k0_ticket_parts(t, 'ticket_comment') c where c.data->>'voice' <> 'client'
   ), x as (
     select (select min(at) from (select at from said
-                                 union all select at from e where kind = 'status' and status <> 'New') f) as first_reply,
+                                 union all select at from e where kind = 'status' and status <> 'New' and side <> 'client') f) as first_reply,
            (select min(at) from e where kind = 'status' and status = 'In progress') as taken_on,
            case when status_now in ('Validated', 'Closed') then
              (select max(at) from e where (kind = 'status' and status in ('Validated', 'Closed'))
@@ -409,6 +409,18 @@ begin
   return k0_client_seen(space, ticket);
 end $$;
 
+-- A name that says what the file is. The type is checked when it goes up, the name is whatever somebody
+-- wrote: a page called invoice.html must not be saved as one because it was sent as a PDF.
+create function public.k0_file_name(name text, mime text) returns text
+language sql immutable set search_path = public as $$
+  select case when lower(substring(plain from '\.([^.]*)$')) = any (ends) then left(plain, 200)
+              else left(plain, 190) || '.' || ends[1] end
+    from (select coalesce(nullif(btrim(regexp_replace(coalesce(k0_file_name.name, ''),
+                   '[[:cntrl:]/\\\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]', '', 'g')), ''), 'file') as plain,
+                 case mime when 'image/png' then '{png}' when 'image/jpeg' then '{jpg,jpeg}' when 'image/webp' then '{webp}'
+                   when 'image/gif' then '{gif}' when 'image/heic' then '{heic}' when 'application/pdf' then '{pdf}' else '{bin}' end::text[] as ends) f
+$$;
+
 create or replace function public.k0_client_attach(space uuid, ticket uuid, file uuid, name text) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare
@@ -427,7 +439,7 @@ begin
       raise sqlstate 'PT400' using message = 'A request holds at most 20 files.';
     end if;
     perform k0_client_row(t.workspace_id, 'ticket_attachment', file, jsonb_build_object(
-      'ticket_id_uid', ticket, 'name', left(coalesce(nullif(btrim(k0_client_attach.name), ''), 'file'), 200),
+      'ticket_id_uid', ticket, 'name', k0_file_name(k0_client_attach.name, kept->>'mimetype'),
       'mime', kept->>'mimetype', 'size', (kept->>'size')::bigint, 'storage_path', path, 'at', k0_ms()));
   end if;
   return k0_client_seen(space, ticket);
@@ -435,7 +447,7 @@ end $$;
 
 -- ── Who may call what ────────────────────────────────────────────────────────
 revoke execute on function
-  public.k0_client_side(uuid), public.k0_space_types(jsonb), public.k0_space_modules(jsonb), public.k0_space_data(uuid, uuid),
+  public.k0_file_name(text, text), public.k0_client_side(uuid), public.k0_space_types(jsonb), public.k0_space_modules(jsonb), public.k0_space_data(uuid, uuid),
   public.k0_ticket_times(public.records, text), public.k0_ticket_mark(public.records, text),
   public.k0_ticket_unread(public.records, text), public.k0_client_did(public.records, text, jsonb),
   public.k0_client_ask(uuid, uuid, text, boolean, text, text, uuid, text), public.k0_client_seen(uuid, uuid),

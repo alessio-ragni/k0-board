@@ -709,7 +709,12 @@ fn times(t: &Row, events: &[Row], comments: &[Row]) -> Value {
             .filter_map(|e| js::i(e, "at"))
     };
     let spoken = comments.iter().filter(|c| js::s(c, "voice") != Some("client")).filter_map(|c| js::i(c, "at"));
-    let first = spoken.chain(status_at(|s| s != "New")).min();
+    // What the client did themselves, such as closing it, is no answer.
+    let answered = events
+        .iter()
+        .filter(|e| js::s(e, "kind") == Some("status") && js::s(e, "status") != Some("New") && js::s(e, "by") != Some("client"))
+        .filter_map(|e| js::i(e, "at"));
+    let first = spoken.chain(answered).min();
     let taken = status_at(|s| s == "In progress").min();
     let over = if rank(js::s(t, "status").unwrap_or("New")) == 7 { status_at(|s| rank(s) == 7).max() } else { None };
     let one = |at: Option<i64>| at.map(|at| json!({"at": at, "after": (at - from).max(0)}));

@@ -1072,6 +1072,9 @@ fn a_close_from_the_cloud_counts_until_the_work_starts_and_a_programs_always() {
         let v = db.ticket_view(t).unwrap();
         let last = v["events"].as_array().unwrap().iter().find(|e| e["status"] == "Closed");
         assert_eq!(last.map(|e| (e["by"].as_str(), e["who"].as_str())), (to == "Closed").then_some((Some(by), Some("Anna"))));
+        if (from, to) == ("New", "Closed") {
+            assert!(v["times"]["first_reply"].is_null() && v["times"]["closed"].is_object(), "closing it oneself is no answer");
+        }
         let refused = v["events"].as_array().unwrap().iter().filter(|e| e["kind"] == "close_refused" && e["who"] == "Anna").count();
         assert_eq!(refused, (to != "Closed" && from != "Validated") as usize, "the history says it came too late: {from}, {by}");
     }

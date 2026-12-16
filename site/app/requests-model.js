@@ -94,6 +94,14 @@ export function history(request, now) {
   return lines
 }
 
+// A name that says what the file is: the type is checked when it goes up, the name is whatever somebody
+// wrote. k0_file_name in supabase/migrations does the same as it arrives; this is for the others.
+const ENDS = { 'image/png': ['png'], 'image/jpeg': ['jpg', 'jpeg'], 'image/webp': ['webp'], 'image/gif': ['gif'], 'image/heic': ['heic'], 'application/pdf': ['pdf'] }
+export function fileName(name, type) {
+  const plain = String(name || '').replace(/[\p{C}/\\]/gu, '').trim() || 'file', ends = ENDS[type] || ['bin']
+  return ends.includes(plain.split('.').pop().toLowerCase()) && plain.includes('.') ? plain : plain + '.' + ends[0]
+}
+
 // A text cut into plain pieces and web addresses: [{ text, url? }]. The punctuation of the sentence
 // around an address is not part of it, as in links_in (core/src/tickets.rs).
 export function pieces(text) {

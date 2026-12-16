@@ -2,7 +2,7 @@
 // no server is ever sent, and waits in this tab while the person is away signing in with Google.
 // Opening the link only shows what it opens: whoever runs the project reads the name and email of who
 // joins, so joining is a click, also for somebody who is signed in already.
-import { api, el, emailIn, handleReturn, header, invitation, LABELS, me, REQUESTS, signIn, SignedOut, token } from './cloud.js'
+import { api, el, emailIn, handleReturn, header, invitation, LABELS, me, REQUESTS, signIn, SignedOut, token } from './cloud.js?v=2'
 
 const root = document.getElementById('root')
 const KEPT = 'k0.cloud.invite'
