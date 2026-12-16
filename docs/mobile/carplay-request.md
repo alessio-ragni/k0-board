@@ -26,7 +26,10 @@ and answers them, by voice or by typing.
 
 The whole experience is a spoken conversation.
 
-- When the app opens, it says how many sessions are waiting and asks where to start.
+- When the app opens, it says how many sessions are waiting and asks where to start. The driver can
+  answer aloud or press a large button: *New story* or *Who waits*.
+- The user can choose to have the greeting followed by a grid of four large buttons instead. Each one
+  opens the voice control screen, and the rest is spoken.
 - The driver names a session. The app says in one or two sentences what it needs, and the driver
   answers aloud: a choice, "go", or a short instruction.
 - The driver can also dictate a new task, which the app reads back before creating it.
@@ -42,12 +45,13 @@ every flow can be completed without touching iPhone.
 ## Templates used
 
 - **Voice control**, while the app is speaking or listening, with at most two action buttons
-  (*Yes* and *No*, or *Stop*).
+  (*New story* and *Who waits*, *Yes* and *No*, or *Stop*).
+- **Grid**, four buttons to begin from: a new task, who is waiting, the last session, who is at work.
 - **List**, for the sessions that are waiting: a name, its state and how long it has waited. It
   works with 12 items or fewer.
 - **Alert**, when the developer's computer cannot be reached.
 
-The hierarchy is never deeper than two templates, the root included.
+The hierarchy is never deeper than three templates, the root included.
 
 ## Audio
 
@@ -72,11 +76,12 @@ Checked against the CarPlay Developer Guide of 13 October 2026
 
 | What the guide asks | In the mockup |
 |---|---|
-| Voice is the primary way to use it from the moment it opens | Opening k0 starts with k0 speaking |
-| Hold the audio session only while voice is in use | The *Stop* button and the end of an exchange go back to *Tap to talk* |
+| Voice is the primary way to use it from the moment it opens | In both versions, opening k0 starts with k0 speaking |
+| Hold the audio session only while voice is in use | The *Stop* button and the end of an exchange go back to the first screen |
 | No text or images in reply to a request | What is said appears beside the car on the page, never on the car's screen |
 | Voice control screen shown while voice is active, two action buttons at most | The speaking, listening and *Yes* / *No* screens |
-| Three templates deep at most | List, then voice |
+| A grid has eight buttons at most | Four |
+| Three templates deep at most | Grid, list, voice |
 | Some cars show 12 items at most | The list stops at 12 |
 | Never ask to pick up iPhone | *Your Mac isn't answering* offers only *Try again* |
 | Notifications are not offered to this category | There are none |
