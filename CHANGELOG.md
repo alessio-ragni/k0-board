@@ -23,6 +23,10 @@ backwards.
 
 - **A line of a list is quoted only from its number or bullet.** A click or a double click on its
   text selects, and no longer puts the line in the box.
+- **A story named in a conversation shows how it stands now.** Its dot changes colour, and its name
+  changes, as the story does on the board, in the messages already written too.
+- **A story's name is no longer said twice.** When Claude writes the key and then the name
+  (*K42 · Fix-It*), only the link with the whole name is left. A different name stays.
 
 ## [1.2.0] — 2026-12-16
 

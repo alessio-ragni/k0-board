@@ -334,13 +334,20 @@ fn bare(
             let ends_word = next.is_none_or(|c| !c.is_alphanumeric() && c != '_' && c != ']');
             if story_key(word) && ends_word && !text[..ix].ends_with("](") {
                 // The name as written: the key and every word joined to it by a hyphen.
-                let len = written_name(here, len);
-                let shown = match names(word) {
-                    Some(story) => format!("{} {}", story.name, state_mark(&story.state)),
-                    None => here[..len].to_string(),
+                let mut len = written_name(here, len);
+                let (shown, again) = match names(word) {
+                    Some(story) => {
+                        let title = story.name.strip_prefix(word).unwrap_or_default();
+                        (format!("{} {}", story.name, state_mark(&story.state)), name_again(&here[len..], title))
+                    }
+                    None => (here[..len].to_string(), None),
                 };
                 out.push_str(&text[from..ix]);
                 out.push_str(&format!("[{shown}](<{STORY}{word}>)"));
+                if let Some((kept, again)) = again {
+                    out.push_str(kept);
+                    len += again;
+                }
                 from = ix + len;
                 ix += len;
                 continue;
@@ -412,6 +419,83 @@ fn bare(
         ix += len.max(1);
     }
     out.push_str(&text[from..]);
+}
+
+/// Whether a story's key is written in this text, wherever it stands.
+pub fn names_a_story(text: &str) -> bool {
+    text.match_indices('K').any(|(at, _)| text[at + 1..].starts_with(|c: char| c.is_ascii_digit()))
+}
+
+/// The marks a name can be written in, and what closes each.
+const AROUND: [(&str, &str); 8] =
+    [("**", "**"), ("__", "__"), ("*", "*"), ("_", "_"), ("«", "»"), ("“", "”"), ("\"", "\""), ("(", ")")];
+
+/// A story's link shows its whole name, so the same name written again right after the key says it
+/// twice: `K42 · Fix-It`, `K42 «Fix it»`, `**K42** (Fix-It)`. How much of `after` that is, with the
+/// marks that held it, and the mark closing the key's own bold, which stays.
+///
+/// Only the same words count, whatever joins them and whatever their capitals — except after a
+/// space or a comma alone, where a title of common words could be the sentence going on.
+fn name_again<'a>(after: &'a str, title: &str) -> Option<(&'a str, usize)> {
+    let kept = if after.starts_with("**") { "**" } else { "" };
+    let mut rest = &after[kept.len()..];
+    let spaced = |s: &'a str| s.trim_start_matches([' ', '\u{a0}']);
+    let start = rest;
+    rest = spaced(rest);
+    let mut sure = false;
+    if let Some(mark) = rest.chars().next().filter(|c| matches!(c, '·' | '—' | '–' | '-' | ':' | ',')) {
+        sure = mark != ',';
+        rest = spaced(&rest[mark.len_utf8()..]);
+    }
+    if rest.len() == start.len() {
+        return None;
+    }
+    let mut open = Vec::new();
+    while let Some((mark, close)) = AROUND.iter().find(|(mark, _)| rest.starts_with(mark)) {
+        open.push(*close);
+        rest = &rest[mark.len()..];
+    }
+    sure |= !open.is_empty();
+    rest = &rest[same_words(rest, title, sure)?..];
+    while let Some(close) = open.pop() {
+        rest = rest.strip_prefix(close)?;
+    }
+    Some((kept, after.len() - rest.len()))
+}
+
+/// How much of the start of `text` is `title`, its words joined by spaces or by hyphens. A longer
+/// name that only begins the same way is another name.
+fn same_words(text: &str, title: &str, any_case: bool) -> Option<usize> {
+    let mut letters = title.chars().filter(|c| c.is_alphanumeric()).peekable();
+    letters.peek()?;
+    let mut len = 0;
+    for c in text.chars() {
+        let Some(wanted) = letters.peek() else { break };
+        if c.is_alphanumeric() {
+            if c != *wanted && !(any_case && c.to_lowercase().eq(wanted.to_lowercase())) {
+                return None;
+            }
+            letters.next();
+        } else if len == 0 || !(c == ' ' || title.contains(c)) {
+            return None;
+        }
+        len += c.len_utf8();
+    }
+    if letters.peek().is_some() {
+        return None;
+    }
+    // What the title itself ends with: `Why?`, `Search (again)`.
+    let tail = &title[title.trim_end_matches(|c: char| !c.is_alphanumeric()).len()..];
+    if text[len..].starts_with(tail) {
+        len += tail.len();
+    }
+    let mut next = text[len..].chars();
+    let goes_on = match next.next() {
+        Some(c) if c.is_alphanumeric() => true,
+        Some('-' | '_' | '.' | '/' | '\'' | '’') => next.next().is_some_and(char::is_alphanumeric),
+        _ => false,
+    };
+    (!goes_on).then_some(len)
 }
 
 /// How long the name written after a key is: `K42-Fix-The-Thing` whole, without the punctuation
@@ -505,6 +589,54 @@ mod tests {
             linkify_named("del K1703 dal board e nel Log della K1700.", &d, &names, &|_| false),
             "del [K1703](<k0:story/K1703>) dal board e nel Log della [K1700-Terminal-UI 🔵](<k0:story/K1700>)."
         );
+    }
+
+    #[test]
+    fn a_storys_name_is_not_said_twice() {
+        let d = dir();
+        let names = |key: &str| {
+            let name = match key {
+                "K1751" => "K1751-Migration-Venditori-K1617",
+                "K1617" => "K1617-Consulenza-In-Diretta",
+                "K5" => "K5-Release",
+                "K6" => "K6-Why-Not?",
+                _ => return None,
+            };
+            Some(StoryRef { name: name.into(), state: "Working".into(), id: 1 })
+        };
+        let said = |text: &str| linkify_named(text, &d, &names, &|_| false);
+        let seller = "[K1751-Migration-Venditori-K1617 🔵](<k0:story/K1751>)";
+        for (written, shown) in [
+            ("la storia **K1751 · Migration-Venditori-K1617** su x", format!("la storia **{seller}** su x")),
+            ("K1751 Migration-Venditori-K1617.", format!("{seller}.")),
+            ("K1751 «Migration-Venditori-K1617», poi", format!("{seller}, poi")),
+            ("K1751 (migration venditori K1617) è", format!("{seller} è")),
+            ("K1751, Migration-Venditori-K1617, è", format!("{seller}, è")),
+            ("K1751, «Migration venditori K1617», è", format!("{seller}, è")),
+            ("K1751: migration venditori k1617", seller.to_string()),
+            ("K1751 — Migration-Venditori-K1617. È", format!("{seller}. È")),
+            ("- **K1751** Migration-Venditori-K1617 in y", format!("- **{seller}** in y")),
+            ("**K1751** «Migration-Venditori-K1617» in y", format!("**{seller}** in y")),
+            ("**K1751 Migration-Venditori-K1617:** è", format!("**{seller}:** è")),
+            ("K1751 · **Migration-Venditori-K1617** è", format!("{seller} è")),
+            ("K1751-Migration-Venditori-K1617 · Migration-Venditori-K1617", seller.to_string()),
+            ("K6 (Why not?) e", "[K6-Why-Not? 🔵](<k0:story/K6>) e".to_string()),
+        ] {
+            assert_eq!(said(written), shown, "{written}");
+        }
+        for (written, left) in [
+            ("K1751 (le migration dei venditori) è", " (le migration dei venditori) è"),
+            ("K1751 · Migration-Venditori", " · Migration-Venditori"),
+            ("K1751 · Migration-Venditori-K1617-Bis", " · Migration-Venditori-K1617-Bis"),
+            ("K1751 (Migration-Venditori-K1617, ieri)", " (Migration-Venditori-K1617, ieri)"),
+            ("K1751 è pronta", " è pronta"),
+            ("K1751\nMigration-Venditori-K1617", "\nMigration-Venditori-K1617"),
+        ] {
+            assert_eq!(said(written), format!("{seller}{left}"), "{written}");
+        }
+        assert_eq!(said("K5 release is out"), "[K5-Release 🔵](<k0:story/K5>) release is out", "the sentence going on");
+        assert_eq!(said("K42 · Something"), "[K42](<k0:story/K42>) · Something", "a story the board does not know");
+        assert!(names_a_story("see K42") && !names_a_story("OK, Kite"));
     }
 
     #[test]
