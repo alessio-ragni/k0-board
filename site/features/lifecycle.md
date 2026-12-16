@@ -5,7 +5,7 @@ summary: The development loop k0 gives Claude Code — discuss, plan, work, veri
 kicker: from idea to Done
 order: 115
 since: 0.15.0
-updated: 2026-12-15
+updated: 2026-12-16
 related: backlog, worktree, ultrawork
 ---
 
@@ -22,6 +22,14 @@ story for the next one to be held to.
 | **Work** | the work, [in a worktree of its own](/features/worktree/), merged back | a log, written as it goes |
 | **Verify** | each decision against the finished work, one at a time | a verdict for each, with the evidence |
 | **Done** | the story closes, and its session with it | when it closed |
+
+## The UAT, when the work is big
+
+`/k0-verify` is the check on paper. For something large there is also the **UAT**: the product tried for real, one
+gesture at a time. Claude writes it under the story and does it itself, in a browser you can watch, and comes to you
+only to sign in and for what it cannot do. It opens beside the conversation as a list to tick, with what was seen at
+each step. Anything that writes waits until you have accepted the risks. It starts only when you press **UAT**, or
+⌘⇧T, and most stories never need one.
 
 ## Why it is a loop
 

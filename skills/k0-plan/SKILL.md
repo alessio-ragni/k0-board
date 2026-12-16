@@ -188,6 +188,12 @@ curl -sS --max-time 30 -X POST "http://127.0.0.1:$PORT/api/backlog/story/$STORY_
 that already has one it does not add lines, it destroys the ones somebody wrote by hand. When
 there is already a checklist, this third call does not happen at all.
 
+**A UAT, only for something big.** When the work is large and somebody will use it with their hands —
+several screens, more than one person, steps that depend on each other — say so in one line of the
+plan: the UAT will be prepared with it, and what it will try. Approved with that line, write it as
+`draft` the way §2 of `../k0-uat/SKILL.md` says. For a small story say nothing about it: a UAT is never
+compulsory, and is not a step every story goes through.
+
 ## 5. Close
 
 It depends on the answer to the last question (§2) — unless a conductor is driving this story,

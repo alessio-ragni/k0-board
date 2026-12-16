@@ -19,7 +19,7 @@ function contextTab(s) {
 }
 function storyTab(s) {
   const row = x => `<div class="sits">${get(x[0]) ? b('link', `<code>${x[0]}</code> ${esc(x[1])}`, {d:'mac', k:x[0], c:'plain'}) : `<span><code>${x[0]}</code> ${esc(x[1])}</span>`}<div class="quiet">${x[2]}</div></div>`
-  return (s.epic ? heading('EPIC') + `<div class="sits"><span><code>${s.epic[0]}</code> <b>${s.epic[1]}</b></span><div class="quiet">${s.epic[2]} of ${s.epic[3]} done</div><div class="meter"><i class="good" style="width:${s.epic[2] / s.epic[3] * 100}%"></i></div></div>` : '<div class="quiet" style="margin-top:14px">No epic: this story stands on its own</div>')
+  return (s.uat ? heading('UAT') + b('uat', `<span>${uatSaid(s)}</span><small>${uatLeft(s).length ? 'Under way' : 'Finished'}</small>`, {d:'mac', x:'1', c:'file-row'}) : '') + (s.epic ? heading('EPIC') + `<div class="sits"><span><code>${s.epic[0]}</code> <b>${s.epic[1]}</b></span><div class="quiet">${s.epic[2]} of ${s.epic[3]} done</div><div class="meter"><i class="good" style="width:${s.epic[2] / s.epic[3] * 100}%"></i></div></div>` : '<div class="quiet" style="margin-top:14px">No epic: this story stands on its own</div>')
     + (s.before.length ? heading('BEFORE IT') + s.before.map(row).join('') : '') + (s.after.length ? heading('AFTER IT') + s.after.map(row).join('') : '')
     + (s.not.length ? heading('NOT DOING') + s.not.map(t => `<div class="sits quiet"><s>${esc(t)}</s></div>`).join('') : '') + b('none', 'Open roadmap', {c:'btn full', off:true, more:'title="The roadmap is not in the mockup"'})
 }
@@ -34,6 +34,17 @@ function panel(s) {
   return `<aside class="panel scroll" data-s="mac-panel"><div class="ptabs">${[['context', 'Context'], ['story', 'Story'], ['files', 'Files']].map(x => b('ptab', x[1], {d:'mac', x:x[0], c:t === x[0] ? 'on-tab' : '', more:`aria-pressed="${t === x[0]}"`})).join('')}</div>${t === 'story' ? storyTab(s) : t === 'files' ? filesTab(s) : contextTab(s)}</aside>`
 }
 const viewer = f => `<aside class="viewer"><header><b>${esc(f.split('/').pop())}</b><span class="grow"></span>${/\.(md|html)$/.test(f) ? b('none', 'Export PDF', {c:'plain', more:'title="Saves it in Downloads"'}) : ''}${b('file', 'Close', {d:'mac', x:'', c:'plain'})}</header><pre>${esc(f)}\n\nThe file opens here, beside the conversation.</pre></aside>`
+
+// The UAT: opened from Story or by Next, half the width. What is done by Claude shows up by itself.
+const uatSaid = s => { const l = uatSteps(s), n = f => l.filter(f).length, bad = n(x => x.st === 'fail'), you = n(x => x.st === 'blocked'); return `${n(x => x.st === 'pass')} of ${l.length}${bad ? ` · ${bad} failed` : ''}${you ? ` · ${you} for you` : ''}` }
+function uat(s) {
+  const u = s.uat, left = uatLeft(s), doing = left.find(x => x.st === 'doing'), mark = { pass:'✓', fail:'✗', blocked:'?' }
+  const how = x => x.st === 'pass' ? x.by : x.st === 'fail' ? `${x.by}: doesn't work` : x.st === 'blocked' ? 'For you' : x.st === 'doing' ? 'Claude is on it' : ''
+  const step = x => `<div class="ustep ${x.st}">${b('utick', mark[x.st] || '', {d:'mac', k:s.key, x:x.n, c:'ubox', aria:`${x.n} works`})}${b('quote', x.n, {d:'mac', k:s.key, x:`> ${x.n} ${x.does}`, c:'unum', aria:`Write about ${x.n}`})}<div><div>${esc(x.does)}</div><div class="quiet">→ ${esc(x.sees)}</div><small>${x.test ? 'writes on test data&emsp;' : ''}${how(x) ? `<b>${how(x)}</b>&emsp;` : ''}${x.st === 'fail' ? '' : b('uwrong', "Doesn't work", {d:'mac', k:s.key, x:x.n, c:'btn tiny'})}</small>${x.note ? `<div class="unote">${esc(x.note)}</div>` : ''}</div></div>`
+  return `<aside class="viewer uat"><header><b>${esc(u.title)}</b><span class="grow"></span>${b('uat', 'Close', {d:'mac', x:'', c:'plain'})}</header><header><span class="quiet">${uatSaid(s)}</span>${left.length ? `<span>${doing ? 'Claude is at' : 'Next:'} ${left[0].n}</span>` : ''}<span class="grow"></span>${left.length && !doing ? b('udo', 'Claude does it', {d:'mac', k:s.key, c:'btn p'}) : ''}</header><div class="scroll ulist" data-s="mac-uat">
+    <div class="urisks ${u.ok ? 'ok' : ''}"><b>Risks</b><p>${esc(u.risks)}</p>${u.ok ? '<span class="quiet">✓ Accepted</span>' : b('uyes', 'Accept the risks', {d:'mac', k:s.key, c:'btn p'})}</div>
+    ${u.parts.map((p, i) => { const over = p.steps.every(x => x.st === 'pass'), open = p.open ?? !over; return `${b('ufold', `<i>${open ? '▾' : '▸'}</i><b>${i + 1}. ${esc(p.title)}</b><small>${over ? `✓ ${p.steps.length}` : `${p.steps.filter(x => x.st === 'pass').length} of ${p.steps.length}`}</small>`, {d:'mac', k:s.key, x:i, c:'upart'})}${open ? p.steps.map(step).join('') : ''}` }).join('')}</div></aside>`
+}
 
 // ── The board ──────────────────────────────────────────────────────────────
 const round = (i, l) => `<span class="round" title="${l}">${svg(i, 19)}</span>`
@@ -71,5 +82,5 @@ const search = () => nav.mac.find === null ? '' : `<div class="veil find" data-a
 
 function mac() {
   const n = nav.mac, s = n.v === 'session' && get(n.k)
-  return `<div class="device mac">${macStrip()}${s ? `${bar(s, 'mac')}<div class="desk ${n.file ? 'reading' : n.panel ? 'with-panel' : ''}"><div class="right">${talk(s, 'mac')}${composer(s, 'mac')}</div>${n.file ? viewer(n.file) : n.panel ? panel(s) : ''}</div>` : board()}${search()}</div>`
+  return `<div class="device mac">${macStrip()}${s ? `${bar(s, 'mac')}<div class="desk ${n.file || n.uat && s.uat ? 'reading' : n.panel ? 'with-panel' : ''}"><div class="right">${talk(s, 'mac')}${composer(s, 'mac')}</div>${n.file ? viewer(n.file) : n.uat && s.uat ? uat(s) : n.panel ? panel(s) : ''}</div>` : board()}${search()}</div>`
 }

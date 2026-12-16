@@ -8,6 +8,13 @@ backwards.
 
 ### Added
 
+- **A UAT that Claude does, under the story.** For big work, Claude writes what to try, step by step, and
+  then tries it: it opens the browser, waits for you to sign in, plays two people when it takes two, and
+  writes what it saw. It used to be a file you scrolled and went through by hand. Now it opens beside the
+  conversation as a list to tick, at the first step left; a part that is over closes, what Claude does
+  shows up by itself without moving what you are reading, and a click on a step's number quotes it in
+  the box. You are asked only for what it cannot do, and nothing is written before you accept the risks.
+  **UAT** is in the list beside Next, ⌘⇧T; it never starts by itself. On the Mac only, for now.
 - **Tickets: what clients asked for, beside the stories.** A ticket is the request as the client sees
   it, with a number of its own (T12), its own states and its links, comments and files. It points at
   the story that does the work and moves with it, never back: planned, it is Accepted; being worked

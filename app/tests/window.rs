@@ -689,6 +689,149 @@ fn context_and_the_next_step() {
     assert!(!listed(&mut r));
 }
 
+/// A story's UAT, on a server of its own: opened half the width at the first step left, ticked,
+/// changed by Claude under the eyes of who reads it, and quoted in the box.
+fn the_uat_beside_the_conversation() {
+    use serde_json::{Value, json};
+    let base = std::env::temp_dir().join(format!("k0-desk-uat-{}", std::process::id()));
+    let repo = base.join("home/shop");
+    std::fs::create_dir_all(repo.join(".git")).unwrap();
+    let server = k0_server::start_with(k0_server::Config::scratch(&base), k0_server::services::run::Fake::new()).unwrap();
+    unsafe { std::env::set_var("K0_PORT", server.port().to_string()) };
+    let port = server.port();
+    let ask = move |method: &str, path: &str, body: Value| -> Value {
+        k0_board_view::api::Client { port }.call(method, path, Some(&body)).unwrap_or_else(|e| panic!("{method} {path}: {}", e.said))
+    };
+    let story = ask("POST", "/api/backlog/story", json!({ "project_path": repo, "title": "Trial" }));
+    let id = story["id"].as_i64().unwrap();
+    let key = story["key"].as_str().unwrap().to_string();
+    let url = format!("/api/backlog/story/{id}/uat");
+
+    let mut cx = app();
+    let one = k0_engine::links::StoryRef { name: format!("{key}-Trial"), state: "Working".into(), id };
+    cx.update(|cx| cx.set_global(desk::StoryNames([(key.clone(), one)].into())));
+    let mut past = Conversation::new(Mode::Edits);
+    past.say("Build the shop.", 0);
+    past.items.push(Item::Claude { live: false, text: "Built. There is a UAT ready, when you want it.".into() });
+    past.phase = Phase::Idle;
+    let mut o = opening(repo.clone(), stand_in(), past, true, "K1-Trial");
+    o.story = Some(id);
+    o.attached = true;
+    let mut made = None;
+    let window = cx
+        .open_window(size(px(1440.), px(900.)), |window, cx| {
+            let view = cx.new(|cx| SessionView::new(o, window, cx));
+            made = Some(view.clone());
+            cx.new(|cx| base::Root::new(view, window, cx))
+        })
+        .unwrap();
+    let mut r = Rig { cx, window: window.into(), view: made.unwrap(), shots: 0 };
+    r.cx.simulate_window_scale_factor_change(r.window, 2.);
+    let next = |r: &mut Rig| r.cx.update(|cx| r.view.read(cx).next_step(cx).map(|s| s.name));
+    assert_eq!(next(&mut r), Some("Plan"), "no UAT, nothing about one");
+    let open = |r: &mut Rig| {
+        let view = r.view.clone();
+        r.on(|w, cx| view.update(cx, |v, cx| v.open_uat(w, cx)));
+    };
+    open(&mut r);
+    wait_for(&mut r, "that there is none", |r| shown(r, "uat-none"));
+
+    // Claude writes it: it comes up by itself.
+    let looks: Vec<Value> = (1..=14).map(|i| json!({ "action": format!("Open page {i} of `localhost:8084/shop`"), "expect": format!("The things on page {i}"), "actor": "Anna" })).collect();
+    let whole = json!({ "title": "The shop, before it opens", "intro": "Two people: **Anna** buys, **Bruno** runs the shop.", "state": "ready",
+        "risks": "It writes on the test shop only: nobody else sees it.", "restore": "Empty the cart.", "parts": [
+            { "title": "Who are you", "steps": [{ "action": "Open the shop", "expect": "It asks who you are", "actor": "Anna" }, { "action": "Sign in", "expect": "Your name, at the top", "actor": "Anna" }] },
+            { "title": "Looking around", "about": "Nothing is bought here.", "steps": looks },
+            { "title": "Buying", "steps": [{ "action": "Press **Buy**", "expect": "A receipt", "actor": "Anna", "touches": "test" }, { "action": "See the order come in", "expect": "One order, paid", "actor": "Bruno" }] }] });
+    let made = ask("POST", &url, whole);
+    let step = |part: usize, n: usize| made["parts"][part]["steps"][n]["id"].as_i64().unwrap();
+    let (first, second) = (step(0, 0) as usize, step(0, 1) as usize);
+    let part = |i: usize| made["parts"][i]["id"].as_i64().unwrap() as usize;
+    wait_for(&mut r, "the steps", |r| shown(r, ("uat-tick", first)));
+    let half = r.on(|w, cx| {
+        w.render_frame(cx);
+        let (uat, talk) = (w.find("uat").bounds(), w.find("composer-box").bounds());
+        uat.origin.x >= talk.right() && f32::from(uat.size.width) > 400.
+    });
+    assert!(half, "beside the conversation");
+    r.shot("a uat beside");
+    let now = |r: &mut Rig| -> Value {
+        let uat = r.view.read_with(&r.cx, |v, _| v.uat().cloned()).expect("the UAT is open");
+        uat.read_with(&r.cx, |u, _| u.uat().cloned().unwrap_or_default())
+    };
+
+    // Ticked by hand: written down as yours; the part over is closed, and can be opened.
+    r.click(("uat-tick", first));
+    r.click(("uat-tick", second));
+    wait_for(&mut r, "the first part over", |r| now(r)["parts"][0]["done"] == true);
+    assert_eq!((now(&mut r)["parts"][0]["steps"][0]["by"].as_str(), now(&mut r)["counts"]["next"].as_str()), (Some("user"), Some("2.1")));
+    assert!(!shown(&mut r, ("uat-tick", first)), "closed");
+    r.click(("uat-part", part(0)));
+    assert!(shown(&mut r, ("uat-tick", first)), "and opened again");
+    r.click(("uat-part", part(0)));
+
+    // The number quotes the step, and sends nothing.
+    let third = step(1, 0) as usize;
+    r.click(("uat-number", third));
+    assert_eq!(input(&mut r), "> 2.1 Open page 1 of `localhost:8084/shop`\n\n");
+    let view = r.view.clone();
+    r.on(|w, cx| view.update(cx, |v, cx| v.clear_input(w, cx)));
+
+    // The risks, accepted here.
+    r.click("uat-accept");
+    wait_for(&mut r, "the risks accepted", |r| now(r)["risks_accepted_at"].is_number());
+    assert!(!shown(&mut r, "uat-accept"));
+
+    // Scrolled down to where Claude is; what it writes meanwhile moves nothing.
+    for n in 0..12 {
+        ask("PATCH", &format!("/api/backlog/uat/step/{}", step(1, n)), json!({ "state": "pass", "note": "There." }));
+    }
+    ask("PATCH", &format!("/api/backlog/uat/step/{}", step(1, 12)), json!({ "state": "doing" }));
+    wait_for(&mut r, "Claude at 2.13", |r| now(r)["counts"]["next"] == "2.13");
+    r.click("uat-next");
+    let scrolled = |r: &mut Rig| {
+        r.on(|w, cx| w.render_frame(cx));
+        let uat = r.view.read_with(&r.cx, |v, _| v.uat().cloned()).unwrap();
+        uat.read_with(&r.cx, |u, _| u.scrolled())
+    };
+    let there = scrolled(&mut r);
+    assert!(there < -100., "gone down to it: {there}");
+    r.shot("claude doing the uat");
+    ask("PATCH", &format!("/api/backlog/uat/step/{}", step(1, 12)), json!({ "state": "blocked", "note": "It wants a code sent to your phone." }));
+    wait_for(&mut r, "one for you", |r| now(r)["counts"]["blocked"] == 1);
+    assert_eq!(scrolled(&mut r), there, "where one reads does not move");
+
+    // Closed and opened: where it was.
+    r.click("uat-close");
+    assert!(!shown(&mut r, "uat"));
+    wait_for(&mut r, "the next step", |r| next(r) == Some("UAT"));
+    if !r.view.read_with(&r.cx, |v, _| v.files_shown()) {
+        r.click("sidebar");
+    }
+    r.click("panel-story");
+    wait_for(&mut r, "the UAT under the story", |r| shown(r, "open-uat"));
+    r.shot("a uat under its story");
+    r.click("open-uat");
+    assert!(shown(&mut r, "uat"));
+    assert_eq!(scrolled(&mut r), there, "it opens where it was left");
+
+    // Something does not work: written down, and quoted for you to say what.
+    let last = step(1, 13) as usize;
+    r.click(("uat-wrong", last));
+    wait_for(&mut r, "it doesn't work", |r| now(r)["counts"]["failed"] == 1);
+    assert!(input(&mut r).starts_with("> 2.14 Open page 14"), "{}", input(&mut r));
+    r.on(|w, cx| view.update(cx, |v, cx| v.clear_input(w, cx)));
+
+    // Claude is sent to it, with the story's key.
+    r.click("uat-start");
+    r.until("sent", |v| v.session().talk.phase == Phase::Idle && v.session().talk.items.len() >= 4);
+    let sent = format!("/k0-uat {key}");
+    assert!(r.items().iter().any(|i| matches!(i, Item::You { text, .. } if *text == sent)), "{:?}", r.items());
+    server.shutdown();
+    unsafe { std::env::set_var("K0_PORT", "1") };
+    let _ = std::fs::remove_dir_all(base);
+}
+
 fn the_files_panel_is_dragged() {
     let mut past = Conversation::new(Mode::Edits);
     past.say("change it", 0);
@@ -2706,6 +2849,7 @@ fn main() {
             ("the files panel is dragged", the_files_panel_is_dragged),
             ("where it sits", where_it_sits),
             ("context and the next step", context_and_the_next_step),
+            ("the uat beside the conversation", the_uat_beside_the_conversation),
             ("your messages on the right", your_messages_on_the_right),
             ("a line is quoted with a click", a_line_is_quoted_with_a_click),
             ("a selection is copied with its formatting", a_selection_is_copied_with_its_formatting),

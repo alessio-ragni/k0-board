@@ -32,6 +32,7 @@ use k0_engine::wire::{self, Mode, Picture};
 use crate::asks::{self, Draft};
 use crate::desk::{self, Opening};
 use crate::memory::{self, Remembered};
+use crate::uat_view::{UatEvent, UatView};
 use crate::viewer::Viewer;
 use crate::whereabouts;
 use crate::{lists, look, terminal};
@@ -67,11 +68,12 @@ pub struct Step {
     about: &'static str,
 }
 
-pub const STEPS: [Step; 4] = [
+pub const STEPS: [Step; 5] = [
     Step { number: "1", name: "Discuss", command: "k0-discuss", key: "shift-s", optional: true, about: "Talk it through first, when the idea is still vague." },
     Step { number: "2", name: "Plan", command: "k0-plan", key: "shift-p", optional: false, about: "Asks you what it needs to know, then writes the plan. It can go straight on to the work." },
     Step { number: "3", name: "Work", command: "k0-work", key: "shift-w", optional: false, about: "Does what the plan says, in this session." },
     Step { number: "3", name: "Ultrawork", command: "k0-ultrawork", key: "shift-u", optional: true, about: "The same for something complex: this session leads, agents do the work. Writes the plan if there is none." },
+    Step { number: "4", name: "UAT", command: "k0-uat", key: "shift-t", optional: true, about: "Tries the product for real, step by step. You are asked only for what Claude cannot do." },
 ];
 
 /// The files panel: as wide as it was left, within these.
@@ -170,10 +172,16 @@ pub struct SessionView {
     limits_heard: usize,
     /// Whether the story has a plan: what the next step is hangs on it. Not known until k0 says.
     planned: Option<bool>,
+    /// Whether it has a UAT that is waiting to be done.
+    uat_waits: bool,
     menu: Option<Menu>,
     /// A file being read beside the conversation, and whether it takes the whole width.
     viewer: Option<Entity<Viewer>>,
     viewer_wide: bool,
+    /// The story's UAT, beside the conversation too; a file opened over it gives it back when it
+    /// is closed. Put away, it is kept: it opens again where it was.
+    uat: Option<Entity<UatView>>,
+    uat_shown: bool,
     /// When Claude started on the present turn, and when it last said anything at all.
     turn_started: Option<Instant>,
     last_news: Instant,
@@ -348,6 +356,9 @@ impl SessionView {
             menu: None,
             viewer: None,
             viewer_wide: false,
+            uat: None,
+            uat_shown: false,
+            uat_waits: false,
             turn_started: at_work.then(Instant::now),
             last_news: Instant::now(),
             patience: std::env::var("K0_DESK_NEWS_SECONDS")
@@ -1162,6 +1173,7 @@ impl SessionView {
             let (text, pictures) = self.text_and_pictures(cx);
             self.input.update(cx, |input, cx| input.set_value("", window, cx));
             self.next_picture = 1;
+            self.uat_asked(&text, window, cx);
             let op = match self.open_plan() {
                 Some(id) => Op::Reject { id, why: text },
                 None => Op::Say { text, pictures },
@@ -1510,6 +1522,7 @@ impl SessionView {
     }
 
     pub fn say(&mut self, text: &str, pictures: &[Picture], window: &mut Window, cx: &mut Context<Self>) {
+        self.uat_asked(text, window, cx);
         if self.watching {
             return self.remote(Op::Say { text: text.to_string(), pictures: pictures.to_vec() }, window, cx);
         }
@@ -1526,6 +1539,13 @@ impl SessionView {
         self.show(changes, window, cx);
         self.scroll.update(cx, |s, cx| s.scroll_to_end(cx));
         self.keep();
+    }
+
+    /// Claude is sent to do the UAT: it opens, to be followed.
+    fn uat_asked(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if text.split_whitespace().next() == Some("/k0-uat") && self.uat().is_none() {
+            self.open_uat(window, cx);
+        }
     }
 
     /// Goes back to a session that stopped halfway, where it was.
@@ -1604,6 +1624,46 @@ impl SessionView {
         self.viewer = Some(cx.new(|cx| Viewer::new(path, cwd, cx)));
         self.viewer_wide = false;
         cx.notify();
+    }
+
+    /// The story's UAT beside the conversation, half the width, where it was left.
+    pub fn open_uat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(story) = self.story else { return };
+        self.viewer = None;
+        if !self.uat_shown {
+            self.viewer_wide = false;
+        }
+        match &self.uat {
+            Some(uat) if !self.uat_shown => uat.update(cx, |u, cx| u.watch(cx)),
+            Some(_) => {}
+            None => {
+                let cwd = self.cwd().clone();
+                let uat = cx.new(|cx| UatView::new(story, cwd, cx));
+                self._subscriptions.push(cx.subscribe_in(&uat, window, |this, _, event, window, cx| match event {
+                    UatEvent::Quote(quote) => this.quote_line(quote, window, cx),
+                    UatEvent::Start => this.k0_action("k0-uat", window, cx),
+                    UatEvent::Open(path) => this.open_file(path.clone(), cx),
+                }));
+                self.uat = Some(uat);
+            }
+        }
+        self.uat_shown = true;
+        cx.notify();
+    }
+
+    fn close_uat(&mut self, cx: &mut Context<Self>) {
+        self.uat_shown = false;
+        self.viewer_wide = false;
+        if let Some(uat) = &self.uat {
+            uat.update(cx, |u, _| u.rest());
+        }
+        // Ticked to the end by hand, it is not the next step any more.
+        self.look_for_plan(cx);
+        cx.notify();
+    }
+
+    pub fn uat(&self) -> Option<&Entity<UatView>> {
+        self.uat.as_ref().filter(|_| self.uat_shown)
     }
 
     pub fn viewer(&self) -> Option<(&Entity<Viewer>, bool)> {
@@ -2528,9 +2588,10 @@ impl SessionView {
         let Some(story) = self.story else { return };
         let asking = cx.background_executor().spawn(async move { whereabouts::has_plan(story) });
         cx.spawn(async move |this, cx| {
-            if let Some(planned) = asking.await {
+            if let Some((planned, uat)) = asking.await {
                 let _ = this.update(cx, |this, cx| {
                     this.planned = Some(planned);
+                    this.uat_waits = uat;
                     cx.notify();
                 });
             }
@@ -2538,8 +2599,8 @@ impl SessionView {
         .detach();
     }
 
-    /// The step the story is at: Plan until it has a plan, then Work. Nothing on a session with
-    /// no story, nor on one that is closed or put aside.
+    /// The step the story is at: Plan until it has a plan, then Work, and the UAT once there is one
+    /// ready to be done. Nothing on a session with no story, nor on one that is closed or put aside.
     pub fn next_step(&self, cx: &App) -> Option<&'static Step> {
         let story = desk::story_by_id(self.story?, cx)?;
         if matches!(story.state.as_str(), "Done" | "Postponed" | "Discarded") {
@@ -2547,7 +2608,13 @@ impl SessionView {
         }
         // Until k0 has said whether there is a plan, the state tells.
         let planned = self.planned.unwrap_or(story.state == "Planned");
-        let wanted = if planned { "k0-work" } else { "k0-plan" };
+        let wanted = if self.uat_waits {
+            "k0-uat"
+        } else if planned {
+            "k0-work"
+        } else {
+            "k0-plan"
+        };
         STEPS.iter().find(|s| s.command == wanted)
     }
 
@@ -2746,7 +2813,7 @@ impl SessionView {
             .gap_1()
             .child(self.panel_tabs(cx))
             .when(self.panel_tab == whereabouts::PanelTab::Context, |d| d.child(crate::context_panel::body(&self.session.talk, self.week.as_ref(), self.compacts(cx), cx)))
-            .when(self.panel_tab == whereabouts::PanelTab::Story, |d| d.child(whereabouts::body(self.sits.as_ref(), cx)))
+            .when(self.panel_tab == whereabouts::PanelTab::Story, |d| d.child(whereabouts::body(self.sits.as_ref(), cx.listener(|this, _, window, cx| this.open_uat(window, cx)), cx)))
             .when(self.panel_tab == whereabouts::PanelTab::Files, |d| d.child(self.files_list(cx))))
     }
 
@@ -2973,6 +3040,43 @@ impl SessionView {
                     }))),
             )
             .child(div().flex_1().min_h_0().child(viewer.clone()))
+    }
+
+    /// The UAT, with the same head a file has.
+    fn uat_panel(&self, uat: &Entity<UatView>, cx: &mut Context<Self>) -> impl IntoElement {
+        let title = uat.read(cx).title();
+        div()
+            .id("uat")
+            .test_support()
+            .h_full()
+            .min_w_0()
+            .flex_1()
+            .flex()
+            .flex_col()
+            .when(!self.viewer_wide, |d| d.border_l_1().border_color(cx.theme().border))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .px_6()
+                    .py_2()
+                    .border_b_1()
+                    .border_color(cx.theme().border)
+                    .child(div().min_w_0().flex_1().truncate().font_weight(FontWeight::SEMIBOLD).child(title))
+                    .child(
+                        Button::new("uat-wide")
+                            .label(if self.viewer_wide { "Half width" } else { "Full width" })
+                            .small()
+                            .ghost()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.viewer_wide = !this.viewer_wide;
+                                cx.notify();
+                            })),
+                    )
+                    .child(Button::new("uat-close").label("Close").small().ghost().on_click(cx.listener(|this, _, _, cx| this.close_uat(cx)))),
+            )
+            .child(div().flex_1().min_h_0().child(uat.clone()))
     }
 
     /// The line that says Claude is alive while it works.
@@ -3254,7 +3358,8 @@ impl Render for SessionView {
         let empty = self.rows.is_empty();
         let muted = cx.theme().muted_foreground;
         let viewer = self.viewer.clone();
-        let wide = viewer.is_some() && self.viewer_wide;
+        let uat = self.uat().filter(|_| viewer.is_none()).cloned();
+        let wide = (viewer.is_some() || uat.is_some()) && self.viewer_wide;
         let menu = self.menu.filter(|m| *m != Menu::Compact).map(|m| self.menu_panel(m, cx));
         let (family, size) = look::body(cx);
         let talk = div()
@@ -3313,6 +3418,7 @@ impl Render for SessionView {
                     .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _, _, _| this.end_files_drag()))
                     .when(!wide, |d| d.child(talk))
                     .when_some(viewer, |d, viewer| d.child(self.viewer_panel(&viewer, cx)))
+                    .when_some(uat, |d, uat| d.child(self.uat_panel(&uat, cx)))
                     .when(self.files_shown, |d| d.child(self.files(cx)))
                     .when_some(menu, |d, menu| d.child(menu)),
             )

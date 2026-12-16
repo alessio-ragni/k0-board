@@ -10,7 +10,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::LazyLock;
 
 const K0: &str = ".k0";
-const STORY_SECTIONS: [&str; 9] = ["Why", "Prompt", "Discussion", "Decisions", "Out", "Themes", "Plan", "Verification", "Log"];
+const STORY_SECTIONS: [&str; 10] = ["Why", "Prompt", "Discussion", "Decisions", "Out", "Themes", "Plan", "Verification", "UAT", "Log"];
 const EPIC_SECTIONS: [&str; 6] = ["Why", "Discussion", "Decisions", "Out", "Themes", "Stories"];
 const STORY_KEYS: [&str; 18] = [
     "key", "order", "epic", "parent", "state", "reason", "color", "type", "module", "starred", "keep_alive", "depends_on", "tickets", "sessions", "lang", "created",
@@ -693,6 +693,7 @@ fn story_file(db: &Db, story: &Row) -> Out<PathBuf> {
         section("Themes", &decisions_block(&decisions, "theme")),
         prose("Plan", story.get("plan")),
         section("Verification", &verification_block(db, id, &checks)?),
+        section("UAT", &crate::uat::written(&db.uat(id).map_err(db_fail)?)),
         section("Log", &log_block(&db.list_log(id).map_err(db_fail)?)),
     ];
     blocks.extend(kept_sections(&prev_body, &STORY_SECTIONS));
@@ -1354,6 +1355,13 @@ fn restore(db: &Db, repo: &str, skipped: &mut Vec<Value>) -> Out<(usize, usize)>
                 }
             }
             db.record_run_checks(sid, run as f64, Some(&Value::Array(rows))).map_err(db_fail)?;
+        }
+        if let Some((body, accepted)) = crate::uat::read_back(section_lines(&f.sections, "UAT")) {
+            match db.set_uat(sid, &body).map_err(db_fail)? {
+                Ok(_) if accepted.is_some() => drop(db.accept_uat(sid, accepted).map_err(db_fail)?),
+                Ok(_) => {}
+                Err(why) => skipped.push(json!({"file": format!("stories/K{}", f.key), "why": format!("its UAT cannot be read: {why}")})),
+            }
         }
         for entry in parse_log(section_lines(&f.sections, "Log")) {
             db.add_log_entry(sid, &entry).map_err(db_fail)?;

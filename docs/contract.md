@@ -151,6 +151,12 @@ existing directory containing `.git` (file or folder). Else null.
 | `POST /api/backlog/story/:id/check` | `items: [{text, state?, evidence?, by?}]` | 400 unless `items` is an array (`The checklist is sent whole, as \`items\`: [{ "text": "…" }]. An empty list clears it; sending nothing does not.`); replaces the list; `{items}` *(mirrors)* |
 | `POST /api/backlog/story/:id/verify` | `run`, `results: [{decision_id \| label \| decision_n, verdict, evidence}]` | 409 `Run <latest> is already recorded. The next one is <latest+1>.`; 409 `{error, missing:[{decision_id,label,text}]}` when a standing decision is unanswered; else `{run, written, violations}` *(mirrors)* |
 | `POST /api/backlog/story/:id/finish` | as finish | *Finish* |
+| `GET /api/backlog/story/:id/uat` | | `uat` (§5), or `{none: true}`. Rust only, like the five below |
+| `POST /api/backlog/story/:id/uat` | `title, intro, risks, restore, state (draft \| ready), parts: [{id?, n?, title, about, restore, steps: [{id?, n?, action, expect, actor, touches (nothing \| test \| real), state?, by?, note?}]}]` | the UAT whole. 400 with a sentence when a part has no title or no steps, a step no `action` or no `expect`, or when a step writes (`test`, `real`) and there are no `risks`. A step found by `id`, or without one by its words, keeps its number and how it went: a `state` sent for it is ignored. Changed words put it back to `todo`. Once a step has been tried no number moves and new ones go last. Other risks, or a new `real` step, take back the acceptance. `uat` *(mirrors)* |
+| `PATCH /api/backlog/story/:id/uat` | `state` (draft \| ready) | 404 `This story has no UAT`; `uat` *(mirrors)* |
+| `DELETE /api/backlog/story/:id/uat` | | the UAT and its pictures; `{ok:true}` *(mirrors)* |
+| `POST /api/backlog/story/:id/uat/accept` | `accepted` (true unless said) | the risks accepted, or taken back; `uat` *(mirrors)* |
+| `PATCH /api/backlog/uat/step/:id` | `state (todo \| doing \| pass \| fail \| blocked \| skip), by (claude \| user), note, shot` | 404 `That step is in no UAT`; 409 `{error, risks: true}` when Claude starts or ends a step that writes before the risks are accepted; 400 when `shot` is not a file in the UAT's `pictures` folder. One step is `doing` at a time. The step *(mirrors)* |
 | `POST /api/backlog/story/:id/plan` | `text` | sets plan; `publicStory` *(mirrors)* |
 | `POST /api/backlog/story/:id/log` | `text, session_id?, at?` | 400 `A log entry has to say something`; `{log: [rows]}` *(mirrors)* |
 | `PATCH /api/backlog/decision/:id` | `superseded_by` (row id, or null/"" to clear) | 404 `Decision not found`; 400 (long sentence, see code) unless same owner and not itself; decision row; mirrors its story or epic |
@@ -289,7 +295,11 @@ Validated.
 - **ticketView** (Rust only): ticketHead with `original`, `comments` as the list, `attachments [{name,
   mime, size, at, local_path, trouble}]`, `events [{kind, status, by, at}]` and `times {first_reply,
   taken_on, closed}`, each `{at, after (ms from the request)}` or null.
-- **storyView**: in Rust also `tickets [ticketHead]`; `story, epic, rounds [{n, estimated_total, question, answer, at}], decisions [{id,
+- **uat**: `story_id, title, intro, risks, risks_accepted_at, restore, state (draft, ready, running, finished), counts, parts [{id, n,
+  title, about, restore, done, steps [{id, n, label ("1.2"), action, expect, actor, touches, state, by, note, shot, at}]}], pictures
+  (the folder), updated_at`. `counts`: `state, total, passed, failed, blocked, skipped, doing, todo, next` (the label of the first
+  step left). It stays on this computer: the three tables `uat, uat_part, uat_step` are not synced.
+- **storyView**: in Rust also `tickets [ticketHead]` and `uat` (its `counts`, or null); `story, epic, rounds [{n, estimated_total, question, answer, at}], decisions [{id,
   n, label, owner, text, source, kind, theme, later_key, later_state, superseded_by, at}] (effective: epic's first, labelled
   K7·D3), epic_rounds, checks (rows), runs [{run, at, kept, violated, na}] newest first,
   latest_run, violations [{decision_id, label, text, evidence}], blocks [{id,key,title,state}], plan,
@@ -313,7 +323,7 @@ Validated.
   epic's standing (not superseded) decisions of that kind; `themes` always lists `costs, alarms,
   privacy` in that order, empty lists included. Top-level `out`: every Postponed/Discarded epic and
   story of the repo, `reason` = `state_reason`.
-- **whereabouts**: `{story {id, key, title, state, state_reason, project_path}, repo_name, epic {id,
+- **whereabouts** (with `uat`, as in storyView): `{story {id, key, title, state, state_reason, project_path}, repo_name, epic {id,
   key, title, why, state, progress {done, total}}|null, before [stories it waits on], after
   [stories waiting on it], out [as the roadmap's out, [] without an epic]}`; `before`/`after`
   items are `{id, key, title, state, project_path, repo_name}` and may be in other repositories.
@@ -391,6 +401,8 @@ description, kept lead paragraphs, `## Why`, `## Prompt`, `## Discussion` (`### 
 `**Q**`, `**A**`), `## Decisions` (`- **D1** text *(from K7)* *(superseded by D3)*`; rules only), `## Out` (`- **D2**
 text *(later K12)*`), `## Themes` (`- **D3** costs — text`), `## Plan`,
 `## Verification` (`### Run n`, `- **D1** kept — evidence`, then the checklist `- [x] 1. text`),
+`## UAT` (Rust only, only when there is one: `- **Risks** …`, then `### 1. part` and `- [x] 1.1 what to do` with `expect`,
+`as`, `touches`, `by`, `note` under it; `x` passed, `!` failed, `?` blocked, `-` skipped; never the pictures),
 `## Log` (`- YYYY-MM-DD · session <id> — text`), then hand-written sections. Headings inside prose
 go one level down. Epic files: `key, order, state, reason, lang, created, updated`, `## Why`,
 `## Discussion`, `## Decisions`, `## Out`, `## Themes`, `## Stories` (`d/t done` without the

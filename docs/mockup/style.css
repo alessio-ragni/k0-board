@@ -448,3 +448,18 @@ textarea{flex:1;min-width:0;width:100%;background:var(--background);border:1px s
 .tside h4{margin:6px 0;font-size:20px}.tside .wrote{white-space:pre-wrap;overflow-wrap:anywhere}.tside p{margin:4px 0}
 .tsaid{border-top:1px solid var(--border);padding:8px 0}.tsaid small{float:right}.tpast{display:flex;gap:12px;align-items:center;padding:3px 0}
 .trow code{background:none;padding:0}.tside h6{margin:18px 0 6px}.tside i{display:block;margin-top:4px}
+
+/* ── the UAT, beside the conversation ────────────────────────── */
+.ulist{padding:14px 20px;min-height:0;flex:1}
+.urisks{border:1px solid var(--approve);border-radius:8px;padding:12px}.urisks.ok{border-color:var(--border)}
+.urisks p{margin:6px 0 10px}
+.upart{display:flex;gap:8px;align-items:baseline;width:100%;margin-top:16px;padding:6px 2px;border-top:1px solid var(--border);font-size:17px}
+.upart i{font-style:normal;color:var(--muted-foreground);width:14px}.upart b{flex:1;font-weight:650}.upart small{color:var(--muted-foreground)}
+.ustep{display:flex;gap:8px;padding:7px 4px;border-radius:6px;align-items:flex-start}
+.ustep.doing{background:color-mix(in srgb,var(--work) 35%,transparent)}
+.ustep>div{flex:1;min-width:0}.ustep small{display:block;margin-top:4px;color:var(--muted-foreground)}
+.ubox{width:19px;height:19px;border:1px solid var(--muted-foreground);border-radius:5px;display:grid;place-items:center;font-size:13px;flex:none;margin-top:2px}
+.pass .ubox{background:var(--day-under);border-color:var(--day-under);color:#fff}.fail .ubox{background:var(--day-over);border-color:var(--day-over);color:#fff}.blocked .ubox{background:var(--day-near);border-color:var(--day-near);color:#1f2328}
+.unum{color:var(--muted-foreground);padding:0 4px;border-radius:5px}.unum:hover{background:var(--accent)}
+.unote{border-left:2px solid var(--border);padding-left:8px;margin-top:4px}
+.btn.tiny{padding:1px 7px;font-size:13px}
