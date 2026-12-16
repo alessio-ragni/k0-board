@@ -13,7 +13,7 @@ it is. They cannot be changed yet.
   aside, whatever its next step.
 - **⌘⌥ + an arrow moves you**: ⌘⌥← and ⌘⌥→ go to the session before and after.
 - **⌘ + a number goes to a place**: ⌘0 the board, ⌘1 … ⌘9 the session tabs as they are shown —
-  red, orange, yellow, blue, white, and within a colour the order they were opened. Going to a session, by
+  the strong red of one that stopped halfway, red, orange, yellow, blue, white, and within a colour the order they were opened. Going to a session, by
   key or by a click on its tab, puts the cursor in its box.
 - **The keys every Mac app has stay what they are**: ⌘C, ⌘V (pictures too), ⌘X, ⌘Z, ⌘A, ⌘, for
   Settings, ⌘+ and ⌘− for the size of the text.
@@ -24,7 +24,7 @@ it is. They cannot be changed yet.
 | Mac | Windows | What it does |
 |---|---|---|
 | ⌘0 | Ctrl+0 | The board |
-| ⌘1 … ⌘9 | Ctrl+1 … Ctrl+9 | The session tab in that place, as shown: red, orange, yellow, blue, white |
+| ⌘1 … ⌘9 | Ctrl+1 … Ctrl+9 | The session tab in that place, as shown: stopped, red, orange, yellow, blue, white |
 | ⌘⌥← | Ctrl+Alt+← | The session before (from the last, round to the first) |
 | ⌘⌥→ | Ctrl+Alt+→ | The session after |
 | ⌘K | Ctrl+K | Search |

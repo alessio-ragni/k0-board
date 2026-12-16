@@ -41,8 +41,9 @@ and settings are all tabs or panels inside it.
 - Stories and epics can be **Postponed** or **Discarded**, always with a reason. They leave the
   way of the work — *next*, Ultrawork and the epic's progress skip them — and sit under the
   **Out** filter, off until it is switched on.
-- **⌘1…⌘9 are the sessions**, in the order shown, by colour: red first (a question for you),
-  then orange (a plan or a permission to approve) — both in the order they started waiting —, then yellow (your turn),
+- **⌘1…⌘9 are the sessions**, in the order shown, by colour: a strong red first (*Stopped*: its Claude
+  went away halfway), then red (a question for you),
+  then orange (a plan or a permission to approve) — in the order they stopped or started waiting —, then yellow (your turn),
   then blue (Claude at work), then white (asleep); within a colour, the order their tabs were
   opened. A tab moves only when its colour changes, never when you go from one to another. Every session has a tab, as wide as its
   name; when they do not all fit, the mouse wheel over them scrolls them sideways, and going to one
@@ -51,6 +52,12 @@ and settings are all tabs or panels inside it.
   **Restart to Update**). The window's rules are in `.claude/skills/k0-ui-window/SKILL.md`. At the end, *+N more* counts the tabs out of sight and the live
   sessions with no tab here (in a terminal, say), and opens the search, where they all are. ⌘⌥← and
   ⌘⌥→ go to the session before and after.
+- **A session that stopped halfway is red until you go back to it.** When its Claude Code is closed
+  from outside or crashes in the middle of something — at work, with a question open, or with a command, an
+  agent or a timer still out — its tab says *Stopped*, goes before all the others, and the Mac sends a
+  notification, one however many stop together. **Resume**, by the box, has Claude check what was left
+  half done and carry on; writing anything does as well. k0 never starts it again by itself, and a
+  restart of k0 for an update leaves it red. One killed while it had nothing to do only sleeps, like one k0 puts to sleep.
 - **⌘K is the one search**, from anywhere, the board included. It lists the sessions open in a
   tab, then what the board's finder finds (a story by `K42`, by a word of its title or its notes;
   an epic; a repository), ranked the way the board ranks them, then the conversations opened here

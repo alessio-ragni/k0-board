@@ -178,6 +178,9 @@ pub struct Conversation {
     pub background: usize,
     /// Something in here is due to wake the session up by itself.
     pub has_timers: bool,
+    /// Claude Code went away in the middle of something, and nobody has gone back to it yet. Said
+    /// beside `phase`, which is `Off` as for a session put to sleep.
+    pub stopped: bool,
     /// The plan's limits, when Claude Code says, and how many times it has said them.
     pub limits: Option<Limits>,
     pub limits_heard: usize,
@@ -223,6 +226,7 @@ impl Conversation {
             files: Vec::new(),
             background: 0,
             has_timers: false,
+            stopped: false,
             limits: None,
             limits_heard: 0,
             tasks: Vec::new(),
@@ -273,6 +277,7 @@ impl Conversation {
     pub fn say(&mut self, text: &str, pictures: usize) -> Change {
         self.items.push(Item::You { text: text.to_string(), pictures });
         self.phase = Phase::Working;
+        self.stopped = false;
         self.activity = Activity::Thinking;
         Change::Added
     }
@@ -299,18 +304,33 @@ impl Conversation {
                 _ => {}
             }
         }
-        let was_busy = matches!(self.phase, Phase::Working | Phase::Waiting | Phase::Starting);
+        // Quiet on the surface but with a command, an agent or a timer still out: it was in the
+        // middle of something too.
+        let was_busy = matches!(self.phase, Phase::Working | Phase::Waiting | Phase::Starting)
+            || self.background > 0
+            || self.has_timers;
         self.phase = Phase::Off;
         self.thinking = false;
         self.background = 0;
         self.has_timers = false;
         // Ended while idle and with nothing to complain about: k0 tidying up, or a kill from outside.
-        let failed = matches!(code, Some(c) if c != 0 && c != 143);
+        let killed = matches!(code, Some(129..=159));
+        let failed = !killed && matches!(code, Some(c) if c != 0);
         if !expected && (was_busy || failed) {
-            let why = if complaint.is_empty() { "It did not say why.".to_string() } else { complaint.to_string() };
-            out.push(self.note(format!("Claude Code stopped. {why} Write again to pick the conversation up."), true));
+            let why = match complaint {
+                "" if killed => "Something outside k0 closed it.",
+                "" => "It did not say why.",
+                said => said,
+            };
+            out.push(self.interrupted(why));
         }
         out
+    }
+
+    /// Stopped halfway, and why: it stays so until somebody writes.
+    pub fn interrupted(&mut self, why: &str) -> Change {
+        self.stopped = true;
+        self.note(format!("Claude Code stopped. {why} Press Resume, or write, to pick the conversation up."), true)
     }
 
     pub fn apply(&mut self, line: &Value) -> Vec<Change> {
@@ -631,6 +651,7 @@ impl Conversation {
     fn turn_over(&mut self, line: &Value, out: &mut Vec<Change>) {
         self.stop_streaming(out);
         self.thinking = false;
+        self.stopped = false;
         self.phase = Phase::Idle;
         let said = line["result"].as_str().unwrap_or_default();
         self.needs_login = (line["is_error"] == true || line["subtype"] != "success") && signed_out(said);

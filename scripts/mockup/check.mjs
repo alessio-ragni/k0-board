@@ -29,7 +29,7 @@ const waits = (id, done, what) => {
 }
 
 // ── States ─────────────────────────────────────────────────────────────────
-const BOARD = { ask:'ASK', approve:'PLANNED', turn:'IDLE', work:'WORKING', planning:'PLANNING' }, PHASE = { ask:'Answer', approve:'Approval', turn:'Idle', work:'Working', off:'Off' }
+const BOARD = { ask:'ASK', approve:'PLANNED', turn:'IDLE', work:'WORKING', planning:'PLANNING' }, PHASE = { stopped:'Stopped', ask:'Answer', approve:'Approval', turn:'Idle', work:'Working', off:'Off' }
 const status = part(boardLook, 'pub fn status', '\n    }', 'board/src/look.rs'), label = part(logic, 'pub fn label', '\n}', 'board/src/logic.rs')
 const state = part(look, 'pub fn state(', '\n}', 'app/src/look.rs'), stateName = part(look, 'pub fn state_name', '\n}', 'app/src/look.rs')
 for (const [k, s] of Object.entries(BOARD)) {

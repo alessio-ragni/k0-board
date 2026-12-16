@@ -84,7 +84,7 @@ impl Session {
         for ask in &self.open_asks {
             self.tell(|| relay::line(ask));
         }
-        self.tell(|| relay::phase(self.talk.phase, self.talk.mode));
+        self.tell(|| relay::phase(&self.talk));
         if let Some(said) = &self.context_said {
             self.tell(|| relay::line(said));
         }
@@ -354,7 +354,7 @@ impl Session {
             Incoming::Closed { code, complaint } => {
                 self.claude = None;
                 self.open_asks.clear();
-                self.tell(|| relay::closed(code, &complaint));
+                self.tell(|| relay::closed(code, &complaint, self.leaving));
                 // The two ways of being wrong about whether the conversation had been saved yet.
                 if complaint.contains("No conversation found") {
                     self.launch.resume = false;

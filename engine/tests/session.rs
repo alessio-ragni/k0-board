@@ -190,9 +190,57 @@ fn a_crash_says_why_and_the_next_message_resumes() {
     let mut r = rig();
     r.turn("crash");
     assert_eq!(r.s.talk.phase, Phase::Off);
+    assert!(r.s.talk.stopped);
     assert!(r.last().contains("out of cheese"), "{}", r.last());
     r.turn("hello");
     assert_eq!(r.last(), "resumed 1: hello");
+}
+
+/// Kills the stand-in from outside and waits for the session to know.
+#[cfg(unix)]
+fn kill(r: &mut Rig) {
+    let pid = r.s.pid().expect("running").to_string();
+    assert!(std::process::Command::new("kill").args(["-TERM", &pid]).status().unwrap().success());
+    r.until("gone", |s| !s.is_running());
+}
+
+#[cfg(unix)]
+#[test]
+fn killed_in_the_middle_it_says_so_until_somebody_writes() {
+    let mut r = rig();
+    r.turn("killed");
+    assert!(r.s.talk.stopped);
+    assert!(r.last().contains("Something outside k0 closed it"), "{}", r.last());
+    // Awake again because somebody began to type: still stopped, until they send something.
+    r.s.wake();
+    r.until("awake", |s| s.talk.phase == Phase::Idle);
+    assert!(r.s.talk.stopped);
+    r.turn("hello");
+    assert!(!r.s.talk.stopped);
+    assert_eq!(r.last(), "resumed 1: hello");
+
+    for waiting in ["question", "background"] {
+        let mut r = rig();
+        r.turn(waiting);
+        kill(&mut r);
+        assert!(r.s.talk.stopped, "{waiting}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn killed_with_nothing_going_on_it_only_sleeps() {
+    let mut r = rig();
+    r.turn("hello");
+    let before = r.s.talk.items.len();
+    kill(&mut r);
+    assert!(!r.s.talk.stopped && r.s.talk.items.len() == before);
+    // Nor does k0 letting it go count, whatever is still out.
+    let mut r = rig();
+    r.turn("background");
+    r.s.park();
+    r.until("gone", |s| !s.is_running());
+    assert!(!r.s.talk.stopped);
 }
 
 #[test]
