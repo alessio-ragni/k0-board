@@ -2717,6 +2717,17 @@ impl SessionView {
         cx.notify();
     }
 
+    /// Come here from another session's Story tab: the panel open, on Story.
+    pub fn show_story(&mut self, cx: &mut Context<Self>) {
+        self.files_shown = true;
+        self.show_panel_tab(whereabouts::PanelTab::Story, cx);
+    }
+
+    /// The tab of the side panel in front.
+    pub fn panel_tab(&self) -> whereabouts::PanelTab {
+        self.panel_tab
+    }
+
     /// Reads something away from the window, over and over, for as long as its tab is in sight.
     fn keep_reading<T: Send + 'static>(
         tab: whereabouts::PanelTab,

@@ -2265,6 +2265,20 @@ impl Db {
         )
     }
 
+    /// The stories another repository handed over: those whose text has a `## Handover` part.
+    pub fn handed_over(&self) -> Result<Vec<Row>> {
+        self.all(
+            &format!(
+                "
+    SELECT s.id, s.key_num, {} AS \"key\", s.title, s.state, s.project_path, s.body
+    FROM story s WHERE s.body LIKE '%## Handover%' ORDER BY s.sort_hint, s.id
+  ",
+                key_text("s.key_num")
+            ),
+            &[],
+        )
+    }
+
     /// Every arrow as `(from, to)`, in table order.
     pub fn all_dependencies(&self) -> Result<Vec<(i64, i64)>> {
         Ok(self

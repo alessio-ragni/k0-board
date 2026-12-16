@@ -123,6 +123,10 @@ user took that bears on it, in his words>
 <what the sender does not know; "none" if none>
 ```
 
+The `From:` line is read by k0 itself: the side panel's Story shows the handover on both stories
+from it, whoever draws or removes the arrow. Keep its shape, the key alone between the two `·`
+(`K61`, not `K61-Release-Two`), or `no story` when the sender is on none.
+
 Leave out a section only when there is truly nothing for it. Paths are absolute or relative to the
 target repository. Never put a secret in the story: name where it is kept.
 

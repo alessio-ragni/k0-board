@@ -36,6 +36,10 @@ backwards.
   to end without a word.
 - **Resume**, by the box of a session that stopped: Claude checks what was left half done and
   carries on from there. Nothing starts again by itself.
+- **Who handed the work over, and to whom, beside the conversation.** When a session hands work to
+  another repository, both stories now say so, first thing under **Story** in the side panel: the
+  other story, its repository, where it stands and what it is about. A click takes you to its
+  session and a click brings you back. The handovers you already have show up too.
 
 ### Changed
 
@@ -49,6 +53,11 @@ backwards.
 - **k0 is drawn on every device in one place**, for whoever works on k0: the Mac, the phone, the
   tablet, the web and the car, kept the same by the tests. Nothing to see in the app yet: the phone
   app will be built from it.
+
+### Fixed
+
+- **A finished story opens when you click its name** in a conversation or in the side panel. It did
+  open, but on the board behind, so nothing seemed to happen.
 
 ## [1.2.0] — 2026-12-16
 

@@ -287,11 +287,15 @@ pub fn bind(cx: &mut App) {
 /// A story's key clicked in a conversation (`K1700`): its tab, or a session started on it.
 pub fn open_story_key(key: String, cx: &mut App) {
     on_desk(cx, move |d, window, cx| {
-        let board = d.board.clone();
-        let known = board.update(cx, |b, cx| b.open_key(&key, window, cx));
-        if !known {
-            d.show(Page::Board, cx);
-        }
+        d.go_to_story(&key, window, cx);
+    });
+}
+
+/// The same from the Story tab of a session's side panel: the session gone to opens on Story too,
+/// so that the way back is one click.
+pub fn open_story_beside(key: String, id: i64, cx: &mut App) {
+    on_desk(cx, move |d, window, cx| {
+        d.landing = d.go_to_story(&key, window, cx).then_some(id);
     });
 }
 
@@ -832,6 +836,8 @@ pub struct DeskView {
     /// The tab last brought into sight, its place and the strip's width then: only when one of them
     /// changes is it brought again, so that scrolling away from it is never undone.
     strip_at: Option<(Page, usize, f32)>,
+    /// The story gone to from another session's Story tab, until its own tab is in front.
+    landing: Option<i64>,
     /// The sessions waiting for the person, with the moment they started to.
     waiting_since: HashMap<EntityId, u64>,
     _subscriptions: Vec<Subscription>,
@@ -899,6 +905,7 @@ impl DeskView {
             strip: ScrollHandle::new(),
             strip_was: Strip::default(),
             strip_at: None,
+            landing: None,
             _subscriptions: subscriptions,
         }
         .with_notice(cx)
@@ -1078,10 +1085,25 @@ impl DeskView {
         cx.notify();
     }
 
+    /// A story taken to work, or the board in front when what there is to see is there.
+    fn go_to_story(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let to_work = self.board.clone().update(cx, |b, cx| b.open_key(key, window, cx));
+        if !to_work {
+            self.file = None;
+            self.show(Page::Board, cx);
+        }
+        to_work
+    }
+
     pub fn show(&mut self, page: Page, cx: &mut Context<Self>) {
         if let Page::Session(id) = page {
             self.clock += 1;
             self.used.insert(id, self.clock);
+            if let Some(story) = self.landing.take()
+                && let Some(view) = self.sessions.iter().find(|s| s.entity_id() == id && s.read(cx).story() == Some(story)).cloned()
+            {
+                view.update(cx, |v, cx| v.show_story(cx));
+            }
         }
         if page != Page::Settings {
             self.back = page;
