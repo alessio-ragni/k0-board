@@ -88,7 +88,7 @@ function keep(r) {
   render()
 }
 // Only what the list has, so that the two can be compared (`refresh`).
-const headOf = ({ original, attachments, events, ...r }) => ({ ...r, comments: r.comments.length, unread: false })
+const headOf = ({ original, attachments, events, closable, ...r }) => ({ ...r, comments: r.comments.length, unread: false })
 
 function failed(e) {
   if (e instanceof SignedOut) return leave()
@@ -322,7 +322,7 @@ function actions(r) {
   const all = [
     m.canValidate(r.status) ? button('It works', 'primary', () => act('k0_client_validate')) : null,
     m.canReopen(r.status) ? button(m.canValidate(r.status) ? 'It does not work' : 'Reopen', null, ask('reopen')) : null,
-    m.canClose(r.status) ? button('Close request', null, ask('close')) : null].filter(Boolean)
+    r.closable ? button('Close request', null, ask('close')) : null].filter(Boolean)
   return all.length ? el('div', { class: 'actions' }, all) : null
 }
 

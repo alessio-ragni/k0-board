@@ -8,6 +8,10 @@ backwards.
 
 ### Added
 
+- **Drag a file into a session.** Let it go anywhere on the conversation: its name goes in the box, and you
+  carry on writing. Claude gets where the file is and opens it by itself. Several files together and folders work too, and
+  so does a file copied in the Finder and pasted with ⌘V. A picture goes in as a picture, as when you paste it. Dropped on
+  the words of your own on a question, it goes there. The file is not copied: leave it where it is until Claude has read it.
 - **A UAT that Claude does, under the story.** For big work, Claude writes what to try, step by step, and
   then tries it: it opens the browser, waits for you to sign in, plays two people when it takes two, and
   writes what it saw. It used to be a file you scrolled and went through by hand. Now it opens beside the
@@ -45,6 +49,13 @@ backwards.
   or only their own requests, change it for one person at a time, and remove somebody: if a link is
   still on, you are asked whether to turn it off too, since with another account it would let them back
   in. An email tells you who joined. They have no board and never see your stories.
+- **Your programs can work on your clients' requests.** On k0-board.com, each project now has *API & webhooks*.
+  Make a key, and a program of yours opens a request, reads it, comments, attaches files, corrects it,
+  and says that it is validated or closed. Add a webhook, and an address of yours is told when a request
+  arrives, moves or gets a comment, with a signature to check and a button to send a test. If the address
+  does not answer, k0 Cloud tries again for a day, then lets that message go; the page says how the last
+  one went. Emails and chat messages are still yours to write: this is what you build them on. Update k0
+  on all your computers first: an older one would miss what your programs change.
 - **A session that stops halfway turns red.** When something closed its Claude in the middle of the
   work, the tab went white, like one asleep, and you had to find it yourself. Now it says
   *Stopped*, in a red stronger than a question's, goes before every other tab, and the Mac tells
@@ -58,6 +69,10 @@ backwards.
   other story, its repository, where it stands and what it is about. A click takes you to its
   session and a click brings you back. The handovers you already have show up too.
 
+- **One repository at a time in the search.** ⌘K now shows, under the box, the repositories with
+  sessions open and how many each has: *k0 (14)*. Click one and the list keeps only what is its own,
+  also while you type; click it again for everything.
+
 ### Changed
 
 - **A plan or a permission is orange, a question is red**, in the tab, the bar and the box of a
@@ -70,6 +85,11 @@ backwards.
 - **k0 is drawn on every device in one place**, for whoever works on k0: the Mac, the phone, the
   tablet, the web and the car, kept the same by the tests. Nothing to see in the app yet: the phone
   app will be built from it.
+
+### Removed
+
+- **Bring everything here**, the button in the search that moved every session from the terminals
+  into k0 at once. Opening a story that runs in a terminal still brings that one here.
 
 ### Fixed
 

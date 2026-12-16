@@ -6,8 +6,6 @@ const TAB_OF = { Online: 'validate', Answered: 'validate', Validated: 'done', Cl
 export const tabOf = status => TAB_OF[status] || 'open'
 
 // What may be done to a request from where it is. k0 Cloud decides again when it is asked.
-const CLOSABLE = ['New', 'Needs info', 'In evaluation', 'Accepted', 'Blocked']
-export const canClose = status => CLOSABLE.includes(status)
 export const canValidate = status => tabOf(status) === 'validate'
 export const canReopen = status => tabOf(status) !== 'open'
 

@@ -5,7 +5,7 @@ summary: k0 Cloud keeps a copy of your Claude Code board: read it in a browser, 
 kicker: a copy, not a move
 order: 140
 since: 0.6.0
-updated: 2026-12-15
+updated: 2026-12-16
 related: backlog, statuses, views
 ---
 
@@ -61,6 +61,17 @@ repository it was meant for, and its Log says which key left it.
 
 A key only leaves stories: it cannot read your board or start a session, and you can revoke it at any
 time. [How to send one](https://github.com/alessio-ragni/k0-board/blob/main/docs/cloud-api.md).
+
+## Your clients' requests, from your own programs
+
+k0 sends no email and no message for you. Instead, each project has its own keys and webhooks, in
+*API & webhooks* at `k0-board.com/app/projects.html`. With a key, a program of yours opens a client's
+request, reads it, comments, attaches files, corrects it and says that it is validated or closed. A
+webhook tells an address of yours, with a signature to check, when a request arrives, moves or gets a
+comment. From there the email, the chat message or the report is yours to write.
+
+A key reaches the requests of one project and never your stories.
+[Every call, with a program to start from](https://github.com/alessio-ragni/k0-board/blob/main/docs/tickets-api.md).
 
 ## Small print
 

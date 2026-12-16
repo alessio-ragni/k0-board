@@ -279,6 +279,22 @@ main.projects .lead { color: var(--muted); margin: 8px 0 16px; }
 .invite .meta { color: var(--muted); font-size: .78rem; }
 .invite-new { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
 .invite-new label { color: var(--muted); font-size: .88rem; }
+.connect { display: flex; flex-direction: column; gap: 10px; }
+.connect > p { margin: 0; }
+.connect .newkey { margin: 0; }
+.connect > .meta { color: var(--muted); font-size: .88rem; }
+.connect .made { border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+.connect .made p { margin: 0 0 8px; }
+.connect .made .actions { margin-top: 10px; }
+.hook { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; align-items: center; border-top: 1px solid var(--line); padding-top: 10px; }
+.hook code { overflow-wrap: anywhere; }
+.hook .meta { grid-column: 1; color: var(--muted); font-size: .78rem; }
+.hook .meta.error { color: var(--alert); }
+.hook.off code { color: var(--muted); }
+.hook .does { grid-column: 2; grid-row: 1 / span 3; display: flex; flex-wrap: wrap; gap: 8px; }
+.newhook { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.newhook input[type=url] { font: inherit; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); color: var(--ink); min-width: 0; }
+.newhook .events { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--muted); font-size: .88rem; }
 .project .actions { display: flex; gap: 8px; margin-top: 18px; }
 .project .actions .danger { margin-left: auto; }
 .nav { display: flex; gap: 14px; }
@@ -389,6 +405,8 @@ main.requests .new h1 { margin-bottom: 18px; }
   .panel { padding: 16px 16px 32px; }
   main.gate, main.admin { padding-left: 16px; padding-right: 16px; }
   .module { grid-template-columns: minmax(0, 1fr); }
+  .hook { grid-template-columns: minmax(0, 1fr); }
+  .hook .does { grid-column: 1; grid-row: auto; margin-top: 6px; }
   /* A table has no room at this width: each row becomes a small block of its own. */
   table.list, table.list tbody, table.list tr, table.list td { display: block; }
   table.list thead { display: none; }

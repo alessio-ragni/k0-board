@@ -9,14 +9,16 @@ can anything else signed in as that person.
 
 Every call is a `POST` with a JSON body to `https://pegjzrbsogextluajmjm.supabase.co/rest/v1/rpc/…`,
 with `apikey` (k0 Cloud's public key) and `Authorization: Bearer <the person's access token>`.
-`site/app/cloud.js` has `api()`, which does it.
+`site/app/cloud.js` has `api()`, which does it. A program of the owner's has a key and doors of its own:
+[tickets-api.md](tickets-api.md).
 
 ## The rule
 
 **A client only adds rows; the computer that has the board decides.** A request, a comment, "it
 works", "it does not" are new rows of `records`. The Mac reads them (`settle_tickets` in
 `core/src/tickets.rs`), changes the ticket and marks each one read with `settled_at`. With the Mac
-off nothing is lost, and what a client reads already counts the rows that nobody has read yet.
+off nothing is lost, and what a client reads already counts the rows that nobody has read yet: that is
+`k0_ticket_now`, in `20261216190000_k0_ticket_now.sql`, with the same rules as `settle_tickets`.
 
 **What a client reads is named field by field** (`k0_client_head`, `k0_client_view`). A new field of a
 ticket stays hidden until somebody writes it there. The story behind it, its repository, its plan,
@@ -43,7 +45,7 @@ they are the one who asked. Files go through it too.
 |---|---|
 | `k0_client_tickets {space}` | the requests, newest first, each as a *head* |
 | `k0_client_ticket {space, ticket}` | one request: the head, and everything on it |
-| `k0_client_seen {space, ticket}` | the same, and from now on that person has read it. It is what a page calls to open one |
+| `k0_client_seen {space, ticket}` | the same, and from now on that person has read it. It is what a page calls to open one, and adds `closable`: whether this person can close it now |
 
 A **head**: `id`, `key` (`T12`; `null` while the cloud has not numbered it), `title` (the first line
 of the text until there is a better one), `status`, `type`, `module`, `blocking`, `blocking_scope`
@@ -70,7 +72,7 @@ Each answers the whole request as it is now, read.
 | `k0_client_comment {space, ticket, comment, said}` | `comment` is a UUID the page makes up, as above |
 | `k0_client_validate {space, ticket}` | from Online or Answered. Again, nothing more happens |
 | `k0_client_reopen {space, ticket, why}` | from Online, Answered, Validated or Closed. `why` is required and stays as a comment. It becomes New |
-| `k0_client_close {space, ticket}` | from New, Needs info, In evaluation, Accepted or Blocked. Again, nothing more happens |
+| `k0_client_close {space, ticket}` | from New, Needs info, In evaluation, Accepted, or Blocked before the work started. Again, nothing more happens |
 | `k0_client_edit {space, ticket, type?, module?}` | one the project has, or `""` for none; what is not sent stays |
 | `k0_client_attach {space, ticket, file, name}` | puts on the request a file that has already gone up |
 
@@ -85,6 +87,9 @@ first file, in the answer of `k0_client_upload_path {space, ticket, file}`, whic
    `content-type`. If the answer is that it is already there, go on. Over one of the limits below
    it is refused, with the HTTP status `400`, `"statusCode": "403"` and a `message` that can be shown.
 3. `k0_client_attach`. Its size and type are read from the bucket, not taken from the page.
+
+Only these two, reading and sending: Storage also makes links that open a file for years, and refuses to
+make one for a client, because *Remove* could not take it back.
 
 To read one: `GET /storage/v1/object/authenticated/ticket-attachments/<path>`, with the same headers.
 

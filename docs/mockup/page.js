@@ -11,8 +11,8 @@ const stateCss = Object.entries(K0.states).map(([k, v]) => `--${k}:${v.colour}`)
 document.head.insertAdjacentHTML('beforeend', `<style>:root{${stateCss};${css(K0.paper.light)};${css(K0.days, 'day-')}}:root[data-theme=dark]{${css(K0.paper.dark)}}${Object.keys(K0.states).map(k => `.st-${k}{--c:var(--${k})}.n-${k}{--c:var(--${k})}:root[data-theme=dark] .n-${k}{--c:hsl(from var(--${k}) h calc(s * .85) calc(l * .9))}`).join('')}.st-none,.n-none{--c:var(--off)}</style>`)
 
 // ── Where a feature is shown, on each device ───────────────────────────────
-const KEY = { ask:'K12', plan:'K14', permission:'K2', turn:'K4', working:'K16', stopped:'K16', list:'K17', queue:'K12', commands:'K4', mates:'K19', effort:'K4', steps:'K4', context:'K4', story:'K12', files:'K4', uat:'K19' }
-const ONLY_MAC = ['context', 'story', 'files', 'uat', 'board', 'labels', 'tickets', 'search']
+const KEY = { ask:'K12', plan:'K14', permission:'K2', turn:'K4', working:'K16', stopped:'K16', list:'K17', queue:'K12', commands:'K4', drop:'K4', mates:'K19', effort:'K4', steps:'K4', context:'K4', story:'K12', files:'K4', uat:'K19' }
+const ONLY_MAC = ['drop', 'context', 'story', 'files', 'uat', 'board', 'labels', 'tickets', 'search']
 function scene(d, x) {
   const n = nav[d], k = KEY[x]
   if (d !== 'mac' && ONLY_MAC.includes(x)) x = x === 'board' || x === 'labels' || x === 'tickets' ? 'stories' : 'waiting'
@@ -26,13 +26,14 @@ function scene(d, x) {
     if (x === 'queue') s.queue = 'Run the tests too.'; else if (x === 'ask') s.queue = null
     if (x === 'commands') put(d, k, 'draft', '/'); else if (/^\/[\w-]*\s?$/.test(draftOf(s, d))) put(d, k, 'draft', '')
     if (x === 'mates') put(d, k, 'draft', 'Ask @'); else if (/^Ask @[\w-]*$/.test(draftOf(s, d))) put(d, k, 'draft', '')
+    if (x === 'drop') put(d, k, 'draft', '[Agenda.pdf] '); else if (draftOf(s, d) === '[Agenda.pdf] ') put(d, k, 'draft', '')
     if (x === 'effort') big(d) ? n.menu = 'effort' : put(d, k, 'draft', '/effort ')
     if (x === 'steps') big(d) ? n.menu = 'steps' : n.sheet = k
     if (d === 'mac' && ['context', 'story', 'files'].includes(x)) { n.panel = true; n.tab = x }
     if (d === 'mac') n.uat = x === 'uat'
     return
   }
-  if (d === 'mac') { if (x === 'search') { n.find = ''; return } if (x === 'pair') return; go('mac', 'home'); n.tickets = x === 'tickets'; n.ticket = n.tickets ? 'T12' : null; if (x === 'labels') n.menu = 'module'; return }
+  if (d === 'mac') { if (x === 'search') { n.find = ''; n.find_repo = null; return } if (x === 'pair') return; go('mac', 'home'); n.tickets = x === 'tickets'; n.ticket = n.tickets ? 'T12' : null; if (x === 'labels') n.menu = 'module'; return }
   if (x === 'pair') n.paired = false
   if (x === 'screen') n.paired = true
   go(d, { waiting:'home', screen:'pair' }[x] || x)
@@ -146,7 +147,7 @@ const ACT = {
   feature:e => { feature = e.x; scene(e.d, FEATURES.find(f => f.id === e.x).scene) }, see:e => { view = e.d; location.hash = e.d; scrollTo(0, 0); ACT.feature(e) }, none:() => false, 'web-wide':e => { nav.web.wide = !!e.x; if (!nav.web.k) nav.web.k = (live()[0] || {}).key; if (['home', 'session'].includes(nav.web.v)) nav.web.v = e.x ? 'home' : 'session' },
   home:e => go(e.d, 'home'), stories:e => go(e.d, 'stories'), new:e => go(e.d, 'new'), pair:e => go(e.d, 'pair'), unpair:e => { nav[e.d].paired = false }, paired:e => { nav[e.d].paired = true; go(e.d, 'home') },
   open:e => open(e.d, e.k), link:e => open(e.d, e.k), untab:() => go('mac', 'home'),
-  find:() => { nav.mac.find = '' }, unfind:() => { nav.mac.find = null }, hit:e => { nav.mac.find = null; open('mac', e.k) },
+  find:() => { nav.mac.find = ''; nav.mac.find_repo = null }, 'find-repo':e => { nav.mac.find_repo = nav.mac.find_repo === e.x ? null : e.x }, unfind:() => { nav.mac.find = null }, hit:e => { nav.mac.find = null; open('mac', e.k) },
   filter:e => { const o = nav.mac.off; nav.mac.off = o.includes(e.x) ? o.filter(x => x !== e.x) : [...o, e.x] },
   type:e => { const o = nav.mac.types; nav.mac.types = o.includes(e.x) ? o.filter(x => x !== e.x) : [...o, e.x] }, module:e => { nav.mac.module = e.x ? e.x.slice(1) : null; nav.mac.menu = null },
   tickets:e => { nav.mac.tickets = !!e.x; nav.mac.ticket = null }, ticket:e => { nav.mac.ticket = nav.mac.ticket === e.x ? null : e.x },
@@ -194,6 +195,17 @@ document.addEventListener('input', ev => {
   else if (k === 'new') document.querySelectorAll('[data-cont]').forEach(e => e.disabled = !nav[d].form.text.trim())
   else if (x === 'words') document.querySelectorAll('[data-answer]').forEach(e => e.disabled = !answerable(get(k)))
   else if (x === 'draft') { nav[d].menu = null; if (d !== 'mac' && had !== ready(ev.target.value)) draw(); else { const p = $(`[data-pop="${d}"]`); if (p) p.innerHTML = popup(get(k), d) } }
+})
+// A file dragged in, on the Mac: let go anywhere on the session, its name goes in the box.
+const held = ev => { const at = ev.target.closest?.('.mac'), box = at?.querySelector('textarea[data-f$=":draft"]'); return ev.dataTransfer?.types.includes('Files') && box ? box : null }
+const letGo = () => document.querySelectorAll('.held').forEach(x => x.classList.remove('held'))
+document.addEventListener('dragover', ev => { const box = held(ev); letGo(); if (box) { ev.preventDefault(); box.classList.add('held') } })
+document.addEventListener('dragleave', letGo)
+document.addEventListener('drop', ev => {
+  const box = held(ev); letGo(); if (!box) return
+  ev.preventDefault()
+  box.setRangeText([...ev.dataTransfer.files].map(f => `[${f.name}] `).join(''), box.selectionStart, box.selectionEnd, 'end')
+  box.dispatchEvent(new Event('input', { bubbles:true })); box.focus()
 })
 document.addEventListener('keydown', ev => {
   const f = ev.target.dataset && ev.target.dataset.f

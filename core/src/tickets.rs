@@ -120,6 +120,11 @@ pub fn links_in(text: &str) -> Vec<String> {
     out
 }
 
+fn opens_on_the_web(url: &str) -> bool {
+    let start = url.get(..8).unwrap_or(url).to_ascii_lowercase();
+    (start.starts_with("http://") || start.starts_with("https://")) && !host_of(url).is_empty()
+}
+
 fn host_of(url: &str) -> String {
     let rest = url.split_once("://").map(|(_, r)| r).unwrap_or("");
     let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
@@ -522,13 +527,27 @@ impl Db {
     /// The links in what a client wrote, added to the ticket's list. A link already there is not
     /// added twice, whichever machine found it.
     fn keep_links(&self, id: i64, said: &str, at: i64) -> Result<()> {
-        let uid = self.ticket_uid(id)?;
         for url in links_in(said) {
-            self.run(
-                "INSERT OR IGNORE INTO ticket_link (uid, ticket_id, url, label, at) VALUES (?, ?, ?, ?, ?)",
-                &[text(&derived_uid(&format!("ticket-link:{uid}:{url}"))), int(id), text(&url), text(link_label(&url)), int(at)],
-            )?;
+            self.keep_link(id, &url, at)?;
         }
+        Ok(())
+    }
+
+    /// The queue for the cloud has one line for each row number, and SQLite gives a new row the number
+    /// of the last one deleted. A link often goes as another comes, before either has left: so a new
+    /// one never takes a number still queued, and one that comes back takes its own deletion away.
+    fn keep_link(&self, id: i64, url: &str, at: i64) -> Result<()> {
+        let uid = derived_uid(&format!("ticket-link:{}:{url}", self.ticket_uid(id)?));
+        if self.get("SELECT 1 FROM ticket_link WHERE uid = ?", &[text(&uid)])?.is_some() {
+            return Ok(());
+        }
+        self.run("DELETE FROM outbox WHERE tbl = 'ticket_link' AND uid = ?", &[text(&uid)])?;
+        self.run(
+            "INSERT INTO ticket_link (id, uid, ticket_id, url, label, at)
+             SELECT 1 + MAX(COALESCE((SELECT MAX(id) FROM ticket_link), 0),
+                            COALESCE((SELECT MAX(row_id) FROM outbox WHERE tbl = 'ticket_link'), 0)), ?, ?, ?, ?, ?",
+            &[text(&uid), int(id), text(url), text(link_label(url)), int(at)],
+        )?;
         Ok(())
     }
 
@@ -639,7 +658,7 @@ impl Db {
                 let to = match js::s(&e, "kind") {
                     Some("validated") if there == rank("Online") => Some("Validated"),
                     Some("reopened") if there >= rank("Online") => Some("New"),
-                    Some("closed") if may_close(status, by.0) => Some("Closed"),
+                    Some("closed") if may_close(status, js::s(&t, "held_status"), by.0) => Some("Closed"),
                     Some("closed") if there < rank("Closed") => {
                         let uid = cause.as_ref().map(|c| derived_uid(&format!("ticket-event:{}:close_refused:{c}", js::s(&t, "uid").unwrap_or(""))));
                         self.ticket_event(id, "close_refused", "", ("k0", by.1), at, uid.as_deref())?;
@@ -675,14 +694,16 @@ impl Db {
             self.patch_ticket(id, &fields, None)?;
         }
         if let Some(links) = said.get("links").and_then(Value::as_array) {
-            let wanted: Vec<&str> = links.iter().filter_map(Value::as_str).collect();
+            let wanted: Vec<&str> = links.iter().filter_map(Value::as_str).filter(|u| opens_on_the_web(u)).collect();
             // One that came in a later comment was not there to be left out.
             for l in self.all("SELECT id, url FROM ticket_link WHERE ticket_id = ? AND at <= ?", &[int(id), int(at)])? {
                 if !wanted.contains(&js::s(&l, "url").unwrap_or("")) {
                     self.run("DELETE FROM ticket_link WHERE id = ?", &[int(js::i(&l, "id").unwrap_or(0))])?;
                 }
             }
-            self.keep_links(id, &wanted.join("\n"), at)?;
+            for url in wanted {
+                self.keep_link(id, url, at)?;
+            }
             self.run("UPDATE ticket SET updated_at = ? WHERE id = ?", &[int(js::now()), int(id)])?;
         }
         Ok(())
@@ -690,11 +711,13 @@ impl Db {
 }
 
 /// Whether "close it" counts where the ticket stands. A program's does until the ticket is over; a
-/// person's only until somebody has started working on it.
-fn may_close(status: &str, by: &str) -> bool {
+/// person's only until somebody has started working on it, and one Blocked halfway has been started:
+/// `held` is where it was. `k0_may_close` in supabase/migrations says the same.
+fn may_close(status: &str, held: Option<&str>, by: &str) -> bool {
+    let at = if status == "Blocked" { held.unwrap_or("New") } else { status };
     match by {
         "api" => rank(status) < rank("Closed"),
-        _ => status == "Blocked" || (0..rank("In progress")).contains(&rank(status)),
+        _ => (0..rank("In progress")).contains(&rank(at)),
     }
 }
 

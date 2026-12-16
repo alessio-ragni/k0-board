@@ -9,10 +9,6 @@ test('every status has its tab', () => {
   assert.deepEqual(['Online', 'Answered'].map(at), ['validate', 'validate'])
   assert.deepEqual(['Validated', 'Closed'].map(at), ['done', 'done'])
 })
-test('a request can be closed until the work starts', () => {
-  assert.ok(m.canClose('Accepted') && m.canClose('Blocked'))
-  for (const s of ['In progress', 'In release', 'Online', 'Validated', 'Closed']) assert.ok(!m.canClose(s))
-})
 test('what waits for the client comes first, then the newest', () => {
   const r = [['New', 3], ['Needs info', 1], ['New', 5], ['Needs info', 2]].map(([status, requested_at]) => ({ status, requested_at }))
   assert.deepEqual(m.inOrder(r).map(x => x.requested_at), [2, 1, 5, 3])

@@ -123,6 +123,9 @@ C=$(call "$BEA" k0_client_ticket "{$S,\"ticket\":\"$B\"}")
 is "twice is once" "$(call "$BEA" k0_client_close "{$S,\"ticket\":\"$B\"}" | field events.length)" "$(printf %s "$C" | field events.length)"
 mac "$T" 'In progress'
 no "not once the work has started" 409 'until the work on it starts' "$ANNA" k0_client_close "{$S,\"ticket\":\"$T\"}"
+mac "$T" Blocked; sql "update records set data = data || '{\"held_status\":\"In progress\"}', changed_at = changed_at + 1 where uid = '$T'"
+is "the page is told so" "$(call "$ANNA" k0_client_seen "{$S,\"ticket\":\"$T\"}" | field closable)" false
+no "nor when it stopped halfway" 409 'until the work on it starts' "$ANNA" k0_client_close "{$S,\"ticket\":\"$T\"}"
 no "nor for the owner" 409 'until the work on it starts' "$OWNER" k0_client_close "{$S,\"ticket\":\"$T\"}"
 
 echo '-- confirming and reopening'
@@ -143,6 +146,16 @@ echo '-- files and limits'
 is "a file is named for what it is" "$(sql "select string_agg(k0_file_name(n, t), ' ' order by o) from (values (1, 'a.PDF', 'application/pdf'), (2, 'photo.jpeg', 'image/jpeg'), (3, 'invoice.html', 'application/pdf'), (4, 'pdf', 'application/pdf'), (5, null, 'image/png'), (6, '../x' || chr(8238) || 'gnp.exe', 'image/png'), (7, 'a.html', 'text/html')) v (o, n, t)")" \
   'a.PDF photo.jpeg invoice.html.pdf pdf.pdf file.png ..xgnp.exe.png a.html.bin'
 is "the owner sends files too" "$(call "$OWNER" k0_client_upload_path "{$S,\"ticket\":\"$T\",\"file\":\"$(uid)\"}" | cut -c2-37)" "$WS"
+FILE=$(uid); AT="$WS/$T/$FILE"
+store() { curl -sS -H "apikey: $ANON_KEY" -H "Authorization: Bearer $ANNA" "$@"; }
+made() { store -o /dev/null -w '%{http_code}' -X POST "$API_URL/storage/v1/object/$1" -H 'content-type: application/json' -d "$2"; }
+is "a file goes up" "$(printf x | store -o /dev/null -w '%{http_code}' -X POST "$API_URL/storage/v1/object/ticket-attachments/$AT" -H 'content-type: image/png' --data-binary @-)" 200
+is "and is read" "$(store -o /dev/null -w '%{http_code}' "$API_URL/storage/v1/object/authenticated/ticket-attachments/$AT")" 200
+is "but no link that would outlive Remove" "$(made "sign/ticket-attachments/$AT" '{"expiresIn":315360000}')" 400
+hasnt "nor many at once" "$(store -X POST "$API_URL/storage/v1/object/sign/ticket-attachments" -H 'content-type: application/json' -d "{\"expiresIn\":999,\"paths\":[\"$AT\"]}")" 'token='
+is "nor one to send with" "$(made "upload/sign/ticket-attachments/$WS/$T/$(uid)" '{}')" 400
+is "nor a copy" "$(made copy "{\"bucketId\":\"ticket-attachments\",\"sourceKey\":\"$AT\",\"destinationKey\":\"$WS/$T/$(uid)\"}")" 400
+hasnt "nor a list of what there is" "$(made list/ticket-attachments "{\"prefix\":\"$WS\"}"; store -X POST "$API_URL/storage/v1/object/list/ticket-attachments" -H 'content-type: application/json' -d "{\"prefix\":\"$WS\"}")" "$T"
 sql "insert into client_acts (account_id, kind) select '$(id anna)', 'change' from generate_series(1, 120)"
 no "changes are counted" 429 'Too many changes' "$ANNA" k0_client_edit "{$S,\"ticket\":\"$T\",\"type\":\"Bug\"}"
 sql "insert into client_acts (account_id, kind) select '$(id owner)', 'ticket' from generate_series(1, 50)"

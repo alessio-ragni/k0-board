@@ -40,11 +40,13 @@ language sql immutable set search_path = public as $$
             substring(url from '^[^:]+://([^/?#]*)'), '^.*@', ''), ':', 1)) as host) x
 $$;
 
--- Whether "close it" counts where the ticket stands: may_close in core/src/tickets.rs.
-create or replace function public.k0_may_close(status text, by_whom text) returns boolean
+-- Whether "close it" counts where the ticket stands: may_close in core/src/tickets.rs. `held` is where
+-- a Blocked one was before: one that stopped halfway through the work has been started.
+create or replace function public.k0_may_close(status text, by_whom text, held text default null) returns boolean
 language sql immutable as $$
   select case when by_whom = 'api' then status not in ('Validated', 'Closed')
-              else status in ('New', 'Needs info', 'In evaluation', 'Accepted', 'Blocked') end
+              else (case status when 'Blocked' then coalesce(nullif(held, ''), 'New') else status end)
+                   in ('New', 'Needs info', 'In evaluation', 'Accepted') end
 $$;
 
 -- The same row, its data brought up to date. `links` appears in it, as [{url, label}], only when a
@@ -69,7 +71,7 @@ begin
       when 'reopened' then
         if now_at in ('Online', 'Answered', 'Validated', 'Closed') then now_at := 'New'; end if;
       when 'closed' then
-        if k0_may_close(now_at, coalesce(e.d->>'by', 'client')) then now_at := 'Closed'; end if;
+        if k0_may_close(now_at, coalesce(e.d->>'by', 'client'), t.data->>'held_status') then now_at := 'Closed'; end if;
       else
         said := coalesce(nullif(e.d->>'data', ''), '{}')::jsonb;
         if btrim(said->>'title') = '' then said := said - 'title'; end if;
@@ -131,5 +133,5 @@ language sql stable security definer set search_path = public as $$
 $$;
 
 revoke execute on function
-  public.k0_derived_uid(text), public.k0_link_label(text), public.k0_may_close(text, text), public.k0_ticket_now(public.records)
+  public.k0_derived_uid(text), public.k0_link_label(text), public.k0_may_close(text, text, text), public.k0_ticket_now(public.records)
   from public, anon, authenticated;

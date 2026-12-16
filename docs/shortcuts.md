@@ -15,7 +15,7 @@ it is. They cannot be changed yet.
 - **⌘ + a number goes to a place**: ⌘0 the board, ⌘1 … ⌘9 the session tabs as they are shown —
   the strong red of one that stopped halfway, red, orange, yellow, blue, white, and within a colour the order they were opened. Going to a session, by
   key or by a click on its tab, puts the cursor in its box.
-- **The keys every Mac app has stay what they are**: ⌘C, ⌘V (pictures too), ⌘X, ⌘Z, ⌘A, ⌘, for
+- **The keys every Mac app has stay what they are**: ⌘C, ⌘V (pictures and files too), ⌘X, ⌘Z, ⌘A, ⌘, for
   Settings, ⌘+ and ⌘− for the size of the text.
 - **Windows is the same with Ctrl instead of ⌘**: Ctrl+F, Ctrl+Shift+D, Ctrl+Alt+←, Ctrl+1 …
 
@@ -41,12 +41,15 @@ it is. They cannot be changed yet.
 | ⌘⇧V | Ctrl+Shift+V | Verify the story against its decisions (k0 action) |
 | ⌘⇧D | Ctrl+Shift+D | Done: close the story (k0 action) |
 | ⌘+ / ⌘− | Ctrl++ / Ctrl+− | Bigger or smaller text |
-| ⌘V | Ctrl+V | Paste — pictures too, in the box and in a question's own words |
+| ⌘V | Ctrl+V | Paste — pictures and files too, in the box and in a question's own words |
 
 With the mouse: a click on a story named in the conversation opens it; a click on a command
 (`/k0-verify K42`) puts it in the box with a space after it, and ⌘-click (Ctrl-click on Windows) sends it at once. A
 click on the number or the bullet of a line Claude wrote quotes the line in the box, ready for your
 comment; on its text, a click only selects.
+
+A file dragged from the Finder and let go anywhere on a session goes in its box by its name, and Claude
+reads where it is; a picture goes as a picture. On a question's own words, it goes there.
 
 What you select and copy (⌘C) keeps its bold, its lists and its links: formatted in Word, Pages or a
 mail, with WhatsApp's own marks (`*bold*`, `- line`) where only plain text goes. A word, a command or

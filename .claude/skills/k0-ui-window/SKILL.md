@@ -50,6 +50,13 @@ development version.
 - **On the right, only the update**: the Update button when one is downloaded, or what it is
   doing. It never gets pushed out. Settings is not there: it is a page.
 
+## The search
+
+⌘K. Under the box, a button for each repository with sessions open — a tab, even asleep, or a Claude
+running elsewhere — with their number, `k0 (14)`, the most first, on more lines when they do not fit. One is picked at
+a time, filled dark; pressed again it lets go. It narrows every kind of line, together with the
+words written, and the cursor stays in the box. The numbers never follow what is written.
+
 ## The board
 
 - **The app's face everywhere**, at the app's size: repository names, note titles, List,
@@ -100,6 +107,11 @@ There is no Done button anywhere: a page closes with its ×.
   for skills. Effort and Model on the right, filled in
   from the first frame. They are the session's own: a pick stays with it across restarts and is
   never shown on, or given to, another session.
+
+- **A file** dropped anywhere on the session, or pasted, goes in the box at the cursor as a mark with its name, a
+  long one cut in the middle; what Claude gets is where it is, never a copy. A picture goes as a picture. While one is
+  held over the session, the box's edge turns the colour of the text. A question's own words take what is dropped on
+  them. Shown in the conversation it is its name, a link.
 
 - **The list under `/`** opens wherever in the message a `/` begins a word, and stands on that `/`,
   above its line. What is picked goes there and nothing else in the box moves; it is sent at once

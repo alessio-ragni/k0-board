@@ -168,7 +168,7 @@ $$;
 -- ── What a person does ───────────────────────────────────────────────────────
 
 -- Opens a request: the whole of it, and from now on it is read. The mark is of what is handed out
--- here, so something that arrives a moment later is still news.
+-- here, so something that arrives a moment later is still news. `closable` is for the page's button.
 create or replace function public.k0_client_seen(space uuid, ticket uuid) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare
@@ -178,6 +178,8 @@ begin
   perform k0_lock_board(t.workspace_id);
   t := k0_client_ticket_row(space, ticket);
   whole := k0_client_view(t) || '{"unread": false}';
+  whole := whole || jsonb_build_object('closable',
+    k0_may_close(whole->>'status', k0_client_side(t.workspace_id), t.data->>'held_status'));
   insert into client_seen (account_id, workspace_id, ticket, mark)
   values (auth.uid(), t.workspace_id, t.uid, k0_ticket_mark(t, whole->>'status'))
   on conflict on constraint client_seen_pkey do update set mark = excluded.mark, at = now();
@@ -368,7 +370,7 @@ begin
   perform k0_lock_board(t.workspace_id);
   t := k0_client_ticket_row(space, ticket);
   at_now := k0_client_status(t);
-  if k0_may_close(at_now, k0_client_side(t.workspace_id)) then
+  if k0_may_close(at_now, k0_client_side(t.workspace_id), t.data->>'held_status') then
     perform k0_client_count('change', 120, 1000);
     perform k0_client_did(t, 'closed');
   elsif at_now <> 'Closed' then
@@ -445,6 +447,20 @@ begin
   return k0_client_seen(space, ticket);
 end $$;
 
+-- A person reads a file and sends one, and nothing else: Storage would also make them a link that opens
+-- it for years to whoever has it, and Remove could not reach that. k0_key_may_file says the same of a
+-- program's key.
+create function public.k0_storage_does(send boolean) returns boolean
+language sql stable set search_path = public as $$
+  select coalesce(regexp_replace(current_setting('storage.operation', true), '^storage\.', '') = any (case when send
+    then array['object.upload']
+    else array['object.get_authenticated', 'object.get_authenticated_info', 'object.head_authenticated_info'] end), false)
+$$;
+alter policy "k0: who sees a ticket reads its files" on storage.objects
+  using (bucket_id = 'ticket-attachments' and public.k0_storage_does(false) and public.k0_may_read_file(name));
+alter policy "k0: who sees a ticket sends files" on storage.objects
+  with check (bucket_id = 'ticket-attachments' and public.k0_storage_does(true) and public.k0_may_send_file(name));
+
 -- ── Who may call what ────────────────────────────────────────────────────────
 revoke execute on function
   public.k0_file_name(text, text), public.k0_client_side(uuid), public.k0_space_types(jsonb), public.k0_space_modules(jsonb), public.k0_space_data(uuid, uuid),
@@ -453,7 +469,8 @@ revoke execute on function
   public.k0_client_ask(uuid, uuid, text, boolean, text, text, uuid, text), public.k0_client_seen(uuid, uuid),
   public.k0_client_close(uuid, uuid), public.k0_client_edit(uuid, uuid, text, text)
   from public, anon, authenticated;
+revoke execute on function public.k0_storage_does(boolean) from public, anon;
 grant execute on function
-  public.k0_client_ask(uuid, uuid, text, boolean, text, text, uuid, text), public.k0_client_seen(uuid, uuid),
+  public.k0_storage_does(boolean), public.k0_client_ask(uuid, uuid, text, boolean, text, text, uuid, text), public.k0_client_seen(uuid, uuid),
   public.k0_client_close(uuid, uuid), public.k0_client_edit(uuid, uuid, text, text)
   to authenticated;

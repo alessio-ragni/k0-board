@@ -55,7 +55,7 @@ pub const SHORTCUTS: [(&str, &str); 22] = [
     ("shift-d", "Done: close the story (k0 action)"),
     ("=", "Bigger text"),
     ("-", "Smaller text"),
-    ("v", "Paste — pictures too"),
+    ("v", "Paste — pictures and files too"),
     ("c", "Copy — bold, lists and links too"),
     ("z", "Undo"),
 ];
@@ -1161,6 +1161,10 @@ impl DeskView {
             view.update(cx, |v, cx| v.toggle_files(cx));
             cx.notify();
         }
+    }
+
+    pub fn search_view(&self) -> Option<Entity<Launcher>> {
+        self.search.clone()
     }
 
     /// ⌘K: the search, over whatever is on screen.

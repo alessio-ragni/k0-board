@@ -344,6 +344,78 @@ fn a_picture_is_pasted() {
     assert_eq!(said(&r.items()), "new 1: pictures");
 }
 
+/// Files held over an element and let go there, as the Finder does it.
+fn drop_on(r: &mut Rig, id: impl Into<ElementId>, files: &[PathBuf]) {
+    let id = id.into();
+    let at = r.on(|w, cx| {
+        w.render_frame(cx);
+        w.find(id).bounds().center()
+    });
+    let paths = ExternalPaths(files.iter().cloned().collect());
+    r.on(|w, cx| w.dispatch_event(PlatformInput::FileDrop(FileDropEvent::Entered { position: at, paths }), cx));
+    r.on(|w, cx| w.render_frame(cx));
+    r.shot("a file held over the session");
+    r.on(|w, cx| w.dispatch_event(PlatformInput::FileDrop(FileDropEvent::Submit { position: at }), cx));
+    r.on(|w, cx| w.dispatch_event(PlatformInput::FileDrop(FileDropEvent::Exited), cx));
+}
+
+/// A folder of its own, with a PDF whose name has spaces and accents, and a picture.
+fn files_to_drop(name: &str) -> (PathBuf, PathBuf, PathBuf) {
+    let dir = std::env::temp_dir().join(format!("k0-drop-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (pdf, png) = (dir.join("245_PN Agenda Nord 2026-27 perché (inizio) corso_KET_153553.pdf"), dir.join("photo.png"));
+    std::fs::write(&pdf, "%PDF").unwrap();
+    std::fs::write(&png, include_bytes!("../../assets/icon.ico")).unwrap();
+    (dir, pdf, png)
+}
+
+fn a_file_is_dropped() {
+    let (dir, pdf, png) = files_to_drop("box");
+    let mut r = rig(std::env::temp_dir(), stand_in(), Conversation::new(Mode::Plan), false);
+    r.until("ready", |v| v.session().talk.phase == Phase::Idle);
+
+    // Anywhere on the session: its name in the box, and the next words go after it.
+    drop_on(&mut r, "session", std::slice::from_ref(&pdf));
+    r.write("read it");
+    r.shot("a file in the box");
+    let want = format!("[File: {}] read it", pdf.display());
+    assert_eq!(input(&mut r), want);
+    r.press("enter");
+    r.until("turn", |v| v.session().talk.phase == Phase::Idle && v.session().talk.items.len() == 2);
+    assert!(matches!(&r.items()[0], Item::You { text, pictures: 0 } if *text == want), "{:?}", r.items()[0]);
+    assert!(said(&r.items()).contains(&pdf.display().to_string()), "Claude reads where it is: {}", said(&r.items()));
+    r.shot("a file in a message sent");
+
+    // On the box itself: a file, a picture and a folder together.
+    drop_on(&mut r, "composer-box", &[pdf.clone(), png, dir.clone()]);
+    assert_eq!(input(&mut r), format!("[File: {}] [Image 1] [File: {}] ", pdf.display(), dir.display()));
+    r.press("enter");
+    r.until("turn", |v| v.session().talk.phase == Phase::Idle && v.session().talk.items.len() == 4);
+    assert!(matches!(&r.items()[2], Item::You { pictures: 1, .. }), "{:?}", r.items()[2]);
+
+    // Copied in the Finder and pasted. Deleted, the whole mark goes.
+    let copied = ClipboardItem { entries: vec![ClipboardEntry::ExternalPaths(ExternalPaths([pdf.clone()].into_iter().collect()))] };
+    r.cx.update(|cx| cx.write_to_clipboard(copied));
+    r.press(if cfg!(target_os = "macos") { "cmd-v" } else { "ctrl-v" });
+    assert_eq!(input(&mut r), format!("[File: {}] ", pdf.display()));
+    r.press("backspace");
+    r.press("backspace");
+    assert_eq!(input(&mut r), "");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+fn a_file_dropped_in_own_words() {
+    let (dir, pdf, _) = files_to_drop("words");
+    let mut r = rig(std::env::temp_dir(), stand_in(), Conversation::new(Mode::Plan), false);
+    r.turn("question");
+    drop_on(&mut r, ("own-words", 0usize), std::slice::from_ref(&pdf));
+    r.write("this");
+    let words = r.view.read_with(&r.cx, |v, cx| v.words_text("q1", 0, cx));
+    assert_eq!(words, Some(format!("[File: {}] this", pdf.display())));
+    assert_eq!(input(&mut r), "", "and not in the message box too");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 fn a_window_reopened_sleeps_until_somebody_writes() {
     let mut past = Conversation::new(Mode::Ask);
     past.say("before", 0);
@@ -1726,61 +1798,37 @@ fn signing_in_again() {
     assert!(shown, "a Sign in button where the error was");
 }
 
-/// A process standing in for a Claude in a terminal: not a child of this one, so that once it is
-/// stopped it is gone, not left waiting to be reaped.
-fn somebody_in_a_terminal() -> u32 {
-    let out = std::process::Command::new("sh").args(["-c", "sleep 300 >/dev/null 2>&1 & echo $!"]).output().unwrap();
-    String::from_utf8_lossy(&out.stdout).trim().parse().unwrap()
-}
-
-fn running(pid: u32) -> bool {
-    std::process::Command::new("kill").args(["-0", &pid.to_string()]).status().is_ok_and(|s| s.success())
-}
-
-fn bringing_everything_here() {
-    if cfg!(windows) {
-        return;
-    }
-    let home = std::env::temp_dir().join(format!("k0-desk-claude-{}", std::process::id()));
-    let sessions = home.join("sessions");
-    std::fs::create_dir_all(&sessions).unwrap();
-    let file = |pid: u32, id: &str, name: &str, status: &str| {
-        let body = serde_json::json!({ "pid": pid, "sessionId": id, "cwd": std::env::temp_dir(), "name": name,
-            "status": status, "kind": "interactive", "entrypoint": "cli" });
-        std::fs::write(sessions.join(format!("{pid}.json")), body.to_string()).unwrap();
+/// ⌘K, a repository pressed: only its lines, and the box goes on being written in.
+fn the_search_by_repository() {
+    let scratch = std::env::temp_dir().join(format!("k0-desk-repos-{}", std::process::id()));
+    let (shop, api) = (scratch.join("shop"), scratch.join("api"));
+    std::fs::create_dir_all(&shop).unwrap();
+    std::fs::create_dir_all(&api).unwrap();
+    let opened = |dir: &PathBuf, name: &str| opening(dir.clone(), None, Conversation::new(Mode::Plan), false, name);
+    let mut r = desk_rig(vec![opened(&shop, "Cart"), opened(&api, "Login"), opened(&shop, "Totals")]);
+    let d = desk_of(&mut r);
+    r.press("cmd-k");
+    let search = r.cx.update(|cx| d.read(cx).search_view().unwrap());
+    let labels = |r: &mut Rig| r.cx.update(|cx| search.read(cx).repositories(cx).into_iter().map(|(_, l)| l).collect::<Vec<_>>());
+    let tabs = |r: &mut Rig| {
+        r.cx.update(|cx| {
+            let all = search.read(cx).entries(cx).into_iter();
+            all.filter_map(|e| match e { k0_desk::launcher::Entry::Open(_, name, ..) => Some(name), _ => None }).collect::<Vec<_>>()
+        })
     };
-    let (resting, working) = (somebody_in_a_terminal(), somebody_in_a_terminal());
-    file(resting, "loose-1", "Loose-One", "idle");
-    file(working, "loose-2", "Loose-Two", "busy");
-    unsafe { std::env::set_var("CLAUDE_CONFIG_DIR", &home) };
-
-    let mut r = rig(std::env::temp_dir(), None, Conversation::new(Mode::Plan), false);
-    r.cx.update(k0_desk::moving::bring_all);
-    let named = |r: &mut Rig, name: &str| {
-        r.cx.update(|cx| desk::windows(cx).iter().any(|(_, v)| v.read(cx).session().launch.name == name))
-    };
-    let end = Instant::now() + Duration::from_secs(30);
-    while !named(&mut r, "Loose-One") {
-        assert!(Instant::now() < end, "the idle one never moved");
-        r.settle();
-        std::thread::sleep(Duration::from_millis(30));
-    }
-    assert!(!running(resting), "its Claude was stopped in the terminal");
-    assert!(running(working), "the busy one is left alone");
-    assert!(!named(&mut r, "Loose-Two"));
-    let summary = r.cx.update(|cx| k0_desk::moving::summary(cx)).unwrap_or_default();
-    assert!(summary.contains("1 will follow"), "{summary}");
-
-    file(working, "loose-2", "Loose-Two", "idle");
-    let end = Instant::now() + Duration::from_secs(30);
-    while !named(&mut r, "Loose-Two") {
-        assert!(Instant::now() < end, "the busy one never followed once free");
-        r.settle();
-        std::thread::sleep(Duration::from_millis(30));
-    }
-    assert!(!running(working));
-    unsafe { std::env::remove_var("CLAUDE_CONFIG_DIR") };
-    let _ = std::fs::remove_dir_all(home);
+    assert_eq!(labels(&mut r), ["shop (2)", "api (1)"], "the one with the most first");
+    assert_eq!(tabs(&mut r).len(), 3);
+    r.click(("search-repo", 0usize));
+    assert_eq!(tabs(&mut r), ["Cart", "Totals"]);
+    r.shot("search, one repository");
+    r.write("tot");
+    assert_eq!(tabs(&mut r), ["Totals"], "the keyboard is still in the box");
+    assert_eq!(labels(&mut r), ["shop (2)", "api (1)"], "and the numbers stay");
+    r.click(("search-repo", 1usize));
+    assert!(tabs(&mut r).is_empty(), "one repository at a time");
+    r.click(("search-repo", 1usize));
+    assert_eq!(tabs(&mut r), ["Totals"], "pressed again, all of them");
+    let _ = std::fs::remove_dir_all(scratch);
 }
 
 fn no_claude_here() {
@@ -3149,6 +3197,8 @@ fn main() {
             ("a window reopened sleeps until somebody writes", a_window_reopened_sleeps_until_somebody_writes),
             ("answering with keys", answering_with_keys),
             ("a picture is pasted", a_picture_is_pasted),
+            ("a file is dropped", a_file_is_dropped),
+            ("a file dropped in own words", a_file_dropped_in_own_words),
             ("lists write themselves", lists_write_themselves),
             ("a picture in own words", a_picture_in_own_words),
             ("a message waits for the question", a_message_waits_for_the_question),
@@ -3172,7 +3222,7 @@ fn main() {
             ("sessions write to each other", sessions_write_to_each_other),
             ("the repository and the branch", the_repository_and_the_branch),
             ("signing in again", signing_in_again),
-            ("bringing everything here", bringing_everything_here),
+            ("the search by repository", the_search_by_repository),
             ("no claude here", no_claude_here),
             ("the gallery", the_gallery),
             ("the board in the window", || {

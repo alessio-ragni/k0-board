@@ -61,7 +61,9 @@ and settings are all tabs or panels inside it.
 - **⌘K is the one search**, from anywhere, the board included. It lists the sessions open in a
   tab, then what the board's finder finds (a story by `K42`, by a word of its title or its notes;
   an epic; a repository), ranked the way the board ranks them, then the conversations opened here
-  before. ↵ goes to the story's session, ⌘↵ shows it on the board, ↑↓ move, Esc closes.
+  before. Under the box are the repositories with sessions open, and how many each — `k0 (14)`: a
+  click keeps only that one's lines, another click brings back all of them. ↵ goes to the story's
+  session, ⌘↵ shows it on the board, ↑↓ move, Esc closes.
 - **⌘, is the settings**: light, dark or as the Mac is; the font; its size; notifications on or off; the closing summary on or off. **⌘+ and ⌘−** change
   the size of the text everywhere (the board's zoom stays on pinch and its buttons). Claude can
   change them too: ask it for "a dark theme" or "a bigger font" (the `k0-settings` skill).
@@ -83,6 +85,10 @@ and settings are all tabs or panels inside it.
   has two buttons: **Verify** (⌘⇧V) and **Done** (⌘⇧D).
 - A `/` opens the list of commands and skills wherever in the message it is written, right where the
   `/` is; the one picked goes there and the rest of the message stays as it was.
+- **A file dragged from the Finder** can be let go anywhere on the session, whose box lights up meanwhile: its name
+  goes in the box as a mark, where the cursor is, and the writing goes on after it. Claude gets where the
+  file is, not a copy: moved before Claude reads it, it is not found. Several at once, a folder, and a file copied and
+  pasted with ⌘V do the same; a PNG, JPEG, GIF or WebP goes as a picture. In the message sent, the name opens the file.
 - At the bottom left, **Send** (⌘↵), then the **Mode** (a click, or ⌘M, goes between Plan and Don't ask, the two in use; ⌘⇧M goes
   through all four, coloured as Claude Code colours them), then, on a story, its **next step**: *Next: Plan* until it
   has a plan, *Next: Work* after, *Next: UAT* once a UAT is ready to be done. A click does it; the ▾ beside it lists every step in order with a
@@ -151,7 +157,7 @@ question has something: the ones left empty go as *not answered*. Once answered,
 - A message written while a question or a plan waits is held, in sight, with *Cancel*, and goes
   once the card has its answer; the card stays in sight over the box. Your messages sit on the
   right, Claude's on the left, folded to one line in the same letters as the rest; the 💬 at their
-  end opens and folds them. Pictures can be pasted in a question's own-words box too.
+  end opens and folds them. Pictures and files can be pasted in a question's own-words box, or dropped on it, too.
 - The **side panel** on the right opens and closes with the panel icon at the end of the coloured
   bar, or ⌘F; it starts closed and stays as you leave it, as wide as you drag its edge. It always
   opens on **Context**, which says three things. How full the conversation is, in tokens, red from
@@ -376,6 +382,22 @@ working, and shows at once what people did there; only what you and Claude do wa
 not know tickets yet is no trouble: they stay on this computer, numbered `T~1` until the cloud gives
 them their number, and the board syncs as always.
 
+### Tickets and your own programs
+
+k0 sends no email and talks to no chat: a program of yours does, with a key. In *API & webhooks* of a
+project, at **k0-board.com/app/projects.html**, **New key** makes one for that project, shown once. With it a
+program opens a request, reads it, comments, attaches files, corrects its title, type, module, links and
+whether it blocks, and says that it is validated or closed. It cannot choose a status, reopen or delete.
+
+**New webhook** gives an address that is told, signed, when something happens to a request; **Send test**
+tries it, and the line under it says how the last one went. One that does not answer is tried again
+for a day and then let go, and only that page says so. A program that nobody can reach from outside
+reads the same events as a stream. Every call, with a program to start from:
+[docs/tickets-api.md](docs/tickets-api.md).
+
+What a program asks for is written on the board by k0, so update k0 on every computer that has the
+board before giving a key out: one from before this would read a correction and pass over it.
+
 ## Stories from outside, through k0 Cloud
 
 A program of yours can leave a story on the board even while your computer is off. It sends the
@@ -435,7 +457,7 @@ app/      the window
   lists         lists that write themselves         update    finding, fetching, installing a release
   context_panel the side panel's Context           week      the week's allowance, day by day
   whereabouts   the side panel's Story
-  link, moving  the old k0's orders, and bringing its terminals here
+  link          the old k0's orders
 probe/    the scripts the first measurements were made with
 mobile/       k0 on a phone, a tablet and in a browser, not announced yet: the core they share with the
               window (Rust) and the app (Flutter); docs/mobile/README.md
@@ -446,8 +468,10 @@ supabase/ k0 Cloud's database: one `records` table of documents, written by the 
           moves rows both ways, and projects only ever come down. Stories left from outside wait
           in `story_deposits` until server/src/services/deposits.rs writes them on the board.
           Tickets are `records` too: a client only adds rows, through the `k0_client_*` functions
-          (docs/client-api.md), and server/src/services/tickets.rs applies the rules to them when
-          they come down. `space_members` and `space_invites` say who a project lets in
+          (docs/client-api.md) or, for a program, `k0_ticket_*` (docs/tickets-api.md), and
+          server/src/services/tickets.rs applies the rules to them when they come down.
+          `k0_ticket_now` says what a ticket is until then. Webhooks leave from here
+          (`pg_cron`, functions/webhook), never from a computer. rollback/ takes a migration back `space_members` and `space_invites` say who a project lets in
 ```
 
 Two rules hold it together. **One conversation is never open in two places**: before resuming, it
