@@ -95,6 +95,7 @@ pub fn body(answer: Option<&Result<Value, String>>, open_uat: impl Fn(&ClickEven
                 .child(crate::uat_view::progress(&v["uat"]))
                 .child(div().text_sm().text_color(muted).child(match v["uat"]["state"].as_str() {
                     Some("finished") => "Finished",
+                    Some("waiting") => "Waiting for you",
                     Some("running") => "Under way",
                     Some("ready") => "Ready to be done",
                     _ => "Being written",

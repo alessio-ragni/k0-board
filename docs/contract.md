@@ -302,10 +302,10 @@ Validated.
 - **ticketView** (Rust only): ticketHead with `original`, `comments` as the list, `attachments [{name,
   mime, size, at, local_path, trouble}]`, `events [{kind, status, by, at}]` and `times {first_reply,
   taken_on, closed}`, each `{at, after (ms from the request)}` or null.
-- **uat**: `story_id, title, intro, risks, risks_accepted_at, restore, state (draft, ready, running, finished), counts, parts [{id, n,
+- **uat**: `story_id, title, intro, risks, risks_accepted_at, restore, state (draft, ready, running, waiting: only steps for a person are left, finished), counts, parts [{id, n,
   title, about, restore, done, steps [{id, n, label ("1.2"), action, expect, actor, touches, state, by, note, shot, at}]}], pictures
   (the folder), updated_at`. `counts`: `state, total, passed, failed, blocked, skipped, doing, todo, next` (the label of the first
-  step left). It stays on this computer: the three tables `uat, uat_part, uat_step` are not synced.
+  step left, or else of the first one for a person). It stays on this computer: the three tables `uat, uat_part, uat_step` are not synced.
 - **storyView**: in Rust also `tickets [ticketHead]` and `uat` (its `counts`, or null); `story, epic, rounds [{n, estimated_total, question, answer, at}], decisions [{id,
   n, label, owner, text, source, kind, theme, later_key, later_state, superseded_by, at}] (effective: epic's first, labelled
   K7·D3), epic_rounds, checks (rows), runs [{run, at, kept, violated, na}] newest first,
