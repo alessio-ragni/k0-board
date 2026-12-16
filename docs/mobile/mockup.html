@@ -13,7 +13,7 @@
 <style>
 :root{
   --bg:#f3f1ea; --paper:#fffdf7; --ink:#2b2b2b; --muted:#7d7869; --line:#ddd8cb; --hover:#efece2;
-  --strip:#f1eee5; --note:#fdf0b4; --note-edge:#e0b300; --link:#1d4ed8; --primary:#1c1c1c; --on-primary:#fffdf7;
+  --strip:#f1eee5; --btn:#e6e2d6; --btn-edge:#cfc9ba; --note:#fdf0b4; --note-edge:#e0b300; --link:#1d4ed8; --primary:#1c1c1c; --on-primary:#fffdf7;
   --danger:#dc2626; --danger-bg:#fde3e1; --code:#f3f1ea;
   --ask:#fbb4b4; --approve:#fdd0a2; --turn:#fde68a; --work:#a9c9f5; --off:#e2dfd6;
   --ask-d:#f76a6a; --approve-d:#fbab59; --turn-d:#fcd745; --work-d:#669fed; --off-d:#c1bba8;
@@ -24,7 +24,7 @@
 }
 :root[data-theme=dark]{
   --bg:#11151e; --paper:#161b26; --ink:#d6dbe5; --muted:#8c96aa; --line:#2c3445; --hover:#262e3e;
-  --strip:#11151e; --note:#4a4220; --note-edge:#e8c547; --link:#9cc0f5; --primary:#d6dbe5; --on-primary:#161b26;
+  --strip:#11151e; --btn:#323c50; --btn-edge:#435069; --note:#4a4220; --note-edge:#e8c547; --link:#9cc0f5; --primary:#d6dbe5; --on-primary:#161b26;
   --danger:#f08a8a; --danger-bg:#43252b; --code:#1f2533;
   --ask:#f19393; --approve:#f2bb83; --turn:#f1d76f; --work:#8cb3e9; --off:#cecabe;
   --shadow:0 1px 2px rgb(0 0 0/.45),0 5px 12px rgb(0 0 0/.35);
@@ -109,7 +109,7 @@ kbd{font:inherit;font-size:.85em;opacity:.6}
 .note .l1{display:flex;gap:8px;font-size:14px;color:rgb(0 0 0/.62)}
 .note .l1 b{font-family:var(--mono);color:rgb(0 0 0/.66)}
 .note .l1 span:last-child{margin-left:auto}
-.note .t{font:700 18px/1.3 var(--mono);letter-spacing:-.2px;margin:2px 0 4px;overflow-wrap:anywhere}
+.note .t{font:600 17.5px/1.3 var(--sans);margin:2px 0 4px;overflow-wrap:anywhere}
 .note .w{font-size:15.5px;line-height:1.4}
 .note.slim{padding:9px 14px 10px;margin-bottom:9px}
 .note.slim .t{font-size:16px;margin:1px 0}
@@ -121,21 +121,25 @@ kbd{font:inherit;font-size:.85em;opacity:.6}
 .note-wrap.has-mic .note{padding-right:68px}
 
 .bar{background:var(--c);color:#1f2328;padding:9px 16px 10px;flex:none}
-.bar .t{font:700 17px/1.3 var(--mono);letter-spacing:-.2px;overflow-wrap:anywhere}
+.bar .t{font:650 17px/1.3 var(--sans);overflow-wrap:anywhere}
 .bar .s{font-size:14px;display:flex;flex-wrap:wrap;gap:0 10px;opacity:.82}
 .bar .s b{font-weight:650}
+.bar .on{font-family:var(--mono);font-size:.93em;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bar.wide{display:flex;align-items:center;gap:14px;padding:8px 18px}
 .bar.wide .t{font:650 15px/1.4 var(--sans);letter-spacing:0}
 .bar.wide .grow{flex:1}
 .bar.wide button{background:var(--cd);border:1px solid rgb(0 0 0/.2);border-radius:7px;padding:5px 12px;font-size:14px;font-weight:550}
 .tablet .bar.wide button{padding:9px 16px;font-size:15px}
-.hot{color:#a01414;font-weight:650}
 
 .talk{padding:16px 16px 20px;display:flex;flex-direction:column;gap:13px}
 .talk .you{align-self:flex-end;max-width:86%;background:var(--note);border-radius:9px;padding:9px 13px;white-space:pre-wrap;overflow-wrap:anywhere}
 .talk .cl{max-width:100%;overflow-wrap:anywhere}
 .talk .cl p+p,.talk .cl ul{margin-top:8px}
 .talk .cl li{margin:3px 0}
+.talk .cl ol{margin-top:6px}
+.talk .cl li[data-a]{cursor:pointer;padding:9px 4px;margin:0;border-radius:6px}
+.talk .cl li[data-a]:hover{background:var(--hover)}
+.mac .talk .cl li[data-a]{padding:3px 4px}
 .talk .step{color:var(--muted);font-size:14px;font-family:var(--mono);display:flex;gap:8px;align-items:baseline}
 .talk .step u{text-decoration:none;font-family:var(--sans)}
 code{font-family:var(--mono);font-size:.9em;background:var(--code);padding:1px 5px;border-radius:4px}
@@ -145,6 +149,7 @@ code{font-family:var(--mono);font-size:.9em;background:var(--code);padding:1px 5
 .card pre{margin:0;background:var(--code);border-radius:8px;padding:11px 12px;font:14px/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
 .card.done{border:1px solid var(--line);gap:4px}
 .card.done div:before{content:"→ ";color:var(--muted)}
+.on-right{align-self:flex-end}
 .prev{display:flex;gap:10px;width:100%;font-size:15px;color:var(--muted)}
 .prev b{margin-left:auto;color:var(--ink);font-weight:550;text-align:right}
 .choice{display:flex;gap:11px;width:100%;border:1px solid var(--line);border-radius:9px;padding:11px 12px;min-height:48px}
@@ -156,16 +161,18 @@ code{font-family:var(--mono);font-size:.9em;background:var(--code);padding:1px 5
 textarea{flex:1;min-width:0;width:100%;background:var(--paper);border:1px solid var(--line);border-radius:9px;padding:10px 12px;resize:none;display:block;line-height:1.4}
 textarea::placeholder,input::placeholder{color:var(--muted);opacity:1}
 
-.btn{border-radius:9px;padding:0 16px;min-height:44px;font-weight:600;border:1px solid var(--line);background:var(--paper);white-space:nowrap;text-align:center;display:inline-flex;align-items:center;justify-content:center;gap:7px}
+.btn{border-radius:9px;padding:0 16px;min-height:44px;font-weight:600;border:1px solid var(--btn-edge);background:var(--btn);white-space:nowrap;text-align:center;display:inline-flex;align-items:center;justify-content:center;gap:7px}
 .btn:hover:not(:disabled){filter:brightness(.97)}
 .btn.p{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
 .btn.red{background:var(--danger-bg);border-color:transparent;color:var(--danger)}
 .btn.wide{width:100%}
 .mac .btn{min-height:30px;padding:0 11px;font-size:14px;border-radius:7px;font-weight:550}
+.two{display:inline-flex;flex:none}.two .btn:first-child{border-radius:9px 0 0 9px}.two .btn+.btn{border-left-color:var(--muted);border-radius:0 9px 9px 0;margin-left:-1px;min-width:38px}
+.mac .two .btn+.btn{min-width:28px}
 .mode-plan{background:#2a9d8f;border-color:#227e73;color:#fff}
 .mode-free{background:#dc2626;border-color:#b01e1e;color:#fff}
 .mic{width:56px;height:56px;border-radius:50%;background:var(--primary);color:var(--on-primary);display:grid;place-items:center;flex:none}
-.mic.s{width:44px;height:44px;background:var(--hover);color:var(--ink);border:1px solid var(--line)}
+.mic.s{width:44px;height:44px;background:var(--btn);color:var(--ink);border:1px solid var(--btn-edge)}
 svg.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .mic.s svg.i{width:20px;height:20px}
 
@@ -175,6 +182,7 @@ svg.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .foot .box textarea{border:2px solid var(--c);min-height:52px;border-radius:12px}
 .foot .row{display:flex;gap:8px;align-items:center;overflow:hidden}
 .foot .row .btn{font-size:14.5px;min-height:40px;padding:0 12px}
+.phone .foot .row{gap:6px}.phone .foot .row .btn{font-size:14px;padding:0 10px}.phone .two .btn+.btn{min-width:36px}
 .mac .foot .row .btn{min-height:30px;font-size:14px}
 .foot .row .grow{flex:1;min-width:0}
 .mac .foot,.tablet .foot{padding:12px 18px 12px}
@@ -201,7 +209,7 @@ svg.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .tablet .veil,.mac .veil{align-items:center;justify-content:center}
 .tablet .sheet,.mac .sheet{width:520px;border-radius:16px;padding-bottom:20px}
 .sheet h3{font-size:19px;line-height:1.3}
-.sheet .t{font:700 19px/1.3 var(--mono);overflow-wrap:anywhere}
+.sheet .t{font:650 19px/1.3 var(--sans);overflow-wrap:anywhere}
 .stepbtn{display:flex;gap:12px;width:100%;padding:11px 12px;border-radius:9px;border:1px solid var(--line)}
 .stepbtn:hover{background:var(--hover)}
 .stepbtn.next{border-color:var(--ink);border-width:2px}
@@ -218,7 +226,7 @@ svg.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .form h2{font-size:23px;line-height:1.25}
 .form label{font-size:15px;font-weight:600;display:grid;gap:6px}
 .form textarea{font-weight:400;font-size:16px}
-.form input{border:1px solid var(--line);border-radius:9px;padding:11px 12px;background:var(--paper);font:700 17px var(--mono);width:100%;min-width:0}
+.form input{border:1px solid var(--line);border-radius:9px;padding:11px 12px;background:var(--paper);font:600 17px var(--sans);width:100%;min-width:0}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
 .chips button{border:1px solid var(--line);border-radius:999px;padding:9px 15px;font-size:15px;background:var(--paper)}
 .chips button[aria-pressed=true]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
@@ -235,7 +243,11 @@ svg.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .split>.right{display:flex;flex-direction:column;min-height:0;min-width:0}
 .linkbtn{font-weight:600;text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line);padding:10px 2px}
 .mac .columns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px;padding:22px;background:var(--bg);align-content:start}
-.mac .columns h5{margin:0 0 12px;font-size:17px}
+.mac .columns h5{margin:0 0 12px;font-size:15px;font-weight:600;display:flex;align-items:center;gap:7px}
+.mac .columns em{font:600 12.5px/18px var(--sans);color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:0 7px}
+.mac .columns i{font-style:normal;font-size:13px}.red{color:#b91c1c}.ok{color:#15803d}
+:root[data-theme=dark] .red{color:#f08a8a}:root[data-theme=dark] .ok{color:#6fcf8f}
+.mac .columns .note .t{font-size:15.5px}
 .mac-done{display:inline-flex;gap:8px}
 
 /* ── the car: iOS draws these screens, k0 only fills them in ─── */
@@ -306,7 +318,7 @@ svg.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke
 'use strict'
 // ── The sessions, the same for every device ────────────────────────────────
 const seed = () => [
-  { key:'K12', title:'Native-Board', repo:'k0-desk', st:'ask', board:'Working', ago:'4 min', ctx:37, mode:'plan',
+  { key:'K12', title:'Native-Board', repo:'k0-desk', st:'ask', board:'Working', ago:'4 min', mode:'plan',
     wants:'Asks which details stay on a note when the window is small.',
     tldr:'The board is drawn by the app itself, with no browser inside.',
     items:[ {you:'Make the notes readable on a small window too.'}, {step:'Read kanban.rs', n:6},
@@ -316,30 +328,31 @@ const seed = () => [
         ['State and time','How long it has been waiting for you.'],['Memory in use','Only useful when the Mac is short of it.'],['Changed files','The red dot with the number.']] },
       { q:'Where do the others go?', many:false, picked:[], words:'', choices:[
         ['Under a click (Recommended)','Nothing is lost, and the note stays clean.'],['Nowhere','Simpler, but you have to widen the window to see them.']] } ] } },
-  { key:'K14', title:'Tab-Bar-Colours', repo:'k0-desk', st:'approve', board:'Working', ago:'12 min', ctx:22, mode:'plan',
+  { key:'K14', title:'Tab-Bar-Colours', repo:'k0-desk', st:'approve', board:'Working', ago:'12 min', mode:'plan',
     wants:'Its plan is ready: the tab in front takes its session’s colour.',
     tldr:'The tabs say at a glance which session needs you.',
     items:[ {you:'/k0-plan K14'}, {step:'Read desk.rs', n:9}, {cl:'<p>The plan is ready.</p>'} ],
     ask:{ type:'plan', title:'Colour the tab in front', body:'<p>The tab in front is filled with the colour of its session. The ones behind keep only a dot.</p><ul><li>Settings and the board stay white.</li><li>The colour changes with the session, with no delay.</li><li>Two files change. The window tests run at the end.</li></ul>' } },
-  { key:'K2', title:'Refund-Flow', repo:'payments', st:'approve', board:'Working', ago:'5 min', ctx:61, mode:'ask',
+  { key:'K2', planned:true, title:'Refund-Flow', repo:'payments', st:'approve', board:'Working', ago:'5 min', mode:'ask',
     wants:'Wants to run the migration on staging.',
     tldr:'A refund can be made from the order page.',
     items:[ {you:'Go on with the refunds.'}, {step:'Edit 0042_refunds.sql', n:3}, {cl:'<p>The migration is written. I need to run it on staging to check it.</p>'} ],
     ask:{ type:'permission', tool:'Bash', cmd:'npm run migrate -- --env staging', words:'' } },
-  { key:'K4', title:'Pricing-Page', repo:'site', st:'turn', board:'Review', ago:'20 min', ctx:48, mode:'free',
+  { key:'K4', planned:true, branch:'pricing', title:'Pricing-Page', repo:'site', st:'turn', board:'Review', ago:'20 min', mode:'free',
     wants:'The three plans are on the page. Say go and it publishes the preview.',
     tldr:'The site says what k0 costs.',
     items:[ {you:'Put the three plans on the page, with no prices yet.'}, {step:'Edit index.html', n:14},
       {cl:'<p>The three plans are on the page, each with a <b>Get early access</b> button and no price.</p><p>Say <b>go</b> and I publish the preview.</p>'} ] },
-  { key:'K16', title:'Dictation-Inside', repo:'k0-desk', st:'work', board:'Working', ago:'9 min', ctx:84, mode:'free', doing:'Editing dictate.rs', wants:'', tldr:'Dictation ships inside the app.',
+  { key:'K16', title:'Dictation-Inside', repo:'k0-desk', st:'work', board:'Working', ago:'9 min', mode:'free', doing:'Editing dictate.rs', since:Date.now() - 552e3, planned:true, wants:'', tldr:'Dictation ships inside the app.',
     items:[ {you:'/k0-work K16'}, {step:'Bash cargo build', n:21}, {cl:'<p>The helper builds. Now I am putting it inside the app.</p>'} ] },
-  { key:'K17', title:'Menubar-Modes', repo:'k0-desk', st:'off', board:'Working', ago:'3 h', ctx:12, mode:'plan', wants:'', tldr:'The power modes are in the menu bar.',
-    items:[ {you:'Where had we got to?'}, {cl:'<p>The four modes are in the menu. Only the Driving text size is left.</p>'} ] },
-  { key:'K5', title:'Blog-Rss', repo:'site', st:'none', board:'Planned', ago:'6 h', ctx:0, mode:'plan', wants:'', tldr:'The blog can be followed from a feed reader.', items:[] },
-  { key:'K8', title:'Split-Invoice-Lines', repo:'payments', st:'none', board:'Backlog', ago:'2 d', ctx:0, mode:'plan', wants:'', tldr:'An invoice shows one line for each thing bought.', items:[] },
+  { key:'K17', planned:true, title:'Menubar-Modes', repo:'k0-desk', st:'off', board:'Working', ago:'3 h', mode:'plan', wants:'', tldr:'The power modes are in the menu bar.',
+    items:[ {you:'Where had we got to?'}, {cl:'<p>The four modes are in the menu. Two things are left to you.</p><ol><li>Choose how big the text is in Driving.</li><li>Say whether Away also keeps the screen on.</li></ol>'} ] },
+  { key:'K5', planned:true, title:'Blog-Rss', repo:'site', st:'none', board:'Planned', ago:'6 h', mode:'plan', wants:'', tldr:'The blog can be followed from a feed reader.', items:[] },
+  { key:'K8', title:'Split-Invoice-Lines', repo:'payments', st:'none', board:'Backlog', ago:'2 d', mode:'plan', wants:'', tldr:'An invoice shows one line for each thing bought.', items:[] },
 ]
 let S = seed()
 const REPOS = ['k0-desk', 'payments', 'site']
+const EPICS = { 'k0-desk':2, payments:1, site:1 }, MARK = { 'k0-desk':'<i class="red" title="Changes">●</i>', payments:'<i class="ok" title="All saved">✓</i>', site:'<i class="red" title="Commits not pushed">↑</i>' }
 const ORDER = ['ask', 'approve', 'turn', 'work', 'off']
 const SAID = { ask:'Needs answer', approve:'Needs approval', turn:'Your turn', work:'Working', off:'Asleep' }
 const MODES = { plan:'Plan', ask:'Ask me', edits:'Edits allowed', free:"Don't ask" }
@@ -357,6 +370,8 @@ const fresh = () => ({
   mac:{ v:'session', k:'K12', sheet:null, voice:null, form:null } })
 let nav = fresh()
 
+const clock = t => { const n = Math.max(0, (Date.now() - t) / 1000 | 0); return `${n / 60 | 0}:${String(n % 60).padStart(2, '0')}` }
+setInterval(() => document.querySelectorAll('[data-since]').forEach(e => e.textContent = clock(+e.dataset.since)), 1000)
 const $ = (q, el = document) => el.querySelector(q)
 const esc = t => String(t).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))
 const get = k => S.find(s => s.key === k)
@@ -371,7 +386,7 @@ const icon = {
 // ── What a person does to a session, wherever they do it ───────────────────
 const timers = {}
 function later(s, ms, then) { clearTimeout(timers[s.key]); timers[s.key] = setTimeout(() => { then(); draw() }, ms) }
-function works(s, doing, ms, then) { s.st = 'work'; s.doing = doing; s.ago = 'now'; s.wants = ''; later(s, ms, then) }
+function works(s, doing, ms, then) { s.st = 'work'; s.since = Date.now(); s.doing = doing; s.ago = 'now'; s.wants = ''; later(s, ms, then) }
 function turn(s, html, wants) { s.st = 'turn'; s.items.push({cl:html}); s.wants = wants; s.ago = 'now' }
 function closeAsk(s, lines) { s.items.push({done:lines}); s.ask = null; if (s.queue) { s.items.push({you:s.queue}); s.queue = null } }
 
@@ -404,7 +419,7 @@ function answer(s) {
   closeAsk(s, lines)
   works(s, 'Editing the notes', 4200, () => turn(s, '<p>Done, as you answered. The tests pass.</p>', 'Has done it the way you answered.'))
 }
-function approvePlan(s, mode) { s.mode = mode; s.board = 'Planned'; closeAsk(s, ['Approved: ' + MODES[mode]]); works(s, 'Doing step 1 of 3', 5200, () => { s.board = 'Review'; turn(s, '<p>The plan is done and the tests pass.</p>', 'The plan is done.') }) }
+function approvePlan(s, mode) { s.mode = mode; s.planned = true; closeAsk(s, ['Approved: ' + MODES[mode]]); works(s, 'Doing step 1 of 3', 5200, () => turn(s, '<p>The plan is done and the tests pass.</p>', 'The plan is done.')) }
 function permit(s, how, why) {
   closeAsk(s, [how === 'no' ? 'No' + (why ? ': ' + why : '') : how === 'always' ? 'Allowed from now on' : 'Allowed'])
   if (how === 'no') return works(s, 'Looking for another way', 3600, () => turn(s, '<p>I did not run it. I can try it on a copy of the data.</p>', 'Did not run it, and proposes another way.'))
@@ -412,11 +427,11 @@ function permit(s, how, why) {
 }
 let seq = 20
 function create(title, text, repo, step) {
-  const s = { key:'K' + seq++, title, repo, st:'none', board:'Backlog', ago:'now', ctx:0, mode:'plan', wants:'', tldr:text, items:[] }
+  const s = { key:'K' + seq++, title, repo, st:'none', board:'Backlog', ago:'now', mode:'plan', wants:'', tldr:text, items:[] }
   S.push(s); if (step) start(s, step); return s
 }
-function start(s, step) { s.ctx = 3; say(s, `/k0-${step.toLowerCase()} ${s.key}`) }
-const nextOf = s => s.board === 'Planned' ? 'Work' : s.board === 'Review' ? 'Verify' : 'Plan'
+function start(s, step) { say(s, `/k0-${step.toLowerCase()} ${s.key}`) }
+const nextOf = s => s.planned ? 'Work' : 'Plan'
 
 // ── Pieces ─────────────────────────────────────────────────────────────────
 const b = (a, label, o = {}) => `<button type="button" data-a="${a}" ${o.d ? `data-d="${o.d}"` : ''} ${o.k ? `data-k="${o.k}"` : ''} ${o.x !== undefined ? `data-x="${esc(o.x)}"` : ''} class="${o.c ?? 'btn'}" ${o.off ? 'disabled' : ''} ${o.aria ? `aria-label="${esc(o.aria)}"` : ''} ${o.more || ''}>${label}</button>`
@@ -461,35 +476,36 @@ function card(s, d) {
       <h4>${n > 1 ? `${a.at + 1}/${n}  ` : ''}${esc(q.q)}</h4><span class="hint">${q.many ? 'pick as many as you like' : 'pick one'}</span>
       ${q.choices.map((c, i) => b('pick', `<span aria-hidden="true">${q.many ? (q.picked.includes(i) ? '☑' : '☐') : (q.picked.includes(i) ? '●' : '○')}</span><span>${esc(c[0])}<small>${esc(c[1])}</small></span>`, {d, k:s.key, x:i, c:'choice', off:!awake, more:`role="${q.many ? 'checkbox' : 'radio'}" aria-checked="${q.picked.includes(i)}"`})).join('')}
       ${words(d, s, 'words', q.words, 'In your own words')}
-      ${q.many && a.at < n - 1 ? b('q', 'Next question', {d, k:s.key, x:a.at + 1}) : ''}</section>`
+      ${q.many && a.at < n - 1 ? b('q', 'Next question <span aria-hidden="true">→</span>', {d, k:s.key, x:a.at + 1, c:'btn p on-right', more:'data-next'}) : ''}</section>`
   }
   if (a.type === 'plan') return `<section class="card st-${s.st}" data-card><h4>${esc(a.title)}</h4><div class="cl">${a.body}</div></section>`
   return `<section class="card st-${s.st}" data-card><h4>Claude wants to use ${a.tool}</h4><pre>${esc(a.cmd)}</pre>
     <div class="go">${b('allow', 'Allow', {d, k:s.key, x:'once', c:'btn p', off:!awake})}${b('allow', 'From now on', {d, k:s.key, x:'always', off:!awake})}${b('allow', 'No', {d, k:s.key, x:'no', off:!awake})}</div>${words(d, s, 'no', a.words, 'Why not, or what to do instead')}</section>`
 }
 
+function lines(h, s, d) { let n = 0; return awake ? h.replace(/<li>(.*?)<\/li>/g, (_, t) => `<li role="button" tabindex="0" data-a="quote" data-d="${d}" data-k="${s.key}" data-x="${esc(`> ${h.includes('<ol>') ? ++n + '. ' : ''}${t.replace(/<[^>]+>/g, '')}`)}">${t}</li>`) : h }
 function talk(s, d) {
-  return `<div class="scroll talk" data-s="${d}-${s.key}" data-talk>${s.items.map(i => i.you ? `<div class="you">${esc(i.you)}</div>` : i.cl ? `<div class="cl">${i.cl}</div>` : i.step ? `<div class="step"><span>✓ ${esc(i.step)}</span><u>and ${i.n} steps before it</u></div>` : `<div class="card done">${i.done.map(l => `<div>${esc(l)}</div>`).join('')}</div>`).join('')}${s.ask ? card(s, d) : ''}</div>`
+  return `<div class="scroll talk" data-s="${d}-${s.key}" data-talk>${s.items.map(i => i.you ? `<div class="you">${esc(i.you)}</div>` : i.cl ? `<div class="cl">${lines(i.cl, s, d)}</div>` : i.step ? `<div class="step"><span>✓ ${esc(i.step)}</span><u>and ${i.n} steps before it</u></div>` : `<div class="card done">${i.done.map(l => `<div>${esc(l)}</div>`).join('')}</div>`).join('')}${s.ask ? card(s, d) : ''}</div>`
 }
 
 function composer(s, d) {
   if (!awake) return `<div class="foot st-off"><div class="asleep" style="margin:0" role="status"><b>Your Mac isn’t answering</b>You can read, but not write, until it is back.<br>${b('wake', 'Try again', {d})}</div></div>`
   const draft = (s.draft || {})[d] || '', mac = d === 'mac', wide = d !== 'phone', a = s.ask
   const pin = a && a.type === 'plan' ? `<div class="go">${b('plan', "Go, don't ask", {d, k:s.key, x:'free', c:'btn p'})}${b('plan', 'Go, edits allowed', {d, k:s.key, x:'edits'})}${b('plan', 'Go, ask me', {d, k:s.key, x:'ask'})}${wide ? '<span class="ghost">or write below what should change</span>' : ''}</div>`
-    : a && a.type === 'questions' ? `<div class="row">${b('answer', 'Answer', {d, k:s.key, c:'btn p', off:!answerable(s), more:'data-answer'})}<span class="ghost" style="overflow:hidden;text-overflow:ellipsis">Claude asks: ${esc(a.qs[a.at].q)}</span></div>` : ''
+    : a && a.type === 'questions' ? `<div class="row">${b('answer', 'Answer', {d, k:s.key, c:a.at < a.qs.length - 1 && a.qs[a.at].many ? 'btn' : 'btn p', off:!answerable(s), more:'data-answer'})}<span class="ghost" style="overflow:hidden;text-overflow:ellipsis">Claude asks: ${esc(a.qs[a.at].q)}</span></div>` : ''
   const hint = a ? (a.type === 'plan' ? 'What should change' : 'Goes after you answer') : s.st === 'work' ? 'Write to Claude while it works' : 'Write to Claude'
   const next = nextOf(s)
-  const row = `${b('mode', `Mode: ${MODES[s.mode]}${mac ? ' <kbd>⌘M</kbd>' : ''}`, {d, k:s.key, c:`btn mode-${s.mode}`})}${b('steps', `Next: ${next} ▾`, {d, k:s.key, off:!!a})}${s.st === 'work' || a ? b('stop', 'Stop', {d, k:s.key, c:'btn red'}) : ''}`
+  const row = `${b('mode', `Mode: ${MODES[s.mode]}${mac ? ' <kbd>⌘M</kbd>' : ''}`, {d, k:s.key, c:`btn mode-${s.mode}`})}<span class="two">${b('step', `Next: ${next}`, {d, k:s.key, x:next, off:!!a})}${b('steps', '<svg class="i" viewBox="0 0 24 24" style="width:16px;height:16px" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>', {d, k:s.key, off:!!a, aria:'Every step'})}</span>${s.st === 'work' || a ? b('stop', 'Stop', {d, k:s.key, c:'btn red'}) : ''}`
   const alive = s.st === 'work' ? `<div class="alive" role="status"><span class="pulse"></span><span>${esc(s.doing)}</span></div>` : ''
   return `<div class="foot st-${s.st} ${pin ? 'pin' : ''}">${pin}${s.queue ? `<div class="queued"><b>After you answer</b><span>${esc(s.queue)}</span>${b('unqueue', 'Cancel', {d, k:s.key, c:''})}</div>` : ''}${wide ? '' : alive}
-    <div class="box"><textarea rows="1" data-f="${d}:${s.key}:draft" aria-label="${hint}" placeholder="${hint}">${esc(draft)}</textarea>${mac ? '' : `<span data-swap>${draft ? b('send', 'Send', {d, k:s.key, c:'btn p', more:'style="min-height:52px"'}) : b('mic', icon.mic, {d, k:s.key, x:'draft', c:'mic', aria:'Speak instead of writing'})}</span>`}</div>
+    <div class="box"><textarea rows="1" data-f="${d}:${s.key}:draft" aria-label="${hint}" placeholder="${hint}">${esc(draft)}</textarea>${mac ? '' : `<span data-swap>${draft ? (/^>.*\s$/s.test(draft) ? b('mic', icon.mic, {d, k:s.key, x:'draft', c:'mic', aria:'Speak instead of writing'}) : b('send', 'Send', {d, k:s.key, c:'btn p', more:'style="min-height:52px"'})) : b('mic', icon.mic, {d, k:s.key, x:'draft', c:'mic', aria:'Speak instead of writing'})}</span>`}</div>
     <div class="row">${mac ? b('send', 'Send <kbd>⌘↵</kbd>', {d, k:s.key, c:'btn p'}) : ''}${row}${wide ? `<div class="grow">${alive}</div><span class="ghost">Effort: High</span><span class="ghost">Model: Opus 5.5</span>` : ''}</div></div>`
 }
 
 function session(s, d) {
-  const ctx = `<span class="${s.ctx >= 80 ? 'hot' : ''}">Context ${s.ctx}%</span>`
-  const bar = d === 'phone' ? `<header class="bar st-${s.st}"><div class="t">${esc(name(s))}</div><div class="s"><b>${stateOf(s)}</b><span>${s.repo}</span>${ctx}</div></header>`
-    : `<header class="bar wide st-${s.st}"><span class="t">${d === 'mac' ? `${stateOf(s)}` : esc(name(s))}</span><span>${d === 'mac' ? '' : stateOf(s) + ' · '}${s.repo}</span>${ctx}<span class="grow"></span>${b('step', `Verify${d === 'mac' ? ' <kbd>⌘⇧V</kbd>' : ''}`, {d, k:s.key, x:'Verify', c:'', off:!awake || !!s.ask})}${b('step', `Done${d === 'mac' ? ' <kbd>⌘⇧D</kbd>' : ''}`, {d, k:s.key, x:'Done', c:'', off:!awake || !!s.ask})}</header>`
+  const on = `<span class="on">${s.repo}/${s.branch || 'main'}</span>`, state = stateOf(s) + (s.st === 'work' ? ` · <span data-since="${s.since}">${clock(s.since)}</span>` : '')
+  const bar = d === 'phone' ? `<header class="bar st-${s.st}"><div class="t">${esc(name(s))}</div><div class="s"><b>${state}</b>${on}</div></header>`
+    : `<header class="bar wide st-${s.st}"><span class="t">${d === 'mac' ? state : esc(name(s))}</span>${d === 'mac' ? '' : `<span>${state}</span>`}${on}<span class="grow"></span>${b('step', `Verify${d === 'mac' ? ' <kbd>⌘⇧V</kbd>' : ''}`, {d, k:s.key, x:'Verify', c:'', off:!awake || !!s.ask})}${b('step', `Done${d === 'mac' ? ' <kbd>⌘⇧D</kbd>' : ''}`, {d, k:s.key, x:'Done', c:'', off:!awake || !!s.ask})}${d === 'mac' ? '<svg class="i" viewBox="0 0 24 24" style="width:18px" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>' : ''}</header>`
   return bar + talk(s, d) + composer(s, d)
 }
 
@@ -526,7 +542,7 @@ function tablet() {
 function mac() {
   const n = nav.mac, s = get(n.k)
   const was = awake; awake = true                 // the Mac always reaches itself
-  const h = `<div class="device mac">${strip('mac')}${n.v === 'session' && s ? session(s, 'mac') : `<div class="scroll columns" data-s="mac-board">${REPOS.map(r => `<div><h5>${r}</h5>${S.filter(x => x.repo === r).map(x => b('open', `<div class="l1"><b>${x.key}</b><span></span><span>${x.ago}</span></div><div class="t">${esc(x.title)}</div>`, {d:'mac', k:x.key, c:`note st-${x.st}`})).join('')}</div>`).join('')}</div>`}${sheet('mac')}</div>`
+  const h = `<div class="device mac">${strip('mac')}${n.v === 'session' && s ? session(s, 'mac') : `<div class="scroll columns" data-s="mac-board">${REPOS.map(r => `<div><h5>${r}<em>${EPICS[r]}</em>${MARK[r]}</h5>${S.filter(x => x.repo === r).map(x => b('open', `<div class="l1"><b>${x.key}</b><span></span><span>${x.ago}</span></div><div class="t">${esc(x.title)}</div>`, {d:'mac', k:x.key, c:`note st-${x.st}`})).join('')}</div>`).join('')}</div>`}${sheet('mac')}</div>`
   awake = was
   return h
 }
@@ -614,11 +630,12 @@ const ABOUT = {
   ask:['A question', ['The same card: one question at a time, your own words beside the choices, Answer always in sight.', 'A message written meanwhile waits, and can be taken back.'], ['Every box has a microphone.']],
   plan:['A plan', ['The same three ways to say go.', 'What you write is what should change, and Claude writes the plan again.'], ['The three buttons stay over the box, within reach of the thumb.']],
   permission:['A permission', ['The same choices: once, from now on, or no with a reason.'], ['The three buttons have the same height and stay together.']],
-  turn:['Your turn', ['Your messages on the right, Claude’s on the left, only the last of its steps in sight.', 'Mode, the next step and Stop have the Mac’s names and colours.'], ['With the box empty the big button is the microphone. Once there is text, it becomes Send.', 'What you say lands in the box first. Nothing goes until you press Send.', 'Verify and Done are in the list of steps, because the bar has no room for them.']],
+  turn:['Your turn', ['Your messages on the right, Claude’s on the left, only the last of its steps in sight.', 'The bar says the state, the repository and the branch. Mode, Next with its list and Stop have the Mac’s names and colours.'], ['With the box empty the big button is the microphone. Once there is text, it becomes Send.', 'What you say lands in the box first. Nothing goes until you press Send.', 'Verify and Done are in the list beside Next, because the bar has no room for them.', 'There is no side panel: Context, Story and Files stay on the Mac.']],
+  list:['A list to answer', ['Tap a line and it is quoted in the box, under what is already there. It never sends.'], ['After a quoted line the big button is the microphone, so you can answer line by line aloud.']],
   pair:['Connection', ['Only k0 on the Mac runs Claude. This device listens and sends.'], ['You connect once, by reading a code on the Mac’s screen.']],
 }
-const JUMP = [['home','Waiting'],['ask','A question'],['plan','A plan'],['permission','A permission'],['turn','Say go'],['stories','Stories'],['new','New story'],['pair','Connect']]
-function where(d) { const n = nav[d], s = get(n.k); return (n.v === 'session' || d === 'tablet' && n.v === 'home') && s ? (s.ask ? {questions:'ask', plan:'plan', permission:'permission'}[s.ask.type] : 'turn') : n.v }
+const JUMP = [['home','Waiting'],['ask','A question'],['plan','A plan'],['permission','A permission'],['turn','Say go'],['list','A list'],['stories','Stories'],['new','New story'],['pair','Connect']]
+function where(d) { const n = nav[d], s = get(n.k); return (n.v === 'session' || d === 'tablet' && n.v === 'home') && s ? (s.ask ? {questions:'ask', plan:'plan', permission:'permission'}[s.ask.type] : s.key === 'K17' ? 'list' : 'turn') : n.v }
 const ul = l => `<ul>${l.map(x => `<li>${x}</li>`).join('')}</ul>`
 function notes(d) {
   const a = ABOUT[where(d)] || ABOUT.home
@@ -628,6 +645,7 @@ function notes(d) {
 }
 const DECIDE = [
   ['Orange for plans and permissions, on the Mac too', `The board already shows them in <span class="swatch" style="background:var(--approve)"></span>orange, but the session’s tab and bar turn <span class="swatch" style="background:var(--ask)"></span>red, as for a question. The phone, the car and the Mac drawn here use orange everywhere. I would do the same in k0.`],
+  ['Every button filled, on the Mac too', 'In a question with two parts, <i>Next question</i> was white with an outline, like the choices above it. Decided: a button is always filled, black for what goes on and grey for the rest, and white is only for what you pick or write in. k0 itself is still to be changed.'],
   ['One name for the red state', 'The board says “Needs answer”, the session says “Needs an answer”. I would keep “Needs answer”.'],
   ['One dark theme', 'In dark, the board is brown and the sessions are navy. On a phone they are the same screen, so it is navy here. I would make the board navy too.'],
   ['What the session wants, on the board’s notes', 'The line that says what a session wants is new. It could also go on the Mac’s notes. I would try it on the phone first.'],
@@ -638,14 +656,14 @@ const TABLE = [
   ['Questions, plans, permissions','Cards','The same cards','The same cards','By voice; plans and permissions need a yes'],
   ['Writing','Keyboard','Voice or keyboard','Voice or keyboard','Voice only'],
   ['Stories','Board, list, roadmap','A list, new, start','A list, new, start','New and start, by voice'],
-  ['Files, usage, changelog, settings','Yes','No','No','No'],
+  ['Context, files, usage, changelog, settings','Yes','No','No','No'],
 ]
 TABLE.forEach(r => { [r[2], r[3], r[4]] = [r[2], r[3].replace(', 12 at most', ', always in sight'), r[4].replace('The list, or', 'A list of 12 at most, or')] })
 
 function page() {
   if (view === 'phone') return `<div class="with-notes"><div class="fit" data-h>${phone()}</div>${notes('phone')}</div>`
   if (view === 'tablet') { const [a, z] = notes('tablet'); return `<div class="four tight">${a}<div class="fit" data-w>${tablet()}</div>${z}</div>` }
-  const decide = `<div class="notes"><h2>To decide on the Mac</h2><p>Drawing the three together showed four things to bring into line. None has been changed in k0.</p><ul class="decide" style="margin-top:14px">${DECIDE.map(x => `<li><b>${x[0]}</b>${x[1]}</li>`).join('')}</ul></div>`
+  const decide = `<div class="notes"><h2>To bring into line on the Mac</h2><p>Drawing the three together showed five things to bring into line. None has been changed in k0.</p><ul class="decide" style="margin-top:14px">${DECIDE.map(x => `<li><b>${x[0]}</b>${x[1]}</li>`).join('')}</ul></div>`
   if (view === 'car') return `<div class="with-notes"><div class="fit" data-car>${carScreen()}</div><div class="notes"><h2>In the car</h2><p>k0 starts by talking. The screen only says where you are: what is said is written here for you to judge, and never appears in the car.</p><div class="jump">${Object.entries(TALKS).map(([i, t]) => b('car-talk', t.name, {x:i, c:'', more:`aria-pressed="${car.d === i}"`})).join('')}</div>
     <div class="play">${car.steps ? b('car-play', car.play ? 'Pause' : car.i >= car.steps.length - 1 ? 'Play again' : 'Play', {c:'btn p'}) + b('car-next', 'Next line', {off:car.i >= car.steps.length - 1}) : ''}${b('sound', sound ? 'Voice on' : 'Voice off', {more:`aria-pressed="${sound}"`})}</div>
     <div class="lines" data-s="lines" data-talk aria-live="polite">${car.log.map((l, i) => `<div class="${l.you ? 'me' : ''} ${i === car.log.length - 1 ? 'now' : ''}"><b>${l.you ? 'You' : 'k0'}</b>  ${esc(l.k0 || l.you)}</div>`).join('') || '<div>Open k0 on the car’s screen, or pick a conversation above.</div>'}</div></div></div>
@@ -677,7 +695,7 @@ function draw() {
   })
   if (fid) { const e = document.querySelector(`[data-f="${CSS.escape(fid)}"]`); if (e) { e.focus({preventScroll:true}); try { e.setSelectionRange(...sel) } catch {} } }
 }
-const grow = e => { e.style.height = 'auto'; e.style.height = Math.min(e.scrollHeight + 4, 170) + 'px'; e.style.overflowY = e.scrollHeight > 166 ? 'auto' : 'hidden' }
+const grow = e => { e.style.height = 'auto'; e.style.height = Math.min(e.scrollHeight + 4, 260) + 'px'; e.style.overflowY = e.scrollHeight > 256 ? 'auto' : 'hidden'; e.scrollTop = e.scrollHeight }
 function fit() {
   document.querySelectorAll('textarea[rows="1"]').forEach(grow)
   const small = innerWidth <= 1000, el = q => $(q + '>*'), set = (e, z) => { e.style.zoom = z; return e.offsetWidth * z }
@@ -690,7 +708,7 @@ function fit() {
 }
 
 // ── What each button does ──────────────────────────────────────────────────
-const PHRASE = { K4:'Go. And when the preview is up, give me the link.', K12:'Keep the state and the changed files, hide the rest.', K14:'Keep the dot on the tabs behind, and make it a bit bigger.', K2:'Not today. Try it on a copy of the data first.', new:'On the site, the links in the footer don’t work on phones. I’d like them fixed.' }
+const PHRASE = { K4:'Go. And when the preview is up, give me the link.', K12:'Keep the state and the changed files, hide the rest.', K14:'Keep the dot on the tabs behind, and make it a bit bigger.', K17:'Twice as big as now.', K2:'Not today. Try it on a copy of the data first.', new:'On the site, the links in the footer don’t work on phones. I’d like them fixed.' }
 let hearing
 function listen(d, k, x) {
   const n = nav[d]; n.voice = { k, x, text:'' }
@@ -715,17 +733,18 @@ const ACT = {
   home:e => go(e.d, 'home'), stories:e => go(e.d, 'stories'), new:e => go(e.d, 'new'), pair:e => go(e.d, 'pair'),
   unpair:e => { nav[e.d].paired = false }, paired:e => { nav[e.d].paired = true; go(e.d, 'home') },
   open:e => { const s = get(e.k); if (s.st === 'none') nav[e.d].sheet = { k:e.k }; else { delete seen[`${e.d}-${e.k}`]; e.d === 'tablet' && nav.tablet.v === 'stories' ? (nav.tablet.k = e.k) : go(e.d, e.d === 'tablet' ? 'home' : 'session', e.k) } },
-  jump:e => { const k = { ask:'K12', plan:'K14', permission:'K2', turn:'K4' }[e.x]; if (!k) { if (e.x === 'pair') nav[e.d].paired = false; return go(e.d, e.x) } if (e.x !== 'turn' && !(get(k) || {}).ask) { clearTimeout(timers[k]); S = S.filter(s => s.key !== k).concat(seed().find(s => s.key === k)) } if (!get(k)) S.push(seed().find(s => s.key === k)); go(e.d, e.d === 'tablet' ? 'home' : 'session', k) },
+  jump:e => { const k = { ask:'K12', plan:'K14', permission:'K2', turn:'K4', list:'K17' }[e.x]; if (!k) { if (e.x === 'pair') nav[e.d].paired = false; return go(e.d, e.x) } if (!['turn', 'list'].includes(e.x) && !(get(k) || {}).ask) { clearTimeout(timers[k]); S = S.filter(s => s.key !== k).concat(seed().find(s => s.key === k)) } if (!get(k)) S.push(seed().find(s => s.key === k)); go(e.d, e.d === 'tablet' ? 'home' : 'session', k) },
   pick:e => { const s = get(e.k), a = s.ask, q = a.qs[a.at], i = +e.x; if (q.many) q.picked = q.picked.includes(i) ? q.picked.filter(x => x !== i) : [...q.picked, i].sort(); else { q.picked = [i]; if (a.at < a.qs.length - 1) a.at++ } },
   q:e => { get(e.k).ask.at = +e.x }, answer:e => answer(get(e.k)), plan:e => approvePlan(get(e.k), e.x), allow:e => { const s = get(e.k); permit(s, e.x, s.ask.words.trim()) },
   send:e => { const s = get(e.k), t = value(e.d, e.k, 'draft'); if (t.trim()) { put(e.d, e.k, 'draft', ''); say(s, t) } },
+  quote:e => { const was = value(e.d, e.k, 'draft').trimEnd(); put(e.d, e.k, 'draft', (was ? was + '\n\n' : '') + e.x + '\n\n'); setTimeout(() => { const t = $(`[data-f="${e.d}:${e.k}:draft"]`); if (t) { t.focus({preventScroll:true}); t.setSelectionRange(t.value.length, t.value.length) } }) },
   unqueue:e => { const s = get(e.k); put(e.d, e.k, 'draft', s.queue); s.queue = null },
   stop:e => { const s = get(e.k); clearTimeout(timers[s.key]); if (s.ask) closeAsk(s, ['Stopped']); turn(s, '<p>Stopped. Tell me how to go on.</p>', 'You stopped it.') },
   mode:e => { const s = get(e.k); s.mode = s.mode === 'plan' ? 'free' : 'plan' },
   steps:e => { nav[e.d].sheet = { k:e.k } }, close:e => { nav[e.d].sheet = null }, stay:() => false,
   step:e => { const s = get(e.k); nav[e.d].sheet = null; start0(s, e.x); if (e.d !== 'tablet') go(e.d, 'session', s.key); else go('tablet', nav.tablet.v === 'stories' ? 'stories' : 'home', s.key) },
   mic:e => { listen(e.d, e.k, e.x); return false }, 'voice-no':e => { nav[e.d].voice = null; clearInterval(hearing) },
-  'voice-ok':e => { const v = nav[e.d].voice; clearInterval(hearing); nav[e.d].voice = null; if (!v.text) return; put(e.d, v.k, v.x, [value(e.d, v.k, v.x), v.text].filter(Boolean).join(' ')); if (v.k === 'new') return compose(e.d); if (v.x === 'draft' && nav[e.d].k !== v.k || nav[e.d].v !== 'session') go(e.d, e.d === 'tablet' ? 'home' : 'session', v.k) },
+  'voice-ok':e => { const v = nav[e.d].voice; clearInterval(hearing); nav[e.d].voice = null; if (!v.text) return; put(e.d, v.k, v.x, ((w, t) => w ? w + (/\s$/.test(w) ? '' : ' ') + t : t)(value(e.d, v.k, v.x), v.text)); if (v.k === 'new') return compose(e.d); if (v.x === 'draft' && nav[e.d].k !== v.k || nav[e.d].v !== 'session') go(e.d, e.d === 'tablet' ? 'home' : 'session', v.k) },
   compose:e => compose(e.d), repo:e => { nav[e.d].form.repo = e.x },
   create:e => { const f = nav[e.d].form, s = create(f.title.trim().replace(/\s+/g, '-'), f.text.trim(), f.repo, e.x); e.x ? go(e.d, e.d === 'tablet' ? 'home' : 'session', s.key) : go(e.d, 'stories') },
   'car-list':() => { hush(); car.play = false; car.screen = 'list' }, 'car-item':e => { tapped(get(e.k)); return false },
@@ -742,16 +761,17 @@ const start0 = (s, step) => s.st === 'none' ? start(s, step) : say(s, `/k0-${ste
 document.addEventListener('click', ev => { const el = ev.target.closest('[data-a]'); if (!el || el.disabled) return; if (ACT[el.dataset.a]({ d:el.dataset.d, k:el.dataset.k, x:el.dataset.x }) !== false) draw() })
 document.addEventListener('input', ev => {
   const f = ev.target.dataset.f; if (!f) return
-  const [d, k, x] = f.split(':'), had = k !== 'new' && x === 'draft' && !!value(d, k, x)
+  const [d, k, x] = f.split(':'), full = t => !!t && !/^>.*\s$/s.test(t), had = k !== 'new' && x === 'draft' && full(value(d, k, x))
   put(d, k, x, ev.target.value)
   if (ev.target.rows === 1) grow(ev.target)
   if (k === 'new') document.querySelectorAll('[data-cont]').forEach(e => e.disabled = !nav[d].form.text.trim())
   else if (x === 'words') document.querySelectorAll('[data-answer]').forEach(e => e.disabled = !answerable(get(k)))
-  else if (x === 'draft' && d !== 'mac' && had !== !!ev.target.value) draw()
+  else if (x === 'draft' && d !== 'mac' && had !== full(ev.target.value)) draw()
 })
 document.addEventListener('keydown', ev => {
   const f = ev.target.dataset && ev.target.dataset.f
   if (f && ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) { const [d, k, x] = f.split(':'); if (x === 'draft') { ACT.send({d, k}); draw() } }
+  if (ev.key === 'Enter' && ev.target.matches('li[data-a]')) { ev.preventDefault(); ev.target.click() }
   if (ev.key === 'Escape') { for (const d in nav) { nav[d].sheet = null; nav[d].voice = null } clearInterval(hearing); draw() }
 })
 addEventListener('resize', fit)
