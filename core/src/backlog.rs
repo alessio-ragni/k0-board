@@ -250,6 +250,8 @@ pub fn public_story(db: &Db, story: &Row) -> Result<Value> {
     m.insert("keep_alive".into(), js::t(story, "keep_alive").into());
     m.insert("lang".into(), or_empty(story, "lang"));
     m.insert("color".into(), js::or_null(story, "color"));
+    m.insert("type".into(), or_empty(story, "type"));
+    m.insert("module".into(), or_empty(story, "module"));
     m.insert("epic_key".into(), epic.as_ref().map(|e| js::or_null(e, "key")).unwrap_or(Value::Null));
     m.insert("epic_title".into(), epic.as_ref().map(|e| js::or_null(e, "title")).unwrap_or(Value::Null));
     m.insert("parent_key".into(), parent.as_ref().map(|e| js::or_null(e, "key")).unwrap_or(Value::Null));

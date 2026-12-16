@@ -183,6 +183,8 @@ static SCHEMA: LazyLock<String> = LazyLock::new(|| {
     keep_alive      INTEGER NOT NULL DEFAULT 0,
     lang            TEXT NOT NULL DEFAULT '',
     color           TEXT NOT NULL DEFAULT 'yellow',
+    type            TEXT NOT NULL DEFAULT '',
+    module          TEXT NOT NULL DEFAULT '',
     sort_hint       INTEGER NOT NULL DEFAULT 0,
     completed_at    INTEGER,
     imported_at     INTEGER,
@@ -371,7 +373,7 @@ static STORY_COLUMNS: LazyLock<String> = LazyLock::new(|| {
         "
   s.id, s.uid, s.key_num, {} AS \"key\", s.project_path, s.epic_id, s.parent_story_id,
   s.title, s.description, s.body, s.prompt, s.plan, s.state, s.state_reason, s.starred, s.keep_alive, s.lang,
-  s.color, s.sort_hint, s.completed_at, s.imported_at, s.created_at, s.updated_at,
+  s.color, s.type, s.module, s.sort_hint, s.completed_at, s.imported_at, s.created_at, s.updated_at,
   v.id AS session_row_id, v.session_id, COALESCE(v.alive, 0) AS session_alive,
   v.status AS session_status, v.terminal_window_id, v.work_path, v.head_at_start,
   COALESCE(v.auto_send, 0) AS auto_send, COALESCE(v.auto_closed, 0) AS auto_closed,
@@ -511,10 +513,50 @@ pub fn decision_refusal(body: &Row) -> Option<String> {
     }
     None
 }
-const PATCHABLE: [&str; 13] = [
+const PATCHABLE: [&str; 15] = [
     "title", "description", "project_path", "prompt", "body", "plan", "starred", "keep_alive", "lang", "color",
-    "sort_hint", "epic_id", "parent_story_id",
+    "type", "module", "sort_hint", "epic_id", "parent_story_id",
 ];
+/// What kind of work a story is — the same list for everybody, in English, like an issue type.
+/// A project will be able to add its own; until one does, these are all there is.
+pub const STORY_TYPES: [&str; 5] = ["Bug", "Feature", "Change", "Question", "Chore"];
+
+/// The types a story in this repository may have. The one place the list is read from, so a
+/// project's own types can join it without anything else changing.
+pub fn types_for(_project_path: &str) -> Vec<String> {
+    STORY_TYPES.iter().map(|t| t.to_string()).collect()
+}
+
+/// Why `type` cannot be what was sent, if it cannot. Empty means "none" and is always fine.
+pub fn type_refusal(project_path: &str, v: &Value) -> Option<String> {
+    let t = match v {
+        Value::Null => return None,
+        Value::String(t) => t.as_str(),
+        _ => return Some("A story's type is a word, such as Bug or Feature.".into()),
+    };
+    let types = types_for(project_path);
+    if t.is_empty() || types.iter().any(|x| x == t) {
+        return None;
+    }
+    Some(format!("A story's type is one of {}, not \"{t}\".", types.join(", ")))
+}
+
+/// Why `module` cannot be what was sent, given the modules of the story's project. A module is
+/// only ever one of its project's; empty means "none".
+pub fn module_refusal(modules: &[String], v: &Value) -> Option<String> {
+    let m = match v {
+        Value::Null => return None,
+        Value::String(m) => m.as_str(),
+        _ => return Some("A story's module is the name of one of its project's modules.".into()),
+    };
+    if m.is_empty() || modules.iter().any(|x| x == m) {
+        return None;
+    }
+    if modules.is_empty() {
+        return Some(format!("This repository is in no project with modules, so a story here cannot have the module \"{m}\"."));
+    }
+    Some(format!("A story's module is one of its project's: {}, not \"{m}\".", modules.join(", ")))
+}
 const EPIC_PATCHABLE: [&str; 5] = ["title", "body", "state", "lang", "sort_hint"];
 const SESSION_PATCHABLE: [&str; 5] = ["terminal_window_id", "work_path", "head_at_start", "auto_send", "auto_closed"];
 const CHECK_PATCHABLE: [&str; 4] = ["state", "evidence", "by", "text"];
@@ -535,6 +577,8 @@ pub struct NewStory {
     pub body: Option<Value>,
     pub color: Option<Value>,
     pub lang: Option<Value>,
+    pub kind: Option<Value>,
+    pub module: Option<Value>,
     pub state: Option<String>,
     pub epic_id: Option<i64>,
     pub parent_story_id: Option<i64>,
@@ -650,6 +694,8 @@ impl Db {
                 ("imported_at", "INTEGER"),
                 ("keep_alive", "INTEGER NOT NULL DEFAULT 0"),
                 ("state_reason", "TEXT"),
+                ("type", "TEXT NOT NULL DEFAULT ''"),
+                ("module", "TEXT NOT NULL DEFAULT ''"),
             ],
         )?;
         self.add_columns("epic", &[("state_reason", "TEXT")])?;
@@ -1069,6 +1115,8 @@ impl Db {
             n.body.as_ref().map(|v| bind(v, 8)).transpose()?.unwrap_or(text("")),
             n.color.as_ref().map(|v| bind(v, 9)).transpose()?.unwrap_or(text("yellow")),
             n.lang.as_ref().map(|v| bind(v, 10)).transpose()?.unwrap_or(text("")),
+            n.kind.as_ref().filter(|v| !v.is_null()).map(|v| bind(v, 11)).transpose()?.unwrap_or(text("")),
+            n.module.as_ref().filter(|v| !v.is_null()).map(|v| bind(v, 12)).transpose()?.unwrap_or(text("")),
             text(n.state.as_deref().unwrap_or("Backlog")),
             int(n.sort_hint.unwrap_or(0)),
             int(t),
@@ -1077,8 +1125,8 @@ impl Db {
         let (_, id) = self.run(
             "
     INSERT INTO story (key_num, title, description, project_path, epic_id, parent_story_id, prompt, body,
-                       color, lang, state, sort_hint, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                       color, lang, type, module, state, sort_hint, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   ",
             &p,
         )?;
@@ -1156,7 +1204,19 @@ impl Db {
         if let Some(why) = current.as_ref().and_then(|c| reason_refusal("story", c, fields, &STATES)) {
             return err(why);
         }
+        if let (Some(v), Some(c)) = (fields.get("type"), &current) {
+            let path = js::s(c, "project_path").unwrap_or("").to_string();
+            if let Some(why) = type_refusal(&path, v) {
+                return err(why);
+            }
+        }
         let mut wanted = fields.clone();
+        // "No type" and "no module" are the empty word, never NULL: the columns hold text.
+        for k in ["type", "module"] {
+            if wanted.get(k).is_some_and(Value::is_null) {
+                wanted.insert(k.into(), Value::String(String::new()));
+            }
+        }
         if let Some(p) = wanted.get("parent_story_id") {
             if !p.is_null() && self.would_cycle(id, js::to_number(p))? {
                 wanted.shift_remove("parent_story_id");

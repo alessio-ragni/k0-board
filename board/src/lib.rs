@@ -157,6 +157,9 @@ pub(crate) struct Editor {
     pub picking: bool,
     pub active: usize,
     pub bad: bool,
+    /// The type and module picked in the editor; empty is none.
+    pub kind: String,
+    pub module: String,
 }
 
 #[derive(Clone, Debug)]
@@ -206,6 +209,7 @@ pub struct BoardView {
     pub(crate) finder: Option<Finder>,
     pub(crate) new_menu: bool,
     pub(crate) repo_menu: bool,
+    pub(crate) module_menu: bool,
     pub(crate) epic_dialog: Option<String>,
     pub(crate) toast: Option<String>,
     toast_wait: Option<Task<()>>,
@@ -345,6 +349,7 @@ impl BoardView {
             finder: None,
             new_menu: false,
             repo_menu: false,
+            module_menu: false,
             epic_dialog: None,
             toast: None,
             toast_wait: None,
@@ -1282,8 +1287,32 @@ impl BoardView {
             })
             .cloned()
             .collect();
-        let visible = pool.iter().filter(|s| !self.prefs.hidden.contains(&s.status)).cloned().collect();
+        let labels = b.settled.backlog;
+        let visible = pool
+            .iter()
+            .filter(|s| {
+                !self.prefs.hidden.contains(&s.status)
+                    && (!labels || logic::labels_pass(s, &self.prefs.hidden_types, self.prefs.module.as_deref()))
+            })
+            .cloned()
+            .collect();
         (pool, visible)
+    }
+
+    /// A type pill: off hides the stories of that type, `""` those with none.
+    pub(crate) fn toggle_type(&mut self, kind: &str, cx: &mut Context<Self>) {
+        if !self.prefs.hidden_types.remove(kind) {
+            self.prefs.hidden_types.insert(kind.into());
+        }
+        self.prefs.save();
+        cx.notify();
+    }
+
+    pub(crate) fn choose_module(&mut self, module: Option<String>, cx: &mut Context<Self>) {
+        self.prefs.module = module;
+        self.prefs.save();
+        self.module_menu = false;
+        cx.notify();
     }
 
     pub(crate) fn toggle_filter(&mut self, status: &str, cx: &mut Context<Self>) {
@@ -1314,8 +1343,12 @@ impl BoardView {
         self.ed_notes.update(cx, |s, cx| s.set_value(notes, window, cx));
         self.ed_epic.update(cx, |s, cx| s.set_value(epic, window, cx));
         let focus_title = project.is_some();
+        let kind = story.as_ref().map(|s| s.kind.clone()).unwrap_or_default();
+        let module = story.as_ref().map(|s| s.module.clone()).unwrap_or_default();
         self.side = Some(Side::Editor(Editor {
             arrow_from: if story.is_some() { None } else { arrow_from },
+            kind,
+            module,
             story,
             project,
             picking: false,
@@ -1416,6 +1449,14 @@ impl BoardView {
         let editing = ed.story.as_ref().map(|s| s.id);
         let arrow_from = ed.arrow_from;
         let had_session = ed.story.as_ref().and_then(|s| s.session_id.clone());
+        // Only what changed is sent: a module its project has since dropped stays as it was.
+        let mut labels = serde_json::Map::new();
+        if backlog && ed.kind != ed.story.as_ref().map(|s| s.kind.clone()).unwrap_or_default() {
+            labels.insert("type".into(), json!(ed.kind));
+        }
+        if backlog && ed.module != ed.story.as_ref().map(|s| s.module.clone()).unwrap_or_default() {
+            labels.insert("module".into(), json!(ed.module));
+        }
         let proj = project.clone();
         self.send(
             cx,
@@ -1443,6 +1484,11 @@ impl BoardView {
                         Ok(_) => {}
                         Err(e) => note = Some(format!("The story is saved, but: {}", e.said)),
                     }
+                }
+                if !labels.is_empty()
+                    && let Err(e) = c.patch_backlog_story(id, serde_json::Value::Object(labels))
+                {
+                    note = Some(format!("The story is saved, but: {}", e.said));
                 }
                 if editing.is_none()
                     && let Some(from) = arrow_from
@@ -1749,9 +1795,10 @@ impl BoardView {
         } else if self.arrow_menu.is_some() || self.arrow_pinned.is_some() {
             self.arrow_menu = None;
             self.arrow_pinned = None;
-        } else if self.new_menu || self.repo_menu || self.epic_dialog.is_some() {
+        } else if self.new_menu || self.repo_menu || self.module_menu || self.epic_dialog.is_some() {
             self.new_menu = false;
             self.repo_menu = false;
+            self.module_menu = false;
             self.epic_dialog = None;
         } else if self.side.is_some() {
             self.shut_side(cx);

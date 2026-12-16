@@ -357,7 +357,13 @@ function norm(v, key = '') {
   if (Array.isArray(v)) return v.map((x) => norm(x))
   if (v && typeof v === 'object') {
     const out = {}
-    for (const [k, x] of Object.entries(v)) out[k] = norm(x, k)
+    // A story's type and module, and the lists the board offers them from, are the app's alone
+    // (K1273, docs/contract.md §10): old k0 has none of them.
+    const story = 'title' in v && 'state' in v
+    for (const [k, x] of Object.entries(v)) {
+      if (k === 'types' || k === 'modules' || (story && (k === 'type' || k === 'module'))) continue
+      out[k] = norm(x, k)
+    }
     return out
   }
   if (typeof v === 'number' && TS_KEYS.test(key) && v > 1.6e12) return '<ms>'

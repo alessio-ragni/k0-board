@@ -86,17 +86,19 @@ and `state_since`. `publicStory`, `publicEpic`, `storyView` etc. are the shapes 
 | `GET /api/projects` | A | `listProjects()`: `[{name, path, last_used, known}]` |
 | `GET /api/spaces` | Rust only | the projects brought down from k0 Cloud: `[{uid, name, repos: [{uid, name, path}], modules: [{name, hint}]}]`; `name` and `path` are `null` for a repository this machine does not have |
 
-`settled` = `{columns, stories, projects, closeIdleAfterHours, platform, update, backlog, epics}`:
+`settled` = `{columns, stories, projects, closeIdleAfterHours, platform, update, backlog, epics, types}`:
 
 - `stories`: every story whose `project_path` is a directory on disk, each as the **board story**:
-  `id, key, title, description, prompt, status, state, state_reason, starred, keep_alive, sort_hint,
+  `id, key, title, description, prompt, status, state, state_reason, starred, keep_alive, type, module, sort_hint,
   parent_story_id, project_path, project_name, work_path, session_id, session_alive, auto_closed,
   close_asked (bool), close_asked_by, opened_with, completed_at, created_at, updated_at,
   status_since, git` and, only with the backlog on, `epic_key, epic_title, deps
   [{id,key,title,state}], blocked, next_step`.
-- `columns`: one per distinct `project_path` of those stories, `{path, name, git, server}`, sorted
-  by name (`localeCompare`).
-- `projects`: `listProjects()` filtered on `known`, each with `git`.
+- `columns`: one per distinct `project_path` of those stories, `{path, name, git, server, modules}`,
+  sorted by name (`localeCompare`). `modules` (Rust only) are the names of the modules of the
+  project the repository is in, `[]` when it is in none.
+- `projects`: `listProjects()` filtered on `known`, each with `git` and (Rust only) `modules`.
+- `types` (Rust only): the types a story can have, `["Bug", "Feature", "Change", "Question", "Chore"]`.
 - `closeIdleAfterHours`: the setting.
 - `platform`: `{name, capabilities, notes}` of the platform adapter (B).
 - `update`: `{version, jump, latest}` (B; `jump()` writes pref `update.last_seen` the first time).
@@ -135,12 +137,12 @@ existing directory containing `.git` (file or folder). Else null.
 | `DELETE /api/backlog/epic/:id` | | deletes epic + its decisions, verdicts on them, rounds; stories lose `epic_id`. Removes the epic file, rewrites the orphaned stories' files. `{ok:true}` |
 | `POST /api/backlog/epic/:id/round` | `n` (int ≥1), `estimated_total, question, answer` | 400 `A round is numbered: send \`n\`, one or more.`; replaces round `n`; answers the round row *(mirrors epic)* |
 | `POST /api/backlog/epic/:id/decision` | `text, source?, at?, n?, kind?, theme?, later_key?` | 400 `A decision has to say something`; `kind` is `rule` (default), `out` or `theme`: 400 `A decision is a rule, out or theme, not "<x>".`; a theme decision needs `theme` = `costs`, `alarms` or `privacy`: 400 `A theme decision says which theme: costs, alarms or privacy.` (`…, not "<x>".` when it names another); 400 `Only a decision of kind theme has a theme.`; `later_key` (or a row id as `later_story_id`) only on `out`: 400 `Only a decision of kind out says which story it went to later.`; `later_key` is resolved in the owner's repository: 400 `There is no <key> here`. Answers the decision row *(mirrors epic)* |
-| `POST /api/backlog/story` | `project_path, title, description, body, prompt, lang, color, epic_key, parent_key` | 400 `Title and a known repository are required` / `There is no <key> here`; a task takes its parent's epic unless given one; `publicStory` *(mirrors)* |
+| `POST /api/backlog/story` | `project_path, title, description, body, prompt, lang, color, type, module, epic_key, parent_key` | 400 `Title and a known repository are required` / `There is no <key> here`; the type and module refusals below; a task takes its parent's epic unless given one; `publicStory` *(mirrors)* |
 | `GET /api/backlog/story/:id` | | 404 `Story not found`; `storyView` |
 | `GET /api/backlog/story/:id/live` | | `liveView` |
 | `GET /api/backlog/story/:id/linked` | | `linkedView` |
 | `GET /api/backlog/story/:id/whereabouts` | | 404 `Story not found`; `whereabouts` (§5). Rust only |
-| `PATCH /api/backlog/story/:id` | any of the patchable columns, `state`, `reason` (alias `state_reason`), `auto_send`, `completed`, `epic_key`, `parent_key` | keys resolved in the story's repo (400 `There is no <key> here`); 400 `A postponed or discarded story needs a reason: send \`reason\` with the state.` (same rule as the epic's); `state:"Done"` or truthy `completed` refused with `409 {error, violations}` while a decision stands violated; then `patchStory`, `setCompleted` if `completed` given; renames the sessions (B); removes the old file on a move; rewrites both epics' files; `publicStory` *(mirrors)* |
+| `PATCH /api/backlog/story/:id` | any of the patchable columns, `state`, `reason` (alias `state_reason`), `auto_send`, `completed`, `epic_key`, `parent_key` | keys resolved in the story's repo (400 `There is no <key> here`); 400 `A postponed or discarded story needs a reason: send \`reason\` with the state.` (same rule as the epic's); `state:"Done"` or truthy `completed` refused with `409 {error, violations}` while a decision stands violated; then `patchStory`, `setCompleted` if `completed` given; renames the sessions (B); removes the old file on a move; rewrites both epics' files; `publicStory` *(mirrors)*. `type` and `module` are checked against the repository the story lands in: 400 `A story's type is one of Bug, Feature, Change, Question, Chore, not "<x>".`, 400 `A story's module is one of its project's: <names>, not "<x>".`, 400 `This repository is in no project with modules, so a story here cannot have the module "<x>".`; empty or null is "none". The same checks on `POST /api/story` and `PATCH /api/story/:id`. Rust only |
 | `DELETE /api/backlog/story/:id` | | deletes the story and its tasks, their files, rewrites their epics' files; `{ok:true}` |
 | `POST /api/backlog/story/:id/start` | `command, permission_mode, auto_send, prompt, terminal` | **B** (launch) — `command` checked first: 400 `k0 does not start "<x>". The commands it can start are /k0-story, …` |
 | `POST /api/backlog/story/:id/attach` | `session_id` (uuid), `command` (Rust: any `/slash-command`, first word kept; a bare word must be one of k0's ten) | 400 `session_id has to be the id of a Claude Code session.` / command refusal; 409 `That session is already on <key>.`; attaches, runs a round; `{ok:true, story: flat, session: row}` *(mirrors)* |
@@ -224,8 +226,13 @@ ended_at}]` → `{created, skipped, stories}`) is **A**: pure database.
   `later_story_id` may point at the story it went to) or `theme` (`theme` is `costs`, `alarms` or
   `privacy`). Every decision row the API answers carries `kind, theme, later_story_id` and the
   resolved `later_key, later_state` (null without a later story). Rust only.
+- **Type and module** (Rust only, K1273): every story has a `type` — `Bug, Feature, Change,
+  Question, Chore`, or `""` for none — and a `module`, one of the names of the modules of the
+  project its repository is in (§12 of the schema, `GET /api/spaces`), or `""`. A module its
+  project later drops stays on the story. The modules are matched to a repository by what the
+  cloud sync has already learnt about it; it never runs `git` to find out.
 - **publicStory**: `id, key, title, description, body, prompt, state, state_reason, starred (bool), keep_alive
-  (bool), lang, color, epic_key, epic_title, parent_key, project_path, project_name, deps, blocked,
+  (bool), lang, color, type, module, epic_key, epic_title, parent_key, project_path, project_name, deps, blocked,
   decisions_total, decisions_open, checks_total, checks_passed, violations_open, session, git
   (null), sort_hint, created_at, updated_at, completed_at, status_since, state_since, next_step`.
 - **session (public)**: `id, session_id, alive, status, work_path, terminal_window_id, auto_send,
@@ -274,14 +281,15 @@ ended_at}]` → `{created, skipped, stories}`) is **A**: pure database.
 ## 6. The database (A)
 
 The schema, triggers and migrations are `db.js`'s, reproduced statement by statement in
-`core/src/db/schema.rs`; `~/k0/docs/database.md` explains every column. In order, on open:
+`core/src/db.rs`; `~/k0/docs/database.md` explains every column. In order, on open:
 
 1. `PRAGMA journal_mode = WAL`.
 2. `card` → `story`; `session_event.card_id` → `story_id`; drop index `idx_event_card`.
 3. `CREATE TABLE IF NOT EXISTS` for `epic, story, session, decision, decision_check, check_item,
    dependency, round, story_log, key_seq, session_event, pref, dev_server, usage_file,
    usage_session, usage_hour, usage_event, usage_account, usage_limit` and their indexes.
-4. Additive columns on `story` (`state_reason` among them, Rust only), `epic.state_reason`,
+4. Additive columns on `story` (`state_reason`, and `type`, `module` as `TEXT NOT NULL DEFAULT ''`,
+   among them, Rust only), `epic.state_reason`,
    `session_event.kind`, `session.opened_with, pid, proc_start, close_asked_at, close_asked_by`.
 5. `pref(chiave, valore)` → `(key, value)`; colour `giallo` → `yellow`.
 6. `decision`/`round` rebuilt with `epic_id` and the owner CHECK, `decision_check` rebuilt with
@@ -317,7 +325,7 @@ when its mtime changes. Normalised: hours (≤0 → 0, else ≥1, junk → 12), 
 In `<repo>/.k0/` only when the backlog is on, the repo is a directory with a `.git`, and `.k0` is
 not a symbolic link: `README.md` (written once), `epics/K<n>-<slug>.md`, `stories/K<n>-<slug>.md`
 (slug: lowercase, non-alnum runs → `-`, trimmed, 40 chars). A story file is front matter (`key,
-order, epic, parent, state, color, starred, keep_alive (only when on), depends_on [..], sessions
+order, epic, parent, state, color, type and module (only when set; Rust only), starred, keep_alive (only when on), depends_on [..], sessions
 [..], lang, created, updated, completed`, then hand-written keys), `# K<n> · <title>`, the
 description, kept lead paragraphs, `## Why`, `## Prompt`, `## Discussion` (`### Round n of t`,
 `**Q**`, `**A**`), `## Decisions` (`- **D1** text *(from K7)* *(superseded by D3)*`; rules only), `## Out` (`- **D2**
@@ -389,6 +397,10 @@ round.
   kept again; notes written under it still are. `diff.mjs` takes old k0's extra copies out of its
   files before comparing and counts the files where it had to. Importing a `.k0/` folder is
   unaffected: the description is the first paragraph either way.
+- **Types and modules** (K1273) exist only here: old k0 has no `type` or `module` on a story and no
+  `types` or `modules` lists on the board. `diff.mjs` sets them aside before comparing. A `.k0/`
+  story file carries `type:` and `module:` only when the story has them, so files of stories
+  nobody labelled are unchanged.
 - **The engine says it is Rust**: the `x-k0-engine: rust` header and `engine` in `/api/status`
   (§2). `diff.mjs` sets the field aside.
 - **Attach takes any slash command** (`/branch-commit-push`, `/k0-plan K42` → `k0-plan`): the k0

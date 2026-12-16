@@ -21,6 +21,10 @@ pub struct Prefs {
     pub load: bool,
     pub view: (f32, f32, f32),
     pub list_folded: HashSet<String>,
+    /// The type pills switched off; `""` is the one for stories with no type.
+    pub hidden_types: HashSet<String>,
+    /// The module menu: `None` shows every story, `Some("")` only those with no module.
+    pub module: Option<String>,
 }
 
 impl Default for Prefs {
@@ -35,6 +39,8 @@ impl Default for Prefs {
             load: true,
             view: (0.0, 0.0, 1.0),
             list_folded: HashSet::new(),
+            hidden_types: HashSet::new(),
+            module: None,
         }
     }
 }
@@ -75,6 +81,8 @@ impl Prefs {
             load: v["load"].as_bool().unwrap_or(true),
             view: (f("x").unwrap_or(0.0), f("y").unwrap_or(0.0), f("z").unwrap_or(1.0).clamp(0.3, 2.0)),
             list_folded: set(&v["list_folded"]).unwrap_or_default(),
+            hidden_types: set(&v["hidden_types"]).unwrap_or_default(),
+            module: v["module"].as_str().map(str::to_string),
         }
     }
 
@@ -95,6 +103,8 @@ impl Prefs {
             "load": self.load,
             "view": { "x": self.view.0, "y": self.view.1, "z": self.view.2 },
             "list_folded": sorted(&self.list_folded),
+            "hidden_types": sorted(&self.hidden_types),
+            "module": self.module,
         });
         let dir = folder();
         let _ = std::fs::create_dir_all(&dir);

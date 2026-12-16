@@ -24,6 +24,13 @@ backwards.
   names of its git repositories so the page can offer them, and brings the projects down within a
   few seconds. Nothing changes on the board yet: they are the ground the client requests are
   built on.
+- **A type and a module on every story.** The type says what kind of work it is — Bug, Feature,
+  Change, Question or Chore — and the module which area of the application it is about, taken
+  from the list of the project its repository is in (a repository in no project has types but no
+  modules). Both show at the foot of the post-it and in the List, are picked in the story's
+  editor, and filter the board: a pill per type, which can be switched off together like the
+  status pills, and a menu of modules, both remembered. `/k0-story`, `/k0-epic` and `/k0-split`
+  choose them by themselves when they make a story; you correct them on the post-it.
 - Discussing an epic now ends by going through costs, alarms and monitoring, and privacy and
   personal data, one at a time; and what is decided not to be done is written down as such, not
   left in the chat.

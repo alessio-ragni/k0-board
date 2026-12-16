@@ -863,10 +863,30 @@ pub fn partial(reason: &str) -> bool {
     !reason.is_empty() && reason != "full" && reason != "sleep"
 }
 
+/// Whether a story gets past the type pills and the module menu. `hidden_types` holds the pills
+/// switched off (`""` is "no type"); `module` is `None` for every module, `Some("")` for none.
+pub fn labels_pass(s: &Story, hidden_types: &HashSet<String>, module: Option<&str>) -> bool {
+    !hidden_types.contains(&s.kind) && module.is_none_or(|m| s.module == m)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::model::Dep;
+
+    #[test]
+    fn the_type_pills_and_the_module_menu() {
+        let bug = Story { kind: "Bug".into(), module: "Billing".into(), ..Default::default() };
+        let bare = Story::default();
+        let none = HashSet::new();
+        assert!(labels_pass(&bug, &none, None) && labels_pass(&bare, &none, None));
+        let no_bugs = HashSet::from(["Bug".to_string()]);
+        assert!(!labels_pass(&bug, &no_bugs, None) && labels_pass(&bare, &no_bugs, None));
+        let no_untyped = HashSet::from([String::new()]);
+        assert!(labels_pass(&bug, &no_untyped, None) && !labels_pass(&bare, &no_untyped, None));
+        assert!(labels_pass(&bug, &none, Some("Billing")) && !labels_pass(&bare, &none, Some("Billing")));
+        assert!(!labels_pass(&bug, &none, Some("")) && labels_pass(&bare, &none, Some("")));
+    }
 
     fn story(id: i64, path: &str, status: &str) -> Story {
         Story { id, key: format!("K{id}"), title: format!("Story-{id}"), project_path: path.into(), status: status.into(), ..Default::default() }

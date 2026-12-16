@@ -12,8 +12,8 @@ use std::sync::LazyLock;
 const K0: &str = ".k0";
 const STORY_SECTIONS: [&str; 9] = ["Why", "Prompt", "Discussion", "Decisions", "Out", "Themes", "Plan", "Verification", "Log"];
 const EPIC_SECTIONS: [&str; 6] = ["Why", "Discussion", "Decisions", "Out", "Themes", "Stories"];
-const STORY_KEYS: [&str; 15] = [
-    "key", "order", "epic", "parent", "state", "reason", "color", "starred", "keep_alive", "depends_on", "sessions", "lang", "created",
+const STORY_KEYS: [&str; 17] = [
+    "key", "order", "epic", "parent", "state", "reason", "color", "type", "module", "starred", "keep_alive", "depends_on", "sessions", "lang", "created",
     "updated", "completed",
 ];
 const EPIC_KEYS: [&str; 7] = ["key", "order", "state", "reason", "lang", "created", "updated"];
@@ -656,6 +656,9 @@ fn story_file(db: &Db, story: &Row) -> Out<PathBuf> {
         ("state".into(), Some(val(story.get("state")))),
         ("reason".into(), reason_line(story)),
         ("color".into(), Some(color)),
+        // Written only when there is one, so a story nobody labelled keeps the file it had.
+        ("type".into(), Some(text_of(story.get("type"))).filter(|t| !t.is_empty())),
+        ("module".into(), Some(text_of(story.get("module"))).filter(|m| !m.is_empty())),
         ("starred".into(), Some(if js::t(story, "starred") { "true" } else { "false" }.into())),
         ("keep_alive".into(), if js::t(story, "keep_alive") { Some("true".into()) } else { None }),
         ("depends_on".into(), Some(format!("[{}]", deps.join(", ")))),
@@ -1299,6 +1302,8 @@ fn restore(db: &Db, repo: &str, skipped: &mut Vec<Value>) -> Out<(usize, usize)>
                 prompt: Some(prose_text(&f.sections, "Prompt").into()),
                 lang: Some(lang_of(f)),
                 color: Some(color),
+                kind: f.data.get("type").filter(|v| js::truthy(v)).cloned(),
+                module: f.data.get("module").filter(|v| js::truthy(v)).cloned(),
                 epic_id: key_number(f.data.get("epic")).and_then(|k| epic_ids.get(&k).copied()),
                 sort_hint: Some(i as i64),
                 key_num: Some(f.key),

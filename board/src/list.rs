@@ -246,6 +246,17 @@ impl BoardView {
                     .child(s.title.clone()),
             )
             .child(div().flex_none().w(px(95.)).child(state_pill(&s.state, l)))
+            .child(
+                div()
+                    .id(SharedString::from(format!("labels-{id}"))).test_support()
+                    .flex_none()
+                    .w(px(150.))
+                    .truncate()
+                    .text_size(l.t(13.))
+                    .text_color(l.muted)
+                    .tooltip(tip("Its type and its module"))
+                    .child(labels_of(s)),
+            )
             .child(div().flex_none().w(px(20.)).when(s.starred, |d| d.child(glyph(Glyph::Flag, px(13.), l.warn))))
             .child(
                 div()
@@ -321,4 +332,9 @@ impl BoardView {
             row.into_any_element()
         }
     }
+}
+
+/// "Bug · Billing", "Bug", "Billing" or nothing: what the List says of a story's type and module.
+fn labels_of(s: &Story) -> String {
+    [s.kind.as_str(), s.module.as_str()].iter().filter(|t| !t.is_empty()).copied().collect::<Vec<_>>().join(" · ")
 }

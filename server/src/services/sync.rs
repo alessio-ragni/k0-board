@@ -904,6 +904,51 @@ pub fn spaces(app: &App) -> k0_core::Result<Value> {
     Ok(Value::Array(list))
 }
 
+/// The modules of every repository this machine knows to be in a project, by local path, by
+/// name. Only what the sync has already learnt about the repositories is used: it never runs
+/// `git`, so it is safe with the database held. A repository in no project is not in the map.
+pub fn modules_by_repo(app: &App, db: &k0_core::db::Db) -> std::collections::HashMap<String, Vec<String>> {
+    let paths: Vec<(String, String)> =
+        app.svc.sync.project_ids.lock().unwrap().iter().map(|(path, p)| (p.uid.clone(), path.clone())).collect();
+    let mut out = std::collections::HashMap::new();
+    for space in db.spaces().unwrap_or_default() {
+        let names: Vec<String> = space
+            .get("modules")
+            .and_then(Value::as_array)
+            .map(|ms| {
+                ms.iter()
+                    .filter_map(|m| m.get("name").and_then(Value::as_str).or(m.as_str()))
+                    .map(str::trim)
+                    .filter(|n| !n.is_empty())
+                    .map(String::from)
+                    .collect()
+            })
+            .unwrap_or_default();
+        for u in space.get("repos").and_then(Value::as_array).cloned().unwrap_or_default() {
+            let uid = js::str_or_empty(Some(&u));
+            if let Some((_, path)) = paths.iter().find(|(id, _)| *id == uid) {
+                out.insert(path.clone(), names.clone());
+            }
+        }
+    }
+    out
+}
+
+/// The modules a story in this repository may have: its project's, or none.
+pub fn modules_of(app: &App, db: &k0_core::db::Db, project_path: &str) -> Vec<String> {
+    modules_by_repo(app, db).remove(project_path).unwrap_or_default()
+}
+
+/// Why the `type` or `module` in a request cannot be taken for a story that is, or is about to
+/// be, in `project_path`. A module is checked only when one is sent.
+pub fn labels_refusal(app: &App, db: &k0_core::db::Db, project_path: &str, body: &js::Row) -> Option<String> {
+    if let Some(why) = body.get("type").and_then(|v| k0_core::db::type_refusal(project_path, v)) {
+        return Some(why);
+    }
+    let m = body.get("module")?;
+    k0_core::db::module_refusal(&modules_of(app, db, project_path), m)
+}
+
 /// `bringDown()`: what other machines changed, five hundred rows at a time.
 fn bring_down(app: &App) -> CloudResult<()> {
     learn_projects(app);

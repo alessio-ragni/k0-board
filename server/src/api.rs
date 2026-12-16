@@ -80,6 +80,8 @@ fn new_story(app: &App, body: &Row, title: String, project_path: String) -> NewS
         body: pick("body"),
         color: pick("color"),
         lang: pick("lang"),
+        kind: pick("type"),
+        module: pick("module"),
         cloud_key: cloud::next_key(app),
         ..Default::default()
     }
@@ -187,6 +189,8 @@ fn board_story(
         "state_reason",
         "starred",
         "keep_alive",
+        "type",
+        "module",
         "sort_hint",
         "parent_story_id",
         "project_path",
@@ -246,9 +250,11 @@ fn board(app: &App, db: &Db, since: Option<&str>) -> Res {
         }
     }
     servers::touch(app, &paths);
+    let modules = services::sync::modules_by_repo(app, db);
+    let modules_of = |p: &str| json!(modules.get(p).cloned().unwrap_or_default());
     let mut columns: Vec<(String, Value)> = paths
         .iter()
-        .map(|p| (project_name(p), json!({"path": p, "name": project_name(p), "git": git::state_of(app, p), "server": servers::state_of(app, db, p)})))
+        .map(|p| (project_name(p), json!({"path": p, "name": project_name(p), "git": git::state_of(app, p), "server": servers::state_of(app, db, p), "modules": modules_of(p.as_str())})))
         .collect();
     columns.sort_by(|a, b| locale_compare(&a.0, &b.0));
     let projects: Vec<Value> = app
@@ -260,6 +266,7 @@ fn board(app: &App, db: &Db, since: Option<&str>) -> Res {
         .map(|p| {
             let mut m = p.to_json();
             m.insert("git".into(), git::state_of(app, &p.path));
+            m.insert("modules".into(), modules_of(p.path.as_str()));
             Value::Object(m)
         })
         .collect();
@@ -280,6 +287,7 @@ fn board(app: &App, db: &Db, since: Option<&str>) -> Res {
         "update": update::board_part(app, db),
         "backlog": on,
         "epics": epics,
+        "types": k0_core::db::STORY_TYPES,
     });
     let stamp = {
         let mut h = sha1_smol::Sha1::new();
@@ -479,6 +487,9 @@ fn route(app: &App, req: &Req) -> Res {
         let (Some(title), Some(path)) = (title, path) else {
             return send(400, json!({"error": "Title and repository are required"}));
         };
+        if let Some(why) = services::sync::labels_refusal(app, &db, &path, &b) {
+            return send(400, json!({"error": why}));
+        }
         let story = db.create_story(new_story(app, &b, title, path)).map_err(e)?;
         let id = js::i(&story, "id").unwrap_or(0);
         let note = mirror_story(app, &db, id);
@@ -509,10 +520,20 @@ fn route(app: &App, req: &Req) -> Res {
     send(404, json!({"error": "No such endpoint"}))
 }
 
+/// The repository a story will be in once this request is through: the one it asks to move to,
+/// or the one it is in. A type or module is checked against that one.
+fn landing(body: &Row, here: &str) -> String {
+    body.get("project_path").filter(|v| js::truthy(v)).map(js::to_string).unwrap_or_else(|| here.to_string())
+}
+
 /// `PATCH /api/story/:id`, the board's own door, Done button included.
 fn patch_flat_story(app: &App, db: &Db, story: Row, b: &Row) -> Res {
     let id = js::i(&story, "id").unwrap_or(0);
     if let Some(why) = k0_core::db::reason_refusal("story", &story, b, &k0_core::db::STATES) {
+        return send(400, json!({"error": why}));
+    }
+    let here = js::s(&story, "project_path").unwrap_or("").to_string();
+    if let Some(why) = services::sync::labels_refusal(app, db, &landing(b, &here), b) {
         return send(400, json!({"error": why}));
     }
     let done = closing(b);
@@ -851,6 +872,9 @@ fn backlog_api(app: &App, db: &Db, req: &Req, seg: &[&str]) -> Res {
         if let (Some(k), None) = (parent_key, &parent) {
             return send(400, json!({"error": format!("There is no {} here", js::to_string(k))}));
         }
+        if let Some(why) = services::sync::labels_refusal(app, db, &repo, &body) {
+            return send(400, json!({"error": why}));
+        }
         let mut n = new_story(app, &body, title, repo);
         n.epic_id =
             epic.as_ref().and_then(|x| js::i(x, "id")).or_else(|| parent.as_ref().and_then(|p| js::i(p, "epic_id")));
@@ -1099,6 +1123,9 @@ fn patch_backlog_story(app: &App, db: &Db, story: Row, body: Row) -> Res {
         fields.shift_remove("parent_key");
     }
     if let Some(why) = k0_core::db::reason_refusal("story", &story, &fields, &k0_core::db::STATES) {
+        return send(400, json!({"error": why}));
+    }
+    if let Some(why) = services::sync::labels_refusal(app, db, &landing(&fields, &repo), &fields) {
         return send(400, json!({"error": why}));
     }
     let done = closing(&fields);

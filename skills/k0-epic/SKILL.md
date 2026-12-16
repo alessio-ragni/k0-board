@@ -161,7 +161,9 @@ big is usually two epics, and he decides which.
 In this order:
 
 1. **The stories.** One `POST /api/backlog/story` each, with `project_path`, `title`, `body`,
-   `lang`, `epic_key` — the epic's key from step 2 — and a **`prompt`**: the sentence a session
+   `lang`, `epic_key` — the epic's key from step 2 — a **`type`** and, when the repository has a
+   list of modules, a **`module`**, both chosen by you the way `/k0-story` says under *Write it*
+   (`GET /api/spaces` once for the list; never a module that is not in it), and a **`prompt`**: the sentence a session
    opening on that story starts from. The `title` is the dashed one from the tree. The `body`
    opens with **`TLDR: `** and the one sentence from the tree, then a blank line and the rest.
    The `prompt` is in his language and its **first line is that same TLDR sentence and nothing
