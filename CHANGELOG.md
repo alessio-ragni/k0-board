@@ -50,8 +50,9 @@ program of yours, arrives on the board as a story.
   a button on the right. Its first line is the version, with **Check for Updates**.
 - **The k0 menu says where the update stands**: *Check for Updates…*, then *Restart to Update* once
   one is downloaded. *About k0* opens What's New, and the last item is just *Quit*.
-- **Only the tabs that fit are shown**, all of one width and shape, the one in front always among
-  them; the rest are counted in *+N more*. Update is never pushed off the window any more.
+- **Every tab shows its whole name**, and is as wide as it needs. When they do not all fit, the
+  mouse wheel over them scrolls them, and going to one brings it into sight; *+N more* counts those
+  out of sight. Update is never pushed off the window any more.
 - **What's New shows the latest version**, the earlier ones behind a button, and Claude tells you
   what is different for you only when you press *Explain the differences*.
 - **Copy, on a block of code, looks like a button**, with its icon.
