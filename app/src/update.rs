@@ -20,7 +20,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_kit::*;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::memory::{self, Remembered};
 
@@ -586,6 +586,7 @@ pub fn reopen_tabs(cx: &mut App) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[::core::prelude::v1::test]
     fn a_local_build_is_seen_once_per_stamp() {
