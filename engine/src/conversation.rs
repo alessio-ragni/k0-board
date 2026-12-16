@@ -5,6 +5,7 @@
 
 use serde_json::{Map, Value, json};
 
+use crate::between::{self, Read};
 use crate::wire::{self, Mode};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,6 +61,8 @@ pub struct Ask {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Item {
     You { text: String, pictures: usize },
+    /// What another session wrote to this one, by its name.
+    Session { name: String, text: String },
     Claude { text: String, live: bool },
     Tool { id: String, name: String, about: String, output: String, state: ToolState, steps: usize },
     Ask(Ask),
@@ -274,8 +277,13 @@ impl Conversation {
         self.items.iter().rposition(|i| matches!(i, Item::Ask(a) if a.answered.is_none()))
     }
 
+    /// A message to Claude, whoever wrote it: the person, or another session through k0. What k0
+    /// adds for Claude alone is not shown.
     pub fn say(&mut self, text: &str, pictures: usize) -> Change {
-        self.items.push(Item::You { text: text.to_string(), pictures });
+        self.items.push(match between::read(text) {
+            Read::Yours(text) => Item::You { text: text.to_string(), pictures },
+            Read::From { name, text } => Item::Session { name: name.to_string(), text: text.to_string() },
+        });
         self.phase = Phase::Working;
         self.stopped = false;
         self.activity = Activity::Thinking;
@@ -738,7 +746,7 @@ impl Conversation {
 
     pub fn reject(&mut self, request_id: &str, why: &str) -> Option<(Value, Vec<Change>)> {
         let mut out = Vec::new();
-        let said = if why.trim().is_empty() { "No".to_string() } else { format!("No: {}", why.trim()) };
+        let said = if why.trim().is_empty() { "No".to_string() } else { format!("No: {}", between::said(why).trim()) };
         self.settle(request_id, &said, &mut out)?;
         Some((wire::deny(request_id, why), out))
     }

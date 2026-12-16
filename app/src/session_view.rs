@@ -17,6 +17,7 @@ use gpui_kit::component::text::{TextView, TextViewState};
 use gpui_kit::component::{ActiveTheme as _, Selectable as _, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use k0_engine::between::{self, Peer, Read};
 use k0_engine::board::Held;
 use k0_engine::commands::{self, Typed, Typing};
 use k0_engine::conversation::{AskKind, Change, Compacts, Item, Phase, ToolState};
@@ -32,6 +33,7 @@ use k0_engine::wire::{self, Mode, Picture};
 use crate::asks::{self, Draft};
 use crate::desk::{self, Opening};
 use crate::memory::{self, Remembered};
+use crate::peers::{self, Near};
 use crate::uat_view::{UatEvent, UatView};
 use crate::viewer::Viewer;
 use crate::whereabouts;
@@ -150,6 +152,10 @@ pub struct SessionView {
     chosen: usize,
     /// What was in the box when Esc put the list away: it stays away until the text changes.
     put_away: Option<String>,
+    /// The other sessions, as they were when the list under `@` was last asked for, and those
+    /// picked from it: two can have one name.
+    near: Vec<Near>,
+    tagged: Vec<(String, Peer)>,
     /// The box as it was left by the last thing typed, and the cursor in it: the list opens for
     /// what is being typed, not for a command the cursor merely goes by.
     typed_at: Option<(String, usize)>,
@@ -216,6 +222,8 @@ struct Suggestion {
     becomes: String,
     /// The value in use now.
     picked: bool,
+    /// A session, and where it stands.
+    near: Option<Near>,
     range: std::ops::Range<usize>,
     /// Picked with Enter, it is sent there and then: a command that takes nothing after it.
     sends: bool,
@@ -341,6 +349,8 @@ impl SessionView {
             stop_told: session.talk.stopped,
             chosen: 0,
             put_away: None,
+            near: Vec::new(),
+            tagged: Vec::new(),
             typed_at: None,
             box_drawn: Rc::default(),
             place: None,
@@ -869,7 +879,7 @@ impl SessionView {
 
     /// The messages waiting for a card to be answered.
     pub fn queued(&self) -> Vec<String> {
-        self.queued.iter().map(|(t, _)| t.clone()).collect()
+        self.queued.iter().map(|(t, _)| between::said(t).to_string()).collect()
     }
 
     /// A message held back is taken back: it goes back in the box, if the box is empty.
@@ -878,8 +888,11 @@ impl SessionView {
             return;
         }
         let (text, _) = self.queued.remove(ix);
-        if self.input.read(cx).value().trim().is_empty() {
-            put(&self.input, &text, window, cx);
+        // Another session's goes: only what the person wrote comes back.
+        if let Read::Yours(text) = between::read(&text)
+            && self.input.read(cx).value().trim().is_empty()
+        {
+            put(&self.input, text, window, cx);
         }
         cx.notify();
     }
@@ -925,13 +938,23 @@ impl SessionView {
             return Err("This window does not run the session either".into());
         }
         match op {
-            Op::Say { text, pictures } => match self.open_plan() {
-                Some(id) => {
-                    let changes = self.session.reject(&id, &text);
-                    self.answered(&id, changes, window, cx);
+            // Not the person's: it names nobody, and a plan waiting for them goes on waiting.
+            Op::Hear { text } => {
+                if self.handing_over {
+                    return Err("That session is moving to a terminal".into());
                 }
-                None => self.say(&text, &pictures, window, cx),
-            },
+                self.say(&text, &[], window, cx);
+            }
+            Op::Say { text, pictures } => {
+                let text = self.with_tags(between::plain(&text), cx)?;
+                match self.open_plan() {
+                    Some(id) => {
+                        let changes = self.session.reject(&id, &text);
+                        self.answered(&id, changes, window, cx);
+                    }
+                    None => self.say(&text, &pictures, window, cx),
+                }
+            }
             Op::Answer { id, answers } => {
                 let changes = self.session.answer(&id, &answers);
                 if changes.is_empty() {
@@ -941,6 +964,7 @@ impl SessionView {
             }
             Op::Approve { id, remember } => self.approve(&id, remember, window, cx),
             Op::Reject { id, why } => {
+                let why = self.with_tags(between::plain(&why), cx)?;
                 let changes = self.session.reject(&id, &why);
                 if changes.is_empty() {
                     return Err("That has already been answered".into());
@@ -1138,7 +1162,11 @@ impl SessionView {
                 };
                 // The list stands where the `/` was last drawn: drawn again once this text has
                 // been, in case the line went to a new row and the box grew.
-                if commands::typing(&typed_at.0, typed_at.1).is_some() {
+                let typing = commands::typing(&typed_at.0, typed_at.1);
+                if matches!(&typing, Some(Typed { what: Typing::Session(_), .. })) {
+                    self.look_near(cx);
+                }
+                if typing.is_some() {
                     cx.on_next_frame(window, |_, _, cx| cx.notify());
                 }
                 self.typed_at = Some(typed_at);
@@ -1184,7 +1212,14 @@ impl SessionView {
             self.input.update(cx, |input, cx| input.set_value("", window, cx));
             return;
         }
+        // The sessions named in it are told apart before the box is emptied: not clear which one is
+        // meant, nothing goes.
+        if let Err(why) = self.tags_in(&text, cx) {
+            let change = self.session.talk.note(why, true);
+            return self.show(vec![change], window, cx);
+        }
         let (text, pictures) = self.text_and_pictures(cx);
+        let text = self.with_tags(between::plain(&text), cx).unwrap_or(text);
         self.input.update(cx, |input, cx| input.set_value("", window, cx));
         self.next_picture = 1;
         // A plan waiting for its answer: what is written is what should change. The plan is
@@ -1194,6 +1229,74 @@ impl SessionView {
             return self.answered(&id, changes, window, cx);
         }
         self.say(&text, &pictures, window, cx);
+    }
+
+    /// The sessions the person named with `@` in a message. An error when one could be two.
+    fn tags_in(&mut self, text: &str, cx: &mut Context<Self>) -> Result<Vec<Peer>, String> {
+        let tags = between::tags(text);
+        if tags.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.look_near(cx);
+        let all: Vec<Peer> = self.near.iter().map(|n| n.peer.clone()).collect();
+        let here = self.cwd().display().to_string();
+        let mut meant: Vec<Peer> = Vec::new();
+        for (_, tag) in tags {
+            let found = between::named(tag, &all, &here);
+            let picked = self.tagged.iter().rev().find(|(name, _)| name == tag).map(|(_, p)| p);
+            let one = match found.as_slice() {
+                [] if between::is_key(tag) => return Err(format!("No session is open or asleep on {tag}: there is nobody to ask.")),
+                // Somebody's name, or a word: it stays what it is.
+                [] => continue,
+                [one] => (*one).clone(),
+                many => match picked.filter(|p| many.iter().any(|m| m.id == p.id)) {
+                    Some(p) => p.clone(),
+                    None => return Err(format!("More than one session is called @{tag}: pick the one you mean from the list under @.")),
+                },
+            };
+            if !meant.iter().any(|p| p.id == one.id) {
+                meant.push(one);
+            }
+        }
+        Ok(meant)
+    }
+
+    /// The person's message as Claude gets it. For every session named in it, k0 is told that the
+    /// two may write to each other, and Claude how.
+    fn with_tags(&mut self, text: String, cx: &mut Context<Self>) -> Result<String, String> {
+        let meant = self.tags_in(&text, cx)?;
+        if meant.is_empty() {
+            return Ok(text);
+        }
+        self.tagged.clear();
+        let launch = &self.session.launch;
+        let me = Peer {
+            id: launch.session_id.clone(),
+            name: self.title(),
+            cwd: launch.cwd.display().to_string(),
+            story: self.story,
+        };
+        let with_note = format!("{text}{}", between::note(&meant));
+        let telling = cx.background_executor().spawn(async move {
+            meant.iter().try_for_each(|to| desk::board().link(&me, to, &text))
+        });
+        cx.spawn(async move |this, cx| {
+            if let Err(why) = telling.await {
+                let _ = this.update(cx, |this, cx| {
+                    let _ = this.session.talk.note(format!("The two sessions cannot write to each other: {why}"), true);
+                    this.rows.push(Row::default());
+                    this.scroll.update(cx, |s, cx| s.append(1, cx));
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+        Ok(with_note)
+    }
+
+    /// The other sessions, read again.
+    fn look_near(&mut self, cx: &mut Context<Self>) {
+        self.near = peers::all(cx.entity_id(), &self.session.launch.session_id, cx);
     }
 
     /// The plan waiting for its answer, if one is.
@@ -1217,6 +1320,14 @@ impl SessionView {
                 self.set_mode(Mode::Plan, window, cx);
                 let rest = rest.trim_start_matches("plan").trim().to_string();
                 if !rest.is_empty() {
+                    let rest = match self.with_tags(between::plain(&rest), cx) {
+                        Ok(rest) => rest,
+                        Err(why) => {
+                            let change = self.session.talk.note(why, true);
+                            self.show(vec![change], window, cx);
+                            return true;
+                        }
+                    };
                     self.say(&rest, &[], window, cx);
                 }
             }
@@ -1300,7 +1411,8 @@ impl SessionView {
         commands::typing(text, *cursor)
     }
 
-    /// The lines offered where one is writing: commands after a `/`, and what
+    /// The lines offered where one is writing: commands after a `/`, the other sessions after an
+    /// `@`, and what
     /// `/model `, `/effort ` and `/autocompact ` can be given after their names.
     fn suggestions(&mut self, cx: &mut Context<Self>) -> Vec<Suggestion> {
         let text = self.input.read(cx).value().to_string();
@@ -1337,6 +1449,28 @@ impl SessionView {
                             range: range.clone(),
                             sends: alone && !takes,
                             picked: false,
+                            near: None,
+                        }
+                    })
+                    .collect()
+            }
+            Typing::Session(typed) => {
+                let next = text[range.end..].chars().next();
+                let range = if next == Some(' ') { range.start..range.end + 1 } else { range };
+                let space = if next.is_none_or(char::is_whitespace) { " " } else { "" };
+                peers::matching(&self.near, &typed)
+                    .into_iter()
+                    .take(40)
+                    .map(|n| {
+                        let name = between::slug(&n.peer.name);
+                        Suggestion {
+                            about: format!("{} · {}", n.repo, look::state_name(n.stand)),
+                            becomes: format!("@{name}{space}"),
+                            label: name,
+                            range: range.clone(),
+                            sends: false,
+                            picked: false,
+                            near: Some(n.clone()),
                         }
                     })
                     .collect()
@@ -1357,6 +1491,7 @@ impl SessionView {
                         range: range.clone(),
                         sends: true,
                         picked,
+                        near: None,
                     })
                     .collect()
             }
@@ -1383,6 +1518,9 @@ impl SessionView {
     /// Enter, a command that is the whole message and needs nothing more is sent.
     fn take(&mut self, picked: Suggestion, enter: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.chosen = 0;
+        if let Some(n) = &picked.near {
+            self.tagged.push((picked.label.clone(), n.peer.clone()));
+        }
         let cursor = picked.range.start + picked.becomes.len();
         lists::apply(&self.input, lists::Edit { range: picked.range, text: picked.becomes, cursor }, window, cx);
         if enter && picked.sends {
@@ -1486,6 +1624,9 @@ impl SessionView {
                     .py_1()
                     .cursor_pointer()
                     .when(ix == chosen, |d| d.bg(cx.theme().accent))
+                    .when_some(s.near.as_ref().map(|n| n.stand), |d, stand| {
+                        d.items_center().child(div().size(px(10.)).flex_none().rounded_full().bg(look::state(stand)))
+                    })
                     .when(valued, |d| d.child(div().w(px(14.)).flex_none().child(if s.picked { "✓" } else { "" })))
                     .child(div().flex_none().when(valued, |d| d.min_w(px(62.))).font_weight(FontWeight::MEDIUM).child(s.label))
                     .child(div().min_w_0().truncate().text_sm().text_color(muted).child(s.about))
@@ -2305,6 +2446,43 @@ impl SessionView {
                     )
                     .into_any_element()
             }
+            // Another session's, on the left like Claude's and in a frame of its own: who wrote it,
+            // and one line of it, opened with a click.
+            Item::Session { name, text } => {
+                let open = self.rows[ix].unfolded;
+                let widest: DefiniteLength = if open { relative(0.8) } else { px(MESSAGE_WIDEST).into() };
+                let frame = div()
+                    .id(("from", ix))
+                    .test_support()
+                    .max_w(widest)
+                    .min_w_0()
+                    .px_3()
+                    .py_1()
+                    .rounded_lg()
+                    .border_1()
+                    .border_color(cx.theme().border)
+                    .flex()
+                    .gap_2();
+                let who = div().flex_none().text_color(muted).child(format!("From {name}"));
+                let label = if open { "Fold the message" } else { "Open the message" };
+                let fold = fold_button(ix, label, cx, cx.listener(move |this, _, _, cx| {
+                    this.rows[ix].unfolded = !open;
+                    this.scroll.update(cx, |s, cx| s.remeasure_items(ix..ix + 1, cx));
+                    cx.notify();
+                }));
+                let frame = if open {
+                    let said = linkified(&text, self.cwd(), cx);
+                    let words = with_copy(TextView::new(&self.text(ix, &said, cx)))
+                        .selectable(true)
+                        .on_link_click(follow(self.cwd().clone()));
+                    frame.items_start().child(div().min_w_0().flex_1().flex().flex_col().gap_1().child(who).child(words)).child(fold)
+                } else {
+                    let more = if text.trim().lines().count() > 1 { " …" } else { "" };
+                    let line = format!("{}{more}", first_line(&text));
+                    frame.items_center().child(who).child(div().min_w_0().truncate().child(line)).child(fold)
+                };
+                div().flex().child(frame).into_any_element()
+            }
             Item::Claude { text, live } => {
                 let text = if live { text } else { linkified(&text, self.cwd(), cx) };
                 with_copy(TextView::new(&self.answer_text(ix, &text, cx)))
@@ -2319,7 +2497,7 @@ impl SessionView {
             }
         };
         // Steps sit close together, like the list they are; everything else has room around it.
-        let step = matches!(self.session.talk.items[ix], Item::Tool { .. } | Item::You { .. }) && !self.rows[ix].unfolded;
+        let step = matches!(self.session.talk.items[ix], Item::Tool { .. } | Item::You { .. } | Item::Session { .. }) && !self.rows[ix].unfolded;
         div().w_full().px_6().map(|d| if step { d.py_0p5() } else { d.py_3() }).child(body).into_any_element()
     }
 
@@ -2333,6 +2511,7 @@ impl SessionView {
             let Some(view) = self.rows[ix].text.clone() else { continue };
             let said = match &self.session.talk.items[ix] {
                 Item::Claude { text, live: false } if links::names_a_story(text) => linkified(text, self.cwd(), cx),
+                Item::Session { text, .. } if links::names_a_story(text) => linkified(text, self.cwd(), cx),
                 Item::You { text, pictures } if links::names_a_story(text) => your_words(text, *pictures, self.cwd(), cx),
                 _ => continue,
             };
@@ -3150,7 +3329,10 @@ impl SessionView {
                 .flex_col()
                 .gap_1()
                 .children(self.queued.iter().enumerate().map(|(ix, (text, pictures))| {
-                    let first = first_line(text).to_string();
+                    let (first, tip) = match between::read(text) {
+                        Read::From { name, text } => (format!("From {name}: {}", first_line(text)), "Does not pass it on"),
+                        Read::Yours(text) => (first_line(text).to_string(), "Does not send it, and puts it back in the box"),
+                    };
                     let first = if pictures.is_empty() { first } else { format!("{first} · {} picture(s)", pictures.len()) };
                     div()
                         .id(("queued-row", ix))
@@ -3169,7 +3351,7 @@ impl SessionView {
                                 .label("Cancel")
                                 .small()
                                 .ghost()
-                                .tooltip("Does not send it, and puts it back in the box")
+                                .tooltip(tip)
                                 .on_click(cx.listener(move |this, _, window, cx| this.unqueue(ix, window, cx))),
                         )
                 }))

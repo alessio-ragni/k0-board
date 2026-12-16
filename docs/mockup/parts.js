@@ -50,6 +50,7 @@ function steps(i, ix, s, d) {
 
 function talk(s, d) {
   const item = (i, ix) => i.you !== undefined ? `<div class="you ${i.open ? 'open' : ''}"><span class="said">${esc(i.you)}</span>${b('fold', '💬', {d, k:s.key, x:ix, c:'bubble', aria:i.open ? 'Fold the message' : 'Open the message'})}</div>`
+    : i.from ? `<div class="you from ${i.open ? 'open' : ''}"><span class="quiet">From ${i.from}</span><span class="said">${esc(i.said)}</span>${b('fold', '💬', {d, k:s.key, x:ix, c:'bubble', aria:i.open ? 'Fold the message' : 'Open the message'})}</div>`
     : i.bad ? `<div class="red">${esc(i.bad)}</div>` : i.cl ? `<div class="cl">${claude(i.cl, s, d)}</div>` : i.steps ? steps(i, ix, s, d) : `<div class="card done">${i.done.map(l => `<div>${esc(l)}</div>`).join('')}</div>`
   return `<div class="scroll talk" data-s="${d}-${s.key}" data-talk>${s.items.map(item).join('') || '<div class="quiet">Say what you want done.</div>'}${s.ask ? card(s, d) : ''}</div>`
 }
@@ -77,10 +78,13 @@ function card(s, d) {
 
 // ── The box ────────────────────────────────────────────────────────────────
 const draftOf = (s, d) => (s.draft || {})[d] || ''
-// The list under a slash, for what is being typed: the commands, then what one can be set to.
+// The list under a slash, for what is being typed: the commands, then what one can be set to. Under
+// an @, the other sessions.
 function slashList(s, d) {
   const text = draftOf(s, d), m = text.match(/(?:^|\s)(\/[\w-]*)$/), v = text.match(/^(\/\w+) (\w*)$/)
   if (v && VALUES[v[1]]) return VALUES[v[1]].filter(x => x[0].startsWith(v[2])).map(x => [v[1] + ' ' + x[0], x[0], x[1], inUse(s, v[1], x[0])])
+  const at = text.match(/(?:^|\s)@([\w-]*)$/)
+  if (at) return others(s, at[1]).map(o => [`@${o.key}-${o.title}`, `<span class="dot st-${o.st}"></span> ${o.key}-${o.title}`, `${o.repo} · ${K0.states[o.st].name}`])
   if (!m) return []
   return COMMANDS.filter(c => c[0].startsWith(m[1]) && (text.trim() === m[1] || !VALUES[c[0]])).map(c => [c[0], c[0], [c[1], c[2]].filter(Boolean).join(' — ')])
 }

@@ -229,6 +229,9 @@ One Claude per session, in k0; every other app connects to it here (`server/src/
 | | |
 |---|---|
 | `GET /api/session/:id/stream` | Server-Sent Events, written straight to the socket, `connection: close`. First `data: {"k0":"hello","session":id}`, then every event as it happens, `: beat` every 15 s when there is none. Ends when the listener goes or k0 stops. |
+| `POST /api/session/:id/link` | `{from:{id,name,cwd,story}, to:{…}, words}`: the person named `to` with an `@` in `from`. The two may write to each other, 10 messages in all; asked again, the count starts again. `{ok, left}` |
+| `POST /api/session/tell?pid=&to=<session id>` | the body is the message, as it is or as `{text}`. The sender is the session the process `pid` runs in (`$$` in its shell), never what the body says. `{ok, left}`; 404 outside a session; 409 when the two are not linked, when the messages are over, or when the other is open in a Terminal; 502/503 as `send`, and then the message is not counted. It arrives as a `hear` order, with the person's words put in it by k0 (`engine/src/between.rs`) |
+| `POST /api/session/finish?pid=&to=[&now]` | only from the session the person wrote in, and only when the other is on a story: sends it `/k0-done` (`/k0-done now`), which checks and closes. `{ok, asked}`, or `{ok, already}` |
 | `POST /api/session/:id/send` | `{op, cwd, name, story}` → 200 `{ok:true}` once k0 did it on the tab; 400 for an op it does not know; 503 `{"error":"k0 is not open on this Mac"}` with no k0 app connected; 502 with the reason it could not. |
 
 The ops: `say {text, pictures:[{media_type, data(base64)}]}`, `answer {id, answers:[[question, answer]]}`,
@@ -236,6 +239,10 @@ The ops: `say {text, pictures:[{media_type, data(base64)}]}`, `answer {id, answe
 `model {model}`, `effort {effort}` — `mode`/`then` as Claude Code's flags (`plan`, `default`,
 `acceptEdits`, `bypassPermissions`). `send` becomes a desk order `relay {session, op, cwd, name,
 story}` (30 s); the app opens the session's tab from `cwd`/`name`/`story` when it has none.
+
+One more op, `hear {text}`, is k0's own and refused by `send`: a message from another session, which
+waits while a card is open instead of answering it, and opens the tab behind the one in front. The
+links are kept in `$K0_HOME/talks.json`.
 
 The events: `{"k0":"line","line":<what Claude printed>}` (only the lines the tab shows: requests it
 refuses or allows by itself are not passed on), `{"k0":"op","op":<an op above>}` for everything

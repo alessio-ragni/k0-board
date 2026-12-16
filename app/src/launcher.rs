@@ -138,7 +138,7 @@ pub fn bring_story(story: i64, cx: &mut App, then: impl FnOnce(Option<String>, &
 }
 
 /// Where a story's session stands, as the dot of its line.
-fn stand_of(s: &Story) -> look::Stand {
+pub fn stand_of(s: &Story) -> look::Stand {
     use look::Stand;
     if !s.alive() {
         return Stand::Off;

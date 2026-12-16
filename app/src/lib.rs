@@ -15,6 +15,7 @@ pub mod memory;
 pub mod menubar;
 pub mod moving;
 pub mod pages;
+pub mod peers;
 pub mod serving;
 pub mod session_view;
 pub mod settings;
