@@ -42,5 +42,5 @@ up, so that the line is taken away.
 | `parts.js` | what every device draws: the conversation, the cards, the box |
 | `mobile.js` | phone, tablet and web: one interface, narrow or wide |
 | `mac.js` | the Mac's tabs, side panel, board and search |
-| `car.js` | the car, in its two versions |
+| `car.js` | the car, pressed or spoken, and every screen of it side by side |
 | `page.js`, `style.css` | the page around them |

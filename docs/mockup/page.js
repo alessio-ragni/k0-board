@@ -36,7 +36,7 @@ function scene(d, x) {
   if (x === 'pair') n.paired = false
   go(d, x === 'waiting' ? 'home' : x)
 }
-const SHOWN = d => FEATURES.filter(f => !(d !== 'mac' && f[d].startsWith('No: ')) && !(d === 'mac' && f.id === 'reach'))
+const SHOWN = d => FEATURES.filter(f => !f[d].startsWith('No: ') && !(d === 'mac' && f.id === 'reach'))
 // The feature asked for or, once the person goes elsewhere on the device, the one in front of them.
 function inFront(d) {
   const n = nav[d], s = get(n.k)
@@ -54,17 +54,16 @@ function beside(d) {
 }
 
 const ahead = () => K0.ahead.length ? `<div class="notes"><h2>Decided here, still to be done in k0</h2><ul class="decide">${K0.ahead.map(x => `<li><b>${x.what}</b>${x.why}</li>`).join('')}</ul></div>` : ''
-const carSide = () => `<div class="notes"><h2>In the car</h2><div class="seg">${['voice', 'buttons'].map(x => b('car-kind', x === 'voice' ? 'Voice' : 'Buttons', {x, c:'', more:`aria-pressed="${car.kind === x}"`})).join('')}</div>
-  <p class="here">${car.kind === 'voice' ? 'k0 opens talking. Two big buttons are always there to begin with: New story and Who waits.' : 'k0 greets you, then leaves four big buttons. Each one opens the voice screen and guides you from there.'}</p>
+const carSide = () => `<div class="notes"><h2>In the car</h2><p class="here">${car.cont ? 'Continuous is on: k0 goes on by itself, one blocked session after the other, and you can still press whatever you like. Press Continuous again to turn it off.' : 'k0 opens in silence. Press a group, press Talk, or turn Continuous on and k0 talks to you for the whole drive.'}</p>
   <div class="jump">${Object.entries(TALKS).map(([i, t]) => b('car-talk', t.name, {x:i, c:'', more:`aria-pressed="${car.d === i}"`})).join('')}</div>
-  <div class="play">${car.steps ? b('car-play', car.play ? 'Pause' : ended() ? 'Play again' : 'Play', {c:'btn p'}) + b('car-next', 'Next line', {off:ended()}) : ''}${b('sound', sound ? 'Voice on' : 'Voice off', {more:`aria-pressed="${sound}"`})}</div>
-  <div class="lines" data-s="lines" data-talk aria-live="polite">${car.log.map((l, i) => `<div class="${l.you ? 'me' : ''} ${i === car.log.length - 1 ? 'now' : ''}"><b>${l.you ? 'You' : 'k0'}</b>  ${esc(l.k0 || l.you)}</div>`).join('') || '<div>Open k0 on the car’s screen, or pick a conversation above. What is said is written here, never in the car.</div>'}</div></div>`
-const carRules = () => `<div class="notes"><h3>What holds in both versions</h3><ul>${['There is always something to press: to begin, to go back, to stop.', 'Plans, permissions and closing a story need a clear yes to that very question. Anything else counts as no.', 'Answers and “go” are sent at once, and k0 repeats what it sent.', 'While k0 speaks or listens, Apple wants the voice screen up, with two buttons at most. Grids and lists come before and after.', 'Apple does not allow the text of an answer on the car’s screen. Names and states are fine.', 'The microphone is on only while the listening screen is up. Music comes back when you have finished.', 'k0 speaks the language of the story. It is English here because the repository is.'].map(x => `<li>${x}</li>`).join('')}</ul></div>`
+  <div class="play">${car.steps ? b('car-play', car.play ? 'Pause' : 'Play', {c:'btn p'}) + b('car-next', 'Next line') : ''}${b('sound', sound ? 'Turn the voice off' : 'Turn the voice on')}</div>
+  <div class="lines" data-s="lines" data-talk aria-live="polite">${car.log.map((l, i) => `<div class="${l.you ? 'me' : l.note ? 'aside' : ''} ${i === car.log.length - 1 ? 'now' : ''}">${l.note ? '' : `<b>${l.you ? 'You' : 'k0'}</b>  `}${esc(l.k0 || l.you || l.note)}</div>`).join('') || '<div>Open k0 on the car’s screen, or pick a conversation above. What is said is written here, never in the car.</div>'}</div></div>`
+const carRules = () => `<div class="notes"><h3>What holds everywhere in the car</h3><ul>${['k0 says nothing until you press something. With Continuous on it speaks by itself, but only for who is blocked: a plan, a permission, a question, one that stopped halfway.', 'It always begins with which session it is, and in which repository.', 'It never interrupts. You finish the session you are on, then comes the one that has waited longest.', 'Plans, permissions and closing a story need a clear yes to that very question. Anything else counts as no.', 'Answers and “go” are sent at once, and k0 repeats what it sent.', 'Apple wants the voice screen up while k0 speaks or listens: a title, two big buttons and the two corners. Lists and grids come before and after, and those scroll and can be pressed.', 'Apple does not allow the text of an answer on the car’s screen. Names, states and short choices are what is there.', 'The microphone is on only while k0 listens. In between, the music comes back. There are no warning sounds.', 'k0 speaks the language of the story. It is English here because the repository is.'].map(x => `<li>${x}</li>`).join('')}</ul></div>`
 const table = () => `<div class="notes"><h2>Every feature, on every device</h2><p class="here">Press one to see it. When k0 changes, this list changes with it.</p><div class="scroll-x"><table><thead><tr><th></th>${Object.values(DEVICE).map(x => `<th>${x}</th>`).join('')}</tr></thead><tbody>${FEATURES.map(f => `<tr><th>${f.name}</th>${Object.keys(DEVICE).map(d => { const no = f[d].startsWith('No: '), t = no ? f[d].slice(4) : f[d]; return `<td class="${no ? 'absent' : ''}">${no ? `<b>Not here.</b> ${t[0].toUpperCase() + t.slice(1)}` : d === 'car' || d === 'mac' && f.id === 'reach' ? t : `${t} ${b('see', 'See it', {d, x:f.id, c:'see'})}`}</td>` }).join('')}</tr>`).join('')}</tbody></table></div></div>${ahead()}`
 
 function page() {
   if (view === 'features') return `<div class="four">${table()}</div>`
-  if (view === 'car') return `<div class="with-notes"><div class="fit" data-car>${carScreen()}</div>${carSide()}</div>${carRules()}`
+  if (view === 'car') return `<div class="with-notes"><div class="fit" data-car>${carScreen()}</div>${carSide()}</div>${carGallery()}${carRules()}`
   if (view === 'all') return `<div class="four"><p>All of these show the same sessions. Answer on one and look at the others.</p><div class="pair"><div class="fit" data-w>${mac()}</div><div class="fit" data-h>${phone()}</div></div><div class="pair2"><div class="fit" data-car>${carScreen()}</div>${carSide()}</div></div>`
   const [list, side] = beside(view)
   if (view === 'phone') return `<div class="with-list three">${list}<div class="fit" data-h>${phone()}</div>${side}</div>`
@@ -114,6 +113,7 @@ function fit() {
   const pw = p && innerWidth <= 600 && view === 'phone' ? 0 : p ? set(p, Math.min(1, Math.max(.62, tall / p.offsetHeight), room / p.offsetWidth)) : 0
   if (w) set(w, view === 'all' ? Math.min(1.15, (small ? room : room - pw - 100) / w.offsetWidth) : Math.min(1.35, room / w.offsetWidth, small ? 1.35 : Math.max(.7, (tall - (view === 'web' ? 46 : 0)) / w.offsetHeight)))
   if (c) set(c, Math.min(1, (small ? room : room * .56) / c.offsetWidth))
+  document.querySelectorAll('.shots figure').forEach(f => { f.querySelector('.car').style.zoom = f.clientWidth / 800 })
 }
 
 // ── What each button does ──────────────────────────────────────────────────
@@ -143,7 +143,7 @@ function doStep(d, k, x) { const s = get(k); nav[d].sheet = nav[d].menu = null; 
 
 const ACT = {
   view:e => { view = e.x; location.hash = e.x; scrollTo(0, 0); const f = nav[view] && SHOWN(view).find(f => f.id === feature); if (f) scene(view, f.scene) }, theme:e => { theme = e.x }, awake:e => { awake = !!e.x; if (!awake) { hush(); car.play = false } }, wake:() => { awake = true },
-  reset:() => { Object.values(timers).forEach(clearTimeout); clearInterval(hearing); hush(); for (const k in seen) delete seen[k]; S = seed(); const w = nav.web.wide; nav = fresh(); nav.web.wide = w; awake = true; seq = 20; car = parked(car.kind); feature = null },
+  reset:() => { Object.values(timers).forEach(clearTimeout); clearInterval(hearing); hush(); for (const k in seen) delete seen[k]; S = seed(); const w = nav.web.wide; nav = fresh(); nav.web.wide = w; awake = true; seq = 20; car = parked(); for (const k in LABELS) if (!S.some(s => s.key === k)) delete LABELS[k]; feature = null },
   feature:e => { feature = e.x; scene(e.d, FEATURES.find(f => f.id === e.x).scene) }, see:e => { view = e.d; location.hash = e.d; scrollTo(0, 0); ACT.feature(e) }, none:() => false, 'web-wide':e => { nav.web.wide = !!e.x; if (!nav.web.k) nav.web.k = (live()[0] || {}).key; if (['home', 'session'].includes(nav.web.v)) nav.web.v = e.x ? 'home' : 'session' },
   home:e => go(e.d, 'home'), stories:e => go(e.d, 'stories'), new:e => go(e.d, 'new'), pair:e => go(e.d, 'pair'), unpair:e => { nav[e.d].paired = false }, paired:e => { nav[e.d].paired = true; go(e.d, 'home') },
   open:e => open(e.d, e.k), link:e => open(e.d, e.k), untab:() => go('mac', 'home'),
@@ -167,12 +167,17 @@ const ACT = {
   mic:e => { listen(e.d, e.k, e.x); return false }, 'voice-no':e => { nav[e.d].voice = null; clearInterval(hearing) },
   'voice-ok':e => { const v = nav[e.d].voice; clearInterval(hearing); nav[e.d].voice = null; if (!v.text) return; const was = value(e.d, v.k, v.x); put(e.d, v.k, v.x, was ? was + (/\s$/.test(was) ? '' : ' ') + v.text : v.text); if (v.k === 'new') return compose(e.d); if (v.x === 'draft') go(e.d, splits(e.d) ? nav[e.d].v === 'stories' ? 'stories' : 'home' : 'session', v.k) },
   compose:e => compose(e.d), repo:e => { nav[e.d].form.repo = e.x }, create:e => { const f = nav[e.d].form, s = create(f.title.trim().replace(/\s+/g, '-'), f.text.trim(), f.repo, e.x); e.x ? go(e.d, splits(e.d) ? 'home' : 'session', s.key) : go(e.d, 'stories') },
-  'car-kind':e => { hush(); car = parked(e.x) }, 'car-open':() => { greet(); return false }, 'car-park':() => { hush(); car = parked(car.kind) }, 'car-home':carHome, 'car-hush':carHome,
-  'car-ask':() => { greet(); return false }, 'car-who':() => { who(); return car.screen === 'list' }, 'car-list':() => { hush(); car.play = false; car.screen = 'list' }, 'car-last':() => { tapped(get(car.last)); return false }, 'car-running':() => { running(); return false }, 'car-item':e => { tapped(get(e.k)); return false },
-  'car-talk-now':e => { carTalk(e.x, TALKS[e.x].steps(), TALKS[e.x].no); return false }, 'car-talk':e => { ACT.reset(); return ACT['car-talk-now'](e) },
-  'car-yes':() => { hush(); car.i = car.steps.findIndex((s, i) => i > car.i && s.yes) - 1; car.play = true; advance(); return false },
-  'car-no':() => { hush(); car.steps = [...car.steps.slice(0, car.i + 1), {you:'No.', ui:li}, {k0:car.no, ui:sp('Nothing done')}]; car.play = true; advance(); return false },
-  'car-play':() => { if (car.play) { car.play = false; hush(); return } if (ended()) { if (TALKS[car.d]) return ACT['car-talk']({x:car.d}); greet(); return false } car.play = true; advance(); return false },
+  'car-open':carHome, 'car-home':carHome, 'car-park':() => { hush(); car = parked() },
+  'car-cont':() => { if (car.cont) { car.cont = false; return carHome() } drive(); return false }, 'car-ask':() => { ask(); return false }, 'car-new':() => { carTalk('story', carStory(), NOT_MADE); return false },
+  'car-group':e => { hush(); car.play = false; car.group = e.x; car.screen = 'list' }, 'car-item':e => { tapped(get(e.k)); return false },
+  'car-talk':e => { ACT.reset(); jump(e.x); return false },
+  'car-yes':() => { hush(); const at = car.steps.findIndex((s, i) => i > car.i && s.yes); meanwhile(at); car.i = at - 1; car.play = true; advance(); return false },
+  'car-no':() => { hush(); meanwhile(); if (car.key) car.later.push(car.key); car.steps = [...car.steps.slice(0, car.i + 1), {you:'No.'}, {k0:car.no, ui:{ ...car.ui, btns:[STOP] }}]; car.play = true; advance(); return false },
+  'car-later':() => { hush(); meanwhile(); if (car.key) car.later.push(car.key); car.steps = [...car.steps.slice(0, car.i + 1), {you:'Later.'}, {k0:'All right, later.', ui:{ ...car.ui, btns:[STOP] }}]; car.play = true; advance(); return false },
+  'car-choices':() => { let at = car.i; while (!car.steps[at].opts) at--; hush(); car.play = false; car.q = car.steps[at]; car.picks = []; car.screen = 'choices' }, 'car-back':() => { car.screen = 'voice'; car.play = true; advance(); return false },
+  'car-pick':e => { const i = +e.x; if (!car.q.many) { answerWith([i]); return false } car.picks = car.picks.includes(i) ? car.picks.filter(x => x !== i) : [...car.picks, i].sort() }, 'car-send':() => { answerWith(car.picks); return false },
+  'car-else':() => { answerWith([], car.key ? (PHRASE[car.key] || 'Do it the way you think is best, and tell me why.') : 'The same as the last one.'); return false },
+  'car-play':() => { if (car.play) { car.play = false; hush(); return } car.play = true; if (car.screen === 'home' && !car.cont && TALKS[car.d]) return ACT['car-talk']({x:car.d}); advance(); return false },
   'car-next':() => { hush(); car.play = false; advance(); return false }, sound:() => { sound = !sound; if (!sound && 'speechSynthesis' in window) speechSynthesis.cancel() },
 }
 
