@@ -158,6 +158,10 @@ fn answer(sb: &Mutex<Sb>, r: &HttpReq) -> Option<Result<HttpResp, String>> {
             reply(400, Some(json!({"message": "violates check constraint \"records_kind_check\""})))
         }
         ("POST", "/rest/v1/records") => {
+            let mut once = std::collections::HashSet::new();
+            if !body.as_array().unwrap().iter().all(|r| once.insert((r["kind"].to_string(), r["uid"].to_string()))) {
+                return reply(500, Some(json!({"message": "ON CONFLICT DO UPDATE command cannot affect row a second time"})));
+            }
             for r in body.as_array().unwrap() {
                 s.seq += 1;
                 let mut doc = r.as_object().unwrap().clone();
@@ -922,6 +926,45 @@ fn what_a_client_does_on_the_web_reaches_the_ticket() {
     assert_eq!(w.outbox(), 0);
     let row = w.sb.lock().unwrap().record(&format!("ticket:{}", uid(1))).cloned().unwrap();
     assert_eq!(row["data"]["status"], "New", "and the client sees it");
+}
+
+/// Links taken off and put on while this machine was off: the cloud ends up with the same list.
+#[test]
+fn links_corrected_from_outside_are_the_same_here_and_in_the_cloud() {
+    let w = world("tickets-links");
+    w.sb.lock().unwrap().next_ticket = Some(5);
+    w.sign_in();
+    w.from_client("ticket", 1, json!({"key_num": 4, "original": "Vuota https://example.com/a", "requested_at": 1000}));
+    w.round();
+    w.round();
+    let mut n = 10;
+    let mut links = |lists: &[&[&str]]| {
+        for l in lists {
+            n += 1;
+            let data = json!({"links": l.iter().map(|x| format!("https://example.com/{x}")).collect::<Vec<_>>()}).to_string();
+            w.from_client("ticket_event", n, json!({"ticket_id_uid": uid(1), "kind": "edited", "by": "api", "who": "Robot", "data": data, "at": n as i64 * 1000}));
+        }
+        w.round();
+        w.round();
+        let mut here: Vec<String> =
+            w.call("GET", "/api/tickets/T4", None).1["links"].as_array().unwrap().iter().map(|l| l["url"].as_str().unwrap().into()).collect();
+        let sb = w.sb.lock().unwrap();
+        let mut there: Vec<String> = sb
+            .records
+            .iter()
+            .filter(|(k, r)| k.starts_with("ticket_link:") && r["deleted"] != true)
+            .map(|(_, r)| r["data"]["url"].as_str().unwrap().into())
+            .collect();
+        here.sort();
+        there.sort();
+        assert_eq!(here, there, "after {lists:?}");
+        here.iter().map(|u| u.rsplit_once('/').unwrap().1.to_string()).collect::<Vec<_>>().join("")
+    };
+    assert_eq!(links(&[&["b"]]), "b", "one for another");
+    assert_eq!(links(&[&[], &["b", "c"]]), "bc", "gone and back before anybody looked");
+    assert_eq!(links(&[&["c"], &["c", "d"], &["d"]]), "d");
+    assert_eq!(links(&[&[]]), "");
+    assert_eq!(w.outbox(), 0);
 }
 
 #[test]

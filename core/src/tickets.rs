@@ -539,10 +539,19 @@ impl Db {
         Ok(())
     }
 
+    /// The queue for the cloud has one line for each row number, and SQLite gives a new row the number
+    /// of the last one deleted. A link often goes as another comes, before either has left: so a new
+    /// one never takes a number still queued, and one that comes back takes its own deletion away.
     fn keep_link(&self, id: i64, url: &str, at: i64) -> Result<()> {
         let uid = derived_uid(&format!("ticket-link:{}:{url}", self.ticket_uid(id)?));
+        if self.get("SELECT 1 FROM ticket_link WHERE uid = ?", &[text(&uid)])?.is_some() {
+            return Ok(());
+        }
+        self.run("DELETE FROM outbox WHERE tbl = 'ticket_link' AND uid = ?", &[text(&uid)])?;
         self.run(
-            "INSERT OR IGNORE INTO ticket_link (uid, ticket_id, url, label, at) VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO ticket_link (id, uid, ticket_id, url, label, at)
+             SELECT 1 + MAX(COALESCE((SELECT MAX(id) FROM ticket_link), 0),
+                            COALESCE((SELECT MAX(row_id) FROM outbox WHERE tbl = 'ticket_link'), 0)), ?, ?, ?, ?, ?",
             &[text(&uid), int(id), text(url), text(link_label(url)), int(at)],
         )?;
         Ok(())
