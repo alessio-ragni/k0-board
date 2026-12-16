@@ -59,6 +59,22 @@ fn closing(body: &Row) -> bool {
 
 /// `!x?.trim()` for a title: `Ok(Some(trimmed))`, `Ok(None)` for a missing or blank one, and the
 /// TypeError a value that is not a string throws.
+/// A title in the body, put the way every title is kept (`Fix-The-Login`, four words at most):
+/// `Err` holds the 400 that says why it cannot be.
+fn fix_title(body: &mut Row) -> Result<(), Reply> {
+    let Some(Value::String(raw)) = body.get("title") else { return Ok(()) };
+    if js::trim(raw).is_empty() {
+        return Ok(());
+    }
+    match names::story_title(raw) {
+        Ok(t) => {
+            body.insert("title".into(), t.into());
+            Ok(())
+        }
+        Err(why) => Err(Reply::json(400, &json!({"error": why}))),
+    }
+}
+
 fn title_of(body: &Row, name: &str) -> Result<Option<String>, String> {
     match body.get("title") {
         None | Some(Value::Null) => Ok(None),
@@ -216,6 +232,7 @@ fn board_story(
         m.insert("deps".into(), Value::Array(d.iter().cloned().map(Value::Object).collect()));
         m.insert("blocked".into(), d.iter().any(|x| js::s(x, "state") != Some("Done")).into());
         m.insert("next_step".into(), backlog::next_step(db, s, Some(decided.contains(&id))).map_err(e)?);
+        m.insert("action".into(), backlog::session_action(s, decided.contains(&id)));
     }
     Ok(Value::Object(m))
 }
@@ -361,6 +378,47 @@ fn status(app: &App, db: &Db) -> Res {
     send(200, json!({"urgent": urgent, "waiting": waiting, "mode": mode::current(app, db), "engine": "rust"}))
 }
 
+// ── the relay ────────────────────────────────────────────────────────────────
+
+/// What an app connected to k0 may ask of a session's Claude (see `relay.rs`).
+pub const RELAY_OPS: [&str; 9] =
+    ["say", "answer", "approve", "reject", "approve_plan", "stop", "mode", "model", "effort"];
+
+/// `POST /api/session/:id/send`: carried out by k0 on the session's tab, opened and woken first
+/// if there is none. Answered once k0 has done it, or with why it could not.
+fn session_send(app: &App, session: &str, body: &Value) -> Res {
+    let op = &body["op"];
+    let kind = op["op"].as_str().unwrap_or_default();
+    if session.is_empty() || !RELAY_OPS.contains(&kind) {
+        return send(400, json!({"ok": false, "error": format!("Nothing k0 can do with “{kind}”")}));
+    }
+    if !app.desk.connected() {
+        return send(503, json!({"ok": false, "error": "k0 is not open on this Mac"}));
+    }
+    let mut payload = Map::new();
+    payload.insert("session".into(), session.into());
+    payload.insert("op".into(), op.clone());
+    for key in ["cwd", "name", "story"] {
+        if !body[key].is_null() {
+            payload.insert(key.into(), body[key].clone());
+        }
+    }
+    let out = app.desk.order("relay", payload, std::time::Duration::from_secs(30));
+    if out["ok"] == true {
+        // The tab may have been opened just now: the board has to know it is there, or closing
+        // the story from the board would not find it.
+        let db = app.db.lock().unwrap();
+        if let Ok(Some(story)) = db.story_of_session(session) {
+            let window = db.get_session_by_claude_id(session).ok().flatten();
+            let empty = window.as_ref().is_none_or(|w| !js::t(w, "terminal_window_id"));
+            if empty {
+                let _ = db.set_terminal_window(story, Some(&crate::desk::handle_for(session)));
+            }
+        }
+    }
+    send(if out["ok"] == true { 200 } else { 502 }, out)
+}
+
 // ── api() ────────────────────────────────────────────────────────────────────
 
 pub fn api(app: &App, req: &Req) -> Reply {
@@ -439,6 +497,9 @@ fn route(app: &App, req: &Req) -> Res {
     if resource == Some("projects") && id_raw == Some("close-terminals") && post {
         return services::launcher::close_terminals_api(app, req);
     }
+    if resource == Some("session") && action == Some("send") && post {
+        return session_send(app, id_raw.unwrap_or_default(), &req.body()?);
+    }
     if resource == Some("backlog") {
         // The routes that reach the machine (a terminal opened, a worktree merged) can take many
         // seconds: they are answered without the database held, and take it themselves when
@@ -480,7 +541,10 @@ fn route(app: &App, req: &Req) -> Res {
         return services::files::api(app, req, &seg);
     }
     if resource == Some("story") && post && id_raw.is_none() {
-        let b = body_obj(&req.body()?, "title")?;
+        let mut b = body_obj(&req.body()?, "title")?;
+        if let Err(r) = fix_title(&mut b) {
+            return Ok(r);
+        }
         let db = app.db.lock().unwrap();
         let title = title_of(&b, "b")?;
         let path = b.get("project_path").filter(|v| js::truthy(v)).map(js::to_string);
@@ -509,7 +573,10 @@ fn route(app: &App, req: &Req) -> Res {
         };
         let sid = js::i(&story, "id").unwrap_or(0);
         if m == "PATCH" {
-            let b = body_obj(&req.body()?, "completed")?;
+            let mut b = body_obj(&req.body()?, "completed")?;
+            if let Err(r) = fix_title(&mut b) {
+                return Ok(r);
+            }
             return patch_flat_story(app, &db, story, &b);
         }
         if m == "DELETE" {
@@ -636,7 +703,15 @@ fn import_sessions(app: &App, db: &Db, body: &Value) -> Res {
             skipped.push(json!({"session_id": if session_id.is_empty() { Value::Null } else { session_id.into() }, "why": "session, repository and title are all required"}));
             continue;
         };
-        let title = names::title_name(&raw);
+        // The rule of every title: one too long is refused with the reason, never cut.
+        let title = match names::story_title(&raw) {
+            Ok(t) if t.is_empty() => names::title_name(&raw),
+            Ok(t) => t,
+            Err(why) => {
+                skipped.push(json!({"session_id": session_id, "why": why}));
+                continue;
+            }
+        };
         if taken.contains(&session_id) {
             skipped.push(json!({"session_id": session_id, "why": "already on the board"}));
             continue;
@@ -779,7 +854,10 @@ fn backlog_api(app: &App, db: &Db, req: &Req, seg: &[&str]) -> Res {
 
     // ── Epics ──
     if kind == Some("epic") && second.is_none() && post {
-        let body = body?;
+        let mut body = body?;
+        if let Err(r) = fix_title(&mut body) {
+            return Ok(r);
+        }
         let repo = backlog::backlog_repo(db, body.get("project_path")).map_err(e)?;
         let title = title_of(&body, "body")?;
         let (Some(title), Some(repo)) = (title, repo) else {
@@ -809,7 +887,10 @@ fn backlog_api(app: &App, db: &Db, req: &Req, seg: &[&str]) -> Res {
             return send(200, backlog::epic_live(db, eid).map_err(e)?);
         }
         if third.is_none() && patch {
-            let body = body?;
+            let mut body = body?;
+            if let Err(r) = fix_title(&mut body) {
+                return Ok(r);
+            }
             if let Some(why) = k0_core::db::reason_refusal("epic", &epic, &body, &k0_core::db::EPIC_STATES) {
                 return send(400, json!({"error": why}));
             }
@@ -850,7 +931,10 @@ fn backlog_api(app: &App, db: &Db, req: &Req, seg: &[&str]) -> Res {
 
     // ── Stories ──
     if kind == Some("story") && second.is_none() && post {
-        let body = body?;
+        let mut body = body?;
+        if let Err(r) = fix_title(&mut body) {
+            return Ok(r);
+        }
         let repo = backlog::backlog_repo(db, body.get("project_path")).map_err(e)?;
         let title = title_of(&body, "body")?;
         let (Some(title), Some(repo)) = (title, repo) else {
@@ -1104,6 +1188,9 @@ fn patch_backlog_story(app: &App, db: &Db, story: Row, body: Row) -> Res {
     let id = js::i(&story, "id").unwrap_or(0);
     let repo = js::s(&story, "project_path").unwrap_or("").to_string();
     let mut fields = body;
+    if let Err(r) = fix_title(&mut fields) {
+        return Ok(r);
+    }
     if fields.contains_key("epic_key") {
         let k = fields.get("epic_key").cloned().unwrap_or(Value::Null);
         let epic = if js::truthy(&k) { backlog::epic_by_key(db, &repo, Some(&k)).map_err(e)? } else { None };

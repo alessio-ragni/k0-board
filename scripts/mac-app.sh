@@ -8,6 +8,11 @@
 #   --debug      a debug build instead of release
 #   --no-build   bundle the k0-desk binary already built, without running cargo
 #   --ad-hoc     sign ad hoc even if k0's local signing certificate exists
+#   --dev        build "k0 Dev" instead: the same k0 under another name and identifier, beside the
+#                one you work in, on the same server and database, with no Dictate, no updates,
+#                no menu bar. It goes to ~/Applications/k0 Dev.app and is started again at once.
+#   --promote    the build last tried in k0 Dev, made into k0 and staged for "Update k0"
+#                (the same as --install --no-build).
 #
 # CARGO_TARGET_DIR is honoured; K0_DESK_DIST changes where the bundle is written (default dist).
 #
@@ -19,7 +24,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-install=false profile=release build=true adhoc=false now=false
+install=false profile=release build=true adhoc=false now=false dev=false
 for arg in "$@"; do
   case "$arg" in
     --install) install=true ;;
@@ -27,6 +32,8 @@ for arg in "$@"; do
     --no-build) build=false ;;
     --ad-hoc) adhoc=true ;;
     --now) now=true ;;
+    --dev) dev=true ;;
+    --promote) install=true build=false ;;
     *) echo "unknown option: $arg" >&2; exit 2 ;;
   esac
 done
@@ -36,7 +43,12 @@ target="${CARGO_TARGET_DIR:-target}"
 # mac/dictate/target and the copy below would not find the helper.
 case "$target" in /*) ;; *) target="$PWD/$target" ;; esac
 dist="${K0_DESK_DIST:-dist}"
-app="$dist/k0.app"
+if $dev; then
+  name="k0 Dev" bundle_id="com.k0-board.desk.dev"
+else
+  name="k0" bundle_id="com.k0-board.desk"
+fi
+app="$dist/$name.app"
 helper_dir="$app/Contents/Library/LoginItems"
 helper="$helper_dir/k0 Dictate.app"
 
@@ -50,15 +62,16 @@ version="$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Car
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$target/$profile/k0-desk" "$app/Contents/MacOS/k0-desk"
-cp assets/icon.icns "$app/Contents/Resources/icon.icns"
+# k0 Dev has its own icon, so the two are never taken for each other in the Dock.
+if $dev; then cp assets/icon-dev.icns "$app/Contents/Resources/icon.icns"; else cp assets/icon.icns "$app/Contents/Resources/icon.icns"; fi
 cp CHANGELOG.md "$app/Contents/Resources/CHANGELOG.md"
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>CFBundleName</key><string>k0</string>
-  <key>CFBundleDisplayName</key><string>k0</string>
-  <key>CFBundleIdentifier</key><string>com.k0-board.desk</string>
+  <key>CFBundleName</key><string>$name</string>
+  <key>CFBundleDisplayName</key><string>$name</string>
+  <key>CFBundleIdentifier</key><string>$bundle_id</string>
   <key>CFBundleExecutable</key><string>k0-desk</string>
   <key>CFBundleIconFile</key><string>icon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
@@ -67,12 +80,18 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSAppleEventsUsageDescription</key><string>To open a conversation in Terminal when you ask for it.</string>
+  <!-- k0 Dictate lives inside this bundle: macOS asks k0 for the microphone and speech on its
+       behalf, and stops it on the spot if k0 does not say why it wants them. -->
+  <key>NSMicrophoneUsageDescription</key><string>k0 Dictate listens while you hold Control, and turns what you say into text on this Mac. Nothing you say leaves it.</string>
+  <key>NSSpeechRecognitionUsageDescription</key><string>k0 Dictate uses the speech recognition built into macOS, on this Mac, to turn what you say into text.</string>
 </dict></plist>
 PLIST
 
 # k0 Dictate: built once per change of its source (target/dictate keeps it), then copied in.
 # It needs swiftc and the macOS 26 SDK; without them k0 is built without dictation.
-if command -v swiftc >/dev/null 2>&1 && mac/dictate/build.sh "$target/dictate"; then
+if $dev; then
+  : # k0 Dev has no Dictate: the one in k0 stays the only one.
+elif command -v swiftc >/dev/null 2>&1 && mac/dictate/build.sh "$target/dictate"; then
   mkdir -p "$helper_dir"
   ditto "$target/dictate/k0 Dictate.app" "$helper"
 else
@@ -113,7 +132,7 @@ if [ "$signer" != - ]; then
 fi
 # Inside out: the helper first, so k0's signature seals a signed helper.
 if [ -d "$helper" ]; then sign "$helper" com.k0.dictate; fi
-sign "$app" com.k0-board.desk
+sign "$app" "$bundle_id"
 if [ "$signer" != - ]; then
   security list-keychains -d user -s "${LIST[@]}"
   trap - EXIT
@@ -122,7 +141,23 @@ codesign --verify --deep --strict "$app"
 echo "Signed: ${signer/#-/ad hoc}"
 
 # k0 at work: its sessions are not cut off. The build waits in updates/local/ for k0's Restart.
-running() { pgrep -f "/k0.app/Contents/MacOS/k0-desk" >/dev/null 2>&1; }
+# ps, not pgrep: pgrep does not see k0 from inside a sandboxed session.
+# Not `grep -q`: it stops reading early, ps dies of the closed pipe, and with pipefail the
+# answer is "not running" even when k0 is.
+running() { ps -axo command= | grep "/k0.app/Contents/MacOS/k0-desk" >/dev/null; }
+if $dev; then
+  # k0 Dev holds nothing precious: it is closed, replaced and opened again.
+  installed="$HOME/Applications/$name.app"
+  osascript -e "tell application id \"$bundle_id\" to quit" >/dev/null 2>&1 || true
+  for _ in $(seq 1 20); do ps -axo command= | grep -q "/$name.app/Contents/MacOS/k0-desk" || break; sleep 0.5; done
+  mkdir -p "$HOME/Applications"
+  rm -rf "$installed"
+  ditto "$app" "$installed"
+  open "$installed"
+  echo "k0 Dev: $installed, started. When it is right: scripts/mac-app.sh --promote"
+  exit 0
+fi
+
 if $install && ! $now && running; then
   local_dir="${K0_DESK_HOME:-$HOME/.k0-desk}/updates/local"
   rm -rf "$local_dir"

@@ -23,6 +23,11 @@ fn fold_accents(raw: &str) -> String {
 
 /// `titleCase(raw)`.
 pub fn title_case(raw: &str) -> String {
+    dashed(raw).chars().take(MAX).collect()
+}
+
+/// The title rule without a length: words with a capital, joined by dashes, nothing cut.
+pub fn dashed(raw: &str) -> String {
     let folded = fold_accents(raw);
     let mut dashed = String::new();
     let mut in_run = false;
@@ -46,7 +51,23 @@ pub fn title_case(raw: &str) -> String {
             }
         })
         .collect();
-    words.join("-").chars().take(MAX).collect()
+    words.join("-")
+}
+
+/// A story's or an epic's title has at most this many words.
+pub const TITLE_WORDS: usize = 4;
+
+/// A title as it is kept: words with a capital, joined by dashes (`Fix-The-Login`), no more than
+/// [`TITLE_WORDS`]. Too many words is refused with the sentence that says so, never cut.
+pub fn story_title(raw: &str) -> Result<String, String> {
+    let t = dashed(raw).trim_matches('-').to_string();
+    let words = t.split('-').filter(|w| !w.is_empty()).count();
+    if words > TITLE_WORDS {
+        return Err(format!(
+            "A title has at most {TITLE_WORDS} words, joined by dashes: “{t}” has {words}. Say it in fewer words; the rest goes in the description."
+        ));
+    }
+    Ok(t)
 }
 
 /// `titleName(title)`.
@@ -89,6 +110,11 @@ mod tests {
 
     #[test]
     fn titles() {
+        assert_eq!(story_title("fix the login"), Ok("Fix-The-Login".into()));
+        assert_eq!(story_title("One Claude per session"), Ok("One-Claude-Per-Session".into()), "four words pass");
+        assert!(story_title("one two three four five").is_err(), "five are refused, not cut");
+        assert_eq!(story_title(&"a".repeat(80)).unwrap().len(), 80, "a long word is never cut");
+        assert_eq!(story_title("MCP di k0"), Ok("MCP-Di-K0".into()));
         assert_eq!(title_case("claude code"), "Claude-Code");
         assert_eq!(title_case("Fix-API"), "Fix-API");
         assert_eq!(title_case("fix api"), "Fix-Api");

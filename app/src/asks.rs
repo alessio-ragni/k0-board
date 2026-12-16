@@ -126,21 +126,39 @@ impl Draft {
         picked.insert(choice);
     }
 
-    /// One answer per question, or nothing while one of them still has none.
-    pub fn answers(&self, questions: &[Question], cx: &App) -> Option<Vec<(String, String)>> {
+    /// What each question got, picked and written; empty where nothing was.
+    fn said(&self, questions: &[Question], cx: &App) -> Vec<String> {
         questions
             .iter()
             .enumerate()
             .map(|(ix, q)| {
                 let said: Vec<&str> = self.picked[ix].iter().map(|c| q.choices[*c].label.as_str()).collect();
                 let own = self.written(ix, cx);
-                let mut answer = said.join(", ");
-                if !own.is_empty() {
-                    answer = if answer.is_empty() { own } else { format!("{answer} — {own}") };
-                }
-                (!answer.is_empty()).then(|| (q.text.clone(), answer))
+                let answer = said.join(", ");
+                if own.is_empty() { answer } else if answer.is_empty() { own } else { format!("{answer} — {own}") }
             })
             .collect()
+    }
+
+    /// The answers to send: one per question, as soon as at least one has something — a question
+    /// left empty goes as not answered, as Claude Code itself lets it. Nothing while none has.
+    pub fn answers(&self, questions: &[Question], cx: &App) -> Option<Vec<(String, String)>> {
+        let said = self.said(questions, cx);
+        if said.iter().all(|a| a.is_empty()) {
+            return None;
+        }
+        Some(
+            questions
+                .iter()
+                .zip(said)
+                .map(|(q, a)| (q.text.clone(), if a.is_empty() { "(not answered)".to_string() } else { a }))
+                .collect(),
+        )
+    }
+
+    /// Every question has something: after the last one, the answers go by themselves.
+    pub fn all_answered(&self, questions: &[Question], cx: &App) -> bool {
+        self.said(questions, cx).iter().all(|a| !a.is_empty())
     }
 }
 
@@ -183,7 +201,7 @@ pub fn card(ix: usize, ask: &Ask, draft: Option<&Draft>, cwd: &Path, cx: &mut Co
                 )
             }),
         AskKind::Plan(plan) => card.child(
-            crate::session_view::with_copy(TextView::markdown(("plan", ix), k0_engine::links::linkify(plan, cwd)))
+            crate::session_view::with_copy(TextView::markdown(("plan", ix), crate::session_view::linkified(plan, cwd, cx)))
                 .selectable(true)
                 .on_link_click(crate::session_view::follow(cwd.to_path_buf())),
         ),

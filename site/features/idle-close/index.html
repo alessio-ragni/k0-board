@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Memory kept lean, by k0 and by you — k0</title>
-  <meta name="description" content="k0 shows what each Claude Code session weighs, closes forgotten ones after twelve idle hours, and closes a repository's idle terminals in one click.">
+  <meta name="description" content="k0 shows what each Claude Code session weighs, closes forgotten ones after twelve idle hours, and closes a repository's idle ones in one click.">
   <link rel="canonical" href="https://k0-board.com/features/idle-close/">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="k0">
   <meta property="og:url" content="https://k0-board.com/features/idle-close/">
   <meta property="og:title" content="Memory kept lean, by k0 and by you — k0">
-  <meta property="og:description" content="k0 shows what each Claude Code session weighs, closes forgotten ones after twelve idle hours, and closes a repository's idle terminals in one click.">
+  <meta property="og:description" content="k0 shows what each Claude Code session weighs, closes forgotten ones after twelve idle hours, and closes a repository's idle ones in one click.">
   <meta name="twitter:card" content="summary">
   <meta name="theme-color" content="#f3f1ea" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#1b1a17" media="(prefers-color-scheme: dark)">
@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
   <link rel="stylesheet" href="/site.css">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Memory kept lean, by k0 and by you","description":"k0 shows what each Claude Code session weighs, closes forgotten ones after twelve idle hours, and closes a repository's idle terminals in one click.","url":"https://k0-board.com/features/idle-close/","dateModified":"2026-11-20","isPartOf":{"@type":"WebSite","name":"k0","url":"https://k0-board.com/"},"about":{"@type":"SoftwareApplication","name":"k0","applicationCategory":"DeveloperApplication"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Memory kept lean, by k0 and by you","description":"k0 shows what each Claude Code session weighs, closes forgotten ones after twelve idle hours, and closes a repository's idle ones in one click.","url":"https://k0-board.com/features/idle-close/","dateModified":"2026-12-15","isPartOf":{"@type":"WebSite","name":"k0","url":"https://k0-board.com/"},"about":{"@type":"SoftwareApplication","name":"k0","applicationCategory":"DeveloperApplication"}}</script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -33,7 +33,7 @@
       <a href="https://github.com/alessio-ragni/k0-board">GitHub</a>
       <a href="/app/">Sign in</a>
     </nav>
-    <a class="btn" href="/#access">Get early access</a>
+    <a class="btn" href="/#download">Download</a>
   </header>
 
   <main id="main" class="wrap feature">
@@ -42,7 +42,7 @@
       <div class="feature-copy">
         <p class="kicker">memory comes back</p>
         <h1>Memory kept lean, by k0 and by you</h1>
-        <p class="lede">k0 shows what each Claude Code session weighs, closes forgotten ones after twelve idle hours, and closes a repository's idle terminals in one click.</p>
+        <p class="lede">k0 shows what each Claude Code session weighs, closes forgotten ones after twelve idle hours, and closes a repository's idle ones in one click.</p>
         <p class="small">Since k0 0.3.0</p>
       </div>
       <figure class="art" aria-hidden="true">
@@ -64,25 +64,28 @@ Chrome is the problem, better to know before closing sessions for nothing.</p>
 <p>On every note there is what that session weighs. Not the <code>claude</code> process alone: everything it
 dragged along — the MCP servers, the browsers they opened, a type check started from a commit hook.</p>
 <h2>Closing is never losing</h2>
-<p>Every way k0 frees memory is the same gesture as <strong>Close</strong> on a note: the session stops, its window
-goes, the memory comes back. The note keeps its place and its status, and <strong>Resume</strong> picks the
-conversation up where it was. A terminal that is working or planning is never closed, by k0 or by
+<p>Every way k0 closes a session is the same gesture as <strong>Close</strong> on a note: the session stops and the
+memory comes back. The note keeps its place and its status, and <strong>Resume</strong> picks the
+conversation up where it was. A session that is working or planning is never closed, by k0 or by
 the knife, and neither is a note you marked <a href="/features/always-on/">always active</a>.</p>
 <h2>k0 closes the ones you forget</h2>
-<p>The window costing you a gigabyte is the one you stopped thinking about yesterday. So <strong>after
+<p>Most quiet sessions cost nothing already: a tab left alone for five minutes gives its memory back
+and wakes when you write in it. What is left is the session with something of its own still running,
+and the one you opened in a terminal.</p>
+<p>The one costing you a gigabyte is the one you stopped thinking about yesterday. So <strong>after
 twelve hours with nothing happening, k0 presses <code>Close</code> itself</strong> — on <em>Your turn</em> notes only, since
-a question or a plan waiting is not saved until it is answered. A window used an hour ago is never
+a question or a plan waiting is not saved until it is answered. A session used an hour ago is never
 touched: k0 keeps four clocks for a session and the newest wins.</p>
 <h2>The knife closes the rest now</h2>
-<p>Twelve hours is long when you have twenty terminals open and want the memory back before lunch.
-Next to each column's <code>+</code> there is a <strong>knife, with the number of terminals it would close</strong>:</p>
-<ul><li><strong>Click</strong>: closes that repository's terminals at <em>Your turn</em>.</li><li><strong>⌘-click</strong>: closes everything that is not working — questions and plans waiting included. Hold ⌘ and every knife shows that bigger number, in red, before you click.</li><li>It asks first, listing the stories. With nothing to close, it goes faint.</li></ul>
+<p>Twelve hours is long when you have twenty sessions open and want the memory back before lunch.
+Next to each column's <code>+</code> there is a <strong>knife, with the number of sessions it would close</strong>:</p>
+<ul><li><strong>Click</strong>: closes that repository's sessions at <em>Your turn</em>.</li><li><strong>⌘-click</strong>: closes everything that is not working — questions and plans waiting included. Hold ⌘ and every knife shows that bigger number, in red, before you click.</li><li>It asks first, listing the stories. With nothing to close, it goes faint.</li></ul>
 <h2>Columns that tidy away</h2>
 <p>Any column can be <strong>put away</strong> with the button next to the knife. One with a session still running
 goes to <code>Old</code> with its name in red — out of your way, not forgotten — and comes back with a click.
-A red note whose terminal was closed days ago no longer holds a column on the board by itself.</p>
+A red note whose session was closed days ago no longer holds a column on the board by itself.</p>
 <h2>How to use it</h2>
-<ul><li>Nothing to switch on. The chip says it is watching: <code>RAM 79% · CPU 19% · closes at 12h</code>.</li><li>A note k0 closed reads <em>closed automatically</em>; one you closed reads <em>session closed</em>.</li><li>Change the hours with <code>closeIdleTerminalsAfterHours</code> in <code>~/.k0/config.json</code>. <code>0</code> switches the automatic closing off; the knife is always there.</li></ul>
+<ul><li>Nothing to switch on. The chip says it is watching: <code>RAM 79% · CPU 19% · closes at 12h</code>. Click it to hide or show what each note weighs.</li><li>A note k0 closed reads <em>closed automatically</em>; one you closed reads <em>session closed</em>.</li><li>Change the hours with <code>closeIdleTerminalsAfterHours</code> in <code>~/.k0/config.json</code>. <code>0</code> switches the automatic closing off; the knife is always there.</li></ul>
     </article>
 
     <section class="more-features" aria-labelledby="more-title">
@@ -90,7 +93,7 @@ A red note whose terminal was closed days ago no longer holds a column on the bo
       <div class="grid">
         <a class="card feature-card" href="/features/always-on/">
           <h3>Keep one session always on</h3>
-          <p>Mark a note always active and k0 never closes its terminal for sitting idle — for a session left watching a deploy.</p>
+          <p>Mark a note always active and k0 never closes it for sitting idle — for a session left watching a deploy.</p>
           <span class="more" aria-hidden="true">Read more →</span>
         </a>
         <a class="card feature-card" href="/features/statuses/">
@@ -100,20 +103,20 @@ A red note whose terminal was closed days ago no longer holds a column on the bo
         </a>
         <a class="card feature-card" href="/features/modes/">
           <h3>Four modes, from asleep to across the room</h3>
-          <p>Sleep, Away, Nerd, Driving: one click says how awake the machine stays while Claude Code works, lid closed included.</p>
+          <p>Sleep, Away, Nerd, Driving: one click says how awake the machine stays while Claude Code works.</p>
           <span class="more" aria-hidden="true">Read more →</span>
         </a>
       </div>
       <p class="pager">
         <a href="/features/always-on/">← Keep one session always on</a>
         <a class="btn btn-outline" href="/features/">All features</a>
-        <a href="/features/terminal/">The real terminal, one click away →</a>
+        <a href="/features/terminal/">The session, one tab away →</a>
       </p>
     </section>
 
-    <section class="cta" aria-label="Get early access">
-      <p>k0 is in early access. Leave your address and you will hear when your account is ready.</p>
-      <a class="btn" href="/#access">Get early access</a>
+    <section class="cta" aria-label="Download k0">
+      <p>k0 is free and runs on your Mac, with the Claude Code you already have. Windows is coming.</p>
+      <a class="btn" href="/#download">Download</a>
     </section>
   </main>
 

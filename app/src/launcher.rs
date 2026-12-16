@@ -104,6 +104,11 @@ pub fn bring_story(story: i64, cx: &mut App, then: impl FnOnce(Option<String>, &
     let moving = cx.background_executor().spawn(async move {
         let board = desk::board();
         let story = board.stories()?.into_iter().find(|s| s.id == story).ok_or("That story is closed.")?;
+        // k0 Dev runs no Claude: the story's session is k0's, and this window connects to it.
+        // Nothing open elsewhere is closed from here either.
+        if crate::dev() {
+            return Ok(Wanted { watching: true, ..Wanted::story(&story) });
+        }
         let wanted = Wanted::story(&story);
         let Some(id) = story.session_id.filter(|id| !mine.contains(id) && open_elsewhere(id, None).is_some()) else {
             return Ok(wanted);
@@ -548,8 +553,8 @@ mod tests {
         let found = k0_board_view::logic::rank(&stories, &[], &[], false, "login", 50);
         let open = vec![("s1".to_string(), "K1-Fix-Login".to_string(), "/r".to_string(), Phase::Idle)];
         let past = vec![
-            Remembered { session_id: "p".into(), cwd: PathBuf::from("/x"), name: "login spike".into(), mode: "plan".into(), story: None },
-            Remembered { session_id: "q".into(), cwd: PathBuf::from("/x"), name: "login of K2".into(), mode: "plan".into(), story: Some(2) },
+            Remembered { session_id: "p".into(), cwd: PathBuf::from("/x"), name: "login spike".into(), mode: "plan".into(), story: None, model: None, effort: None },
+            Remembered { session_id: "q".into(), cwd: PathBuf::from("/x"), name: "login of K2".into(), mode: "plan".into(), story: Some(2), model: None, effort: None },
         ];
         let lines = entries("login", &open, found, &stories, &past);
         let kinds: Vec<String> = lines

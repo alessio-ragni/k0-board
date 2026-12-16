@@ -10,11 +10,11 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::component::Theme;
 use gpui_kit::component::ThemeMode;
-use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::test::{ClickOptions, TestWindowExt as _};
 use gpui_kit::*;
 use k0_desk::desk::{self, DeskView, Opening, Page};
 use k0_desk::session_view::SessionView;
-use k0_engine::conversation::{Conversation, Item, Phase, ToolState, Touched};
+use k0_engine::conversation::{Conversation, Item, Phase, TaskItem, TaskState, ToolState, Touched};
 use k0_engine::launch::{Launch, find_claude};
 use k0_engine::wire::Mode;
 
@@ -35,6 +35,13 @@ fn app() -> HeadlessAppContext {
     cx.update(|cx| {
         gpui_kit::init(cx);
         desk::init(cx);
+        // What is copied, the formatted text beside the plain one: never this computer's clipboard.
+        k0_desk::copying::init(cx, |copied, cx| {
+            cx.write_to_clipboard(match copied.html {
+                Some(html) => ClipboardItem::new_string_with_metadata(copied.plain, html),
+                None => ClipboardItem::new_string(copied.plain),
+            })
+        });
         let mode = if std::env::var_os("K0_DESK_DARK").is_some() { ThemeMode::Dark } else { ThemeMode::Light };
         Theme::change(mode, None, cx);
         k0_desk::look::paint(cx);
@@ -51,6 +58,7 @@ fn opening(cwd: PathBuf, claude: Option<PathBuf>, past: Conversation, resume: bo
         mode: Mode::Plan,
         model: None,
         effort: None,
+        closing: true,
     };
     Opening {
         launch,
@@ -62,6 +70,7 @@ fn opening(cwd: PathBuf, claude: Option<PathBuf>, past: Conversation, resume: bo
         send: String::new(),
         attached: false,
         command: None,
+        watching: false,
     }
 }
 
@@ -227,22 +236,13 @@ fn writing_and_sending() {
     r.press("enter");
     r.until("second turn", |v| v.session().talk.phase == Phase::Idle && v.session().talk.items.len() == 4);
     assert_eq!(said(&r.items()), "new 2: one\ntwo");
-    // No Commit, no Push: a skill sent once is a button from then on, in this project.
+    // No Commit, no Push, and no button for a skill used here: only the box and the mode.
+    r.turn("/release now");
     let shown = r.on(|w, cx| {
         w.render_frame(cx);
-        (w.try_find("commit").is_some(), w.try_find("push").is_some())
+        (w.try_find("commit").is_some(), w.try_find("push").is_some(), w.try_find(("skill", 0usize)).is_some())
     });
-    assert_eq!(shown, (false, false));
-    r.turn("/release now");
-    r.click(("skill", 0usize));
-    r.until("again", |v| v.session().talk.phase == Phase::Idle && v.session().talk.items.len() == 8);
-    assert_eq!(said(&r.items()), "new 4: /release");
-    r.turn("skill");
-    let view = r.view.clone();
-    let recent = r.cx.update(|cx| view.read(cx).recent_skills().to_vec());
-    assert_eq!(recent.first().map(String::as_str), Some("release"), "Claude's own skill counts too");
-    let kept = k0_desk::memory::recent_skills(&std::env::temp_dir());
-    assert_eq!(kept.first().map(String::as_str), Some("release"), "kept for the next session here");
+    assert_eq!(shown, (false, false, false));
 }
 
 fn answering_with_clicks() {
@@ -262,17 +262,14 @@ fn answering_with_clicks() {
     r.click(("go-edits", ix));
     r.until("plan", |v| v.session().talk.phase == Phase::Idle && v.session().talk.mode == Mode::Edits);
 
-    // Writing while the plan waits is not an answer to it: the message waits too, in sight,
-    // and goes once the plan has its answer.
+    // Writing while the plan waits is what should change in it: the plan is turned down with
+    // those words, for Claude to write it again — nothing waits in a queue.
     r.turn("plan");
-    let ix = last_ask(&r.items());
     r.write("and then the tests");
     r.press("enter");
-    assert_eq!(r.view.read_with(&r.cx, |v, _| v.queued()), ["and then the tests"]);
-    assert_eq!(r.phase(), Phase::Waiting, "the plan is still open");
-    assert!(shown(&mut r, "pinned"), "and still in sight");
-    r.click(("go-edits", ix));
-    r.until("the plan, then the message", |v| v.session().talk.phase == Phase::Idle && v.queued().is_empty() && matches!(v.session().talk.items.last(), Some(Item::Claude { text, .. }) if text.contains("and then the tests")));
+    r.until("the plan turned down", |v| v.session().talk.phase == Phase::Idle);
+    assert!(r.view.read_with(&r.cx, |v, _| v.queued()).is_empty(), "nothing queued");
+    assert!(said(&r.items()).contains("and then the tests"), "{}", said(&r.items()));
 
     r.turn("permission");
     let ix = last_ask(&r.items());
@@ -336,7 +333,7 @@ fn lists_write_themselves() {
     assert_eq!(input(&mut r), "• milk\n• ", "Enter goes on with the list");
     r.write("eggs");
     r.press("tab");
-    assert_eq!(input(&mut r), "• milk\n  • eggs", "Tab moves the line in");
+    assert_eq!(input(&mut r), "• milk\n    • eggs", "Tab moves the line in");
     r.press("shift-tab");
     assert_eq!(input(&mut r), "• milk\n• eggs", "Shift-Tab moves it out");
     r.press("enter");
@@ -442,17 +439,17 @@ fn the_clock_runs_from_the_send() {
 
 /// The files panel starts closed: opened, as ⌘F does.
 fn show_files(r: &mut Rig) {
-    let view = r.view.clone();
-    r.on(|_, cx| {
-        view.update(cx, |v, cx| {
-            if !v.files_shown() {
-                v.toggle_files(cx)
-            }
-        })
-    });
+    // The side panel starts closed: the icon on the right of the bar opens it, as ⌘F does.
+    if !r.view.read_with(&r.cx, |v, _| v.files_shown()) {
+        r.click("sidebar");
+    }
+    assert!(r.view.read_with(&r.cx, |v, _| v.files_shown()), "the side panel opened");
+    // It opens on Context, always.
+    r.click("panel-files");
 }
 
-/// A k0 that answers only where story 42 sits, and says how often it was asked.
+/// A k0 that answers where story 42 sits, that it has no plan, and how the week is going; it says
+/// how often it was asked the first.
 fn whereabouts_k0() -> (u16, Arc<std::sync::atomic::AtomicUsize>) {
     use std::io::{BufRead as _, BufReader, Write as _};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -482,6 +479,20 @@ fn whereabouts_k0() -> (u16, Arc<std::sync::atomic::AtomicUsize>) {
                     "out": [{ "label": "K3·D5", "text": "No web view inside the app.", "later_key": "K47" }]
                 })
                 .to_string()
+            } else if first.contains("/api/backlog/story/42 ") {
+                serde_json::json!({ "id": 42, "plan": "" }).to_string()
+            } else if first.contains("/api/usage") {
+                // A week two days and a half old, read every hour: 20% the first day, 5% the second.
+                let now = k0_desk::week::now();
+                let reset = now + 9 * 43_200;
+                let start = reset - 7 * 86_400;
+                let samples: Vec<_> = (0..60)
+                    .map(|h| {
+                        let week = if h < 24 { h as f64 * 20. / 23. } else { 20. + (h - 23) as f64 * 5. / 36. };
+                        serde_json::json!({ "at": (start + h * 3600) * 1000, "week": week, "week_resets": reset })
+                    })
+                    .collect();
+                serde_json::json!({ "limits": [{ "account": "a", "samples": samples }], "totals": {} }).to_string()
             } else {
                 "{}".to_string()
             };
@@ -492,13 +503,13 @@ fn whereabouts_k0() -> (u16, Arc<std::sync::atomic::AtomicUsize>) {
 }
 
 fn where_it_sits() {
-    // A session with no story has only Files.
+    // A session with no story has no Story tab.
     let mut plain = rig(std::env::temp_dir(), stand_in(), Conversation::new(Mode::Edits), true);
     show_files(&mut plain);
     assert!(plain.on(|w, cx| {
         w.render_frame(cx);
-        w.try_find("panel-where").is_none()
-    }), "Where it sits is for a story");
+        w.try_find("panel-story").is_none() && w.try_find("panel-context").is_some()
+    }), "Story is for a story");
     let (port, asked) = whereabouts_k0();
     unsafe { std::env::set_var("K0_PORT", port.to_string()) };
     let mut cx = app();
@@ -515,7 +526,7 @@ fn where_it_sits() {
     let mut r = Rig { cx, window: window.into(), view: made.unwrap(), shots: 0 };
     r.cx.simulate_window_scale_factor_change(r.window, 2.);
     show_files(&mut r);
-    r.click("panel-where");
+    r.click("panel-story");
     let end = Instant::now() + Duration::from_secs(10);
     while !r.on(|w, cx| {
         w.render_frame(cx);
@@ -533,6 +544,113 @@ fn where_it_sits() {
         w.render_frame(cx);
         w.try_find(("where-before", 0usize)).is_none()
     }), "Files is in front again");
+}
+
+/// Context in front, the next step beside Mode whatever the story's state, and no figures left
+/// anywhere else.
+fn context_and_the_next_step() {
+    let (port, _) = whereabouts_k0();
+    unsafe { std::env::set_var("K0_PORT", port.to_string()) };
+    let mut past = Conversation::new(Mode::Edits);
+    past.phase = Phase::Idle;
+    past.model = "claude-opus-5-5".into();
+    past.context_used = Some(330_000);
+    past.context_window = Some(1_000_000);
+    for (id, subject, state) in [("1", "Read the story", TaskState::Done), ("2", "Write the panel", TaskState::Doing), ("3", "Try it in k0 Dev", TaskState::Todo)] {
+        past.tasks.push(TaskItem { id: id.into(), subject: subject.into(), doing: String::new(), state });
+    }
+    let mut cx = app();
+    let story = |state: &str| {
+        let one = k0_engine::links::StoryRef { name: "K42-Trial".into(), state: state.into(), id: 42 };
+        desk::StoryNames([("K42".to_string(), one)].into())
+    };
+    cx.update(|cx| cx.set_global(story("Working")));
+    let mut o = opening(std::env::temp_dir(), stand_in(), past, true, "K42-Trial");
+    o.story = Some(42);
+    o.attached = true;
+    let mut made = None;
+    let window = cx
+        .open_window(size(px(1440.), px(900.)), |window, cx| {
+            let view = cx.new(|cx| SessionView::new(o, window, cx));
+            made = Some(view.clone());
+            cx.new(|cx| base::Root::new(view, window, cx))
+        })
+        .unwrap();
+    let mut r = Rig { cx, window: window.into(), view: made.unwrap(), shots: 0 };
+    r.cx.simulate_window_scale_factor_change(r.window, 2.);
+    if !r.view.read_with(&r.cx, |v, _| v.files_shown()) {
+        r.click("sidebar");
+    }
+    wait_for(&mut r, "the week", |r| shown(r, "week"));
+    for ix in 0..7usize {
+        assert!(shown(&mut r, ("week-day", ix)), "seven days");
+    }
+    assert!(!shown(&mut r, ("week-day", 7usize)));
+    assert!(shown(&mut r, "context") && shown(&mut r, ("task", 2usize)));
+    r.shot("context");
+    let on_the_right = r.on(|w, cx| {
+        w.render_frame(cx);
+        w.find("context").bounds().origin.x > w.find("composer-box").bounds().right()
+    });
+    assert!(on_the_right, "in the panel, not in the bar");
+    // As narrow as it goes, seven days still fit.
+    let edge = r.on(|w, cx| {
+        w.render_frame(cx);
+        w.find("files-edge").bounds().center()
+    });
+    r.on(|w, cx| w.drag(edge, edge + point(px(400.), px(0.)), cx));
+    r.shot("context, narrow");
+    // Where it compacts, under the figure, and what it can be set to.
+    let sized = |r: &mut Rig, window, compacts| {
+        let view = r.view.clone();
+        r.cx.update(|cx| view.update(cx, |v, cx| v.sized(window, compacts, cx)));
+    };
+    use k0_engine::conversation::Compacts;
+    sized(&mut r, Some(500_000), Some(Compacts::Chosen));
+    r.click("compacts");
+    for ix in 0..4usize {
+        assert!(shown(&mut r, ("compact-option", ix)));
+    }
+    r.shot("where it compacts");
+    r.click("compacts");
+    assert!(!shown(&mut r, ("compact-option", 0usize)));
+    // Not known: the tokens alone, and no line to change.
+    sized(&mut r, None, None);
+    assert!(shown(&mut r, "context") && !shown(&mut r, "compacts"));
+    r.shot("context, size not known");
+
+    // Being worked on, and still there: Plan, until there is a plan.
+    let next = |r: &mut Rig| r.cx.update(|cx| r.view.read(cx).next_step(cx).map(|s| s.name));
+    assert_eq!(next(&mut r), Some("Plan"));
+    let order = r.on(|w, cx| {
+        w.render_frame(cx);
+        let x = |id: &'static str| f32::from(w.find(id).bounds().origin.x);
+        x("mode") < x("next") && x("next") < x("next-list") && x("next-list") < x("effort")
+    });
+    assert!(order, "Mode, then the next step, then Effort");
+    let (step, list) = r.on(|w, _| (w.find("next").bounds(), w.find("next-list").bounds()));
+    assert_eq!(step.right(), list.left(), "one button in two parts, no gap");
+    r.click("next-list");
+    for ix in 0..4usize {
+        assert!(shown(&mut r, ("step", ix)));
+    }
+    r.shot("the steps in order");
+    r.click(("step", 0usize));
+    assert_eq!(r.view.read_with(&r.cx, |v, _| v.menu()), None, "picked, and the list is gone");
+    r.until("discuss", |v| v.session().talk.phase == Phase::Idle && !v.session().talk.items.is_empty());
+    assert!(matches!(&r.items()[0], Item::You { text, .. } if text == "/k0-discuss K42"), "{:?}", r.items());
+    r.click("next");
+    r.until("plan", |v| v.session().talk.phase == Phase::Idle && v.session().talk.items.len() >= 4);
+    assert!(r.items().iter().any(|i| matches!(i, Item::You { text, .. } if text == "/k0-plan K42")));
+    r.cx.update(|cx| cx.set_global(story("Done")));
+    assert_eq!(next(&mut r), None, "a closed story has no next step");
+    assert!(!shown(&mut r, "next"));
+
+    // A command clicked: a space after it, and no list over the box.
+    let view = r.view.clone();
+    r.on(|w, cx| view.update(cx, |v, cx| v.command_clicked("/k0-work", false, w, cx)));
+    assert_eq!(input(&mut r), "/k0-work ");
+    assert!(!listed(&mut r));
 }
 
 fn the_files_panel_is_dragged() {
@@ -587,6 +705,152 @@ fn your_messages_on_the_right() {
     });
     assert!(open.right() > talk_right - px(40.), "opened, still on the right");
     r.shot("your message opened, on the right");
+}
+
+fn a_line_is_quoted_with_a_click() {
+    let said = "**What I did**\n\n1. Wrote the page.\n2. Checked the address.\n\n\
+                **What's left for you**\n\n3. Say `publish` and it goes online.\n4. Read it first.\n\n- A bullet\n  - Inside it\n- [gone](nowhere/gone.md)\n";
+    let mut past = Conversation::new(Mode::Plan);
+    past.items.push(Item::Claude { live: false, text: said.into() });
+    past.phase = Phase::Idle;
+    let mut r = desk_rig(vec![opening(std::env::temp_dir(), stand_in(), past, true, "K5-Lines")]);
+    let line = |start: &str| ElementId::from(("list-item", said.find(start).unwrap()));
+    let marker = |r: &mut Rig, start: &str| {
+        let line = line(start);
+        r.on(|w, cx| {
+            w.render_frame(cx);
+            w.within(line).find("list-marker").bounds()
+        })
+    };
+    r.shot("lists at rest");
+    let at_rest = marker(&mut r, "3. ");
+    r.on(|w, cx| w.within(line("3. ")).hover("list-marker", cx));
+    assert_eq!(marker(&mut r, "3. "), at_rest, "nothing moves under the pointer");
+    r.shot("a number under the pointer");
+    r.on(|w, cx| w.hover(line("- A"), cx));
+    r.shot("a bullet under the pointer");
+
+    // The number first, words of yours, then the text of another line.
+    r.on(|w, cx| w.within(line("3. ")).click("list-marker", cx));
+    assert_eq!(input(&mut r), "> 3. Say publish and it goes online.\n\n");
+    r.write("publish");
+    // The text of a line is there to be selected: one click, two, three, and nothing is quoted.
+    let before = input(&mut r);
+    for count in 1..=3 {
+        let there = ClickOptions::new().with_offset(point(px(60.), px(8.))).with_count(count);
+        r.on(|w, cx| w.click_with_options(line("4. "), there, cx));
+        assert_eq!(input(&mut r), before, "{count} clicks on the text quote nothing");
+    }
+    r.on(|w, cx| w.within(line("4. ")).click("list-marker", cx));
+    r.write("done");
+    assert_eq!(input(&mut r), "> 3. Say publish and it goes online.\n\npublish\n\n> 4. Read it first.\n\ndone");
+    r.on(|w, cx| w.within(line("- A")).click("list-marker", cx));
+    assert!(input(&mut r).ends_with("done\n\n> A bullet\n\n"), "a bullet has no number");
+    assert_eq!(r.items().len(), 1, "and nothing was sent");
+    r.shot("three lines quoted");
+
+    // What is not a click on the line: a link in it, and text dragged over to select it.
+    let before = input(&mut r);
+    r.on(|w, cx| w.click_at(line("- [gone]"), point(px(40.), px(10.)), cx));
+    assert_eq!(input(&mut r), before, "the link's own click");
+    let at = r.on(|w, cx| {
+        w.render_frame(cx);
+        w.find(line("4. ")).bounds().origin
+    });
+    r.on(|w, cx| w.drag(at + point(px(30.), px(10.)), at + point(px(90.), px(10.)), cx));
+    assert_eq!(input(&mut r), before, "selected, not quoted");
+    // The text stays selected, and the next plain click is a click again: the line inside alone.
+    r.on(|w, cx| w.within(line("- Inside")).click("list-marker", cx));
+    assert_eq!(input(&mut r), format!("{}\n\n> Inside it\n\n", before.trim_end()));
+}
+
+/// What is selected is copied with its formatting: the plain text with WhatsApp's marks, and HTML.
+fn a_selection_is_copied_with_its_formatting() {
+    let first = "Nobody found **a free hour**.\n\n1. First thing\n2. **Second:** see `code*x*y`\n3. Third thing\n\n- [ ] to do\n";
+    let second = "Another, and a longer answer to tell the lines apart, all of it here to take up some room before the list.\n\n\
+                  - **one**\n- two\n";
+    let mut past = Conversation::new(Mode::Plan);
+    past.items.push(Item::Claude { live: false, text: first.into() });
+    past.items.push(Item::Claude { live: false, text: second.into() });
+    past.phase = Phase::Idle;
+    let mut r = desk_rig(vec![opening(std::env::temp_dir(), stand_in(), past, true, "K5-Copying")]);
+    let line = |text: &str, start: &str| ElementId::from(("list-item", text.find(start).unwrap()));
+    let bounds = |r: &mut Rig, id: ElementId| {
+        r.on(|w, cx| {
+            w.render_frame(cx);
+            w.find(id).bounds()
+        })
+    };
+    let copy = if cfg!(target_os = "macos") { "cmd-c" } else { "ctrl-c" };
+    let copied = |r: &mut Rig| {
+        r.press(copy);
+        let item = r.cx.update(|cx| cx.read_from_clipboard()).expect("something copied");
+        (item.text().unwrap(), item.metadata().cloned())
+    };
+    let one = bounds(&mut r, line(first, "1. "));
+    let two = bounds(&mut r, line(first, "2. "));
+    let three = bounds(&mut r, line(first, "3. "));
+    let last = bounds(&mut r, line(second, "- two"));
+    // From the words over the list to the end of its second line.
+    let top = point(one.left() + px(1.), one.top() - px(18.));
+    let end = |b: Bounds<Pixels>| point(b.left() + px(500.), b.center().y);
+    r.on(|w, cx| w.drag(top, end(two), cx));
+    r.shot("a selection to copy");
+    let (plain, html) = copied(&mut r);
+    assert_eq!(plain, "Nobody found *a free hour*.\n\n1. First thing\n2. *Second:* see `code*x*y`");
+    let html = html.expect("formatted too");
+    assert!(html.contains("<strong>a free hour</strong>") && html.contains("<ol><li>First thing</li>"), "{html}");
+    assert!(html.contains("<code>code*x*y</code>"), "{html}");
+
+    // Begun inside the list: its numbers stay.
+    r.on(|w, cx| w.drag(point(two.left() + px(22.), two.center().y), end(three), cx));
+    let (plain, html) = copied(&mut r);
+    assert_eq!(plain, "2. *Second:* see `code*x*y`\n3. Third thing");
+    assert!(html.unwrap().contains("<ol start=\"2\">"));
+
+    // One word, bold or code as it may be, is the word alone.
+    let word = |x: f32| ClickOptions::new().with_offset(point(px(x), px(10.))).with_count(2);
+    r.on(|w, cx| w.click_with_options(line(first, "2. "), word(40.), cx));
+    assert_eq!(copied(&mut r), ("Second".into(), None));
+
+    // Over two answers.
+    r.on(|w, cx| w.drag(point(three.left() + px(22.), three.center().y), end(last), cx));
+    let (plain, html) = copied(&mut r);
+    assert!(plain.starts_with("3. Third thing\n\n- ☐ to do\n\nAnother, and"), "{plain}");
+    assert!(plain.ends_with("the list.\n\n- *one*\n- two"), "{plain}");
+    assert!(html.unwrap().contains("<ul><li><strong>one</strong></li><li>two</li></ul>"));
+
+    // All of the answer.
+    r.on(|w, cx| w.click_at(line(second, "- two"), point(px(30.), px(10.)), cx));
+    r.press(if cfg!(target_os = "macos") { "cmd-a" } else { "ctrl-a" });
+    assert!(copied(&mut r).0.ends_with("the list.\n\n- *one*\n- two"));
+
+    // A line with a box to tick has no bullet: the box is what quotes it.
+    r.on(|w, cx| w.within(line(first, "- [ ]")).click("list-marker", cx));
+    assert_eq!(input(&mut r), "> to do\n\n");
+}
+
+/// Every way an answer writes a web address is a link in its line: the click is the link's own, and
+/// the line is quoted from its marker.
+fn an_address_is_a_link_wherever_it_is_written() {
+    let said = "**Cosa resta a te**\n\n- `localhost:8084/orders/view/a1b2c3d4-0000-42c0` (il tuo ordine) e premi «Invia»\n\
+                - `https://my-shop.com` in code\n- localhost:8084/admin with no code\n- k0-board.com with no scheme\n- `logger.info` is code\n";
+    let mut past = Conversation::new(Mode::Plan);
+    past.items.push(Item::Claude { live: false, text: said.into() });
+    past.phase = Phase::Idle;
+    let mut r = desk_rig(vec![opening(std::env::temp_dir(), stand_in(), past, true, "K5-Addresses")]);
+    r.shot("addresses in an answer");
+    // A line is known by where it starts in the text shown, links made.
+    let shown = k0_engine::links::linkify(said, &std::env::temp_dir());
+    let line = |start: &str| ElementId::from(("list-item", shown.find(start).unwrap()));
+    for address in ["- [`localhost", "- [`https", "- [localhost", "- [k0-board"] {
+        r.on(|w, cx| w.click_at(line(address), point(px(50.), px(10.)), cx));
+        assert_eq!(input(&mut r), "", "{address}: the link's own click, not a line quoted");
+    }
+    r.on(|w, cx| w.click_at(line("- `logger"), point(px(50.), px(10.)), cx));
+    assert_eq!(input(&mut r), "", "the text of a line quotes nothing either");
+    r.on(|w, cx| w.within(line("- `logger")).click("list-marker", cx));
+    assert_eq!(input(&mut r), "> logger.info is code\n\n", "its marker does");
 }
 
 fn one_face_and_one_size() {
@@ -651,6 +915,71 @@ fn the_tabs_are_tabs() {
 
 static QUITS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
+/// Every tab as wide as its name; the wheel scrolls them, and going to one brings it into sight.
+fn the_tabs_scroll() {
+    let name = |n: usize| if n % 2 == 1 { format!("K{n}-Short") } else { format!("K{n}-A-Name-Long-Enough-To-Be-Read-Whole") };
+    let mut r = desk_rig((1..=12).map(|n| opening(std::env::temp_dir(), None, Conversation::new(Mode::Plan), true, &name(n))).collect());
+    let desk = desk_of(&mut r);
+    // Counted by the window on its own, with no frame asked for from here.
+    r.settle();
+    assert!(r.cx.update(|cx| desk.read(cx).strip_shown()).overflows);
+    r.press("cmd-1");
+    let spans = |r: &mut Rig| {
+        r.settle();
+        r.on(|w, cx| w.render_frame(cx));
+        r.on(|w, cx| {
+            w.render_frame(cx);
+            let strip = w.find("tab-strip").bounds();
+            (strip, (1..=12usize).map(|ix| w.find(("tab", ix)).bounds()).collect::<Vec<_>>())
+        })
+    };
+    let whole = |strip: &Bounds<Pixels>, tab: &Bounds<Pixels>| tab.left() >= strip.left() - px(1.) && tab.right() <= strip.right() + px(1.);
+    let (strip, tabs) = spans(&mut r);
+    let titles = r.cx.update(|cx| desk.read(cx).tab_looks(cx));
+    let (short, long) = (titles[1..].iter().position(|t| t.0.ends_with("Short")).unwrap(), titles[1..].iter().position(|t| t.0.ends_with("Whole")).unwrap());
+    assert!(tabs[long].size.width > tabs[short].size.width + px(100.), "as wide as their names: {tabs:?}");
+    assert!(whole(&strip, &tabs[0]) && !whole(&strip, &tabs[11]), "{strip:?} {tabs:?}");
+    r.shot("tabs, more than fit");
+    // A plain wheel, which only goes up and down, moves them sideways; the next frames leave them.
+    r.on(|w, cx| w.scroll("tab-strip", ScrollDelta::Pixels(point(px(0.), px(-300.))), cx));
+    let (_, after) = spans(&mut r);
+    assert!((f32::from(tabs[0].left() - after[0].left()) - 300.).abs() < 2., "{tabs:?} then {after:?}");
+    let (_, later) = spans(&mut r);
+    assert_eq!(after[0].left(), later[0].left(), "a redraw does not undo it");
+    r.shot("tabs, scrolled with the wheel");
+    // The session in front gone to again, then the one before it, round to the last.
+    r.press("cmd-1");
+    let (strip, tabs) = spans(&mut r);
+    assert!(whole(&strip, &tabs[0]), "{strip:?} {tabs:?}");
+    r.press("cmd-alt-left");
+    let (strip, tabs) = spans(&mut r);
+    assert!(whole(&strip, &tabs[11]), "{strip:?} {tabs:?}");
+    // "+N more" beside them, inside the window, counting exactly those not whole.
+    let (board, more, width) = r.on(|w, cx| {
+        w.render_frame(cx);
+        (w.find("tab-board").bounds(), w.find("tab-more").bounds(), w.viewport_size().width)
+    });
+    assert!(board.right() <= strip.left() && more.left() >= strip.right() - px(1.) && more.right() <= width, "{board:?} {strip:?} {more:?}");
+    let hidden = tabs.iter().filter(|t| !whole(&strip, t)).count();
+    assert!(hidden > 0);
+    assert_eq!(r.cx.update(|cx| desk.read(cx).strip_shown().hidden), hidden);
+    r.shot("tabs, the last one in front");
+    // The narrowest window: the one in front still whole, "+N more" still inside.
+    r.on(|w, _| w.resize(size(px(640.), px(420.))));
+    // The window learns its new size when the platform says something changed.
+    for scale in [1., 2.] {
+        r.cx.simulate_window_scale_factor_change(r.window, scale);
+    }
+    let (strip, tabs) = spans(&mut r);
+    let (more, width) = r.on(|w, cx| {
+        w.render_frame(cx);
+        (w.find("tab-more").bounds(), w.viewport_size().width)
+    });
+    assert_eq!(width, px(640.));
+    assert!(whole(&strip, &tabs[11]) && more.right() <= width, "{strip:?} {more:?} {tabs:?}");
+    r.shot("tabs, the narrowest window");
+}
+
 /// The machine, for the updater: every bundle verifies, starting one is written down.
 struct FakeMachine(std::sync::Mutex<Vec<(PathBuf, Vec<String>)>>);
 impl k0_desk::update::Effects for FakeMachine {
@@ -694,7 +1023,7 @@ fn updating_and_restarting() {
         }, cx);
         update::set(State::Ready { version: "99.0.0".into(), bundle: fresh.clone() }, cx);
     });
-    assert!(shown(&mut r, "update-restart") && shown(&mut r, "update-force"), "Restart and Force restart");
+    assert!(shown(&mut r, "update-k0"), "one button: Update k0");
     r.view = session_named(&mut r, "K21-Asks");
     let view = r.view.clone();
     r.until("ready", |v| v.session().talk.phase == Phase::Idle);
@@ -702,7 +1031,10 @@ fn updating_and_restarting() {
     // A session at work (a question waiting counts): Restart waits, and says for how many.
     r.on(|w, cx| view.update(cx, |v, cx| v.say("question", &[], w, cx)));
     r.until("asking", |v| v.session().talk.phase == Phase::Waiting);
-    r.click("update-restart");
+    r.click("update-k0");
+    assert_eq!(r.cx.update(|cx| update::state(cx)), State::Asking { version: "99.0.0".into(), bundle: fresh.clone(), busy: 1 }, "a session at work: asked");
+    r.shot("update asking");
+    r.click("update-wait");
     assert_eq!(r.cx.update(|cx| update::state(cx)), State::Waiting { version: "99.0.0".into(), bundle: fresh.clone(), busy: 1 });
     let said = r.on(|w, cx| {
         w.render_frame(cx);
@@ -738,7 +1070,8 @@ fn updating_and_restarting() {
     r.cx.update(|cx| update::set(State::Ready { version: "99.1.0".into(), bundle: newer }, cx));
     r.on(|w, cx| view.update(cx, |v, cx| v.say("question", &[], w, cx)));
     r.until("asking", |v| v.session().talk.phase == Phase::Waiting);
-    r.click("update-force");
+    r.click("update-k0");
+    r.click("update-now");
     assert_eq!(QUITS.load(std::sync::atomic::Ordering::SeqCst), 2, "now, with a session at work");
     assert_eq!(std::fs::read_to_string(installed.join("Contents/marker")).unwrap(), "99.1.0");
     // The new instance: the tabs written down come back, each on its conversation.
@@ -794,8 +1127,10 @@ fn the_list_under_a_slash() {
     assert!(listed(&mut r), "a slash opens the list");
     r.press("tab");
     assert_eq!(input(&mut r), "/k0-work ", "Tab takes the line, and waits for what goes after it");
+    assert!(shown(&mut r, "command-hint") && !listed(&mut r), "what it waits for stays in sight");
+    r.shot("what a command waits for");
     r.write("K42");
-    assert!(!listed(&mut r), "the list goes once the arguments start");
+    assert!(!listed(&mut r) && !shown(&mut r, "command-hint"), "the list goes once the arguments start");
     r.press("enter");
     r.until("sent", |v| v.session().talk.phase == Phase::Idle && v.session().talk.items.len() == 2);
     assert_eq!(said(&r.items()), "new 1: /k0-work K42");
@@ -813,8 +1148,37 @@ fn the_list_under_a_slash() {
     r.press("down");
     r.shot("the list under a slash, the arrows on its second line");
     r.press("enter");
-    r.until("model", |v| v.session().talk.phase == Phase::Idle && v.session().talk.items.len() == 4);
-    assert_eq!(said(&r.items()), "new 2: /model haiku", "↓ then Enter sends the one picked");
+    r.until("model", |v| v.session().talk.model.contains("haiku") && v.session().talk.context_window.is_some());
+    assert_eq!((input(&mut r).as_str(), r.items().len()), ("", 2), "↓ then Enter applies the one picked, and says nothing to Claude");
+
+    // Each opens on the value in use: Enter by itself changes nothing.
+    r.write("/eff");
+    r.press("tab");
+    assert_eq!(input(&mut r), "/effort ");
+    assert!(listed(&mut r), "picked, its values are there at once");
+    r.shot("the efforts, the one in use ticked");
+    r.press("enter");
+    r.settle();
+    assert_eq!(r.view.read_with(&r.cx, |v, _| v.session().talk.effort.clone()), "medium");
+    r.write("/effort hi");
+    r.press("enter");
+    r.until("effort", |v| v.session().talk.effort == "high");
+    assert_eq!(r.items().len(), 2);
+
+    // Where Claude compacts: its own command, then asked what is in force.
+    r.write("/autocompact ");
+    r.shot("where Claude can compact");
+    r.write("500");
+    r.press("enter");
+    r.until("compact", |v| v.session().talk.context_window == Some(500_000) && v.session().talk.phase == Phase::Idle);
+    r.write("/autocompact 300k");
+    assert!(listed(&mut r), "any size, written by hand");
+    r.press("enter");
+    r.until("by hand", |v| v.session().talk.context_window == Some(300_000) && v.session().talk.phase == Phase::Idle);
+    r.write("tell me about /effort ");
+    assert!(!listed(&mut r), "in the middle of a message it is only words");
+    let view = r.view.clone();
+    r.on(|w, cx| view.update(cx, |v, cx| v.clear_input(w, cx)));
 
     r.write("/co");
     r.press("escape");
@@ -823,10 +1187,76 @@ fn the_list_under_a_slash() {
     r.on(|w, cx| view.update(cx, |v, cx| v.clear_input(w, cx)));
 
     r.write("look at @tot");
-    assert!(listed(&mut r), "@ offers the folder's files");
+    assert!(!listed(&mut r), "@ opens no list of files");
+    let view = r.view.clone();
+    r.on(|w, cx| view.update(cx, |v, cx| v.clear_input(w, cx)));
+
+    // In the middle of a message: the list opens on the `/`, and what is picked goes there.
+    let said_before = r.items().len();
+    r.write("perché non va? ");
+    r.write("/k0");
+    assert!(listed(&mut r), "a slash opens the list wherever it is written");
+    let (list, boxed) = r.on(|w, cx| {
+        w.render_frame(cx);
+        (w.find("suggestions").bounds(), w.find("composer-box").bounds())
+    });
+    assert!(list.left() > boxed.left() + px(60.), "on the slash, not at the start of the box: {list:?} in {boxed:?}");
+    assert!(list.bottom() <= boxed.top() + px(20.), "above the line being written: {list:?} over {boxed:?}");
+    r.shot("the list in the middle of a message");
+    // A window made smaller moves the box up: the list goes with it, at once.
+    r.on(|w, _| w.resize(size(px(900.), px(600.))));
+    r.cx.simulate_window_scale_factor_change(r.window, 2.);
+    let (list, moved) = r.on(|w, cx| {
+        w.render_frame(cx);
+        (w.find("suggestions").bounds(), w.find("composer-box").bounds())
+    });
+    assert!(moved.top() < boxed.top() - px(200.), "{moved:?} was {boxed:?}");
+    assert!((list.bottom() - moved.top()).abs() <= px(20.), "still on the line: {list:?} over {moved:?}");
+    r.on(|w, _| w.resize(size(px(1440.), px(900.))));
+    r.cx.simulate_window_scale_factor_change(r.window, 2.);
+    r.press("enter");
+    assert_eq!(input(&mut r), "perché non va? /k0-work ", "put where it was being written");
+    assert!(!listed(&mut r));
+    assert_eq!(r.items().len(), said_before, "and nothing is sent");
+    r.write("K42 and then /login");
+    assert!(!listed(&mut r), "what k0 does itself is only for the start of a message");
+    r.write(" 15/12 /Users/me");
+    assert!(!listed(&mut r), "nor is a date or a path a command");
+    // Written before what is already there: the rest stays as it was.
+    let view = r.view.clone();
+    r.on(|w, cx| view.update(cx, |v, cx| v.clear_input(w, cx)));
+    r.write("use  now");
+    for _ in 0..4 {
+        r.press("left");
+    }
+    r.write("/k0");
     r.press("tab");
-    assert_eq!(input(&mut r), "look at @src/totals.js ");
+    assert_eq!(input(&mut r), "use /k0-work now");
+    r.press("left");
+    assert!(!listed(&mut r), "going by a command opens nothing");
     let _ = std::fs::remove_dir_all(folder);
+}
+
+/// The bar says the repository and the branch, and follows a branch changed elsewhere.
+fn the_repository_and_the_branch() {
+    let scratch = std::env::temp_dir().join(format!("k0-desk-branch-{}", std::process::id()));
+    let repo = scratch.join("shop");
+    std::fs::create_dir_all(&repo).unwrap();
+    let git = |args: &[&str]| {
+        assert!(std::process::Command::new("git").arg("-C").arg(&repo).args(args).status().unwrap().success(), "git {args:?}");
+    };
+    git(&["init", "-q", "-b", "main"]);
+    let mut r = desk_rig(vec![opening(repo.clone(), stand_in(), Conversation::new(Mode::Plan), false, "K1-Shop")]);
+    r.until("the branch", |v| v.working_on() == "shop/main");
+    let drawn = r.on(|w, cx| {
+        w.render_frame(cx);
+        w.find("working-on").bounds().size.width
+    });
+    assert!(drawn > px(0.), "in the bar");
+    r.shot("the repository and the branch in the bar");
+    git(&["checkout", "-q", "-b", "fix/totals"]);
+    r.until("the branch it moved to", |v| v.working_on() == "shop/fix/totals");
+    let _ = std::fs::remove_dir_all(scratch);
 }
 
 fn signing_in_again() {
@@ -965,11 +1395,13 @@ fn tabs_and_keys() {
     assert_eq!(page(&mut r), Page::Session(asking.entity_id()));
     r.shot("tabs, the one asking first");
 
-    // ⌘⇧← and ⌘⇧→ go round the tabs in the order they are shown.
+    // ⌘⌥← and ⌘⌥→ go round the tabs in the order they are shown; ⌘⇧ and an arrow stay the box's.
     r.press("cmd-shift-left");
+    assert_eq!(page(&mut r), Page::Session(asking.entity_id()), "⌘⇧← selects, and goes nowhere");
+    r.press("cmd-alt-left");
     let last = r.cx.update(|cx| d.read(cx).tabs(cx)[2].entity_id());
     assert_eq!(page(&mut r), Page::Session(last), "before the first, the last");
-    r.press("cmd-shift-right");
+    r.press("cmd-alt-right");
     assert_eq!(page(&mut r), Page::Session(asking.entity_id()), "after the last, the first");
 
     // Answered: back in its place.
@@ -987,12 +1419,27 @@ fn tabs_and_keys() {
     r.press("cmd-,");
     assert_eq!(page(&mut r), Page::Settings, "⌘, is the settings");
     r.shot("settings");
+    assert!(r.cx.update(|cx| d.read(cx).settings_open()), "Settings is a tab");
+    r.press("cmd-1");
+    let first = page(&mut r);
+    assert!(r.cx.update(|cx| d.read(cx).settings_open()), "which stays while another is in front");
     r.press("cmd-,");
-    assert_eq!(page(&mut r), Page::Session(asking.entity_id()), "and ⌘, again goes back");
+    r.click("tab-settings-close");
+    assert!(!r.cx.update(|cx| d.read(cx).settings_open()), "until its × is pressed");
+    assert_eq!(page(&mut r), first, "and the tab in front before comes back");
 
     let third = r.cx.update(|cx| d.read(cx).tabs(cx)[2].entity_id());
+    r.press("cmd-0");
     r.click(("tab", 3usize));
     assert_eq!(page(&mut r), Page::Session(third));
+    // The keyboard is in its box: what is typed next is written there.
+    r.view = session_named(&mut r, "K3-Third");
+    r.write("going on");
+    assert_eq!(input(&mut r), "going on");
+    r.press("cmd-1");
+    r.view = session_named(&mut r, "K1-First");
+    r.write("here too");
+    assert_eq!(input(&mut r), "here too");
 
     // Six sessions: all of them have a tab, in the order they came.
     for n in ["K4-Four", "K5-Five", "K6-Six"] {
@@ -1000,9 +1447,11 @@ fn tabs_and_keys() {
         r.cx.update(|cx| desk::open_gathered(one, cx));
     }
     let end = Instant::now() + Duration::from_secs(30);
-    while r.cx.update(|cx| d.read(cx).sessions().len()) < 6 {
+    // Six, all of them ready — one colour — in the order they were opened.
+    while r.cx.update(|cx| d.read(cx).sessions().len() < 6 || !d.read(cx).sessions().iter().all(|s| s.read(cx).session().talk.phase == Phase::Idle)) {
         assert!(Instant::now() < end, "never six");
         r.settle();
+        std::thread::sleep(Duration::from_millis(20));
     }
     assert_eq!(tab_titles(&mut r), ["K1-First", "K2-Second", "K3-Third", "K4-Four", "K5-Five", "K6-Six"]);
 
@@ -1046,8 +1495,8 @@ fn the_header_and_its_buttons() {
     r.click("model");
     r.click(("model-option", 1usize));
     r.until("haiku, as Claude Code says it", |v| v.session().talk.model == "claude-haiku-5-5");
-    // A click on Mode goes on to the next one, the last back to the first; no list opens.
-    for (mode, name) in [(Mode::Ask, "ask me"), (Mode::Edits, "edits allowed"), (Mode::Free, "don't ask"), (Mode::Plan, "plan")] {
+    // A click on Mode goes between Plan and Don't ask, the two in use; no list opens.
+    for (mode, name) in [(Mode::Free, "don't ask"), (Mode::Plan, "plan")] {
         r.click("mode");
         r.until("mode", move |v| v.session().talk.mode == mode);
         assert_eq!(r.view.read_with(&r.cx, |v, _| v.menu()), None);
@@ -1205,6 +1654,21 @@ fn settings_and_sizes() {
     r.click("notifications-off");
     assert!(!settings::read().0.notifications, "notifications are switched off from the page");
     r.click("notifications-on");
+    assert!(!settings::read().0.handover_autostart, "handovers wait for a click unless switched on");
+    r.click("handover-autostart-on");
+    assert!(settings::read().0.handover_autostart, "handovers start by themselves once switched on");
+    r.click("handover-autostart-off");
+    assert!(!settings::read().0.handover_autostart);
+    assert!(settings::read().0.closing_summary, "the closing summary is on until switched off");
+    // Further down the page: scrolled to, as a person would.
+    r.on(|w, cx| {
+        w.render_frame(cx);
+        w.scroll("handover-autostart-on", ScrollDelta::Pixels(point(px(0.), px(-300.))), cx);
+    });
+    r.shot("settings, the closing summary");
+    r.click("closing-summary-off");
+    assert!(!settings::read().0.closing_summary);
+    r.click("closing-summary-on");
     assert!(settings::read().0.notifications);
     r.shot("settings dark");
 
@@ -1232,7 +1696,8 @@ fn the_gallery() {
     }
     let mut past = Conversation::new(Mode::Edits);
     past.model = "claude-opus-5-5".into();
-    past.used = Some(0.33);
+    past.context_used = Some(330_000);
+    past.context_window = Some(1_000_000);
     past.say("The sum is wrong in the totals page. Find out why and fix it.", 0);
     for (name, about, state) in [
         ("Grep", "fn total", ToolState::Done),
@@ -1607,17 +2072,40 @@ fn the_board_in_the_window(dark: bool) {
     emit(&mut r, k0_board_view::BoardEvent::OpenStory { story_id: 5, session_id: Some(k17_session), project: k18.clone() });
     assert_eq!(page(&mut r), Page::Session(k17.entity_id()));
 
-    // The files of a repository: k0 cannot list them yet, git can.
+    // The files of a repository: all of them, the changed ones first, whatever their kind.
     let repo = root.join("files-repo");
     std::fs::create_dir_all(&repo).unwrap();
     let git = |args: &[&str]| std::process::Command::new("git").arg("-C").arg(&repo).args(args).output().unwrap();
     git(&["init", "-q"]);
-    std::fs::write(repo.join("NOTES.md"), "# Notes\n\nWritten by the test.\n").unwrap();
-    emit(&mut r, k0_board_view::BoardEvent::OpenFiles { project: repo.clone(), story_id: None });
+    std::fs::write(repo.join("same.rs"), "fn same() {}\n").unwrap();
+    std::fs::write(repo.join("gone.rs"), "fn gone() {}\n").unwrap();
+    git(&["add", "-A"]);
+    git(&["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-qm", "first"]);
+    std::fs::remove_file(repo.join("gone.rs")).unwrap();
+    std::fs::create_dir_all(repo.join("new folder")).unwrap();
+    std::fs::write(repo.join("new folder/caffè.rs"), "fn caffe() {}\n").unwrap();
+    std::fs::write(repo.join("new folder/NOTES.md"), "# Notes\n\nWritten by the test.\n").unwrap();
+    emit(&mut r, k0_board_view::BoardEvent::OpenFiles { project: repo.clone() });
     assert_eq!(page(&mut r), Page::Other);
-    wait_for(&mut r, "the changed files", |r| shown(r, ("page-file", 0usize)));
-    r.click(("page-file", 0usize));
+    wait_for(&mut r, "the files", |r| shown(r, ("page-file", 3usize)));
+    assert!(!shown(&mut r, ("page-file", 4usize)), "each file once");
     let extra = r.cx.update(|cx| d.read(cx).extra().cloned()).unwrap();
+    let listed = r.cx.update(|cx| match extra.read(cx).loaded() {
+        k0_desk::pages::Loaded::Files(list) => list.iter().map(|f| (f.path.clone(), f.state)).collect::<Vec<_>>(),
+        other => panic!("{other:?}"),
+    });
+    use k0_desk::pages::FileState;
+    for one in [("gone.rs", FileState::Deleted), ("new folder/caffè.rs", FileState::New), ("new folder/NOTES.md", FileState::New)] {
+        assert!(listed[..3].contains(&(one.0.to_string(), one.1)), "{one:?} in {listed:?}");
+    }
+    assert_eq!(listed[3], ("same.rs".to_string(), FileState::Same));
+    r.shot(if dark { "every file dark" } else { "every file" });
+    r.click("page-only-modified");
+    assert!(shown(&mut r, ("page-file", 2usize)) && !shown(&mut r, ("page-file", 3usize)), "the changed ones alone");
+    r.click("page-only-modified");
+    // One that is there: the notes.
+    let notes = listed.iter().position(|f| f.0.ends_with("NOTES.md")).unwrap();
+    r.click(("page-file", notes));
     wait_for(&mut r, "the file beside", |r| r.cx.update(|cx| extra.read(cx).file().is_some_and(|f| f.read(cx).is_ready())));
     r.shot(if dark { "files dark" } else { "files" });
 
@@ -1645,7 +2133,7 @@ fn the_board_in_the_window(dark: bool) {
         k0.asked.lock().unwrap().iter().any(|(m, p, _)| m == "POST" && p == "/api/whatsnew/seen"),
         "What's New read is What's New seen"
     );
-    r.click("page-close");
+    r.click("tab-page-close");
     assert_eq!(page(&mut r), Page::Board);
     assert!(r.cx.update(|cx| d.read(cx).extra().is_none()));
     assert_eq!(r.cx.update(|cx| cx.windows().len()), 1, "never a second window");
@@ -1707,7 +2195,7 @@ fn the_live_board(port: u16, dark: bool) {
         let got = r.cx.update(|cx| extra.read(cx).loaded().clone());
         assert!(matches!(got, k0_desk::pages::Loaded::Data(_)), "{page_name} from the Rust server: {got:?}");
         r.shot(&format!("live {page_name}{sfx}"));
-        r.click("page-close");
+        r.click("tab-page-close");
     }
     r.press("cmd-,");
     r.shot(&format!("live settings{sfx}"));
@@ -1841,11 +2329,181 @@ fn board_rig_starting(port: u16, home: &std::path::Path) -> Rig {
     Rig { cx, window, view, shots: 0 }
 }
 
+/// A window connected to k0 (k0 Dev) beside the one that runs the session: one conversation, one
+/// Claude, whichever window is used — and read only while k0 is away.
+/// Picked in a session, the model and the effort are still there when it is opened again, and no
+/// other session in the folder has them.
+fn a_session_remembers_its_model_and_effort() {
+    let base = std::env::temp_dir().join(format!("k0-desk-picks-{}", std::process::id()));
+    let (claude, work) = (base.join("claude"), base.join("work"));
+    std::fs::create_dir_all(claude.join("projects/p")).unwrap();
+    std::fs::create_dir_all(&work).unwrap();
+    unsafe { std::env::set_var("CLAUDE_CONFIG_DIR", &claude) };
+    // What Claude Code leaves on disk, with the effort each answer was given on.
+    let on_disk = |id: &str, effort: &str| {
+        let lines = [
+            serde_json::json!({"type": "user", "uuid": "u1", "message": {"role": "user", "content": "hello"}}),
+            serde_json::json!({"type": "assistant", "uuid": "a1", "effort": effort, "message": {"role": "assistant", "content": [{"type": "text", "text": "hi"}]}}),
+        ];
+        std::fs::write(claude.join(format!("projects/p/{id}.jsonl")), lines.map(|l| l.to_string()).join("\n")).unwrap();
+    };
+    let again = |id: &str| {
+        Opening::gather(desk::Wanted { session_id: Some(id.into()), ..desk::Wanted::fresh(work.clone()) })
+    };
+
+    let first = opening(work.clone(), stand_in(), Conversation::new(Mode::Plan), false, "K42-Trial");
+    let id = first.launch.session_id.clone();
+    let mut r = desk_rig(vec![first]);
+    r.until("ready", |v| v.session().talk.phase == Phase::Idle && !v.session().talk.effort.is_empty());
+    r.turn("hello");
+    on_disk(&id, "medium");
+    r.click("effort");
+    r.click(("effort-option", 3usize));
+    r.click("model");
+    r.click(("model-option", 1usize));
+    r.until("haiku on xhigh", |v| v.session().talk.model == "claude-haiku-5-5" && v.session().talk.effort == "xhigh");
+    let end = Instant::now() + Duration::from_secs(10);
+    while k0_desk::memory::picks_for(&id) != (Some("haiku".into()), Some("xhigh".into())) {
+        assert!(Instant::now() < end, "never written down: {:?}", k0_desk::memory::picks_for(&id));
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    drop(r);
+
+    // Opened again: the same, in sight before Claude starts and in what Claude is started with.
+    let mut r = desk_rig(vec![again(&id)]);
+    let said = |v: &SessionView| (v.session().talk.model.clone(), v.session().talk.effort.clone());
+    assert_eq!(r.view.read_with(&r.cx, |v, _| said(v)), ("haiku".to_string(), "xhigh".to_string()));
+    r.shot("opened again, its own effort and model");
+    r.turn("and now?");
+    r.until("what Claude says it runs on", |v| said(v) == ("claude-haiku-5-5".into(), "xhigh".into()));
+    drop(r);
+
+    // Another session, new, in the same folder: Claude Code's defaults.
+    let other = opening(work.clone(), stand_in(), Conversation::new(Mode::Plan), false, "K43-Other");
+    let mut r = desk_rig(vec![other]);
+    assert_ne!(r.view.read_with(&r.cx, |v, _| said(v).1), "xhigh", "another session's pick is not shown here");
+    r.until("the defaults", |v| said(v) == ("claude-opus-5-5".into(), "medium".into()));
+    drop(r);
+
+    // One from before picks were written down: the effort of its last answer.
+    let old = uuid::Uuid::new_v4().to_string();
+    on_disk(&old, "high");
+    let opened = again(&old);
+    assert_eq!((opened.launch.model, opened.launch.effort.as_deref(), opened.past.effort.as_str()), (None, Some("high"), "high"));
+
+    unsafe { std::env::remove_var("CLAUDE_CONFIG_DIR") };
+    let _ = std::fs::remove_dir_all(base);
+}
+
+fn a_connected_window_is_the_same_conversation() {
+    let base = std::env::temp_dir().join(format!("k0-desk-connected-{}", std::process::id()));
+    let (claude, work) = (base.join("claude"), base.join("work"));
+    std::fs::create_dir_all(claude.join("projects/p")).unwrap();
+    std::fs::create_dir_all(&work).unwrap();
+    let mut config = k0_server::Config::scratch(&base);
+    std::fs::create_dir_all(config.config.parent().unwrap()).unwrap();
+    std::fs::write(&config.config, r#"{"terminal": "k0-desk"}"#).unwrap();
+    let server = k0_server::start_with(config.clone(), k0_server::services::run::Fake::new()).unwrap();
+    config.port = server.port();
+    unsafe {
+        std::env::set_var("K0_PORT", server.port().to_string());
+        std::env::set_var("CLAUDE_CONFIG_DIR", &claude);
+    }
+
+    let runs = opening(work.clone(), stand_in(), Conversation::new(Mode::Plan), false, "K42-Trial");
+    let id = runs.launch.session_id.clone();
+    // What was said before the other window came is on disk, as Claude Code leaves it.
+    let before = [
+        serde_json::json!({"type": "user", "uuid": "u1", "message": {"role": "user", "content": "said before"}}),
+        serde_json::json!({"type": "assistant", "uuid": "a1", "message": {"role": "assistant", "content": [{"type": "text", "text": "answered before"}]}}),
+    ];
+    std::fs::write(claude.join(format!("projects/p/{id}.jsonl")), before.map(|l| l.to_string()).join("\n")).unwrap();
+
+    let mut k0 = desk_rig(vec![runs]);
+    k0.until("ready", |v| v.session().talk.phase == Phase::Idle);
+    k0.cx.update(k0_desk::link::start);
+    let owner = k0.view.clone();
+
+    let mut other = opening(work, stand_in(), Conversation::new(Mode::Plan), false, "K42-Trial");
+    other.launch.session_id = id;
+    other.watching = true;
+    let mut made = None;
+    let window = k0
+        .cx
+        .open_window(size(px(1440.), px(900.)), |window, cx| {
+            let view = cx.new(|cx| SessionView::new(other, window, cx));
+            made = Some(view.clone());
+            cx.new(|cx| base::Root::new(view, window, cx))
+        })
+        .unwrap();
+    // From here on the hands are on the connected window.
+    let mut dev = Rig { cx: k0.cx, window: window.into(), view: made.unwrap(), shots: 0 };
+    let has = |v: &SessionView, words: &str| format!("{:?}", v.session().talk.items).contains(words);
+    dev.until("the past, read from disk", |v| has(v, "said before") && has(v, "answered before"));
+
+    let running = owner.clone();
+    let there = |dev: &mut Rig, what: &str, ok: &dyn Fn(&SessionView) -> bool| {
+        let end = Instant::now() + Duration::from_secs(60);
+        while !dev.cx.update(|cx| ok(running.read(cx))) {
+            assert!(Instant::now() < end, "never in k0: {what}");
+            dev.settle();
+            std::thread::sleep(Duration::from_millis(15));
+        }
+    };
+
+    dev.write("hello from the other window");
+    dev.press("enter");
+    there(&mut dev, "the message", &|v| has(v, "hello from the other window") && v.session().talk.phase == Phase::Idle);
+    dev.until("the answer, live", |v| has(v, "hello from the other window") && v.session().talk.phase == Phase::Idle);
+    assert_eq!(said(&dev.items()), said(&dev.cx.update(|cx| owner.read(cx).session().talk.items.clone())), "the same words in both");
+
+    dev.write("question");
+    dev.press("enter");
+    dev.until("the question", |v| v.session().talk.phase == Phase::Waiting);
+    let ix = last_ask(&dev.items());
+    dev.click(SharedString::from(format!("choice-{ix}-0-1")));
+    dev.click(("answer", ix));
+    dev.until("answered here", |v| v.session().talk.phase == Phase::Idle);
+    there(&mut dev, "the card answered", &|v| v.session().talk.open_ask().is_none() && v.session().talk.phase == Phase::Idle);
+    assert_eq!(said(&dev.items()), r#"yes {"Which colour?":"Blue"}"#);
+
+    dev.click("mode");
+    there(&mut dev, "the mode", &|v| v.session().talk.mode == Mode::Free);
+    dev.until("the mode here", |v| v.session().talk.mode == Mode::Free);
+    dev.view.read_with(&dev.cx, |v, _| assert!(!v.session().is_running(), "no Claude of its own"));
+
+    // k0 goes: read only, and said. What is written stays in the box.
+    server.shutdown();
+    dev.until("k0 is away", |v| has(v, "open k0 to write to this session"));
+    dev.write("nobody hears this");
+    dev.press("enter");
+    assert_eq!(input(&mut dev), "nobody hears this", "kept in the box");
+    dev.view.read_with(&dev.cx, |v, _| assert!(!v.session().is_running(), "and still no Claude of its own"));
+
+    // k0 comes back on its port: connected again without being asked.
+    let server = k0_server::start_with(config, k0_server::services::run::Fake::new()).unwrap();
+    // Sent too early, k0 refuses it and it is back in the box: sent again, it gets there.
+    let end = Instant::now() + Duration::from_secs(60);
+    while !dev.cx.update(|cx| has(owner.read(cx), "nobody hears this")) {
+        assert!(Instant::now() < end, "never connected again");
+        dev.press("enter");
+        for _ in 0..20 {
+            dev.settle();
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+    server.shutdown();
+    unsafe { std::env::remove_var("CLAUDE_CONFIG_DIR") };
+    let _ = std::fs::remove_dir_all(base);
+}
+
 fn main() {
     // Nothing here may touch the real list of conversations.
     let home = std::env::temp_dir().join(format!("k0-desk-test-{}", std::process::id()));
     unsafe {
         std::env::set_var("K0_DESK_HOME", &home);
+        // Nor the real readings of the week.
+        std::env::set_var("K0_HOME", home.join("k0"));
         std::env::set_var("K0_DESK_NEWS_SECONDS", "1");
         std::env::set_var("K0_DESK_SETTINGS_POLL_MS", "200");
         // A server the window starts keeps every process, signal and request inside.
@@ -1888,17 +2546,25 @@ fn main() {
             ("the clock runs from the send", the_clock_runs_from_the_send),
             ("the files panel is dragged", the_files_panel_is_dragged),
             ("where it sits", where_it_sits),
+            ("context and the next step", context_and_the_next_step),
             ("your messages on the right", your_messages_on_the_right),
+            ("a line is quoted with a click", a_line_is_quoted_with_a_click),
+            ("a selection is copied with its formatting", a_selection_is_copied_with_its_formatting),
+            ("an address is a link wherever it is written", an_address_is_a_link_wherever_it_is_written),
             ("one face and one size", one_face_and_one_size),
             ("the tabs are tabs", the_tabs_are_tabs),
+            ("the tabs scroll", the_tabs_scroll),
             ("updating and restarting", updating_and_restarting),
             ("the list under a slash", the_list_under_a_slash),
+            ("the repository and the branch", the_repository_and_the_branch),
             ("signing in again", signing_in_again),
             ("bringing everything here", bringing_everything_here),
             ("no claude here", no_claude_here),
             ("the gallery", the_gallery),
             ("the board in the window", || the_board_in_the_window(false)),
             ("the embedded server", the_embedded_server),
+            ("a session remembers its model and effort", a_session_remembers_its_model_and_effort),
+            ("a connected window is the same conversation", a_connected_window_is_the_same_conversation),
         ] {
             // `K0_DESK_ONLY=<words>`: only the tests whose name holds them.
             if std::env::var("K0_DESK_ONLY").is_ok_and(|only| !name.contains(only.as_str())) {

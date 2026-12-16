@@ -58,15 +58,14 @@ pub enum BoardEvent {
     /// Show this file in the window's file viewer.
     OpenFile { path: PathBuf },
     /// Added: start a fresh session that opens by SENDING `line` — `/k0-plan K42` from a note's
-    /// next-step button (Discuss, Plan, Work, Ultracode), `/k0-epic` from New epic, and
-    /// `/k0-ultracode K7` from an epic's panel. `command` is the bare name (`k0-plan`), the one
+    /// next-step button (Discuss, Plan, Work, Ultrawork), `/k0-epic` from New epic, and
+    /// `/k0-ultrawork K7` from an epic's panel. `command` is the bare name (`k0-plan`), the one
     /// k0's `POST /api/backlog/story/:id/attach` takes; `story_id` is the story the session is
-    /// for, when there is one, and the window ties the session to it. `k0-ultracode` is the one
+    /// for, when there is one, and the window ties the session to it. `k0-ultrawork` is the one
     /// command that runs without asking permission (k0 opens it in `bypassPermissions`).
     RunCommand { story_id: Option<i64>, project: PathBuf, command: String, line: String },
-    /// Added: the files of this folder, the web board's file viewer — the git mark on a note or
-    /// a column. `story_id` says which session's changes to start from, when it came from a note.
-    OpenFiles { project: PathBuf, story_id: Option<i64> },
+    /// Added: the files of this folder — the git mark of a repository.
+    OpenFiles { project: PathBuf },
     /// Added: one of k0's other pages, which the web board linked to from its top bar:
     /// `changelog`, `usage` or `whatsnew`.
     OpenPage { page: String },
@@ -117,6 +116,9 @@ pub(crate) struct Geo {
     pub content: Option<Bounds<Pixels>>,
     pub zoom_box: Option<Bounds<Pixels>>,
     pub root: Option<Bounds<Pixels>>,
+    /// The bar's two menu buttons, wherever the bar has put them: their menus open under them.
+    pub repo_filter: Option<Bounds<Pixels>>,
+    pub module_filter: Option<Bounds<Pixels>>,
     /// The zoom the content was laid out at.
     pub drawn_z: f32,
 }
@@ -451,6 +453,24 @@ impl BoardView {
         cx.notify();
     }
 
+    /// Every story's whole name by its key: `K1700` → `K1700-Terminal-UI`, the name its sessions go by.
+    pub fn story_names(&self) -> HashMap<String, k0_engine::links::StoryRef> {
+        self.board
+            .as_ref()
+            .map(|b| {
+                b.stories()
+                    .iter()
+                    .filter(|s| !s.key.is_empty())
+                    .map(|s| {
+                        let name = format!("{}-{}", s.key, s.title.split_whitespace().collect::<Vec<_>>().join("-"));
+                        let story = k0_engine::links::StoryRef { name, state: s.state.clone(), id: s.id };
+                        (s.key.clone(), story)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     /// How many stories have a session alive somewhere other than these: a terminal, the old k0.
     pub fn live_elsewhere(&self, open: &[String]) -> usize {
         self.board.as_ref().map_or(0, |b| model::live_elsewhere(b.stories(), open))
@@ -696,9 +716,9 @@ impl BoardView {
         self.run_command(s, &command, cx);
     }
 
-    pub(crate) fn ultracode(&mut self, s: &Story, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn ultrawork(&mut self, s: &Story, window: &mut Window, cx: &mut Context<Self>) {
         let st = s.clone();
-        self.may_start(s, move |this, _, cx| this.run_command(&st, "k0-ultracode", cx), window, cx);
+        self.may_start(s, move |this, _, cx| this.run_command(&st, "k0-ultrawork", cx), window, cx);
     }
 
     pub(crate) fn run_command(&mut self, s: &Story, command: &str, cx: &mut Context<Self>) {

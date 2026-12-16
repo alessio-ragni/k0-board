@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>The real terminal, one click away — k0</title>
-  <meta name="description" content="k0 runs each Claude Code session in a real terminal window: double-click its note to bring it back, Shift+Enter for a new line, Cmd+V for text and images.">
+  <title>The session, one tab away — k0</title>
+  <meta name="description" content="k0 runs each Claude Code session in a tab beside the board: double-click its note to go to it, answer its questions with a click, paste pictures, or take it to a terminal.">
   <link rel="canonical" href="https://k0-board.com/features/terminal/">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="k0">
   <meta property="og:url" content="https://k0-board.com/features/terminal/">
-  <meta property="og:title" content="The real terminal, one click away — k0">
-  <meta property="og:description" content="k0 runs each Claude Code session in a real terminal window: double-click its note to bring it back, Shift+Enter for a new line, Cmd+V for text and images.">
+  <meta property="og:title" content="The session, one tab away — k0">
+  <meta property="og:description" content="k0 runs each Claude Code session in a tab beside the board: double-click its note to go to it, answer its questions with a click, paste pictures, or take it to a terminal.">
   <meta name="twitter:card" content="summary">
   <meta name="theme-color" content="#f3f1ea" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#1b1a17" media="(prefers-color-scheme: dark)">
@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
   <link rel="stylesheet" href="/site.css">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"The real terminal, one click away","description":"k0 runs each Claude Code session in a real terminal window: double-click its note to bring it back, Shift+Enter for a new line, Cmd+V for text and images.","url":"https://k0-board.com/features/terminal/","dateModified":"2026-11-02","isPartOf":{"@type":"WebSite","name":"k0","url":"https://k0-board.com/"},"about":{"@type":"SoftwareApplication","name":"k0","applicationCategory":"DeveloperApplication"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"The session, one tab away","description":"k0 runs each Claude Code session in a tab beside the board: double-click its note to go to it, answer its questions with a click, paste pictures, or take it to a terminal.","url":"https://k0-board.com/features/terminal/","dateModified":"2026-12-16","isPartOf":{"@type":"WebSite","name":"k0","url":"https://k0-board.com/"},"about":{"@type":"SoftwareApplication","name":"k0","applicationCategory":"DeveloperApplication"}}</script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -33,63 +33,66 @@
       <a href="https://github.com/alessio-ragni/k0-board">GitHub</a>
       <a href="/app/">Sign in</a>
     </nav>
-    <a class="btn" href="/#access">Get early access</a>
+    <a class="btn" href="/#download">Download</a>
   </header>
 
   <main id="main" class="wrap feature">
-    <nav class="crumbs" aria-label="Breadcrumb"><a href="/features/">Features</a> <span aria-hidden="true">/</span> <span>The real terminal, one click away</span></nav>
+    <nav class="crumbs" aria-label="Breadcrumb"><a href="/features/">Features</a> <span aria-hidden="true">/</span> <span>The session, one tab away</span></nav>
     <div class="feature-top">
       <div class="feature-copy">
         <p class="kicker">double-click, you're there</p>
-        <h1>The real terminal, one click away</h1>
-        <p class="lede">k0 runs each Claude Code session in a real terminal window: double-click its note to bring it back, Shift+Enter for a new line, Cmd+V for text and images.</p>
+        <h1>The session, one tab away</h1>
+        <p class="lede">k0 runs each Claude Code session in a tab beside the board: double-click its note to go to it, answer its questions with a click, paste pictures, or take it to a terminal.</p>
         <p class="small">Since k0 0.1.0</p>
       </div>
       <figure class="art" aria-hidden="true">
 <div class="art-stage">
           <div class="mini sky"><b>K412 · invoices</b><i>Fix the CSV totals</i><small>Planning · double-click</small></div>
-          <div class="screen">
-            <div class="bar"><i></i><i></i><i></i><span>Fix-The-CSV-Totals</span></div>
-            <div class="body"><span class="dim">~/code/invoices</span>
+          <div class="screen light">
+            <div class="bar"><i></i><i></i><i></i><span>k0 · K412-Fix-The-CSV-Totals</span></div>
+            <div class="body"><span class="dim">Working · invoices</span>
 
 <span class="hi">&gt;</span> The export rounds every line before
   it sums them. This is the bad total:
-  [Image #1]
+  <span class="dim">(1) a picture, pasted</span>
 
-<span class="dim">shift+enter new line · ⌘V pastes images</span>
-<span class="dim">⏸ plan mode on</span></div>
+<span class="dim">Send ⌘↵ · Mode: Plan ⌘M · Next: Plan ⌘⇧P</span></div>
           </div>
         </div>
       </figure>
     </div>
 
     <article class="prose">
-<h2>Not a copy of a terminal</h2>
-<p>k0 does not draw a terminal of its own. <strong>Start</strong> on a note opens a new terminal window, runs
-<code>claude</code> in the right repository under the story's name, and puts the prompt in — you press Enter.
-Everything Claude Code does, it does there, as it always has.</p>
-<p>The session is born in plan mode, with Claude Code's task list switched on. The window is centred
-on the screen you are using at 90% of the free space, leaving a margin to click on whatever is
-behind it. Plug a monitor in or out and the windows put themselves back, without jumping in front.</p>
+<h2>Claude Code itself, beside the board</h2>
+<p>k0 does not replace Claude Code. It starts the <code>claude</code> already installed on your computer, signed
+in as you are, in the right repository and under the story's name, and shows the conversation in a
+tab next to the board. There is one window: ⌘0 is the board, ⌘1 to ⌘9 are the sessions.</p>
+<p>A new session is born in <strong>Plan</strong>. <strong>Mode</strong>, beside the box, goes between Plan and Don't ask with a
+click or ⌘M; ⌘⇧M goes through all four. The effort and the model are on the right, and <strong>each session
+keeps its own</strong>: close k0, update it, open the tab again, and it is still on the ones you gave it.</p>
+<h2>Commands that tell you what they take</h2>
+<p>Type <code>/</code> anywhere in a message and the commands are listed, each with a line on what it does. Three of
+them are settings, and after their name come the values, the one in use ticked: <code>/model</code>, <code>/effort</code>,
+and <code>/autocompact</code>, the size at which Claude summarises the conversation to make room. Pick one and it
+is applied at once. Any other command that takes something says what, until you start writing it.</p>
 <h2>Why one click matters</h2>
-<p>With ten sessions open the hard part is not the work, it is <em>which window is which</em>. The note tells
-you which one needs you; a double click on it brings that terminal to the front, even minimised.</p>
+<p>With ten sessions open the hard part is not the work, it is <em>which one is which</em>. The note tells
+you which one needs you; a double click on it brings that tab to the front. The tabs tell you the
+same thing: red first, then yellow, then blue, then white, the ones asleep.</p>
 <h2>How to use it</h2>
-<ul><li>Press <strong>+</strong> next to a repository, give it a title, <strong>Start</strong>.</li><li><strong>Double-click</strong> a note to bring its terminal back.</li><li><strong>Shift+Enter</strong> starts a new line instead of sending.</li><li><strong>Cmd+V</strong> pastes text and images alike.</li><li><strong>Close</strong> stops the session and gives the memory back while the story stays; <strong>Resume</strong> reopens the same conversation; <strong>Done</strong> closes the work and its terminal.</li></ul>
-<h2>Shift+Enter, on a Mac</h2>
-<p>Terminal.app, up to macOS 26, sends the same byte for Shift+Enter as for Enter, so Claude Code
-cannot see the Shift. k0 adds a binding to the Terminal profile that sends <strong>Esc+Enter</strong> — what
-Claude Code reads as a new line, the same sequence its own <code>/terminal-setup</code> installs elsewhere —
-after backing the preferences up. Terminal reads bindings only at startup and rewrites its
-preferences on quitting, so the menu bar icon writes it the moment Terminal quits.</p>
-<ul><li>The very first time, quit Terminal completely (⌘Q) and reopen it.</li><li>Backslash and Enter still work.</li><li>It applies to every window with that profile, not only k0's.</li><li>From macOS 27 none of it is needed; on Linux tmux already does it, on Windows Windows Terminal.</li></ul>
-<h2>Pasting images</h2>
-<p>Text is pasted by the terminal, as always. An image cannot go through a terminal, so k0 works on
-the clipboard, which asks for no permission: <strong>while Terminal is in front</strong>, an image on the
-clipboard is saved to <code>~/.k0/cache/images/</code> and its path put in its place. Cmd+V pastes the path
-and Claude Code attaches it as <code>[Image #1]</code>. Switch to another application and the image is back.</p>
-<p>The honest side effect: copy an image, go into Terminal, switch away and paste within a third of a
-second, and you may paste the path instead.</p>
+<ul><li>Press <strong>+</strong> next to a repository, give it a title, <strong>Quick Start</strong>.</li><li><strong>Double-click</strong> a note to go to its session, or to pick the conversation up where it was.</li><li><strong>Enter</strong> sends, and so does ⌘↵. <strong>Shift+Enter</strong> starts a new line.</li><li><strong>⌘V</strong> pastes text and pictures alike.</li><li><strong>Close</strong> stops the session and gives the memory back while the story stays; <strong>Resume</strong> reopens the same conversation; <strong>Done</strong> closes the work and its session.</li></ul>
+<h2>Questions, plans and permissions</h2>
+<p>They are cards with buttons, edged in red, and they stay in sight over the box until you answer. On
+a question ↑ ↓ and Enter are enough, and there is always room for words of your own. A message you
+write meanwhile waits, in sight, and goes once the card has its answer.</p>
+<p>What Claude wrote can be clicked too: a file, a story, a command such as <code>/k0-verify K42</code>, and every
+line of every list, which lands quoted in the box ready for your comment.</p>
+<h2>Out to a terminal, and back</h2>
+<p>Type <code>/terminal</code> and the conversation moves to a Terminal window, with everything Claude Code does
+there. Double-click its note and it comes back to a tab, as soon as Claude is not working. One
+conversation is never open in two places.</p>
+<h2>Small print</h2>
+<ul><li>A tab left alone for five minutes gives its memory back; the conversation stays on screen, and writing in it wakes it.</li><li>Claude Code's mods do not draw here, the status line included, and <code>!</code> to run a shell command is not there. For those, <code>/terminal</code>.</li></ul>
     </article>
 
     <section class="more-features" aria-labelledby="more-title">
@@ -102,7 +105,7 @@ second, and you may paste the path instead.</p>
         </a>
         <a class="card feature-card" href="/features/files/">
           <h3>Every file a session touched</h3>
-          <p>Open a repository's documents in a tab — what the session changed, a search that finds them, and one click from Claude's reply.</p>
+          <p>Open what a session changed beside the conversation — a search that finds the rest of the repository, and a clean PDF.</p>
           <span class="more" aria-hidden="true">Read more →</span>
         </a>
         <a class="card feature-card" href="/features/dictation/">
@@ -118,9 +121,9 @@ second, and you may paste the path instead.</p>
       </p>
     </section>
 
-    <section class="cta" aria-label="Get early access">
-      <p>k0 is in early access. Leave your address and you will hear when your account is ready.</p>
-      <a class="btn" href="/#access">Get early access</a>
+    <section class="cta" aria-label="Download k0">
+      <p>k0 is free and runs on your Mac, with the Claude Code you already have. Windows is coming.</p>
+      <a class="btn" href="/#download">Download</a>
     </section>
   </main>
 

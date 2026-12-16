@@ -1,11 +1,11 @@
 ---
 title: Your board, on every machine
-card: Sign in with GitHub or Google and the board keeps a copy in k0 Cloud — your code never goes with it.
-summary: k0 Cloud keeps a copy of your Claude Code board: sign in with GitHub or Google, see it on every machine and on your phone — while files, diffs and commits never leave yours.
+card: The board keeps a copy in k0 Cloud, to read from any browser — your code never goes with it.
+summary: k0 Cloud keeps a copy of your Claude Code board: read it in a browser, on your phone too, signed in with GitHub or Google — while files, diffs and commits never leave your machine.
 kicker: a copy, not a move
 order: 140
 since: 0.6.0
-updated: 2026-11-02
+updated: 2026-12-15
 related: backlog, statuses, views
 ---
 
@@ -25,10 +25,11 @@ cloud names it by its `origin` remote, cleaned of any password.
 |---|---|
 | epics, stories, tasks | your files, diffs and commits |
 | decisions, rounds, checklists | the folder a session works in |
-| dependencies and the Log | which terminal window it is in |
+| dependencies and the Log | which window it is in |
 | the sessions a story has had, and their status | the commit a session started at |
+| the name and git address of your repositories | their paths |
 
-Sessions go up but do not come down: a session is a terminal on the machine that opened it. The
+Sessions go up but do not come down: a session runs on the machine that opened it. The
 cloud keeps its status so the web board can show it.
 
 ## Why a key needs the cloud
@@ -43,18 +44,25 @@ given its real number, oldest first.
 
 ## How to use it
 
-1. Open the board and choose **GitHub** or **Google** on *Connect your account* — or run
-   `k0-board login`. There is no password of k0's own.
-2. k0 is in early access: until your account is approved the board says *You are on the list* and
-   sends nothing. It notices the approval by itself.
-3. If the board already had stories, it offers **Move your board to k0 Cloud** and shows every old
-   key beside its new one before anything changes. A backup is written first.
-4. Watch the chip at the end of the top bar: **green**, everything is up; **amber**, changes are
-   waiting; **grey**, the cloud cannot be reached and the board carries on by itself.
-5. Open `k0-board.com/app/` anywhere to read the board. It is read-only: the board is edited from
-   k0 on your computer.
+1. The Mac app has no button to sign in yet. On a computer where an earlier k0 was signed in, it
+   finds that sign-in and goes on syncing; on a new one the board stays local for now.
+2. k0 Cloud is in early access: until your account is approved nothing is sent. k0 notices the
+   approval by itself.
+3. Open `k0-board.com/app/` anywhere and sign in with **GitHub** or **Google** to read the board.
+   There is no password of k0's own. It is read-only: the board is edited from k0 on your
+   computer.
+
+## Leaving a story from outside
+
+A program of yours can put a story on the board even while your computer is off: an assistant that
+takes your notes, a form, a script. Make it a key at `k0-board.com/app/keys.html`, and it sends the
+story to k0 Cloud and is told its K number at once. When k0 runs, the story is in **Backlog**, in the
+repository it was meant for, and its Log says which key left it.
+
+A key only leaves stories: it cannot read your board or start a session, and you can revoke it at any
+time. [How to send one](https://github.com/alessio-ragni/k0-board/blob/main/docs/cloud-api.md).
 
 ## Small print
 
-**Sign out**, or `k0-board logout`, leaves the board exactly as it is and stops syncing.
-`K0_CLOUD=off` switches the cloud off entirely.
+The board needs no account: without one everything stays on this machine and works the same.
+`K0_CLOUD=off` in the environment k0 starts in switches the cloud off entirely.

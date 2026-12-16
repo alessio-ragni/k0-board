@@ -51,10 +51,9 @@ the same.
 ## Write it
 
 - **`title`** — 2 to 4 short words, the thing itself, each with a capital and joined by dashes:
-  `Annuncio-PVP-Eliminato`, `Fix-Invoice-Export`. 40 characters at most, no accents, no
-  punctuation. It is the shape every other note on the board has — the dashboard's title field
-  and the session name both come out this way — and a sentence does not fit on a post-it: it is
-  cut off after five words. If it needs a colon or a verb clause, it is a TLDR, not a title.
+  `Annuncio-PVP-Eliminato`, `Fix-Invoice-Export`. No accents, no punctuation. It is the shape
+  every title on the board has — k0 itself puts any title in it, and **refuses one of more than
+  four words** — and a sentence does not fit on a post-it. If it needs a colon or a verb clause, it is a TLDR, not a title.
 - **`body`** — opens with **`TLDR: `** and one sentence saying what the story is. Then a blank
   line and the rest: the *why*, **who asked for it** when he said so, the context, what he said about
   it. **His words, his

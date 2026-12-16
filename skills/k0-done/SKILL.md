@@ -49,6 +49,13 @@ broken is what the user needs to hear.
 With `now` or `subito`, or `"verified": true`, go straight on. Nothing is forced: a story with no
 decisions, or one checked and unchanged since, is closed without ceremony.
 
+## Before closing a handover — tell the sender
+
+When the story's body has a `## Handover` section, report to the sender before closing, as
+*Receive → At the end* in `/k0-handover` says: what was done, how to verify it from the sender's
+side, what is left — as one `[handover] from <THIS_KEY> · done: …` line in the
+**sender story's** Log, whether the sender's session is open (its watch wakes it) or closed.
+
 ## 3. Close it
 
 ```bash

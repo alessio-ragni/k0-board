@@ -4,7 +4,8 @@
 //!
 //! Every round, in this order: stories made offline get their real K number, oldest first; what
 //! changed here goes up (the `outbox` the triggers of db.js fill); what other machines changed
-//! comes down. A row travels as a document whose references go by uid.
+//! comes down; stories left from outside are put on the board (deposits.rs). A row travels as a
+//! document whose references go by uid.
 //!
 //! Threads instead of promises: the database is locked only to read or write rows, never across a
 //! request to the cloud or a `git` run. `start` runs a round every five seconds on a thread of its
@@ -15,6 +16,7 @@
 
 use crate::App;
 use crate::services::cloud::{self, CloudError, CloudResult};
+use crate::services::deposits;
 use crate::services::run::Cmd;
 use k0_core::Db;
 use k0_core::db::{SYNCED, bind};
@@ -248,7 +250,7 @@ pub fn id_of_uid(db: &Db, tbl: &str, uid: &Value) -> k0_core::Result<Option<i64>
     Ok(db.get(&format!("SELECT rowid AS id FROM {t} WHERE uid = ?"), &[bind(uid, 1)?])?.and_then(|r| js::i(&r, "id")))
 }
 
-fn transaction(db: &Db, f: impl FnOnce() -> k0_core::Result<()>) -> k0_core::Result<()> {
+pub(crate) fn transaction(db: &Db, f: impl FnOnce() -> k0_core::Result<()>) -> k0_core::Result<()> {
     db.conn().execute_batch("BEGIN IMMEDIATE")?;
     match f() {
         Ok(()) => Ok(db.conn().execute_batch("COMMIT")?),
@@ -670,6 +672,7 @@ pub fn status(app: &App) -> Value {
     let (last, error) = app.svc.sync.last.lock().unwrap().clone();
     s.insert("last_sync".into(), json!(last));
     s.insert("sync_error".into(), json!(error));
+    s.insert("deposits_error".into(), json!(deposits::error(app)));
     Value::Object(s)
 }
 
@@ -874,6 +877,18 @@ fn send_projects(app: &App) -> CloudResult<()> {
     Ok(())
 }
 
+/// The repositories already named this run that are still on this machine: `(uid, folder)`, the
+/// first folder when the same repository is checked out twice.
+pub fn local_repositories(app: &App) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = vec![];
+    for (path, p) in app.svc.sync.project_ids.lock().unwrap().iter() {
+        if !out.iter().any(|(uid, _)| *uid == p.uid) && std::path::Path::new(path).join(".git").exists() {
+            out.push((p.uid.clone(), path.clone()));
+        }
+    }
+    out
+}
+
 /// `GET /api/spaces`: the projects as they came down, each repository with the folder it is in
 /// on this machine, or `path: null` when this machine does not have it.
 pub fn spaces(app: &App) -> k0_core::Result<Value> {
@@ -934,6 +949,19 @@ pub fn modules_by_repo(app: &App, db: &k0_core::db::Db) -> std::collections::Has
     out
 }
 
+/// On start, when there are projects: learns which folder is which repository, on a thread of its
+/// own. A sync round does it too, but only with k0 Cloud answering, and the modules are already
+/// here: offline, the board would show none and refuse a good one.
+pub fn learn_for_modules(app: &App) {
+    if app.db.lock().unwrap().spaces().is_ok_and(|s| s.is_empty()) {
+        return;
+    }
+    let app = app.arc();
+    std::thread::spawn(move || {
+        repositories(&app);
+    });
+}
+
 /// The modules a story in this repository may have: its project's, or none.
 pub fn modules_of(app: &App, db: &k0_core::db::Db, project_path: &str) -> Vec<String> {
     modules_by_repo(app, db).remove(project_path).unwrap_or_default()
@@ -989,6 +1017,7 @@ fn round_body(app: &App) -> CloudResult<bool> {
     send_up(app)?;
     send_projects(app)?;
     bring_down(app)?;
+    deposits::take(app);
     Ok(true)
 }
 

@@ -20,7 +20,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_kit::*;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::memory::{self, Remembered};
 
@@ -189,6 +189,15 @@ pub fn staged(dir: &Path, seen: Option<&str>) -> Option<(PathBuf, String)> {
     Some((bundle_in(dir)?, stamp))
 }
 
+/// The version a bundle says it is, from its `Info.plist`.
+pub fn version_of(bundle: &Path) -> Option<String> {
+    let plist = std::fs::read_to_string(bundle.join("Contents/Info.plist")).ok()?;
+    let (_, after) = plist.split_once("<key>CFBundleShortVersionString</key>")?;
+    let (_, value) = after.split_once("<string>")?;
+    let (version, _) = value.split_once("</string>")?;
+    Some(version.trim().to_string()).filter(|v| !v.is_empty())
+}
+
 /// How often a build left by hand is looked for.
 pub const LOCAL_EVERY: Duration = Duration::from_secs(10);
 
@@ -217,6 +226,8 @@ pub enum State {
     /// Something went wrong; tried again at the next hour.
     Failed(String),
     /// Something to say once, after a restart: shown until put away.
+    /// Update pressed with sessions at work: wait for them, or go now.
+    Asking { version: String, bundle: PathBuf, busy: usize },
     Note(String),
 }
 
@@ -308,10 +319,7 @@ fn tabs_file() -> PathBuf {
 
 /// The open tabs, written down before a restart.
 pub fn keep_tabs(tabs: &[Remembered]) -> std::io::Result<()> {
-    let rows: Vec<Value> = tabs
-        .iter()
-        .map(|r| json!({ "session_id": r.session_id, "cwd": r.cwd, "name": r.name, "mode": r.mode, "story": r.story }))
-        .collect();
+    let rows: Vec<Value> = tabs.iter().map(Remembered::written).collect();
     std::fs::create_dir_all(folder())?;
     std::fs::write(tabs_file(), Value::Array(rows).to_string())
 }
@@ -321,16 +329,9 @@ pub fn take_tabs() -> Vec<Remembered> {
     let file = tabs_file();
     let read = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok());
     let _ = std::fs::remove_file(&file);
-    let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
     read.iter()
         .flat_map(|v| v.as_array().into_iter().flatten())
-        .map(|v| Remembered {
-            session_id: text(&v["session_id"]),
-            cwd: PathBuf::from(text(&v["cwd"])),
-            name: text(&v["name"]),
-            mode: text(&v["mode"]),
-            story: v["story"].as_i64(),
-        })
+        .map(Remembered::read)
         .filter(|r| !r.session_id.is_empty())
         .collect()
 }
@@ -374,13 +375,17 @@ pub fn state(cx: &App) -> State {
 pub fn set(state: State, cx: &mut App) {
     ensure(cx);
     let (latest, ready) = match &state {
-        State::Ready { version, .. } | State::Waiting { version, .. } => (Some(version.clone()), true),
+        State::Ready { version, .. } | State::Waiting { version, .. } | State::Asking { version, .. } => (Some(version.clone()), true),
         State::Fetching(version) => (Some(version.clone()), false),
         _ => (None, false),
     };
     let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
     k0_server::services::update::tell(latest.as_deref(), ready, at);
+    let menu_changes = matches!(state, State::Ready { .. }) != matches!(cx.global::<Updating>().state, State::Ready { .. });
     cx.global_mut::<Updating>().state = state;
+    if menu_changes {
+        crate::desk::set_menus(cx);
+    }
     cx.refresh_windows();
 }
 
@@ -398,7 +403,8 @@ pub fn start(cx: &mut App) {
     ensure(cx);
     // Off on request, and for a k0 not running from a bundle (`cargo run`): it has nothing
     // to replace.
-    if std::env::var_os("K0_UPDATE_OFF").is_some() || cx.global::<Updating>().app.is_none() {
+    // k0 Dev is updated by hand, with `scripts/mac-app.sh --dev`.
+    if crate::dev() || std::env::var_os("K0_UPDATE_OFF").is_some() || cx.global::<Updating>().app.is_none() {
         return;
     }
     // What the restart before this one had to say, said once.
@@ -409,7 +415,7 @@ pub fn start(cx: &mut App) {
     }
     cx.spawn(async move |cx| {
         loop {
-            let busy = cx.update(|cx| matches!(state(cx), State::Ready { .. } | State::Waiting { .. } | State::Note(_)));
+            let busy = cx.update(|cx| matches!(state(cx), State::Ready { .. } | State::Waiting { .. } | State::Asking { .. } | State::Note(_)));
             if !busy {
                 let fx = cx.update(|cx| cx.global::<Updating>().fx.clone());
                 let looked = cx
@@ -427,7 +433,7 @@ pub fn start(cx: &mut App) {
         let mut seen: Option<String> = None;
         loop {
             cx.background_executor().timer(LOCAL_EVERY).await;
-            let waiting = cx.update(|cx| matches!(state(cx), State::Waiting { .. }));
+            let waiting = cx.update(|cx| matches!(state(cx), State::Waiting { .. } | State::Asking { .. }));
             if waiting {
                 continue;
             }
@@ -439,7 +445,7 @@ pub fn start(cx: &mut App) {
             };
             seen = Some(stamp);
             cx.update(|cx| match checked {
-                Ok(()) => set(State::Ready { version: "local build".into(), bundle }, cx),
+                Ok(()) => set(State::Ready { version: version_of(&bundle).unwrap_or_else(|| "local build".into()), bundle }, cx),
                 Err(why) => set(State::Failed(format!("The local build does not verify: {why}")), cx),
             });
         }
@@ -450,7 +456,7 @@ pub fn start(cx: &mut App) {
 /// Restart pressed. Forced, it goes now; otherwise it waits for every session to finish its turn.
 pub fn restart(force: bool, cx: &mut App) {
     let (version, bundle) = match state(cx) {
-        State::Ready { version, bundle } | State::Waiting { version, bundle, .. } => (version, bundle),
+        State::Ready { version, bundle } | State::Waiting { version, bundle, .. } | State::Asking { version, bundle, .. } => (version, bundle),
         _ => return,
     };
     let working = busy(cx);
@@ -484,6 +490,40 @@ pub fn restart(force: bool, cx: &mut App) {
     .detach();
 }
 
+/// The menu's "Check for Updates…": an update ready is the same as pressing Update k0; otherwise
+/// k0 looks now, and says what it found beside Settings.
+pub fn check_now(cx: &mut App) {
+    ensure(cx);
+    match state(cx) {
+        State::Ready { .. } => return update_pressed(cx),
+        State::Waiting { .. } | State::Asking { .. } | State::Fetching(_) => return,
+        _ => {}
+    }
+    if cx.global::<Updating>().app.is_none() {
+        return set(State::Note("Only the installed k0 can update itself.".into()), cx);
+    }
+    set(State::Note("Looking for a newer k0…".into()), cx);
+    let fx = cx.global::<Updating>().fx.clone();
+    cx.spawn(async move |cx| {
+        let looked = cx.background_executor().spawn(async move { look(fx.as_ref(), &api(), &repo(), VERSION, &folder()) }).await;
+        cx.update(|cx| match looked {
+            State::Current => set(State::Note(format!("k0 {VERSION} is the latest.")), cx),
+            State::Failed(why) => set(State::Note(format!("Could not look for an update: {why}")), cx),
+            other => set(other, cx),
+        });
+    })
+    .detach();
+}
+
+/// "Update k0": now, when nothing is at work; otherwise the person is asked.
+pub fn update_pressed(cx: &mut App) {
+    let State::Ready { version, bundle } = state(cx) else { return };
+    match busy(cx) {
+        0 => restart(true, cx),
+        n => set(State::Asking { version, bundle, busy: n }, cx),
+    }
+}
+
 /// The note put away.
 pub fn dismiss(cx: &mut App) {
     if matches!(state(cx), State::Note(_)) {
@@ -493,7 +533,7 @@ pub fn dismiss(cx: &mut App) {
 
 /// Waiting called off: the update stays ready.
 pub fn cancel(cx: &mut App) {
-    if let State::Waiting { version, bundle, .. } = state(cx) {
+    if let State::Waiting { version, bundle, .. } | State::Asking { version, bundle, .. } = state(cx) {
         set(State::Ready { version, bundle }, cx);
     }
 }
@@ -555,6 +595,7 @@ pub fn reopen_tabs(cx: &mut App) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[::core::prelude::v1::test]
     fn a_local_build_is_seen_once_per_stamp() {
@@ -565,6 +606,11 @@ mod tests {
         std::fs::write(dir.join("stamp"), "100\n").unwrap();
         assert_eq!(staged(&dir, None), Some((dir.join("k0.app"), "100".into())));
         assert_eq!(staged(&dir, Some("100")), None, "already offered");
+        assert_eq!(version_of(&dir.join("k0.app")), None, "no Info.plist, no version");
+        std::fs::create_dir_all(dir.join("k0.app/Contents")).unwrap();
+        let plist = "<dict>\n  <key>CFBundleName</key><string>k0</string>\n  <key>CFBundleShortVersionString</key><string>1.2.0</string>\n</dict>";
+        std::fs::write(dir.join("k0.app/Contents/Info.plist"), plist).unwrap();
+        assert_eq!(version_of(&dir.join("k0.app")).as_deref(), Some("1.2.0"), "the button says which one it brings");
         std::fs::remove_dir_all(dir.join("k0.app")).unwrap();
         std::fs::write(dir.join("stamp"), "200").unwrap();
         assert_eq!(staged(&dir, Some("100")), None, "gone into place: nothing more");
@@ -811,8 +857,8 @@ mod tests {
         // Only this test reads k0's folder in this binary.
         unsafe { std::env::set_var("K0_DESK_HOME", &home) };
         let tabs = vec![
-            Remembered { session_id: "s-1".into(), cwd: "/tmp/one".into(), name: "K1-One".into(), mode: "plan".into(), story: Some(1) },
-            Remembered { session_id: "s-2".into(), cwd: "/tmp/two".into(), name: "two".into(), mode: "acceptEdits".into(), story: None },
+            Remembered { session_id: "s-1".into(), cwd: "/tmp/one".into(), name: "K1-One".into(), mode: "plan".into(), story: Some(1), model: Some("opus".into()), effort: Some("xhigh".into()) },
+            Remembered { session_id: "s-2".into(), cwd: "/tmp/two".into(), name: "two".into(), mode: "acceptEdits".into(), story: None, model: None, effort: None },
         ];
         keep_tabs(&tabs).unwrap();
         assert!(home.join("updates/tabs.json").is_file());

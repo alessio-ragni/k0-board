@@ -7,7 +7,7 @@
 #   npm run site:deploy
 #   K0_SITE_URL=https://k0-board.web.app npm run site:deploy   # check the provisional address instead
 #
-# Needs gcloud signed in as the ISH Consulting account under ~/.config/gcloud-ish (see docs/cloud.md).
+# Needs gcloud signed in as the ISH Consulting account under ~/.config/gcloud-ish.
 # Nothing here is secret, and no key lives in the repository or on GitHub.
 set -eu
 

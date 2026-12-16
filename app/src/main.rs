@@ -3,11 +3,8 @@
 
 use std::path::PathBuf;
 
-use gpui_kit::*;
-use k0_desk::desk::{self, OpenSettings, Search, ShowBoard};
+use k0_desk::desk;
 use k0_desk::settings;
-
-actions!(k0_desk, [Quit]);
 
 fn main() {
     // `k0-desk <folder> [what to write in the box]`
@@ -32,25 +29,20 @@ fn main() {
         gpui_kit::init(cx);
         settings::init(cx);
         desk::init(cx);
-        k0_desk::link::start(cx);
+        k0_desk::copying::init(cx, k0_desk::copying::to_the_clipboard);
+        // k0 Dev takes no orders for the stories' sessions: they belong to k0.
+        if !k0_desk::dev() {
+            k0_desk::link::start(cx);
+        }
         // k0's server, one at a time: ours when the port is free, the old k0's client when not.
         k0_desk::serving::start(k0_desk::serving::config(k0_desk::serving::port()), cx);
         #[cfg(target_os = "macos")]
-        k0_desk::menubar::start(cx);
-        cx.on_action(|_: &Quit, cx| desk::quit(cx));
-        let quit = if cfg!(target_os = "macos") { "cmd-q" } else { "ctrl-q" };
-        cx.bind_keys([KeyBinding::new(quit, Quit, None)]);
-        cx.set_menus([Menu {
-            name: "k0".into(),
-            items: vec![
-                MenuItem::action("Board", ShowBoard),
-                MenuItem::action("Search", Search),
-                MenuItem::action("Settings…", OpenSettings),
-                MenuItem::separator(),
-                MenuItem::action("Quit k0", Quit),
-            ],
-            disabled: false,
-        }]);
+        {
+            if !k0_desk::dev() {
+                k0_desk::menubar::start(cx);
+            }
+        }
+        desk::bind_menu(cx);
         match folder {
             Some(cwd) => desk::open(desk::Wanted { draft, ..desk::Wanted::fresh(cwd) }, cx),
             None => desk::open_window(cx),

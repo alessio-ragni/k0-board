@@ -23,6 +23,12 @@ struct Sb {
     records: Vec<(String, Value)>,
     calls: Vec<String>,
     verifier: Option<String>,
+    /// Stories left from outside, `None` for a cloud that does not have that door yet. A deposit
+    /// is waiting until its id is in `done`.
+    deposits: Option<Vec<Value>>,
+    done: Vec<String>,
+    /// The cloud stops answering `k0_deposit_done`, as if k0 had been closed just before it.
+    deaf: bool,
 }
 
 impl Sb {
@@ -101,6 +107,24 @@ fn answer(sb: &Mutex<Sb>, r: &HttpReq) -> Option<Result<HttpResp, String>> {
             s.next_key = s.next_key.max(body["upto"].as_i64().unwrap() + 1);
             reply(200, Some(json!(s.next_key)))
         }
+        (_, "/rest/v1/rpc/k0_take_deposits") if s.deposits.is_some() => {
+            let mine = body["projects"].as_array().unwrap();
+            let waiting: Vec<Value> = s
+                .deposits
+                .iter()
+                .flatten()
+                .filter(|d| mine.contains(&d["project_uid"]) && !s.done.iter().any(|x| d["id"] == x.as_str()))
+                .cloned()
+                .collect();
+            reply(200, Some(Value::Array(waiting)))
+        }
+        (_, "/rest/v1/rpc/k0_deposit_done") if s.deposits.is_some() => {
+            if s.deaf {
+                return reply(500, Some(json!({"message": "not now"})));
+            }
+            s.done.push(body["deposit"].as_str().unwrap().to_string());
+            reply(204, None)
+        }
         ("POST", "/rest/v1/records") => {
             for r in body.as_array().unwrap() {
                 s.seq += 1;
@@ -154,6 +178,9 @@ fn world(name: &str) -> World {
         records: vec![],
         calls: vec![],
         verifier: None,
+        deposits: None,
+        done: vec![],
+        deaf: false,
     }));
     let s2 = sb.clone();
     fake.on_http(move |r| answer(&s2, r));
@@ -529,12 +556,12 @@ fn projects_are_made_on_the_portal_and_come_down() {
 
     let uid = "44444444-4444-4444-8444-444444444444";
     let modules = json!([{"name": "Search", "hint": "finding auctions"}, {"name": "Map", "hint": ""}]);
-    portal_writes(&w, uid, json!({"name": "Valerio", "repos": [mine.uid, "elsewhere-uid"], "modules": modules}), false, 100);
+    portal_writes(&w, uid, json!({"name": "Anna", "repos": [mine.uid, "elsewhere-uid"], "modules": modules}), false, 100);
     sync::round(app);
     let (_, list) = k0_server::testing::call(app, "GET", "/api/spaces", None);
     assert_eq!(list.as_array().unwrap().len(), 1, "the project came down");
     let p = &list[0];
-    assert_eq!((p["uid"].clone(), p["name"].clone()), (json!(uid), json!("Valerio")));
+    assert_eq!((p["uid"].clone(), p["name"].clone()), (json!(uid), json!("Anna")));
     assert_eq!(p["modules"], modules, "with its modules as the portal wrote them");
     assert_eq!(p["repos"][0], json!({"uid": mine.uid, "name": "repo", "path": w.repo}), "a repository here has its folder");
     assert_eq!(p["repos"][1], json!({"uid": "elsewhere-uid", "name": null, "path": null}), "one this machine lacks has none");
@@ -542,17 +569,84 @@ fn projects_are_made_on_the_portal_and_come_down() {
     assert!(w.sb.lock().unwrap().record(&format!("space:{uid}")).unwrap()["machine"] == "", "nor rewritten by this machine");
 
     // Renamed on the portal; then an older copy arriving late changes nothing.
-    portal_writes(&w, uid, json!({"name": "Valerio Pisano", "repos": [mine.uid], "modules": []}), false, 200);
+    portal_writes(&w, uid, json!({"name": "Anna Rossi", "repos": [mine.uid], "modules": []}), false, 200);
     sync::round(app);
     app.db.lock().unwrap().put_space(uid, "Stale", &json!([]), &json!([]), 150).unwrap();
     let (_, list) = k0_server::testing::call(app, "GET", "/api/spaces", None);
-    assert_eq!(list[0]["name"], "Valerio Pisano", "the later change is kept");
+    assert_eq!(list[0]["name"], "Anna Rossi", "the later change is kept");
     assert_eq!(list[0]["repos"].as_array().unwrap().len(), 1);
 
     portal_writes(&w, uid, json!({}), true, 300);
     sync::round(app);
     let (_, list) = k0_server::testing::call(app, "GET", "/api/spaces", None);
     assert_eq!(list, json!([]), "a project deleted on the portal goes away here too");
+}
+
+#[test]
+fn stories_left_from_outside_land_in_backlog() {
+    let w = world("cloud-deposits");
+    let app = &w.app;
+    w.sign_in();
+
+    // A cloud that does not have this door yet: the board syncs as before and nothing is wrong.
+    let st = sync::round(app);
+    assert_eq!((st["sync_error"].clone(), st["deposits_error"].clone()), (Value::Null, Value::Null));
+
+    let mine = sync::project_of(app, &w.repo).uid;
+    let deposit = |id: &str, key: i64, project: &str, title: &str, body: &str, prompt: &str| {
+        json!({"id": id, "key_num": key, "project_uid": project, "title": title, "body": body, "prompt": prompt,
+               "lang": "it", "from": "Assistant", "deposited_at": 1_797_336_000_000i64})
+    };
+    let stories = || app.db.lock().unwrap().all("SELECT id FROM story ORDER BY id", &[]).unwrap();
+    let (a, b, c) = (
+        "55555555-5555-4555-8555-555555555551",
+        "55555555-5555-4555-8555-555555555552",
+        "55555555-5555-4555-8555-555555555553",
+    );
+
+    // Left while k0 was off, and k0 stops again before it can say the story is written.
+    {
+        let mut sb = w.sb.lock().unwrap();
+        sb.deposits = Some(vec![
+            deposit(a, 1800, &mine, "Winter tyres", "TLDR: book them.\n\n## More\n“quotes” too", "Book the tyres.\n\nSoon."),
+            deposit(b, 1801, "another-repository", "Not here", "x", ""),
+        ]);
+        sb.deaf = true;
+    }
+    let st = sync::round(app);
+    assert_eq!(st["deposits_error"], "not now", "what went wrong is said");
+    assert_eq!(st["sync_error"], Value::Null, "and the board's own sync does not stop for it");
+    assert_eq!(stories().len(), 1, "only the repository on this machine gets its story");
+    let s = w.get(id(&stories()[0]));
+    assert_eq!(key(&s), "K1800", "with the number its sender was told");
+    assert_eq!(s["title"], "Winter-Tyres");
+    assert_eq!(s["body"], "TLDR: book them.\n\n## More\n“quotes” too", "the text as it was sent");
+    assert_eq!(s["prompt"], "Book the tyres.\n\nSoon.", "and the prompt");
+    assert_eq!((s["state"].clone(), s["lang"].clone(), s["project_path"].clone()), (json!("Backlog"), json!("it"), json!(w.repo)));
+    assert_eq!((s["uid"].clone(), s["session_id"].clone()), (json!(a), Value::Null), "no session was started");
+    let log = app.db.lock().unwrap().list_log(id(&s)).unwrap();
+    assert_eq!(log.len(), 1);
+    let line = js::s(&log[0], "text").unwrap();
+    assert!(line.starts_with("[outside]") && line.contains("“Assistant”") && line.contains("2026-12-15"), "the Log says where it came from: {line}");
+
+    // The next round finds the story already there, and only says so.
+    w.sb.lock().unwrap().deaf = false;
+    let st = sync::round(app);
+    assert_eq!(st["deposits_error"], Value::Null);
+    assert_eq!(stories().len(), 1, "no second story");
+    assert_eq!(w.sb.lock().unwrap().done, vec![a.to_string()], "and the one for another machine is still waiting");
+
+    // Left while k0 is on, with no title.
+    w.sb.lock().unwrap().deposits.as_mut().unwrap().push(deposit(c, 1802, &mine, "", "TLDR: Controllare la mappa delle aste online", ""));
+    sync::round(app);
+    assert_eq!(stories().len(), 2);
+    assert_eq!(w.get(id(&stories()[1]))["title"], "Controllare-La-Mappa-Delle", "k0 writes the title");
+
+    // They go up to the cloud's copy of the board like any story, under the same uid.
+    sync::round(app);
+    assert_eq!(w.sb.lock().unwrap().record(&format!("story:{a}")).unwrap()["data"]["key_num"], 1800);
+    assert_eq!(w.outbox(), 0);
+    assert!(!w.fake.calls().iter().any(|c| matches!(c, Call::Http(r) if r.url.contains("k0_next_key"))), "no second number was asked for");
 }
 
 #[test]
@@ -613,4 +707,30 @@ fn a_story_takes_its_module_from_its_project() {
     assert!(why["error"].as_str().unwrap().contains("in no project"), "{why}");
     let (code, _) = call("POST", "/api/story", json!({"project_path": other, "title": "Y", "type": "Question"}));
     assert_eq!(code, 200, "but it has the types");
+}
+
+#[test]
+fn the_modules_are_there_when_k0_starts_offline() {
+    let w = world("labels-offline");
+    w.sign_in();
+    sync::round(&w.app);
+    let id = js::i(&w.story("Map-Is-Blank", None), "id").unwrap();
+    let mine = sync::project_of(&w.app, &w.repo);
+    let uid = "66666666-6666-4666-8666-666666666666";
+    portal_writes(&w, uid, json!({"name": "Client", "repos": [mine.uid], "modules": [{"name": "Map", "hint": ""}]}), false, 100);
+    sync::round(&w.app);
+
+    // The same k0, started again with no network: nothing is remembered but the database.
+    w.sb.lock().unwrap().up = false;
+    let again = App::open_with(Config { cloud: true, ..Config::scratch(&w.dir) }, w.fake.clone()).unwrap();
+    assert!(sync::modules_of(&again, &again.db.lock().unwrap(), &w.repo).is_empty(), "a start that has learnt nothing yet");
+    sync::learn_for_modules(&again);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while sync::modules_of(&again, &again.db.lock().unwrap(), &w.repo).is_empty() {
+        assert!(std::time::Instant::now() < until, "the repositories were never learnt");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let (code, after) =
+        k0_server::testing::call(&again, "PATCH", &format!("/api/backlog/story/{id}"), Some(json!({"module": "Map"})));
+    assert_eq!((code, after["module"].clone()), (200, json!("Map")), "a good module is taken offline too");
 }

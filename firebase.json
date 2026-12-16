@@ -9,6 +9,7 @@
       "README.md",
       "build.mjs",
       "serve.mjs",
+      "md.mjs",
       "deploy.sh",
       "features/*.md",
       "features/*.art.html"

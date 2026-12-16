@@ -1,11 +1,11 @@
 ---
 title: Work next door, merge back
 card: /k0-work builds a planned story in its own git worktree, keeps a log as it goes, and merges back into the branch it came from.
-summary: /k0-work runs a planned story in Claude Code inside its own git worktree, logs as it goes, and merges back into your branch. /k0-ultracode conducts a whole epic.
+summary: /k0-work runs a planned story in Claude Code inside its own git worktree, logs as it goes, and merges back into your branch. /k0-ultrawork conducts a whole epic.
 kicker: a copy of its own
 order: 130
 since: 0.5.0
-updated: 2026-11-18
+updated: 2026-12-15
 related: backlog, git-and-globe, terminal
 ---
 
@@ -21,8 +21,9 @@ The folder is kept out of git's way through `.git/info/exclude`, never your `.gi
 
 ## Why it stops where it stops
 
-It will not open a worktree over uncommitted work, and says how much there is. Three things it
-never does, each of which has already cost somebody a day:
+Uncommitted work in your repository does not stop it: it names the files, starts from the last
+commit and leaves them alone — and it refuses to merge over them if it changed the same ones. Three
+things it never does, each of which has already cost somebody a day:
 
 - **It never pushes and never opens a pull request.** Publishing is your decision.
 - **It never resolves a conflict.** A program cannot tell a conflict it resolved correctly from one
@@ -35,14 +36,14 @@ never does, each of which has already cost somebody a day:
 
 1. Plan the story first: **Plan** on the note, or `/k0-plan K150`.
 2. Press **Work**, or type `/k0-work K150`.
-3. If the terminal closes, **Resume** picks the conversation up where it was.
+3. If the session closes, **Resume** picks the conversation up where it was.
 4. Once it has merged, run your tests on your branch, then `/k0-verify K150`.
 
 ## A whole epic, conducted
 
-Next to **Work** sits a quieter word: **Ultracode**. On an epic, `/k0-ultracode` makes one session a
-[conductor](/features/ultracode/) that opens a window like this one for every story, merges them
-one at a time and tells you which window needs you. On a single story it cuts the plan into
+Next to **Work** on the note sits a quieter word: **Ultrawork**. On an epic, `/k0-ultrawork` makes one session a
+[conductor](/features/ultrawork/) that opens a session like this one for every story, merges them
+one at a time and tells you which one needs you. On a single story it cuts the plan into
 assignments for agents in copies of their own instead, then tests and counter-checks the result on
 your branch. Either way it never pushes and never presses **Done**.
 

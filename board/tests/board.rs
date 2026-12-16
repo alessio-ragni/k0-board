@@ -452,14 +452,14 @@ fn the_list_and_its_panel(dark: bool) {
     r.until("the epic", |v| v.board().is_some());
     r.frame();
     r.shot("list-epic");
-    r.click("epic-ultracode");
+    r.click("epic-ultrawork");
     assert_eq!(
         r.events(),
         [BoardEvent::RunCommand {
             story_id: None,
             project: PathBuf::from(format!("{R}k0-desk")),
-            command: "k0-ultracode".into(),
-            line: "/k0-ultracode K3".into()
+            command: "k0-ultrawork".into(),
+            line: "/k0-ultrawork K3".into()
         }]
     );
     r.click("kanban");
@@ -511,7 +511,8 @@ fn the_finder() {
         r.events(),
         [BoardEvent::OpenStory { story_id: 9, session_id: Some("s-4".into()), project: PathBuf::from(format!("{R}site")) }]
     );
-    // The label on a column: its unfinished epics.
+    // The number on a column: its unfinished epics, and nothing where there are none.
+    assert!(!r.has(SharedString::from(format!("epics-{R}notes"))), "no epic, no number");
     r.click(SharedString::from(format!("epics-{R}site")));
     assert!(r.has("finder"));
     r.shot("finder-epics");
@@ -528,6 +529,14 @@ fn the_editor(dark: bool) {
     r.click("editor-save");
     let asked = r.asked();
     assert!(asked.iter().any(|(m, p, b)| m == "PATCH" && p == "/api/story/5" && b["title"] == "Menubar-Modes"), "{asked:?}");
+}
+
+/// A menu of the bar opens right under its own button, wherever the bar has put it.
+fn under(r: &mut Rig, button: &'static str, menu: &'static str) {
+    let (b, m) = (r.bounds(button), r.bounds(menu));
+    let gap = f32::from(m.top() - b.bottom());
+    assert!((0. ..12.).contains(&gap), "{menu} is {gap} px below {button}");
+    assert!(m.left() <= b.right() && m.right() >= b.left(), "{menu} is beside {button}");
 }
 
 /// K1273: a type and a module on the note, picked in the editor, filtered from the bar.
@@ -562,12 +571,16 @@ fn types_and_modules(dark: bool) {
 
     r.click("module-filter");
     assert!(r.has("module-menu"));
+    under(&mut r, "module-filter", "module-menu");
     r.shot("module-menu");
     r.click(("module-row", 2usize));
     assert!(r.has(note(5)) && !r.has(note(6)), "only the stories about Search");
     r.click("module-filter");
     r.click(("module-row", 0usize));
     assert!(r.has(note(6)), "All modules again");
+    r.click("repo-filter");
+    under(&mut r, "repo-filter", "repo-menu");
+    r.click("repo-filter");
 
     let at = r.bounds(note(5)).center();
     r.on(|w, cx| w.pointer_move(at, None, cx));
@@ -609,9 +622,10 @@ fn the_bar_the_globe_and_new_things() {
         r.events(),
         [BoardEvent::RunCommand { story_id: None, project: PathBuf::from(format!("{R}payments")), command: "k0-epic".into(), line: "/k0-epic".into() }]
     );
-    // The git mark is the door to the files.
-    r.click(SharedString::from(format!("git-{R}k0-desk-1")));
-    assert_eq!(r.events(), [BoardEvent::OpenFiles { project: PathBuf::from(format!("{R}k0-desk")), story_id: Some(1) }]);
+    // The git mark of a repository is the door to its files; a note has none.
+    r.click(SharedString::from(format!("git-{R}k0-desk")));
+    assert_eq!(r.events(), [BoardEvent::OpenFiles { project: PathBuf::from(format!("{R}k0-desk")) }]);
+    assert!(!r.has(SharedString::from(format!("git-{R}k0-desk-1"))), "no git mark on a note");
     // A double click on a note's arrow handle takes all its arrows away.
     let at = r.bounds(note(3)).center();
     r.on(|w, cx| w.pointer_move(at, None, cx));
@@ -626,8 +640,32 @@ fn the_bar_the_globe_and_new_things() {
     r.shot("driving");
 }
 
+/// A repository's name is read whole over its column, however long: on a second line if it must.
+fn a_long_name_is_never_cut() {
+    let mut r = rig(false);
+    r.frame();
+    let id = SharedString::from(format!("name-{R}k0-desk"));
+    let short = r.bounds(id.clone());
+    let mut called = |name: &'static str| {
+        for c in r.fake.lock().unwrap().board["columns"].as_array_mut().unwrap() {
+            if c["path"] == format!("{R}k0-desk") {
+                c["name"] = json!(name);
+            }
+        }
+        r.with(|v, _, cx| v.redraw(cx));
+        r.until(name, |v| v.board().is_some_and(|b| b.settled.columns.iter().any(|c| c.name == name)));
+        r.frame();
+        r.bounds(id.clone())
+    };
+    let usual = called("shop-website.com");
+    assert_eq!(usual.size.height, short.size.height, "sixteen letters fit on one line, beside the epics, the mark and the globe");
+    let long = called("lennys-newsletterpodcastdata-all-of-it");
+    assert!(long.size.height > short.size.height * 1.5, "on two lines: {short:?} → {long:?}");
+    r.shot("a long name");
+}
+
 /// A real board has some forty repositories: the names in Old and Others are read down a long
-/// list, in the hand, and grow with the app's text (⌘+).
+/// list, and grow with the app's text (⌘+).
 fn forty_repositories_and_the_text_size(dark: bool) {
     let mut r = rig(dark);
     {
@@ -682,6 +720,7 @@ fn main() {
         ("the bar, the globe and new things", Box::new(the_bar_the_globe_and_new_things)),
         ("the editor, dark", Box::new(|| the_editor(true))),
         ("types and modules", Box::new(|| types_and_modules(false))),
+        ("a long name is never cut", Box::new(a_long_name_is_never_cut)),
         ("forty repositories and the text size", Box::new(|| forty_repositories_and_the_text_size(false))),
         ("forty repositories, dark", Box::new(|| forty_repositories_and_the_text_size(true))),
     ];

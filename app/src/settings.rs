@@ -62,11 +62,16 @@ pub struct Settings {
     pub font_size: f32,
     /// Notifications when a story needs an answer or an approval (the menu bar's switch).
     pub notifications: bool,
+    /// A handover story another repository's session creates starts its own session, in Plan,
+    /// without waiting for a click on the board. Off unless switched on.
+    pub handover_autostart: bool,
+    /// Claude ends a piece of work with what it did and what is left for you, as numbered lines.
+    pub closing_summary: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { theme: ThemeChoice::System, font_family: SYSTEM_FONT.into(), font_size: DEFAULT_SIZE, notifications: true }
+        Settings { theme: ThemeChoice::System, font_family: SYSTEM_FONT.into(), font_size: DEFAULT_SIZE, notifications: true, handover_autostart: false, closing_summary: true }
     }
 }
 
@@ -87,11 +92,17 @@ impl Settings {
         if let Some(on) = v["notifications"].as_bool() {
             out.notifications = on;
         }
+        if let Some(on) = v["handover_autostart"].as_bool() {
+            out.handover_autostart = on;
+        }
+        if let Some(on) = v["closing_summary"].as_bool() {
+            out.closing_summary = on;
+        }
         out
     }
 
     pub fn to_text(&self) -> String {
-        let v = json!({ "theme": self.theme.key(), "font_family": self.font_family, "font_size": self.font_size, "notifications": self.notifications });
+        let v = json!({ "theme": self.theme.key(), "font_family": self.font_family, "font_size": self.font_size, "notifications": self.notifications, "handover_autostart": self.handover_autostart, "closing_summary": self.closing_summary });
         serde_json::to_string_pretty(&v).expect("plain JSON") + "\n"
     }
 
@@ -211,11 +222,14 @@ mod tests {
     #[::core::prelude::v1::test]
     fn the_file_is_read_leniently() {
         let s = Settings::parse(r#"{"theme":"dark","font_family":"Menlo","font_size":40}"#);
-        assert_eq!(s, Settings { theme: ThemeChoice::Dark, font_family: "Menlo".into(), font_size: LARGEST, notifications: true });
+        assert_eq!(s, Settings { theme: ThemeChoice::Dark, font_family: "Menlo".into(), font_size: LARGEST, notifications: true, handover_autostart: false, closing_summary: true });
+        assert!(Settings::parse(r#"{"handover_autostart":true}"#).handover_autostart);
         assert_eq!(Settings::parse("not json"), Settings::default());
         assert_eq!(Settings::parse(r#"{"theme":"purple"}"#).theme, ThemeChoice::System);
         let back = Settings::parse(&s.to_text());
         assert_eq!(back, s);
+        let off = Settings { closing_summary: false, ..Settings::default() };
+        assert_eq!(Settings::parse(&off.to_text()), off);
         assert_eq!(Settings::default().family().as_ref(), ".SystemUIFont");
     }
 }

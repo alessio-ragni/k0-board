@@ -54,7 +54,10 @@ pub fn paint(cx: &mut App) {
             c.title_bar = rgb(0xf1eee5).into();
             c.title_bar_border = rgb(0xddd8cb).into();
         }
-        c.link = if dark { rgb(0x9cc0f5) } else { rgb(0x1d4ed8) }.into();
+        // A link is read far more than it is clicked: the colour of the text, with a faint line
+        // under it (wavy for a story), and its colour only under the pointer.
+        c.link = c.foreground;
+        c.link_hover = if dark { rgb(0x9cc0f5) } else { rgb(0x1d4ed8) }.into();
     });
     // Everything drawn again in the new size and face, the board included.
     cx.refresh_windows();
@@ -99,10 +102,42 @@ pub fn mode(mode: k0_engine::wire::Mode) -> Option<Hsla> {
 }
 
 /// The one face and the one size everything written in the window uses, as the settings say:
-/// what is typed, what Claude answers, the tabs, the bars. Monospace is only for code.
+/// what is typed, what Claude answers, the tabs, the bars. Monospace is only for code, and for the repository
+/// and the branch in a session's bar.
 pub fn body(cx: &App) -> (SharedString, Pixels) {
     let theme = cx.global::<Theme>();
     (theme.font_family.clone(), theme.font_size)
+}
+
+/// A day of the week that took nearly its share: its number is written in [`ink`].
+pub fn near() -> Hsla {
+    rgb(0xf2c230).into()
+}
+
+/// A day of the week that took more than its share, or less: strong enough for white on them.
+pub fn over() -> Hsla {
+    rgb(0xc93a32).into()
+}
+
+pub fn under() -> Hsla {
+    rgb(0x2b8a57).into()
+}
+
+/// A box ticked or not, with what it does beside it.
+pub fn switch(id: &'static str, label: &'static str, on: bool) -> gpui_kit::base::ObservedElement<Stateful<Div>> {
+    div()
+        .id(id)
+        .role(Role::CheckBox)
+        .aria_label(label)
+        .test_support()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap_2()
+        .cursor_pointer()
+        .text_sm()
+        .child(if on { "☑" } else { "☐" })
+        .child(label)
 }
 
 pub fn state_name(phase: Phase) -> &'static str {

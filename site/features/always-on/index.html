@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
   <link rel="stylesheet" href="/site.css">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Keep one session always on","description":"Mark a Claude Code session always active and k0 never closes it for sitting idle: the sun on its note lights up and the note takes a dashed border.","url":"https://k0-board.com/features/always-on/","dateModified":"2026-11-02","isPartOf":{"@type":"WebSite","name":"k0","url":"https://k0-board.com/"},"about":{"@type":"SoftwareApplication","name":"k0","applicationCategory":"DeveloperApplication"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Keep one session always on","description":"Mark a Claude Code session always active and k0 never closes it for sitting idle: the sun on its note lights up and the note takes a dashed border.","url":"https://k0-board.com/features/always-on/","dateModified":"2026-12-15","isPartOf":{"@type":"WebSite","name":"k0","url":"https://k0-board.com/"},"about":{"@type":"SoftwareApplication","name":"k0","applicationCategory":"DeveloperApplication"}}</script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -33,7 +33,7 @@
       <a href="https://github.com/alessio-ragni/k0-board">GitHub</a>
       <a href="/app/">Sign in</a>
     </nav>
-    <a class="btn" href="/#access">Get early access</a>
+    <a class="btn" href="/#download">Download</a>
   </header>
 
   <main id="main" class="wrap feature">
@@ -55,21 +55,21 @@
 
     <article class="prose">
 <h2>The one note k0 leaves alone</h2>
-<p>k0 closes the terminals you forget: after twelve hours with nothing happening, a session waiting
+<p>k0 closes the sessions you forget: after twelve hours with nothing happening, a session waiting
 at <em>Your turn</em> is stopped and its memory given back (the whole story is in
 <a href="/features/idle-close/">the sessions you forget</a>). Most of the time that is exactly right. Once in
 a while it is not, and for that there is a mark.</p>
 <p>At the bottom right of every note, next to the flag, sits a <strong>sun</strong>: always active. Turn it on and
-k0 never closes that terminal for sitting idle, however long it sits there.</p>
+k0 never closes that session for sitting idle, however long it sits there.</p>
 <h2>Why it is needed</h2>
 <p>A session left watching something — a deploy, a queue, a mailbox — wakes every couple of hours,
 does its turn and goes back to the prompt. Whatever it prints in between moves none of the clocks
-k0 reads to decide what is idle. To k0 it looks exactly like a window you forgot; only you know it
+k0 reads to decide what is idle. To k0 it looks exactly like a session you forgot; only you know it
 is not. So you say so, once, on the note.</p>
 <h2>How to use it</h2>
 <ul><li>Put the pointer on the note: the sun appears at the bottom right, beside the flag. Like the flag, it is invisible until then, because a mark drawn on every note all the time marks nothing.</li><li>Click it. The sun is lit — its disc filled, because this is the session that never goes to rest — and the note takes a <strong>dashed border</strong>: blue, or the flag's colour, still dashed, when the note is flagged as well.</li><li>Click it again to take it off.</li></ul>
 <h2>Small print</h2>
-<ul><li>The mark belongs to the story, not to the terminal: it holds through <strong>Resume</strong> and through a <strong>Close</strong>.</li><li>It only stops k0 closing the window by itself. Your own <strong>Close</strong> and <strong>Done</strong> work exactly as before.</li><li>It is on every note, whether or not you use the <a href="/features/backlog/">backlog</a>.</li><li>If what you want is no automatic closing at all, there is a setting for that instead: <code>closeIdleTerminalsAfterHours</code> set to <code>0</code> in <code>~/.k0/config.json</code>.</li></ul>
+<ul><li>The mark belongs to the story, not to the session: it holds through <strong>Resume</strong> and through a <strong>Close</strong>.</li><li>It only stops k0 closing the session by itself. Your own <strong>Close</strong> and <strong>Done</strong> work exactly as before.</li><li>It does not keep a quiet tab awake: one left alone for five minutes still gives its memory back and wakes when you write in it — unless something it started is still running, or it has set itself a timer.</li><li>It is on every note, whether or not you use the <a href="/features/backlog/">backlog</a>.</li><li>If what you want is no automatic closing at all, there is a setting for that instead: <code>closeIdleTerminalsAfterHours</code> set to <code>0</code> in <code>~/.k0/config.json</code>.</li></ul>
     </article>
 
     <section class="more-features" aria-labelledby="more-title">
@@ -87,7 +87,7 @@ is not. So you say so, once, on the note.</p>
         </a>
         <a class="card feature-card" href="/features/modes/">
           <h3>Four modes, from asleep to across the room</h3>
-          <p>Sleep, Away, Nerd, Driving: one click says how awake the machine stays while Claude Code works, lid closed included.</p>
+          <p>Sleep, Away, Nerd, Driving: one click says how awake the machine stays while Claude Code works.</p>
           <span class="more" aria-hidden="true">Read more →</span>
         </a>
       </div>
@@ -98,9 +98,9 @@ is not. So you say so, once, on the note.</p>
       </p>
     </section>
 
-    <section class="cta" aria-label="Get early access">
-      <p>k0 is in early access. Leave your address and you will hear when your account is ready.</p>
-      <a class="btn" href="/#access">Get early access</a>
+    <section class="cta" aria-label="Download k0">
+      <p>k0 is free and runs on your Mac, with the Claude Code you already have. Windows is coming.</p>
+      <a class="btn" href="/#download">Download</a>
     </section>
   </main>
 

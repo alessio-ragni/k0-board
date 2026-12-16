@@ -189,7 +189,7 @@ the ask, marks Done, logs `Closed by <by>.` when `by` was given → `{done:true}
 
 `connected` = somebody is waiting on `next`, or the k0 app spoke in the last 10 s. Windows it holds
 count as live idle sessions for the watching loop while connected. Orders (`open`, `focus`,
-`close`, `rename`, `draft`, `send`) are produced by the launcher (B) and time out after 8 s.
+`close`, `rename`, `draft`, `send`, and `relay` from §4.6) are produced by the launcher (B) and time out after 8 s.
 
 ### 4.5 Phase B routes
 
@@ -208,12 +208,35 @@ count as live idle sessions for the watching loop while connected. Orders (`open
 | `POST /api/files/exist`, `GET /api/files?repo=&story=&only=&q=&nerd=` | files.js |
 | `GET /api/file?repo=&path=`, `GET /api/file/raw`, `GET /api/file/pdf`, `POST /api/file/reveal`, `POST /api/file/save` | files.js, pdf.js |
 | `/api/dictate/...` | dictate.js |
-| `GET /api/cloud`, `POST /api/cloud/login|logout|sync`, `GET|POST /api/cloud/move` | cloud.js, sync.js |
+| `GET /api/cloud`, `POST /api/cloud/login|logout|sync`, `GET|POST /api/cloud/move` | cloud.js, sync.js; in Rust the status also has `deposits_error`, why a story left from outside could not be written, or `null` |
 | `GET /auth/callback?code=|error=` | cloud.js: exchanges the code, attaches sync, `302 /`; or an HTML page "Not signed in" |
 | `POST /api/story/:id/focus|close|start|resume`, `POST /api/backlog/story/:id/start`, `POST /api/backlog/epic/start`, `POST /api/backlog/epic/:id/start`, `POST /api/backlog/worktree` | launcher.js, worktree.js, git.js |
 
 `POST /api/sessions/import` (`items:[{session_id, project_path, title, description, started_at,
 ended_at}]` → `{created, skipped, stories}`) is **A**: pure database.
+
+### 4.6 The relay — `/api/session/:id` (Rust only)
+
+One Claude per session, in k0; every other app connects to it here (`server/src/relay.rs`,
+`engine/src/relay.rs`). Same guard as every route: this Mac only.
+
+| | |
+|---|---|
+| `GET /api/session/:id/stream` | Server-Sent Events, written straight to the socket, `connection: close`. First `data: {"k0":"hello","session":id}`, then every event as it happens, `: beat` every 15 s when there is none. Ends when the listener goes or k0 stops. |
+| `POST /api/session/:id/send` | `{op, cwd, name, story}` → 200 `{ok:true}` once k0 did it on the tab; 400 for an op it does not know; 503 `{"error":"k0 is not open on this Mac"}` with no k0 app connected; 502 with the reason it could not. |
+
+The ops: `say {text, pictures:[{media_type, data(base64)}]}`, `answer {id, answers:[[question, answer]]}`,
+`approve {id, remember}`, `reject {id, why}`, `approve_plan {id, then}`, `stop`, `mode {mode}`,
+`model {model}`, `effort {effort}` — `mode`/`then` as Claude Code's flags (`plan`, `default`,
+`acceptEdits`, `bypassPermissions`). `send` becomes a desk order `relay {session, op, cwd, name,
+story}` (30 s); the app opens the session's tab from `cwd`/`name`/`story` when it has none.
+
+The events: `{"k0":"line","line":<what Claude printed>}` (only the lines the tab shows: requests it
+refuses or allows by itself are not passed on), `{"k0":"op","op":<an op above>}` for everything
+done to the session wherever it was done (pictures as a count of `{}`), `{"k0":"closed","code",
+"complaint"}`, and — to a newcomer only, right after `hello` — each card still waiting as its
+`line`, then `{"k0":"phase","phase","mode"}`. With nobody listening `publish` reads one counter and
+returns.
 
 ## 5. Shapes (A)
 
@@ -340,6 +363,14 @@ read back too). Files
 are renamed when the title changes, removed when the item is deleted or moves repository, and
 read back by `importRepo` into an empty repository.
 
+A story handed over from another repository (`/k0-handover`) is an ordinary story whose `body`
+carries a `## Handover` section (`- From: <folder> · <key> · session <name>`), one level down in
+the file like any heading in prose, plus an arrow from the sender's story to it. The server knows
+nothing of it; the skills read it. The k0 app's `settings.json` has `handover_autostart` (default
+`false`): when true, `/k0-handover` starts the new story's session in Plan. The same file has
+`closing_summary` (default `true`): new conversations are started with the closing rule
+(`engine/src/closing.rs`).
+
 ## 9. Background loops
 
 | Loop | What it does | Phase |
@@ -352,7 +383,7 @@ read back by `importRepo` into an empty repository.
 | — idle sweep, every minute (offset 30 s) | closes terminals idle past `closeIdleTerminalsAfterHours` | B |
 | — update check, hourly (asks npm at most daily) | | B |
 | Usage reader (`usage.start`) | reads transcripts into `usage_*` | B |
-| Cloud sync (`sync.start`, every 5 s) | outbox → Supabase, pull; in Rust also the repositories as `project` rows (read once a minute, sent when they change) and `space` rows brought down | B |
+| Cloud sync (`sync.start`, every 5 s) | outbox → Supabase, pull; in Rust also the repositories as `project` rows (read once a minute, sent when they change) and `space` rows brought down, and stories left from outside (`deposits.rs`, [cloud-api.md](cloud-api.md)) written in Backlog | B |
 | Machine and dev-server sampling (3–4 s while watched) | process table, listeners | B |
 | Writer jobs | `claude -p` for ChangeLog and What's New | B |
 | Desk long-poll | holds `GET /api/desk/next` up to 25 s | **A** |

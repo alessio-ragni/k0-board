@@ -3,7 +3,6 @@
 //! the ⌘K finder, the house question, the menus, the toast. Here they are panels inside the
 //! view: nothing opens a window of its own.
 
-use std::path::PathBuf;
 
 use gpui_kit::base::input::{MoveDown, MoveUp};
 use gpui_kit::component::Sizable as _;
@@ -17,7 +16,7 @@ use gpui_kit::base::ObservedElement;
 use crate::glyph::{Glyph, glyph};
 use crate::logic;
 use crate::look::Look;
-use crate::model::{Decision, Said, Story};
+use crate::model::{Decision, Said};
 use crate::{BoardEvent, BoardView, Choice, Dismiss, Find, Side, ZoomIn, ZoomOut, ZoomReset};
 
 pub(crate) fn tip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
@@ -377,6 +376,8 @@ impl BoardView {
                         d.child(
                             div()
                                 .id("repo-filter").test_support()
+                                .relative()
+                                .child(crate::kanban::record(self.geo.clone(), |g, b| g.repo_filter = Some(b)))
                                 .max_w(px(160.))
                                 .px(px(12.))
                                 .py(px(5.))
@@ -412,6 +413,8 @@ impl BoardView {
                         d.child(
                             div()
                                 .id("module-filter").test_support()
+                                .relative()
+                                .child(crate::kanban::record(self.geo.clone(), |g, b| g.module_filter = Some(b)))
                                 .max_w(px(160.))
                                 .px(px(12.))
                                 .py(px(5.))
@@ -599,7 +602,7 @@ impl BoardView {
             .border_b_1()
             .border_color(if l.dark { hsla(h, 0.2, 0.28, 1.) } else { hsla(h, 0.34, 0.84, 1.) })
             .child(div().flex_none().font_family(l.mono()).font_weight(FontWeight::BOLD).text_size(l.t(13.5)).text_color(text).child(e.key.clone()))
-            .child(div().min_w_0().truncate().font_family(l.hand()).text_size(l.t(crate::look::HAND_COLUMN)).child(e.title.clone()))
+            .child(div().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).text_size(l.t(crate::look::COLUMN_NAME)).child(e.title.clone()))
             .child(div().flex_none().text_size(l.t(13.5)).text_color(l.muted).child(e.project_name.clone()))
             .child(
                 div()
@@ -670,9 +673,17 @@ impl BoardView {
             )
     }
 
+    /// Where a menu `width` wide goes: under its button, and never past the board's right edge.
+    fn under(&self, button: Option<Bounds<Pixels>>, width: f32) -> (Pixels, Pixels) {
+        let (Some(b), Some(root)) = (button, self.geo.borrow().root) else { return (px(22.), px(52.)) };
+        let left = (b.left() - root.left()).min(root.size.width - px(width + 12.)).max(px(12.));
+        (left, b.bottom() - root.top() + px(6.))
+    }
+
     fn repo_menu_card(&self, l: &Look, cx: &mut Context<Self>) -> impl IntoElement {
         let rows = self.repo_options(cx);
         let chosen = self.prefs.repo.clone();
+        let (left, top) = self.under(self.geo.borrow().repo_filter, 280.);
         div()
             .absolute()
             .inset_0()
@@ -685,8 +696,8 @@ impl BoardView {
                 Self::card(l)
                     .id("repo-menu").test_support()
                     .absolute()
-                    .top(px(52.))
-                    .left(px(820.))
+                    .top(top)
+                    .left(left)
                     .w(px(280.))
                     .occlude()
                     .child(div().mb(px(5.)).child(Input::new(&self.q_repo).small().font_family(l.sans.clone()).text_size(l.t(15.))))
@@ -722,6 +733,7 @@ impl BoardView {
             rows.extend(b.settled.all_modules().into_iter().map(|m| (Some(m.clone()), m)));
         }
         let chosen = self.prefs.module.clone();
+        let (left, top) = self.under(self.geo.borrow().module_filter, 240.);
         div()
             .absolute()
             .inset_0()
@@ -734,8 +746,8 @@ impl BoardView {
                 Self::card(l)
                     .id("module-menu").test_support()
                     .absolute()
-                    .top(px(52.))
-                    .left(px(990.))
+                    .top(top)
+                    .left(left)
                     .w(px(240.))
                     .occlude()
                     .child(div().id("module-rows").test_support().max_h(px(320.)).overflow_y_scroll().children(
@@ -1892,15 +1904,15 @@ impl BoardView {
             .child(div().mt(px(14.)).h(px(4.)).rounded(px(2.)).bg(l.bg).overflow_hidden().child(div().h_full().w(relative(pct)).bg(l.calm)))
             .child(h3("THE WHOLE THING AT ONCE", l))
             .child(div().text_size(l.t(14.)).text_color(l.muted).child(format!(
-                "A session on /k0-ultracode {}: a conductor that opens a window for every story, drives each from plan to merge in the order the arrows allow, and tests and counter-checks each one before it is called done.",
+                "A session on /k0-ultrawork {}: a conductor that opens a window for every story, drives each from plan to merge in the order the arrows allow, and tests and counter-checks each one before it is called done.",
                 e.key
             )))
             .child(
                 div()
                     .flex()
                     .gap(px(8.))
-                    .child(button("epic-ultracode", "Ultracode", l).mt(px(10.)).w(px(110.)).on_click(cx.listener(move |this, _, _, cx| {
-                        this.epic_command(&run, "k0-ultracode", cx);
+                    .child(button("epic-ultrawork", "Ultrawork", l).mt(px(10.)).w(px(110.)).on_click(cx.listener(move |this, _, _, cx| {
+                        this.epic_command(&run, "k0-ultrawork", cx);
                     })))
                     .when(!self.is_roadmap(), |d| {
                         let repo = e.project_path.clone();
@@ -1960,13 +1972,4 @@ fn kbd(key: &'static str, what: &'static str, l: &Look) -> Div {
                 .child(key),
         )
         .child(what)
-}
-
-/// The note's files: its own worktree's while one exists, its repository's otherwise.
-pub(crate) fn files_of(s: &Story) -> PathBuf {
-    if s.git.as_ref().is_some_and(|g| g.own) && !s.work_path.is_empty() {
-        PathBuf::from(&s.work_path)
-    } else {
-        PathBuf::from(&s.project_path)
-    }
 }

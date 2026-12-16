@@ -28,37 +28,54 @@ actions!(
     k0_desk,
     [
         ShowBoard, Tab1, Tab2, Tab3, Tab4, Tab5, Tab6, Tab7, Tab8, Tab9, Search, OpenSettings, Bigger, Smaller, ToggleFiles,
-        VerifyStory, DoneStory, NextMode, PrevSession, NextSession
+        VerifyStory, DoneStory, NextMode, PrevSession, NextSession, DiscussStory, PlanStory, WorkStory, EveryMode, Quit, CheckForUpdates, RestartToUpdate, AboutK0,
+        UltraworkStory
     ]
 );
 
 /// Every key of the window, as Settings lists them: the key after ⌘ (Ctrl on Windows), and what it
 /// does. The same strings are bound in [`bind`]; a test keeps the two together.
-pub const SHORTCUTS: [(&str, &str); 16] = [
+pub const SHORTCUTS: [(&str, &str); 21] = [
     ("0", "The board"),
     ("1", "The first session tab (2 … 9 for the next ones)"),
-    ("shift-left", "The session before"),
-    ("shift-right", "The session after"),
+    ("alt-left", "The session before"),
+    ("alt-right", "The session after"),
     ("k", "Search"),
     (",", "Settings"),
-    ("f", "Show or hide the files of the session"),
+    ("f", "Show or hide the side panel"),
     ("enter", "Send"),
-    ("m", "Next mode"),
-    ("shift-d", "Verify the story"),
-    ("d", "Done: close the story"),
+    ("m", "Mode: Plan and Don't ask, back and forth (from the others, Plan)"),
+    ("shift-m", "Mode: every one in turn, Ask and Edits allowed too"),
+    ("shift-s", "Discuss: talk the story through first, when it is still vague (k0 action)"),
+    ("shift-p", "Plan: ask what is missing and plan the story (k0 action)"),
+    ("shift-w", "Work: do what the plan says (k0 action)"),
+    ("shift-u", "Ultrawork: the work led by this session and done by agents (k0 action)"),
+    ("shift-v", "Verify: check the story against its decisions (k0 action)"),
+    ("shift-d", "Done: close the story (k0 action)"),
     ("=", "Bigger text"),
     ("-", "Smaller text"),
     ("v", "Paste — pictures too"),
-    ("c", "Copy"),
+    ("c", "Copy — bold, lists and links too"),
     ("z", "Undo"),
+];
+
+/// What a click does in a conversation, listed in Settings under the keys.
+pub const CLICKS: [(&str, &str); 4] = [
+    ("Click", "On the number or the bullet of a line Claude wrote: the line is quoted in the box, ready for your comment"),
+    ("Click", "On a command Claude wrote (/k0-verify K42): put in the box, ready to send"),
+    ("⌘-click", "On a command: sent at once"),
+    ("Click", "On a story named in the conversation: its tab, or a session on it"),
 ];
 
 /// A key as the person reads it: ⌘⇧D on a Mac, Ctrl+Shift+D on Windows.
 pub fn shown_key(key: &str) -> String {
     let mac = cfg!(target_os = "macos");
-    let (shift, rest) = match key.strip_prefix("shift-") {
-        Some(rest) => (true, rest),
-        None => (false, key),
+    let (held, rest) = if let Some(rest) = key.strip_prefix("shift-") {
+        (if mac { "⇧" } else { "Shift+" }, rest)
+    } else if let Some(rest) = key.strip_prefix("alt-") {
+        (if mac { "⌥" } else { "Alt+" }, rest)
+    } else {
+        ("", key)
     };
     let name = match rest {
         "enter" => if mac { "↵".to_string() } else { "Enter".to_string() },
@@ -67,21 +84,110 @@ pub fn shown_key(key: &str) -> String {
         "-" => "−".to_string(),
         other => other.to_uppercase(),
     };
-    match (mac, shift) {
-        (true, true) => format!("⌘⇧{name}"),
-        (true, false) => format!("⌘{name}"),
-        (false, true) => format!("Ctrl+Shift+{name}"),
-        (false, false) => format!("Ctrl+{name}"),
+    format!("{}{held}{name}", if mac { "⌘" } else { "Ctrl+" })
+}
+
+/// Where a tab goes by its colour: red (waiting for the person), then yellow (their turn), then
+/// blue (Claude at work), then white (asleep).
+pub fn rank(phase: Phase) -> u8 {
+    match phase {
+        Phase::Waiting => 0,
+        Phase::Idle => 1,
+        Phase::Working | Phase::Starting => 2,
+        Phase::Off => 3,
     }
 }
 
-/// The tabs in the order they are shown: the sessions waiting for the person first, in the order
-/// they started waiting (`Some(since)`), then all the others in the order they were opened. Only
-/// waiting moves a tab: answered, it goes back to its place.
-pub fn order<K: Copy>(all: &[(K, Option<u64>)]) -> Vec<K> {
-    let mut waiting: Vec<(K, u64)> = all.iter().filter_map(|(k, since)| since.map(|s| (*k, s))).collect();
-    waiting.sort_by_key(|(_, since)| *since);
-    waiting.into_iter().map(|(k, _)| k).chain(all.iter().filter(|(_, since)| since.is_none()).map(|(k, _)| *k)).collect()
+/// The tabs in the order they are shown: by colour (see [`rank`]); the red ones in the order they
+/// started waiting, every other colour in the order its tabs were opened. A tab moves only when
+/// its colour changes. `all` is in opening order: (key, rank, waiting since).
+pub fn order<K: Copy>(all: &[(K, u8, u64)]) -> Vec<K> {
+    let mut sorted: Vec<(usize, &(K, u8, u64))> = all.iter().enumerate().collect();
+    sorted.sort_by_key(|(opened, (_, rank, since))| (*rank, if *rank == 0 { *since } else { 0 }, *opened));
+    sorted.into_iter().map(|(_, (k, _, _))| *k).collect()
+}
+
+/// Every story's whole name by its key, `K1700` → `K1700-Terminal-UI`, kept where any view can
+/// read it without asking the window, which may be busy.
+#[derive(Default)]
+pub struct StoryNames(pub HashMap<String, k0_engine::links::StoryRef>);
+
+impl Global for StoryNames {}
+
+/// The whole name of a story, by its key.
+pub fn story_name(key: &str, cx: &App) -> Option<k0_engine::links::StoryRef> {
+    cx.try_global::<StoryNames>().and_then(|n| n.0.get(key).cloned())
+}
+
+/// Every command a session here has said it knows (the skills among them): what may be clicked
+/// in a conversation.
+#[derive(Default)]
+pub struct KnownCommands(pub std::collections::HashSet<String>);
+
+impl Global for KnownCommands {}
+
+pub fn learn_commands(names: impl Iterator<Item = String>, cx: &mut App) {
+    let mut known = cx.try_global::<KnownCommands>().map(|k| k.0.clone()).unwrap_or_default();
+    let before = known.len();
+    known.extend(names);
+    if known.len() != before || cx.try_global::<KnownCommands>().is_none() {
+        cx.set_global(KnownCommands(known));
+    }
+}
+
+pub fn known_command(name: &str, cx: &App) -> bool {
+    k0_engine::commands::own().iter().any(|c| c.name == name)
+        || cx.try_global::<KnownCommands>().is_some_and(|k| k.0.contains(name))
+}
+
+/// A command clicked in a conversation, for the session on screen.
+pub fn command_clicked(command: String, send: bool, cx: &mut App) {
+    on_session(cx, move |s, w, cx| s.command_clicked(&command, send, w, cx));
+}
+
+/// The marker of a line of a list clicked in a conversation, for the session on screen.
+pub fn line_clicked(quote: String, cx: &mut App) {
+    on_session(cx, move |s, w, cx| s.quote_line(&quote, w, cx));
+}
+
+/// The k0 menu, as things stand: About, the update (looked for, or ready to restart into),
+/// Settings, Quit. Set again whenever the update changes, so the menu says what is waiting.
+pub fn set_menus(cx: &mut App) {
+    let mut items = vec![MenuItem::action("About k0", AboutK0), MenuItem::separator()];
+    // k0 Dev is updated by hand: it has nothing to look for.
+    if !crate::dev() {
+        let ready = matches!(crate::update::state(cx), crate::update::State::Ready { .. });
+        items.push(if ready {
+            MenuItem::action("Restart to Update", RestartToUpdate)
+        } else {
+            MenuItem::action("Check for Updates…", CheckForUpdates)
+        });
+    }
+    items.extend([
+        MenuItem::action("Settings…", OpenSettings),
+        MenuItem::separator(),
+        MenuItem::action("Board", ShowBoard),
+        MenuItem::action("Search", Search),
+        MenuItem::separator(),
+        MenuItem::action("Quit", Quit),
+    ]);
+    cx.set_menus([Menu { name: "k0".into(), items, disabled: false }]);
+}
+
+/// The menu's own actions and Quit's key.
+pub fn bind_menu(cx: &mut App) {
+    cx.on_action(|_: &Quit, cx| quit(cx));
+    cx.on_action(|_: &CheckForUpdates, cx| crate::update::check_now(cx));
+    cx.on_action(|_: &RestartToUpdate, cx| crate::update::update_pressed(cx));
+    cx.on_action(|_: &AboutK0, cx| on_desk(cx, |d, _, cx| d.open_page(Kind::WhatsNew, cx)));
+    let key = if cfg!(target_os = "macos") { "cmd-q" } else { "ctrl-q" };
+    cx.bind_keys([KeyBinding::new(key, Quit, None)]);
+    set_menus(cx);
+}
+
+/// A story as the board knows it, by its id.
+pub fn story_by_id(id: i64, cx: &App) -> Option<k0_engine::links::StoryRef> {
+    cx.try_global::<StoryNames>().and_then(|n| n.0.values().find(|s| s.id == id).cloned())
 }
 
 /// How many sessions have a number to go to them with.
@@ -130,28 +236,32 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new(cmd!("shift-="), Bigger, None),
         KeyBinding::new(cmd!("-"), Smaller, None),
         KeyBinding::new(cmd!("f"), ToggleFiles, None),
-        KeyBinding::new(cmd!("shift-d"), VerifyStory, None),
-        KeyBinding::new(cmd!("d"), DoneStory, None),
+        KeyBinding::new(cmd!("shift-v"), VerifyStory, None),
+        KeyBinding::new(cmd!("shift-d"), DoneStory, None),
+        KeyBinding::new(cmd!("shift-s"), DiscussStory, None),
+        KeyBinding::new(cmd!("shift-p"), PlanStory, None),
+        KeyBinding::new(cmd!("shift-w"), WorkStory, None),
+        KeyBinding::new(cmd!("shift-u"), UltraworkStory, None),
         KeyBinding::new(cmd!("m"), NextMode, None),
-        KeyBinding::new(cmd!("shift-left"), PrevSession, None),
-        KeyBinding::new(cmd!("shift-right"), NextSession, None),
-        // The box binds these to its own keys: ours win there too, as the scheme says.
+        KeyBinding::new(cmd!("shift-m"), EveryMode, None),
+        // Not ⌘⇧ and an arrow: in a text box that selects to the end of the line, as everywhere.
+        KeyBinding::new(cmd!("alt-left"), PrevSession, None),
+        KeyBinding::new(cmd!("alt-right"), NextSession, None),
+        // The box binds this to a key of its own: ours wins there too, as the scheme says.
         KeyBinding::new(cmd!("f"), ToggleFiles, Some("Input")),
-        KeyBinding::new(cmd!("shift-left"), PrevSession, Some("Input")),
-        KeyBinding::new(cmd!("shift-right"), NextSession, Some("Input")),
     ]);
     cx.on_action(|_: &ShowBoard, cx| on_desk(cx, |d, _, cx| d.show(Page::Board, cx)));
-    cx.on_action(|_: &Tab1, cx| on_desk(cx, |d, _, cx| d.show_number(1, cx)));
-    cx.on_action(|_: &Tab2, cx| on_desk(cx, |d, _, cx| d.show_number(2, cx)));
-    cx.on_action(|_: &Tab3, cx| on_desk(cx, |d, _, cx| d.show_number(3, cx)));
-    cx.on_action(|_: &Tab4, cx| on_desk(cx, |d, _, cx| d.show_number(4, cx)));
-    cx.on_action(|_: &Tab5, cx| on_desk(cx, |d, _, cx| d.show_number(5, cx)));
-    cx.on_action(|_: &Tab6, cx| on_desk(cx, |d, _, cx| d.show_number(6, cx)));
-    cx.on_action(|_: &Tab7, cx| on_desk(cx, |d, _, cx| d.show_number(7, cx)));
-    cx.on_action(|_: &Tab8, cx| on_desk(cx, |d, _, cx| d.show_number(8, cx)));
-    cx.on_action(|_: &Tab9, cx| on_desk(cx, |d, _, cx| d.show_number(9, cx)));
-    cx.on_action(|_: &PrevSession, cx| on_desk(cx, |d, _, cx| d.step_session(false, cx)));
-    cx.on_action(|_: &NextSession, cx| on_desk(cx, |d, _, cx| d.step_session(true, cx)));
+    cx.on_action(|_: &Tab1, cx| on_desk(cx, |d, w, cx| d.show_number(1, w, cx)));
+    cx.on_action(|_: &Tab2, cx| on_desk(cx, |d, w, cx| d.show_number(2, w, cx)));
+    cx.on_action(|_: &Tab3, cx| on_desk(cx, |d, w, cx| d.show_number(3, w, cx)));
+    cx.on_action(|_: &Tab4, cx| on_desk(cx, |d, w, cx| d.show_number(4, w, cx)));
+    cx.on_action(|_: &Tab5, cx| on_desk(cx, |d, w, cx| d.show_number(5, w, cx)));
+    cx.on_action(|_: &Tab6, cx| on_desk(cx, |d, w, cx| d.show_number(6, w, cx)));
+    cx.on_action(|_: &Tab7, cx| on_desk(cx, |d, w, cx| d.show_number(7, w, cx)));
+    cx.on_action(|_: &Tab8, cx| on_desk(cx, |d, w, cx| d.show_number(8, w, cx)));
+    cx.on_action(|_: &Tab9, cx| on_desk(cx, |d, w, cx| d.show_number(9, w, cx)));
+    cx.on_action(|_: &PrevSession, cx| on_desk(cx, |d, w, cx| d.step_session(false, w, cx)));
+    cx.on_action(|_: &NextSession, cx| on_desk(cx, |d, w, cx| d.step_session(true, w, cx)));
     cx.on_action(|_: &Search, cx| on_desk(cx, |d, w, cx| d.search(w, cx)));
     cx.on_action(|_: &OpenSettings, cx| on_desk(cx, |d, _, cx| d.toggle_settings(cx)));
     cx.on_action(|_: &Bigger, cx| settings::bigger(cx));
@@ -159,7 +269,12 @@ pub fn bind(cx: &mut App) {
     cx.on_action(|_: &ToggleFiles, cx| on_desk(cx, |d, _, cx| d.toggle_files(cx)));
     cx.on_action(|_: &VerifyStory, cx| on_session(cx, |s, w, cx| s.verify(w, cx)));
     cx.on_action(|_: &DoneStory, cx| on_session(cx, |s, w, cx| s.done(w, cx)));
+    cx.on_action(|_: &DiscussStory, cx| on_session(cx, |s, w, cx| s.k0_action("k0-discuss", w, cx)));
+    cx.on_action(|_: &PlanStory, cx| on_session(cx, |s, w, cx| s.k0_action("k0-plan", w, cx)));
+    cx.on_action(|_: &WorkStory, cx| on_session(cx, |s, w, cx| s.k0_action("k0-work", w, cx)));
+    cx.on_action(|_: &UltraworkStory, cx| on_session(cx, |s, w, cx| s.k0_action("k0-ultrawork", w, cx)));
     cx.on_action(|_: &NextMode, cx| on_session(cx, |s, w, cx| s.next_mode(w, cx)));
+    cx.on_action(|_: &EveryMode, cx| on_session(cx, |s, w, cx| s.every_mode(w, cx)));
 }
 
 /// A story's key clicked in a conversation (`K1700`): its tab, or a session started on it.
@@ -209,6 +324,8 @@ pub struct Wanted {
     pub attached: bool,
     /// What the session is opened to do (`k0-plan`), told to k0 when it is tied to its story.
     pub command: Option<String>,
+    /// Opened to be read only: its Claude runs elsewhere (k0 Dev, a story at work in k0).
+    pub watching: bool,
 }
 
 impl Wanted {
@@ -225,6 +342,7 @@ impl Wanted {
             given_id: false,
             attached: false,
             command: None,
+            watching: false,
         }
     }
 
@@ -240,6 +358,7 @@ impl Wanted {
             given_id: false,
             attached: false,
             command: None,
+            watching: false,
         }
     }
 
@@ -255,6 +374,7 @@ impl Wanted {
             given_id: false,
             attached: false,
             command: None,
+            watching: false,
         }
     }
 
@@ -271,6 +391,7 @@ impl Wanted {
             given_id: true,
             attached: true,
             command: None,
+            watching: false,
         }
     }
 }
@@ -286,6 +407,8 @@ pub struct Opening {
     pub send: String,
     pub attached: bool,
     pub command: Option<String>,
+    /// Read only: Claude is not started here, and the box says where to write.
+    pub watching: bool,
 }
 
 impl Opening {
@@ -303,8 +426,23 @@ impl Opening {
         // A new conversation starts in the mode it was asked for; an old one in the one it was left in.
         let mode = if resume { past.mode } else { wanted.mode };
         past.mode = mode;
+        // The same for the model and the effort, which Claude Code forgets between one start and the
+        // next. One that was never picked, or was before k0 wrote it down: the last answer's effort.
+        let (model, effort) = if resume { crate::memory::picks_for(&session_id) } else { (None, None) };
+        let effort = effort.or_else(|| Some(past.effort.clone()).filter(|e| resume && !e.is_empty()));
+        past.model = model.clone().unwrap_or_default();
+        past.effort = effort.clone().unwrap_or_default();
         Opening {
-            launch: Launch { cwd: wanted.cwd, session_id, name: wanted.name, resume, mode, model: None, effort: None },
+            launch: Launch {
+                cwd: wanted.cwd,
+                session_id,
+                name: wanted.name,
+                resume,
+                mode,
+                model,
+                effort,
+                closing: settings::read().0.closing_summary,
+            },
             claude: find_claude(),
             past,
             cut,
@@ -313,6 +451,8 @@ impl Opening {
             send: wanted.send,
             attached: wanted.attached,
             command: wanted.command,
+            // k0 Dev never runs a Claude: every session it opens is connected to k0's.
+            watching: wanted.watching || crate::dev(),
         }
     }
 }
@@ -508,32 +648,33 @@ fn update_notice(cx: &mut Context<DeskView>) -> Option<AnyElement> {
     use crate::update::{self, State};
     let muted = cx.theme().muted_foreground;
     let small = |id: &'static str, label: &'static str| Button::new(id).label(label).small();
-    let (said, buttons): (String, Vec<AnyElement>) = match update::state(cx) {
+    let (said, buttons): (Option<String>, Vec<AnyElement>) = match update::state(cx) {
+        // One button: it updates now when nothing is at work, and asks when something is.
         State::Ready { version, .. } => (
-            format!("Update ready — k0 {version}"),
+            None,
             vec![
-                small("update-restart", "Restart")
+                small("update-k0", "Update k0")
                     .primary()
-                    .tooltip("Restarts as soon as no session is working; every tab comes back")
-                    .on_click(|_, _, cx| update::restart(false, cx))
+                    .tooltip(format!("k0 {version} is ready: every tab comes back after it"))
+                    .on_click(|_, _, cx| update::update_pressed(cx))
                     .into_any_element(),
-                small("update-force", "Force restart")
-                    .ghost()
-                    .tooltip("Restarts now, even with sessions at work; every tab comes back and picks its conversation up")
-                    .on_click(|_, _, cx| update::restart(true, cx))
-                    .into_any_element(),
+            ],
+        ),
+        State::Asking { busy, .. } => (
+            Some(format!("{busy} session{} working", if busy == 1 { "" } else { "s" })),
+            vec![
+                small("update-wait", "Wait").primary().on_click(|_, _, cx| update::restart(false, cx)).into_any_element(),
+                small("update-now", "Update now").ghost().on_click(|_, _, cx| update::restart(true, cx)).into_any_element(),
+                small("update-cancel", "Cancel").ghost().on_click(|_, _, cx| update::cancel(cx)).into_any_element(),
             ],
         ),
         State::Note(note) => (
-            note,
+            Some(note),
             vec![small("update-dismiss", "OK").ghost().on_click(|_, _, cx| update::dismiss(cx)).into_any_element()],
         ),
         State::Waiting { busy, .. } => (
-            format!("Waiting for {busy} session{} to finish", if busy == 1 { "" } else { "s" }),
-            vec![
-                small("update-force", "Force restart").ghost().on_click(|_, _, cx| update::restart(true, cx)).into_any_element(),
-                small("update-cancel", "Cancel").ghost().on_click(|_, _, cx| update::cancel(cx)).into_any_element(),
-            ],
+            Some(format!("Updating when {busy} session{} finish{}", if busy == 1 { "" } else { "s" }, if busy == 1 { "es" } else { "" })),
+            vec![small("update-cancel", "Cancel").ghost().on_click(|_, _, cx| update::cancel(cx)).into_any_element()],
         ),
         _ => return None,
     };
@@ -545,19 +686,67 @@ fn update_notice(cx: &mut Context<DeskView>) -> Option<AnyElement> {
             .flex_none()
             .items_center()
             .gap_2()
-            .pl_3()
-            .pr_1()
-            .py_0p5()
-            .rounded_md()
-            .border_1()
-            .border_color(cx.theme().border)
-            .bg(cx.theme().background)
             .text_sm()
-            .child(div().size(px(8.)).rounded_full().bg(look::state(k0_engine::conversation::Phase::Working)))
-            .child(div().id("update-said").test_support().text_color(muted).child(said))
+            .when_some(said, |d, said| d.child(div().id("update-said").test_support().text_color(muted).child(said)))
             .children(buttons)
             .into_any_element(),
     )
+}
+
+/// Settings' line about the version: which one this is, and the one button that goes with where
+/// the update stands — look now, or restart into the one downloaded.
+fn updates_row(cx: &mut Context<DeskView>) -> AnyElement {
+    use crate::update::State;
+    let muted = cx.theme().muted_foreground;
+    let version = div().id("app-version").test_support().font_weight(FontWeight::MEDIUM).child(format!("k0 {}", crate::update::VERSION));
+    let line = div().flex().items_center().gap_3().child(version);
+    if crate::dev() {
+        return line.child(div().text_sm().text_color(muted).child("k0 Dev is updated by hand.")).into_any_element();
+    }
+    let (said, button): (Option<String>, Option<AnyElement>) = match crate::update::state(cx) {
+        State::Ready { version, .. } => (
+            Some(format!("k0 {version} is downloaded.")),
+            Some(Button::new("settings-restart").label("Restart to Update").primary().on_click(|_, _, cx| crate::update::update_pressed(cx)).into_any_element()),
+        ),
+        State::Fetching(version) => (Some(format!("Downloading k0 {version}…")), None),
+        State::Waiting { busy, .. } => (Some(format!("Updating when {busy} session{} finish.", if busy == 1 { "" } else { "s" })), None),
+        State::Note(note) => (
+            Some(note),
+            Some(Button::new("settings-check").label("Check for Updates").outline().on_click(|_, _, cx| crate::update::check_now(cx)).into_any_element()),
+        ),
+        State::Failed(why) => (
+            Some(why),
+            Some(Button::new("settings-check").label("Check for Updates").outline().on_click(|_, _, cx| crate::update::check_now(cx)).into_any_element()),
+        ),
+        _ => (None, Some(Button::new("settings-check").label("Check for Updates").outline().on_click(|_, _, cx| crate::update::check_now(cx)).into_any_element())),
+    };
+    line.children(button).children(said.map(|s| div().id("updates-said").test_support().text_sm().text_color(muted).child(s))).into_any_element()
+}
+
+/// The room "+N more" takes, always the same, so that its number never moves the tabs.
+const MORE_REMS: f32 = 5.5;
+/// The update's words and buttons are never wider than this.
+const UPDATE_WIDEST: f32 = 380.;
+
+/// What the strip of tabs showed the last time it was laid out.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Strip {
+    /// The sessions' tabs not wholly in sight.
+    pub hidden: usize,
+    /// The tabs are wider than the bar, "+N more" left out of the sum.
+    pub overflows: bool,
+    /// How wide the strip is.
+    pub width: f32,
+}
+
+/// `tabs` are the left and right of every tab in the strip, where they would be unscrolled, the
+/// first `pages` of them not sessions; `view` the left and right of the strip, `offset` how far it
+/// is scrolled (negative to the right), `more` the room "+N more" is taking from it now.
+pub fn strip(tabs: &[(f32, f32)], pages: usize, view: (f32, f32), offset: f32, more: f32) -> Strip {
+    let hidden = tabs.iter().skip(pages).filter(|(left, right)| left + offset < view.0 - 1. || right + offset > view.1 + 1.).count();
+    let width = view.1 - view.0;
+    let all = tabs.first().zip(tabs.last()).map_or(0., |(first, last)| last.1 - first.0);
+    Strip { hidden, overflows: all > width + more + 1., width }
 }
 
 /// A tab: one among the others, or the one in front — filled with its session's state, the colour
@@ -587,6 +776,8 @@ pub struct DeskView {
     page: Page,
     /// Where Done on the settings goes back to.
     back: Page,
+    /// Settings has a tab: open until its × is pressed, whatever tab is in front meanwhile.
+    settings_open: bool,
     search: Option<Entity<Launcher>>,
     /// A file the board asked to show.
     file: Option<Entity<Viewer>>,
@@ -596,7 +787,12 @@ pub struct DeskView {
     confirm_switch: bool,
     title: String,
     /// The strip of tabs, which scrolls sideways when they do not all fit.
-    tab_scroll: ScrollHandle,
+    strip: ScrollHandle,
+    /// What it showed when it was last laid out.
+    strip_was: Strip,
+    /// The tab last brought into sight, its place and the strip's width then: only when one of them
+    /// changes is it brought again, so that scrolling away from it is never undone.
+    strip_at: Option<(Page, usize, f32)>,
     /// The sessions waiting for the person, with the moment they started to.
     waiting_since: HashMap<EntityId, u64>,
     _subscriptions: Vec<Subscription>,
@@ -635,7 +831,6 @@ impl DeskView {
             false
         });
         DeskView {
-            tab_scroll: ScrollHandle::new(),
             board,
             sessions: Vec::new(),
             used: HashMap::new(),
@@ -643,11 +838,15 @@ impl DeskView {
             clock: 0,
             page: Page::Board,
             back: Page::Board,
+            settings_open: false,
             search: None,
             file: None,
             extra: None,
             confirm_switch: false,
             title: String::new(),
+            strip: ScrollHandle::new(),
+            strip_was: Strip::default(),
+            strip_at: None,
             _subscriptions: subscriptions,
         }
         .with_notice(cx)
@@ -748,12 +947,12 @@ impl DeskView {
 
     /// The sessions' tabs, in the order they were opened: it never changes under the person.
     pub fn tabs(&self, cx: &App) -> Vec<Entity<SessionView>> {
-        let facts: Vec<(EntityId, Option<u64>)> = self
+        let facts: Vec<(EntityId, u8, u64)> = self
             .sessions
             .iter()
             .map(|s| {
-                let waiting = s.read(cx).session().talk.phase == Phase::Waiting;
-                (s.entity_id(), waiting.then(|| self.waiting_since.get(&s.entity_id()).copied().unwrap_or(u64::MAX)))
+                let phase = s.read(cx).session().talk.phase;
+                (s.entity_id(), rank(phase), self.waiting_since.get(&s.entity_id()).copied().unwrap_or(u64::MAX))
             })
             .collect();
         order(&facts).into_iter().filter_map(|id| self.sessions.iter().find(|s| s.entity_id() == id).cloned()).collect()
@@ -774,9 +973,9 @@ impl DeskView {
         }
     }
 
-    /// ⌘⇧← and ⌘⇧→: the session before or after the one on screen, round and round. From a
+    /// ⌘⌥← and ⌘⌥→: the session before or after the one on screen, round and round. From a
     /// page that is not a session, the last or the first.
-    pub fn step_session(&mut self, forward: bool, cx: &mut Context<Self>) {
+    pub fn step_session(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
         let n = self.sessions.len();
         if n == 0 {
             return;
@@ -789,7 +988,7 @@ impl DeskView {
             (None, false) => n - 1,
         };
         let id = self.sessions[next].entity_id();
-        self.show(Page::Session(id), cx);
+        self.go_to(id, window, cx);
     }
 
     fn add(&mut self, opening: Opening, window: &mut Window, cx: &mut Context<Self>) -> Entity<SessionView> {
@@ -824,36 +1023,53 @@ impl DeskView {
         if let Page::Session(id) = page {
             self.clock += 1;
             self.used.insert(id, self.clock);
-            // The tab in front is in sight: the board's tab, the page's if there is one, then these.
-            if let Some(at) = self.tabs(cx).iter().position(|s| s.entity_id() == id) {
-                self.tab_scroll.scroll_to_item(at + 1 + usize::from(self.extra.is_some()));
-            }
         }
         if page != Page::Settings {
             self.back = page;
         }
         self.page = page;
+        self.strip_at = None;
         self.search = None;
         cx.notify();
     }
 
-    /// ⌘1 … ⌘5.
-    pub fn show_number(&mut self, n: usize, cx: &mut Context<Self>) {
-        if let Some(tab) = self.tabs(cx).get(n.wrapping_sub(1)) {
-            let id = tab.entity_id();
-            self.show(Page::Session(id), cx);
+    /// A session gone to by its tab or its key: in front, the keyboard in its box, ready to write.
+    pub fn go_to(&mut self, id: EntityId, window: &mut Window, cx: &mut Context<Self>) {
+        self.show(Page::Session(id), cx);
+        if let Some(view) = self.current() {
+            view.update(cx, |v, cx| v.focus_input(window, cx));
         }
     }
 
+    /// ⌘1 … ⌘9.
+    pub fn show_number(&mut self, n: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(tab) = self.tabs(cx).get(n.wrapping_sub(1)) {
+            let id = tab.entity_id();
+            self.go_to(id, window, cx);
+        }
+    }
+
+    /// ⌘, and the menu's Settings…: its tab opened, or brought in front.
     pub fn toggle_settings(&mut self, cx: &mut Context<Self>) {
+        self.settings_open = true;
+        self.search = None;
+        self.strip_at = None;
+        self.page = Page::Settings;
+        cx.notify();
+    }
+
+    /// Settings' ×: the tab goes, and the one before it comes back.
+    pub fn close_settings(&mut self, cx: &mut Context<Self>) {
+        self.settings_open = false;
         if self.page == Page::Settings {
             let back = self.back;
             self.show(back, cx);
-        } else {
-            self.search = None;
-            self.page = Page::Settings;
-            cx.notify();
         }
+        cx.notify();
+    }
+
+    pub fn settings_open(&self) -> bool {
+        self.settings_open
     }
 
     /// ⌘F: the files of the session on screen, shown or hidden — and remembered for the next ones.
@@ -917,7 +1133,7 @@ impl DeskView {
             }
             BoardEvent::OpenFile { path } => self.show_file(path, cx),
             BoardEvent::RunCommand { story_id, project, command, line } => self.run_command(story_id, project, command, line, cx),
-            BoardEvent::OpenFiles { project, story_id } => self.open_page(Kind::Files { project, story: story_id }, cx),
+            BoardEvent::OpenFiles { project } => self.open_page(Kind::Files { project }, cx),
             BoardEvent::OpenPage { page } => {
                 if let Some(kind) = Kind::parse(&page) {
                     self.open_page(kind, cx);
@@ -948,8 +1164,8 @@ impl DeskView {
             let title = s.title.split_whitespace().collect::<Vec<_>>().join("-");
             wanted.name = if s.key.is_empty() { title } else { format!("{}-{title}", s.key) };
         }
-        // `/k0-ultracode` drives sessions without asking, as k0 opens it.
-        wanted.mode = if command == "k0-ultracode" { Mode::Free } else { Mode::Plan };
+        // `/k0-ultrawork` drives sessions without asking, as k0 opens it.
+        wanted.mode = if matches!(command.as_str(), "k0-ultrawork" | "k0-ultracode") { Mode::Free } else { Mode::Plan };
         wanted.story = story;
         wanted.send = line;
         wanted.command = Some(command);
@@ -964,8 +1180,23 @@ impl DeskView {
         cx.notify();
     }
 
-    fn tab_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn tab_bar(&mut self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let tabs = self.tabs(cx);
+        // Settings and the page open come before the sessions in the strip.
+        let pages = usize::from(self.settings_open) + usize::from(self.extra.is_some());
+        let front = match self.page {
+            Page::Board => None,
+            Page::Settings => Some(0),
+            Page::Other => Some(usize::from(self.settings_open)),
+            Page::Session(id) => tabs.iter().position(|v| v.entity_id() == id).map(|ix| pages + ix),
+        };
+        let at = front.map(|ix| (self.page, ix, self.strip_was.width));
+        if at != self.strip_at {
+            self.strip_at = at;
+            if let Some(ix) = front {
+                self.strip.scroll_to_item(ix);
+            }
+        }
         let muted = cx.theme().muted_foreground;
         let key = |n: &str| if cfg!(target_os = "macos") { format!("⌘{n}") } else { format!("Ctrl {n}") };
         // The tab in front is a tab: it reaches down and joins what it shows, in that one's colour.
@@ -980,18 +1211,18 @@ impl DeskView {
                 .px_3()
                 .cursor_pointer()
                 .text_sm();
+            // Every tab has the same shape, in front or not: one behind shows its outline under the
+            // pointer, as a tab does, never the fill of a button.
+            let shaped = base.self_end().h(px(31.)).rounded_t(px(8.)).border_t_1().border_l_1().border_r_1();
             match look {
-                TabLook::Plain => base.h(px(28.)).rounded_md().hover(|s| s.bg(cx.theme().accent)),
+                TabLook::Plain => shaped
+                    .border_color(gpui_kit::transparent_black())
+                    .hover(|s| s.border_color(cx.theme().title_bar_border)),
                 TabLook::Front(fill) => {
                     let fill = fill.unwrap_or(cx.theme().background);
-                    base.self_end()
-                        .h(px(31.))
-                        .rounded_t(px(8.))
+                    shaped
                         .bg(fill)
                         .font_weight(FontWeight::SEMIBOLD)
-                        .border_t_1()
-                        .border_l_1()
-                        .border_r_1()
                         .border_color(cx.theme().title_bar_border)
                         .when(look.inked(), |d| d.text_color(look::ink()))
                 }
@@ -999,30 +1230,63 @@ impl DeskView {
         };
         let tab = |id: ElementId, active: bool, cx: &App| tab_in(id, tab_look(active, None), cx);
         let on_board = self.page == Page::Board;
-        // Every tab, in the order they were opened; more than fit, and the wheel scrolls them.
+        // The board's tab stays where it is; the others scroll beside it.
+        let board = tab("tab-board".into(), on_board, cx)
+            .aria_label("Board")
+            .flex_none()
+            .child(div().font_weight(FontWeight::SEMIBOLD).child("k0"))
+            // k0 Dev says so, so that it is never taken for the k0 one works in.
+            .when(crate::dev(), |d| {
+                d.child(div().px_1().rounded_sm().text_xs().font_weight(FontWeight::BOLD).bg(cx.theme().warning).text_color(look::ink()).child("DEV"))
+            })
+            .child(div().text_xs().text_color(muted).child(key("0")))
+            .on_click(cx.listener(|this, _, _, cx| this.show(Page::Board, cx)));
+        // Every tab as wide as its name. The wheel over them, or a swipe, scrolls them sideways.
         let mut bar = div()
             .id("tab-strip")
-            .track_scroll(&self.tab_scroll)
+            .test_support()
             .overflow_x_scroll()
+            .track_scroll(&self.strip)
             .flex()
             .items_center()
             .h_full()
             .gap_1()
             .min_w_0()
-            .flex_1()
-            .child(
-                tab("tab-board".into(), on_board, cx)
-                    .aria_label("Board")
-                    .child(div().font_weight(FontWeight::SEMIBOLD).child("k0"))
-                    .child(div().text_xs().text_color(muted).child(key("0")))
-                    .on_click(cx.listener(|this, _, _, cx| this.show(Page::Board, cx))),
+            .flex_1();
+        // Settings is a page like the others: a white tab with its ×, right after the board's.
+        if self.settings_open {
+            bar = bar.child(
+                tab("tab-settings".into(), self.page == Page::Settings, cx)
+                    .aria_label("Settings")
+                    .flex_none()
+                    .child(div().min_w_0().truncate().child("Settings"))
+                    .child(
+                        div()
+                            .id("tab-settings-close")
+                            .role(Role::Button)
+                            .aria_label("Close Settings")
+                            .test_support()
+                            .flex_none()
+                            .px_1()
+                            .rounded_sm()
+                            .text_color(muted)
+                            .hover(|s| s.bg(cx.theme().accent))
+                            .child("×")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.close_settings(cx);
+                            })),
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_settings(cx))),
             );
+        }
         if let Some(extra) = self.extra.clone() {
             let active = self.page == Page::Other;
             bar = bar.child(
                 tab("tab-page".into(), active, cx)
                     .aria_label(extra.read(cx).kind.title())
-                    .max_w(px(240.))
+                    .flex_none()
+                    .max_w_full()
                     .child(div().min_w_0().truncate().child(extra.read(cx).kind.title()))
                     .child(
                         div()
@@ -1059,8 +1323,10 @@ impl DeskView {
                 tab_in(("tab", ix + 1).into(), tab_look(active, Some(phase)), cx)
                     .aria_label(name.clone())
                     .flex_none()
-                    .max_w(px(240.))
-                    .child(div().size(px(9.)).flex_none().rounded_full().bg(look::state(phase)))
+                    // Cut only when the name alone is wider than the whole strip.
+                    .max_w_full()
+                    // The dot says a tab's state; the one in front is all that colour already.
+                    .when(!active, |d| d.child(div().size(px(9.)).flex_none().rounded_full().bg(look::state(phase))))
                     .child(div().min_w_0().truncate().child(name))
                     .when(ix < TABS, |d| {
                         d.child(div().flex_none().text_xs().text_color(if inked { look::ink().opacity(0.6) } else { muted }).child(key(&(ix + 1).to_string())))
@@ -1084,58 +1350,75 @@ impl DeskView {
                                 })),
                         )
                     })
-                    .on_click(cx.listener(move |this, _, _, cx| this.show(Page::Session(id), cx))),
+                    .on_click(cx.listener(move |this, _, window, cx| this.go_to(id, window, cx))),
             );
         }
         // Live sessions without a tab here — in a terminal, say: one click away, in the search.
         let open = self.sessions.iter().map(|s| s.read(cx).session().launch.session_id.clone()).collect::<Vec<_>>();
         let elsewhere = self.board.read(cx).live_elsewhere(&open);
-        if elsewhere > 0 {
-            bar = bar.child(
+        let drawn = self.strip_was;
+        let count = elsewhere + drawn.hidden;
+        let room = rems(MORE_REMS);
+        let more = (elsewhere > 0 || drawn.overflows).then(|| {
+            let slot = div().w(room).h_full().flex_none().flex().items_center();
+            if count == 0 {
+                return slot;
+            }
+            slot.child(
                 tab("tab-more".into(), false, cx)
                     .aria_label("More sessions")
                     .flex_none()
+                    .whitespace_nowrap()
                     .text_color(muted)
-                    .child(format!("+{elsewhere} more"))
+                    .child(format!("+{count} more"))
                     .on_click(cx.listener(|this, _, window, cx| this.search(window, cx))),
-            );
-        }
-        // No line under the tabs: the tab in front runs straight into the bar of its colour.
-        TitleBar::new().border_b_0().child(
-            div()
-                .flex()
-                .items_center()
-                .h_full()
-                .w_full()
-                .pr_3()
-                .gap_2()
-                .child(bar)
-                .children(update_notice(cx))
-                .when_some(self.current(), |d, view| {
-                    let shown = view.read(cx).files_shown();
-                    d.child(
-                        tab("tab-files".into(), false, cx)
-                            .aria_label("Files")
-                            .when(shown, |d| d.bg(cx.theme().accent))
-                            .child("Files")
-                            .child(div().text_xs().text_color(muted).child(key("F")))
-                            .on_click(cx.listener(|this, _, _, cx| this.toggle_files(cx))),
-                    )
-                })
-                .child(
-                    tab("tab-search".into(), self.search.is_some(), cx)
-                        .aria_label("Search")
-                        .child("Search")
-                        .child(div().text_xs().text_color(muted).child(key("K")))
-                        .on_click(cx.listener(|this, _, window, cx| this.search(window, cx))),
-                )
-                .child(
-                    tab("tab-settings".into(), self.page == Page::Settings, cx)
-                        .aria_label("Settings")
-                        .child("Settings")
-                        .on_click(cx.listener(|this, _, _, cx| this.toggle_settings(cx))),
-                ),
+            )
+        });
+        // What is in sight is known only once the tabs are laid out: measured right after them, and
+        // drawn again when it is not what "+N more" says.
+        let taken = if more.is_some() { f32::from(room.to_pixels(window.rem_size())) } else { 0. };
+        let (handle, this, all) = (self.strip.clone(), cx.weak_entity(), pages + tabs.len());
+        let measure = canvas(
+            move |_, _, cx| {
+                let spans: Vec<(f32, f32)> =
+                    (0..all).filter_map(|ix| handle.bounds_for_item(ix)).map(|b| (f32::from(b.left()), f32::from(b.right()))).collect();
+                let view = handle.bounds();
+                let now = strip(&spans, pages, (f32::from(view.left()), f32::from(view.right())), f32::from(handle.offset().x), taken);
+                if now != drawn {
+                    cx.defer(move |cx| {
+                        let _ = this.update(cx, |this, cx| {
+                            this.strip_was = now;
+                            cx.notify();
+                        });
+                    });
+                }
+            },
+            |_, _, _, _| {},
         )
+        .absolute()
+        .size_0();
+        // No line under the tabs: the tab in front runs straight into the bar of its colour. What is
+        // in the bar is laid over it, so that the tabs, however wide together, never widen it.
+        TitleBar::new().border_b_0().child(
+            div().relative().w_full().h_full().child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .flex()
+                    .items_center()
+                    .pr_3()
+                    .gap_2()
+                    // No gap around "+N more": its room is all it takes from the strip.
+                    .child(div().flex().flex_1().min_w_0().h_full().items_center().child(board.mr_1()).child(bar).children(more).child(measure))
+                    // On the right only the update, when there is one; Settings is in the k0 menu and on ⌘,.
+                    .child(div().flex().flex_none().items_center().gap_2().children(update_notice(cx).map(|n| div().max_w(px(UPDATE_WIDEST)).overflow_hidden().child(n)))),
+            ),
+        )
+    }
+
+    /// What the strip of tabs shows now, for the tests.
+    pub fn strip_shown(&self) -> Strip {
+        self.strip_was
     }
 
     /// How a tab looks, for the tests: in front or not, and in which colour.
@@ -1203,18 +1486,9 @@ impl DeskView {
                     .flex()
                     .flex_col()
                     .gap_8()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .child(div().flex_1().text_2xl().font_weight(FontWeight::SEMIBOLD).child("Settings"))
-                            .child(div().id("app-version").test_support().text_sm().text_color(muted).child(format!("k0 {}", crate::update::VERSION)))
-                            .child(
-                                Button::new("settings-done")
-                                    .label("Done")
-                                    .on_click(cx.listener(|this, _, _, cx| this.toggle_settings(cx))),
-                            ),
-                    )
+                    .child(div().text_2xl().font_weight(FontWeight::SEMIBOLD).child("Settings"))
+                    // The version and its update, as Cursor has them: one line, one button.
+                    .child(row("Updates", "k0 looks for a newer version when it starts and every hour, and downloads it by itself.").child(updates_row(cx)))
                     .child(row("Theme", "Light, dark, or as the Mac is.").child(div().flex().gap_2().children(
                         ThemeChoice::ALL.map(|choice| {
                             pick(format!("theme-{}", choice.key()).into(), choice.label().into(), now.theme == choice)
@@ -1248,12 +1522,32 @@ impl DeskView {
                                 .on_click(move |_, _, cx| settings::change(cx, |s| s.notifications = on))
                         })),
                     ))
+                    .child(row("Handovers", "When a session hands work to another repository, the story it creates there starts its own session, in Plan. Off: you start it from the board.").child(
+                        div().flex().gap_2().children([(true, "On"), (false, "Off")].map(|(on, label)| {
+                            pick(format!("handover-autostart-{}", label.to_lowercase()).into(), label.into(), now.handover_autostart == on)
+                                .on_click(move |_, _, cx| settings::change(cx, |s| s.handover_autostart = on))
+                        })),
+                    ))
+                    .child(row("Closing summary", "When a piece of work ends, Claude says what it did and what is left for you, in numbered lines you can click to answer. A change counts from the next new conversation.").child(
+                        div().flex().gap_2().children([(true, "On"), (false, "Off")].map(|(on, label)| {
+                            pick(format!("closing-summary-{}", label.to_lowercase()).into(), label.into(), now.closing_summary == on)
+                                .on_click(move |_, _, cx| settings::change(cx, |s| s.closing_summary = on))
+                        })),
+                    ))
                     .child(row("Shortcuts", "The keys of the window. They cannot be changed yet.").child(
                         div().id("shortcuts").test_support().flex().flex_col().gap_1().children(SHORTCUTS.iter().map(|(key, what)| {
                             div()
                                 .flex()
                                 .gap_4()
                                 .child(div().w(px(120.)).flex_none().font_weight(FontWeight::MEDIUM).child(shown_key(key)))
+                                .child(div().child(*what))
+                        }))
+                        .children(CLICKS.iter().map(|(how, what)| {
+                            let how = how.replace("⌘", if cfg!(target_os = "macos") { "⌘" } else { "Ctrl+" });
+                            div()
+                                .flex()
+                                .gap_4()
+                                .child(div().w(px(120.)).flex_none().font_weight(FontWeight::MEDIUM).child(how))
                                 .child(div().child(*what))
                         })),
                     ))
@@ -1394,8 +1688,13 @@ pub fn server_changed(cx: &mut App) {
 
 impl Render for DeskView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The stories' names, for the links in the conversations: read again as the board changes.
+        let names = self.board.read(cx).story_names();
+        if cx.try_global::<StoryNames>().is_none_or(|n| n.0 != names) {
+            cx.set_global(StoryNames(names));
+        }
         let title = match self.page {
-            Page::Board => "k0".to_string(),
+            Page::Board => if crate::dev() { "k0 Dev".to_string() } else { "k0".to_string() },
             Page::Settings => "Settings".to_string(),
             Page::Other => self.extra.as_ref().map(|p| p.read(cx).kind.title()).unwrap_or_default(),
             Page::Session(_) => self.current().map(|s| s.read(cx).title()).unwrap_or_default(),
@@ -1449,7 +1748,26 @@ impl Render for DeskView {
             .flex_col()
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
-            .child(self.tab_bar(cx))
+            // k0 Dev says so across the top, so it is never taken for k0.
+            .when(crate::dev(), |d| {
+                d.child(
+                    div()
+                        .id("dev-bar")
+                        .test_support()
+                        .w_full()
+                        .flex_none()
+                        .py_1()
+                        // Clear of the window's three buttons, which sit over this bar on a Mac.
+                        .pl(px(if cfg!(target_os = "macos") { 84. } else { 16. }))
+                        .pr_4()
+                        .bg(gpui_kit::rgb(0xfde68a))
+                        .text_color(gpui_kit::rgb(0x5c4400))
+                        .text_sm()
+                        .font_weight(FontWeight::MEDIUM)
+                        .child("k0 Dev — the development version, to try a build. The sessions' Claude runs in k0."),
+                )
+            })
+            .child(self.tab_bar(window, cx))
             .child(
                 div().relative().flex_1().min_h_0().child(content).when(self.confirm_switch, |d| d.child(self.switch_sheet(cx))).when_some(self.search.clone(), |d, search| {
                     d.child(
@@ -1490,24 +1808,41 @@ mod tests {
     use super::*;
 
     #[::core::prelude::v1::test]
-    fn the_ones_waiting_come_first_and_the_rest_keep_their_place() {
-        // a, b, c, d opened in that order; c asked first, then a.
-        let all = [('a', Some(7)), ('b', None), ('c', Some(3)), ('d', None)];
-        assert_eq!(order(&all), ['c', 'a', 'b', 'd']);
-        // c answered: back in its place.
-        let all = [('a', Some(7)), ('b', None), ('c', None), ('d', None)];
-        assert_eq!(order(&all), ['a', 'b', 'c', 'd']);
-        assert_eq!(order(&[('a', None), ('b', None)]), ['a', 'b'], "nobody waiting, nothing moves");
+    fn red_then_yellow_then_blue_then_white() {
+        // a, b, c, d, e opened in that order. c asked first, then a; b is your turn; d works; e sleeps.
+        let all = [('a', 0, 7), ('b', 1, 0), ('c', 0, 3), ('d', 2, 0), ('e', 3, 0)];
+        assert_eq!(order(&all), ['c', 'a', 'b', 'd', 'e']);
+        // Within a colour, the order they were opened: blue d before blue f, opened later.
+        let all = [('d', 2, 0), ('b', 3, 0), ('f', 2, 0)];
+        assert_eq!(order(&all), ['d', 'f', 'b']);
+        assert_eq!(order(&[('a', 3, 0), ('b', 3, 0)]), ['a', 'b'], "one colour, nothing moves");
+    }
+
+    #[::core::prelude::v1::test]
+    fn the_tabs_out_of_sight_are_counted() {
+        // A page, then four sessions of different widths, 600 in all.
+        let tabs = [(100., 180.), (184., 300.), (304., 480.), (484., 560.), (564., 700.)];
+        let seen = |view, offset, more| strip(&tabs, 1, view, offset, more);
+        assert_eq!(seen((100., 700.), 0., 0.), Strip { hidden: 0, overflows: false, width: 600. }, "room for all");
+        assert_eq!(seen((100., 500.), 0., 0.).hidden, 2, "past the right edge");
+        assert_eq!(seen((100., 400.), 0., 0.).hidden, 3, "half in sight is not in sight");
+        assert_eq!(seen((100., 500.), -150., 0.).hidden, 2, "one past each edge");
+        assert_eq!(seen((100., 500.), -200., 0.).hidden, 1, "at the end; the page is not counted");
+        assert!(seen((100., 500.), 0., 88.).overflows);
+        assert!(!seen((100., 620.), 0., 88.).overflows, "they fit once \"+N more\" is gone");
+        assert_eq!(strip(&[], 0, (100., 500.), 0., 0.), Strip { hidden: 0, overflows: false, width: 400. });
     }
 
     #[::core::prelude::v1::test]
     fn keys_are_said_as_the_platform_says_them() {
         if cfg!(target_os = "macos") {
             assert_eq!(shown_key("shift-d"), "⌘⇧D");
+            assert_eq!(shown_key("alt-left"), "⌘⌥←");
             assert_eq!(shown_key("enter"), "⌘↵");
             assert_eq!(shown_key("f"), "⌘F");
         } else {
             assert_eq!(shown_key("shift-d"), "Ctrl+Shift+D");
+            assert_eq!(shown_key("alt-left"), "Ctrl+Alt+←");
             assert_eq!(shown_key("enter"), "Ctrl+Enter");
         }
     }

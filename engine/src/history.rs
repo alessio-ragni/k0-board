@@ -26,6 +26,13 @@ pub fn transcript(claude_home: &Path, session_id: &str) -> Option<PathBuf> {
 
 /// Puts the past into the conversation. Says whether some of it was left out for length.
 pub fn load(path: &Path, talk: &mut Conversation) -> std::io::Result<bool> {
+    load_seen(path, talk).map(|(cut, _)| cut)
+}
+
+/// The same, and the ids of the lines read: what an app listening to k0 already has, so a line
+/// that arrives live as well is not shown twice.
+pub fn load_seen(path: &Path, talk: &mut Conversation) -> std::io::Result<(bool, std::collections::HashSet<String>)> {
+    let mut seen = std::collections::HashSet::new();
     let mut file = File::open(path)?;
     let size = file.metadata()?.len();
     let cut = size > TAIL;
@@ -37,6 +44,9 @@ pub fn load(path: &Path, talk: &mut Conversation) -> std::io::Result<bool> {
     // Cut anywhere, the first line is half a line.
     for line in bytes.split(|b| *b == b'\n').skip(usize::from(cut)) {
         if let Ok(line) = serde_json::from_slice::<Value>(line) {
+            if let Some(id) = line["uuid"].as_str() {
+                seen.insert(id.to_string());
+            }
             remember(&line, talk);
         }
     }
@@ -48,7 +58,7 @@ pub fn load(path: &Path, talk: &mut Conversation) -> std::io::Result<bool> {
     }
     talk.phase = Phase::Off;
     talk.has_timers = false;
-    Ok(cut)
+    Ok((cut, seen))
 }
 
 fn remember(line: &Value, talk: &mut Conversation) {
@@ -63,6 +73,9 @@ fn remember(line: &Value, talk: &mut Conversation) {
         "assistant" => {
             // The last answer says how full the conversation was when it was left.
             talk.read_usage(&line["message"]["usage"]);
+            if let Some(effort) = line["effort"].as_str() {
+                talk.effort = effort.to_string();
+            }
             for block in content.as_array().into_iter().flatten() {
                 if let Some(answered) = asked_before(block) {
                     talk.items.push(answered);

@@ -290,7 +290,7 @@ fn a_story_starts_in_terminal_app() {
     assert_eq!(code, 400, "{v}");
     let (code, _) = s.call("POST", "/api/backlog/story/999/start", Some(json!({})));
     assert_eq!(code, 404);
-    let (code, v) = s.call("POST", "/api/backlog/epic/999/start", Some(json!({"command": "k0-ultracode"})));
+    let (code, v) = s.call("POST", "/api/backlog/epic/999/start", Some(json!({"command": "k0-ultrawork"})));
     assert_eq!((code, v), (404, json!({"error": "Epic not found"})));
     let (code, v) = s.call("POST", "/api/backlog/epic/start", Some(json!({"project_path": "/nowhere"})));
     assert_eq!((code, v), (400, json!({"error": "That is not a repository k0 can put a backlog in."})));
@@ -410,8 +410,54 @@ fn relayout_and_the_knife_routes() {
     let (code, v) = s.call("POST", "/api/projects/close-terminals", Some(json!({})));
     assert_eq!((code, v), (400, json!({"error": "Which repository?"})));
     let (code, v) = s.call("POST", "/api/projects/close-terminals", Some(json!({"project_path": repo})));
-    assert_eq!((code, v), (200, json!({"closed": [{"key": "K1", "title": "Fix the bug"}], "skipped": []})), "the yellow one goes");
+    assert_eq!((code, v), (200, json!({"closed": [{"key": "K1", "title": "Fix-The-Bug"}], "skipped": []})), "the yellow one goes");
     assert!(osascripts(&s).iter().any(|x| x.contains("close (every window whose id is 77) saving no")));
     let (code, v) = s.call("POST", "/api/projects/close-terminals", Some(json!({"project_path": "/repo/none"})));
     assert_eq!((code, v), (200, json!({"closed": [], "skipped": []})));
+}
+
+// ── the relay: another app sends, k0 carries it out on the session's tab ─────
+
+#[test]
+fn another_app_sends_through_k0() {
+    let s = scratch("relay-send");
+    let say = json!({"op": {"op": "say", "text": "hello", "pictures": []}, "cwd": "/r", "name": "K9-Nine", "story": 9});
+    let (code, out) = s.call("POST", "/api/session/sid9/send", Some(say.clone()));
+    assert_eq!(code, 503, "with k0 not open, nothing can be sent: {out}");
+    assert_eq!(out["error"], "k0 is not open on this Mac");
+    let (code, _) = s.call("POST", "/api/session/sid9/send", Some(json!({"op": {"op": "format_disk"}})));
+    assert_eq!(code, 400, "only what k0 knows how to do");
+
+    let (stop, t) = fake_desk(&s);
+    let (code, out) = s.call("POST", "/api/session/sid9/send", Some(say));
+    assert_eq!(code, 200, "{out}");
+    stop.store(true, Ordering::SeqCst);
+    let orders = t.join().unwrap();
+    let o = orders.iter().find(|o| o["kind"] == "relay").expect("a relay order");
+    assert_eq!(o["session"], "sid9");
+    assert_eq!(o["op"]["text"], "hello", "the op goes as it came");
+    assert_eq!(o["cwd"], "/r", "with where the session works, for k0 to open its tab when it has none");
+    assert_eq!(o["name"], "K9-Nine");
+    assert_eq!(o["story"], 9);
+    assert!(s.fake.lines().is_empty(), "no process was asked for: {:?}", s.fake.lines());
+}
+
+#[test]
+fn a_tab_opened_by_another_app_is_known_to_the_board() {
+    let s = scratch("relay-window");
+    let id = story(&s, "/r", json!({}));
+    {
+        let db = s.app.db.lock().unwrap();
+        db.attach_session(id, "sid-w", None).unwrap();
+        db.set_terminal_window(id, None).unwrap();
+    }
+    let (stop, t) = fake_desk(&s);
+    let say = json!({"op": {"op": "say", "text": "hi", "pictures": []}, "cwd": "/r", "name": "N", "story": id});
+    let (code, out) = s.call("POST", "/api/session/sid-w/send", Some(say));
+    assert_eq!(code, 200, "{out}");
+    stop.store(true, Ordering::SeqCst);
+    t.join().unwrap();
+    let db = s.app.db.lock().unwrap();
+    let row = db.get_session_by_claude_id("sid-w").unwrap().unwrap();
+    assert_eq!(row["terminal_window_id"], "desk:sid-w", "closing from the board finds the tab");
 }

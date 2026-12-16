@@ -5,7 +5,7 @@ summary: Draw arrows between Claude Code sessions on the k0 board, across reposi
 kicker: this waits on that
 order: 125
 since: 0.10.0
-updated: 2026-12-02
+updated: 2026-12-15
 related: backlog, statuses, idle-close
 ---
 
@@ -29,9 +29,9 @@ whole chain at a glance, and you can act on the chain as one thing.
   **Press it and drag** onto another note, then let go. The board slides when you near an edge, so
   a note three columns away is reached by dragging towards it.
 - **The story it waits on is not written yet?** Let go over the `+` at the head of a repository's
-  column, or over its name, instead of a note. The new-story dialog opens on that repository and
+  column, or over its name, instead of a note. The new-story panel opens on that repository and
   says which note will wait on it; start the story and the arrow is already there. Close the
-  dialog and nothing is left behind.
+  panel and nothing is left behind.
 - The board at rest shows **no arrows**. A note that has some keeps its mark lit, with the count.
   Put the pointer on it and its whole chain is drawn; click the mark and it stays until you click
   elsewhere. **Double-click the mark** and every arrow of that note goes at once.
@@ -39,7 +39,7 @@ whole chain at a glance, and you can act on the chain as one thing.
   stays open while the pointer travels to its arrow, so the arrow does not move away from you.
 - On the note the arrows leave, **Close** offers to close the sessions of the stories it waits
   on, and **Done** offers to mark them done too. *Only this one* is always the other answer.
-- In a terminal, `/k0-arrows` tells Claude what the story of that session is joined to — in any
+- In a session, `/k0-arrows` tells Claude what the story of that session is joined to — in any
   repository, with where each one stands and what its log last said — and draws, removes or
   turns an arrow when you say so: *link this to K58*.
 
@@ -52,4 +52,4 @@ whole chain at a glance, and you can act on the chain as one thing.
 - Closing or finishing a chain follows the arrows the way they point, never back up them, and
   leaves alone any session that is working.
 - Arrows need the [backlog](/features/backlog/) switched on. The list view writes them as
-  *waits on* in the panel beside a row instead of drawing them.
+  *waits on* in the panel beside the rows instead of drawing them.

@@ -1,4 +1,4 @@
-//! "Where it sits", the second tab of a session's context panel: the story this session works on,
+//! Story, the second tab of a session's side panel: the story this session works on,
 //! seen from the road — its epic and how far that has come, the stories it waits on and the ones
 //! waiting on it, and what the epic decided not to do. Every story named is a click away, and
 //! "Open roadmap" shows the whole road on the board. Read from
@@ -11,18 +11,26 @@ use serde_json::Value;
 
 use crate::desk;
 
-/// The tabs of the context panel. Files is the one there has always been.
+/// The tabs of the side panel, in their order. It always opens on Context.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum PanelTab {
     #[default]
+    Context,
+    Story,
     Files,
-    Where,
 }
 
 /// Asks k0 where a story sits; the answer is the JSON as k0 gave it.
 pub fn read(story: i64) -> Result<Value, String> {
     let client = k0_board_view::api::Client { port: crate::serving::port() };
     client.whereabouts(story).map_err(|e| e.said)
+}
+
+/// Whether a story has a plan stored on it; nothing while k0 does not answer.
+pub fn has_plan(story: i64) -> Option<bool> {
+    let client = k0_board_view::api::Client { port: crate::serving::port() };
+    let answer = client.call("GET", &format!("/api/backlog/story/{story}"), None).ok()?;
+    Some(answer["plan"].as_str().is_some_and(|p| !p.trim().is_empty()))
 }
 
 fn text(v: &Value) -> String {
@@ -52,7 +60,7 @@ fn story_row(id: (&'static str, usize), v: &Value, cx: &App) -> impl IntoElement
         .on_click(move |_, _, cx| desk::open_story_key(open.clone(), cx))
 }
 
-fn heading(label: &'static str, cx: &App) -> Div {
+pub fn heading(label: &'static str, cx: &App) -> Div {
     div().pt_3().pb_1().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(cx.theme().muted_foreground).child(label)
 }
 

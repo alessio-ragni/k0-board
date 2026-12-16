@@ -16,6 +16,7 @@ the tests.
 | Notifications | `notify::Rules` (when to notify), `notify::story_of` (click → story) | `notifications::Notifications` |
 | Power modes | `board::Mode`, `tray::Action::Mode` | none: the server applies the mode |
 | Image paste into Terminal | `clipboard::ImagePaste`, `clipboard::to_remove` | `pasteboard::SystemPasteboard`, `pasteboard::terminal_in_front` |
+| Copy with formatting | `k0_desk::copying` (Markdown to HTML and to WhatsApp's marks) | `pasteboard::write_formatted` |
 | Shift+Enter in Terminal | `shift_enter` (paths, commands, `apply`) | `terminal::watch_shift_enter` |
 | k0 Dictate | `dictate` (bundle paths, launch agent plist, launchctl commands) | the Swift helper in `mac/dictate/` |
 
@@ -95,6 +96,11 @@ the user's list only while signing), and checks it again — so dictation keeps 
 updates. Without the certificate it installs the release as it came; if signing fails it installs
 it all the same and, after the restart, the tab bar says once that `scripts/mac-app.sh --install`
 is needed.
+
+Inside `k0.app`, the helper is k0's to macOS: the microphone and speech recognition are asked
+for in k0's name, so k0's own `Info.plist` carries `NSMicrophoneUsageDescription` and
+`NSSpeechRecognitionUsageDescription` (the helper's words). Without them macOS stops the helper
+the moment it starts, every time, with the same `OS_REASON_TCC` — however it is signed.
 
 The helper still talks to the board over HTTP: `127.0.0.1:$K0_PORT`, routes `/api/dictate/*`.
 The Rust server has to serve them, as `server/dictate.js` does in the old k0. Dictation needs macOS 26

@@ -29,7 +29,7 @@
       <a href="https://github.com/alessio-ragni/k0-board">GitHub</a>
       <a href="/app/">Sign in</a>
     </nav>
-    <a class="btn" href="/#access">Get early access</a>
+    <a class="btn" href="/#download">Download</a>
   </header>
 
   <main id="main" class="wrap doc">
@@ -46,6 +46,7 @@
 
     <h2>Your board</h2>
     <p>k0 Cloud keeps a copy of your board — stories, epics, decisions and the status of each session — so that it syncs between your machines and can be read from a browser. It is stored with Supabase, in the EU (Ireland, region eu-west-1).</p>
+    <p>If you make a key so that a program of yours can leave stories on your board, we store the key's name, when it was last used and a hash of it, never the key itself. A story it leaves waits with us until your computer takes it; then the waiting copy of its text is deleted and the story is part of your board.</p>
     <p>Some things never leave your machine: your terminal windows, the paths of your worktrees and the files on your disk. k0 reads them locally and does not send them anywhere.</p>
 
     <h2>What we do not do</h2>
@@ -54,8 +55,8 @@
       <li>No ads.</li>
       <li>No selling, renting or sharing your data with anyone.</li>
     </ul>
-    <p>The only other request k0 makes on its own: once a day the app on your computer asks the public npm registry what the newest version of k0 is, so it can tell you an update exists. Nothing about you is in that request, and you can switch it off.</p>
-    <p>And one it makes only when you ask: on a Mac, the dictation trial can download the Whisper speech model, once, from Hugging Face, when you press the button that shows the address. Only the model comes to your computer. What you dictate is transcribed on your computer and never sent anywhere — not to Hugging Face, not to k0 Cloud.</p>
+    <p>The only other request k0 makes on its own: when it starts and every hour, the app on your computer asks GitHub what the newest release of k0 is, and downloads it when there is one, so it can offer you the update. Nothing about you is in that request beyond what any request carries, such as your address on the internet.</p>
+    <p>And one it makes only when you ask: on a Mac, dictation can download the Whisper speech model, once, from Hugging Face. Only the model comes to your computer. What you dictate is transcribed on your computer and never sent anywhere — not to Hugging Face, not to k0 Cloud.</p>
     <p>This site loads its fonts from Google Fonts, which means your browser asks Google's servers for them.</p>
 
     <h2>Deleting your account</h2>

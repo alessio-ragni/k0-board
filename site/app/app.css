@@ -273,6 +273,12 @@ main.projects .lead { color: var(--muted); margin: 8px 0 16px; }
 .nav a { color: var(--muted); text-decoration: none; font-size: .9rem; }
 .nav a:hover, .nav a.here { color: var(--ink); }
 
+/* ── Keys ───────────────────────────────────────────────────────────────── */
+.newkey { display: flex; gap: 8px; margin-bottom: 16px; }
+.newkey input { flex: 1; min-width: 0; font: inherit; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); color: var(--ink); }
+main.projects .lead code { overflow-wrap: anywhere; }
+.secret { display: block; overflow-wrap: anywhere; user-select: all; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }
+
 /* ── Phone width ────────────────────────────────────────────────────────── */
 @media (max-width: 900px) {
   .board { grid-template-columns: repeat(2, minmax(0, 1fr)); }

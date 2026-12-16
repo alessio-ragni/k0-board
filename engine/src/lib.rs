@@ -4,12 +4,15 @@
 //! against a recorded exchange, on a machine with no screen and no Claude account.
 
 pub mod board;
+pub mod closing;
 pub mod commands;
 pub mod conversation;
+pub mod git;
 pub mod history;
 pub mod launch;
 pub mod links;
 pub mod parking;
 pub mod process;
+pub mod relay;
 pub mod session;
 pub mod wire;

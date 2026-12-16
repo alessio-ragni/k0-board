@@ -4,7 +4,7 @@ card: Every open epic of a repository in order, its stories as bricks, what was 
 summary: The k0 Roadmap shows a repository's open epics in order, their stories as bricks filling as they close, the arrows between them, and everything deliberately left out with its reason.
 kicker: where it all goes
 order: 22
-updated: 2026-12-13
+updated: 2026-12-15
 related: views, backlog, arrows
 ---
 
@@ -36,8 +36,8 @@ change things where you always did.
 
 ## Where a story sits, from inside its session
 
-The panel beside a session is now one **Context** panel with two tabs. **Files** is the one you
-know. **Where it sits** puts the story in its road: its epic and how far that has got, the stories
+The panel beside a session (⌘F) has three tabs: **Context**, **Story** and **Files**. **Story**
+puts the story in its road: its epic and how far that has got, the stories
 that come before it and after it by their arrows, and what the epic decided not to do — every one
 of them clickable — and an **Open roadmap** button for the whole picture.
 
@@ -55,7 +55,7 @@ of them clickable — and an **Open roadmap** button for the whole picture.
 
 - **Postponed** and **Discarded** are two new states for stories and epics, and neither can be set
   without a reason. What is put aside is skipped by `/k0-next` and by
-  [Ultracode](/features/ultracode/), and does not count in an epic's progress.
+  [Ultrawork](/features/ultrawork/), and does not count in an epic's progress.
 - `/k0-verify` checks a decision of what was left out in the one sense it can — that the thing was
   indeed not built — and a theme like any rule, when it says something that can be checked.
 - **There are no dates and no estimates anywhere.** A model asked how long something takes says

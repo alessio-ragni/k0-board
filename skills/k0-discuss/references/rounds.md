@@ -379,7 +379,7 @@ curl -sS --max-time 30 -X PATCH "http://127.0.0.1:$PORT/api/backlog/story/$LATER
 
   `Postponed` and `Discarded` both refuse to be set without a `reason` — the server answers `400`.
   A whole epic can be postponed or discarded the same way, on `/api/backlog/epic/:id`. Neither
-  state is picked by *next*, by Ultracode or by anything else that looks for work; an epic's
+  state is picked by *next*, by Ultrawork or by anything else that looks for work; an epic's
   progress does not count them.
 
 **Never leave a left-out thing only in the chat, or only in a paragraph of the body.** The chat is

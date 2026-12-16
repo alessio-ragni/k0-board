@@ -5,7 +5,7 @@ summary: /k0-import fills the k0 board with the Claude Code sessions you already
 kicker: never an empty board
 order: 150
 since: 0.1.0
-updated: 2026-11-02
+updated: 2026-12-15
 related: statuses, backlog, terminal
 ---
 
@@ -29,12 +29,11 @@ press takes you back into it rather than leaving you to dig through a list of tr
 
 ## How to use it
 
-1. Say yes when the installer offers to fill the board on the first run. That pass uses the name
-   the session already had, or the first few words of its first prompt.
-2. Later, from any Claude Code session, type `/k0-import` for the fuller version, with titles and
-   descriptions written by Claude.
-3. `/k0-import 30 5` changes the two numbers: the last 30 days, at most 5 per repository.
-4. On each imported note, **Resume** reopens the conversation where it was, and **Done** clears it
+1. From any Claude Code session, with k0 open, type `/k0-import` — one of the
+   [commands to copy in first](/features/backlog/). It shows what it found, repository by
+   repository, and creates nothing until you say yes.
+2. `/k0-import 30 5` changes the two numbers: the last 30 days, at most 5 per repository.
+3. On each imported note, **Resume** reopens the conversation where it was, and **Done** clears it
    away.
 
 Running it again skips the ones already imported, so it is safe to repeat.
@@ -45,6 +44,5 @@ Imported stories are born yellow — **Your turn** — but being dead sessions t
 menu bar icon.
 
 Automated runs stay out: `claude -p`, subagents, skills launched from a script. The tell is a line
-that only Claude Code's own interface writes when it really starts. On one real machine that
-separated 145 genuine sessions from 867 automated ones — and k0 reads 64 KB at the head and 64 KB
-at the tail of each file to find it, rather than the whole thing.
+that only Claude Code's own interface writes when it really starts — and k0 reads 64 KB at the head
+and 64 KB at the tail of each file to find it, rather than the whole thing.

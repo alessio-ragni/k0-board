@@ -273,6 +273,7 @@ pub fn public_story(db: &Db, story: &Row) -> Result<Value> {
     m.insert("status_since".into(), js::or_null(story, "status_since"));
     m.insert("state_since".into(), js::or_null(story, "state_since"));
     m.insert("next_step".into(), next_step(db, story, Some(standing > 0))?);
+    m.insert("action".into(), session_action(story, standing > 0));
     Ok(Value::Object(m))
 }
 
@@ -755,6 +756,19 @@ pub fn whereabouts(db: &Db, id: i64) -> Result<Value> {
 // ── What to do now ───────────────────────────────────────────────────────────
 
 /// `nextStep(story, {decided})`.
+/// The k0 action that moves the story on, offered inside its own session whatever the session is
+/// doing: `k0-discuss` before anything is decided, `k0-plan` once something is, `k0-work` once it
+/// is planned (with Ultrawork beside it). None while it is worked on, checked, done or put aside.
+pub fn session_action(story: &Row, decided: bool) -> Value {
+    match js::s(story, "state").unwrap_or("") {
+        "Backlog" if decided => "k0-plan".into(),
+        "Backlog" => "k0-discuss".into(),
+        "Discussed" => "k0-plan".into(),
+        "Planned" => "k0-work".into(),
+        _ => Value::Null,
+    }
+}
+
 pub fn next_step(db: &Db, story: &Row, decided: Option<bool>) -> Result<Value> {
     if js::t(story, "session_alive") {
         return Ok(Value::Null);
@@ -785,8 +799,11 @@ pub fn next_step(db: &Db, story: &Row, decided: Option<bool>) -> Result<Value> {
     })
 }
 
-pub const COMMANDS: [&str; 10] =
-    ["k0-story", "k0-epic", "k0-discuss", "k0-split", "k0-plan", "k0-work", "k0-ultracode", "k0-verify", "k0-next", "k0-order"];
+/// `k0-ultracode` is Ultrawork's old name: a session that still says it is taken as Ultrawork.
+pub const COMMANDS: [&str; 11] = [
+    "k0-story", "k0-epic", "k0-discuss", "k0-split", "k0-plan", "k0-work", "k0-ultrawork", "k0-ultracode", "k0-verify", "k0-next",
+    "k0-order",
+];
 
 /// `commandPrompt(raw, key)`: `(prompt, name)` or the refusal.
 pub fn command_prompt(raw: Option<&Value>, key: Option<&str>) -> std::result::Result<(String, String), String> {

@@ -94,6 +94,13 @@ pub fn get_settings(id: &str) -> Value {
     request(id, json!({ "subtype": "get_settings" }))
 }
 
+/// How big the conversation may grow before it is summarised, as of now: `maxTokens`, and where
+/// that comes from (`autocompactSource`). Measured with Claude Code 2.1.346; see
+/// `probe/6-context.mjs`.
+pub fn get_context(id: &str) -> Value {
+    request(id, json!({ "subtype": "get_context_usage", "detail": "summary" }))
+}
+
 /// The effort levels Claude Code takes, lowest first.
 pub const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 
