@@ -69,6 +69,10 @@ group: the tasks exist so that a skipped decision shows up as a task still open.
 is not among your tools, say so in one line and carry on; never call it again to see whether it
 has come back.
 
+**This is the check on paper**: the work held against what was decided. Trying the product for real,
+step by step, is the story's UAT, `/k0-uat`, which only the user starts. When the story has one, a step
+that is `pass` there is evidence here (*UAT 2.3*): do not do it a second time.
+
 ## 1. Every decision, one at a time
 
 Walk the decisions in the order the file has them. **Never in a group, never as a summary, never

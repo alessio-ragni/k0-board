@@ -85,9 +85,9 @@ and settings are all tabs or panels inside it.
   `/` is; the one picked goes there and the rest of the message stays as it was.
 - At the bottom left, **Send** (⌘↵), then the **Mode** (a click, or ⌘M, goes between Plan and Don't ask, the two in use; ⌘⇧M goes
   through all four, coloured as Claude Code colours them), then, on a story, its **next step**: *Next: Plan* until it
-  has a plan, *Next: Work* after. A click does it; the ▾ beside it lists every step in order with a
+  has a plan, *Next: Work* after, *Next: UAT* once a UAT is ready to be done. A click does it; the ▾ beside it lists every step in order with a
   line on each — **Discuss** (⌘⇧S, optional), **Plan** (⌘⇧P, which discusses the story too when
-  nobody has), **Work** (⌘⇧W) and **Ultrawork** (⌘⇧U, for something complex) — and any of them can
+  nobody has), **Work** (⌘⇧W) **Ultrawork** (⌘⇧U, for something complex) and **UAT** (⌘⇧T, optional) — and any of them can
   be picked at any time. It stays there while the story is worked on, and goes only when the story
   is closed or put aside. Mode, the next step, Verify and Done are filled buttons, always in
   their colour (Verify and Done a shade darker than the bar);
@@ -98,6 +98,17 @@ and settings are all tabs or panels inside it.
   for the files Claude Code protects in every mode; only a question, a plan, or a command that would
   delete the home folder or the disk waits for you. The box you write in wears the state's colour too. A mode picked
   while the session sleeps is the one it wakes in.
+- **A story's UAT is a list to tick, not a file.** For big work `/k0-uat` writes it under the story: what to do,
+  step by step (1.1, 1.2…), what has to be seen, who does it, and the risks. It opens beside the conversation, half
+  the width, at the first step left, from **Next**, or from **Story** in the side panel. **Claude does it**: it opens
+  a browser you can follow, stops for you to sign in, plays two people at once when it takes two, and writes after
+  each step what it saw, with a picture. What it cannot do is marked *For you*. Until you press **Accept the risks**
+  (or say yes) k0 refuses to let it do a step that writes. You can tick steps yourself; **Doesn't work** marks one
+  and quotes it in the box, as a click on its number does. A part that is over closes; what Claude changes shows up
+  within two seconds, without moving what you are reading. Nobody starts it but you, small stories do without, and
+  a step that failed does not stop a story from being closed. `/k0-uat docs/uat/shop.md` brings an old file under the
+  story. It stays on this computer (the pictures in `~/.k0/cache/uat/`), with a copy in words in the story's `.k0/`
+  file; not on the phone, nor through k0 Cloud, yet. `/k0-verify` is another thing: the check against the decisions.
 - Files and web addresses in an answer can be clicked, in code or not, and an address without its
   `https://` too (`localhost:8084/admin`, `k0-board.com`). So can a story, in Claude's answers and in your
   messages: written as its key (`K1700`) or as its whole name, it is one link, shown by its whole
@@ -166,8 +177,15 @@ question has something: the ones left empty go as *not answered*. Once answered,
   Claude writes it again. While a question waits, a message waits too, in sight.
 - A session left alone for five minutes gives its memory back and wakes when you write in it.
 - Typing `/` lists the commands, with what each one does; after `/model `, `/effort `
-  and `/autocompact `, what each can be set to, the one in use ticked: a pick is applied at once. `@` opens
-  no list. `/login` signs in again, and the sessions follow.
+  and `/autocompact `, what each can be set to, the one in use ticked: a pick is applied at once.
+- **Typing `@` lists the other sessions**, open or asleep, found by a few letters of their name or by
+  their story's number. Name one in a message (*ask @K42-Fix-Login which port it uses*) and Claude
+  writes to it and gets its answer by itself: k0 wakes the other one if it sleeps, in a tab behind
+  yours, and passes the messages on even while it works; one with a question or a plan waiting for
+  you hears them after your answer. The other session only answers, unless your own words ask
+  it for work. After ten messages in all they stop and come back to you; your next `@` starts again.
+  Ask to close the other one and it checks its story against your decisions and closes, as with Done.
+- `/login` signs in again, and the sessions follow.
 - **Settings → Shortcuts** lists every key of the window: ⌘ on a Mac, Ctrl on Windows. They
   cannot be changed yet; the scheme they follow is in `docs/shortcuts.md`.
 - **What you copy keeps its formatting.** Bold, lists, links and the space between paragraphs go

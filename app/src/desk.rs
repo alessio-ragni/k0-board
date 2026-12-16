@@ -29,13 +29,13 @@ actions!(
     [
         ShowBoard, Tab1, Tab2, Tab3, Tab4, Tab5, Tab6, Tab7, Tab8, Tab9, Search, OpenSettings, Bigger, Smaller, ToggleFiles,
         VerifyStory, DoneStory, NextMode, PrevSession, NextSession, DiscussStory, PlanStory, WorkStory, EveryMode, Quit, CheckForUpdates, RestartToUpdate, AboutK0,
-        UltraworkStory
+        UltraworkStory, UatStory
     ]
 );
 
 /// Every key of the window, as Settings lists them: the key after ⌘ (Ctrl on Windows), and what it
 /// does. The same strings are bound in [`bind`]; a test keeps the two together.
-pub const SHORTCUTS: [(&str, &str); 21] = [
+pub const SHORTCUTS: [(&str, &str); 22] = [
     ("0", "The board"),
     ("1", "The first session tab (2 … 9 for the next ones)"),
     ("alt-left", "The session before"),
@@ -50,6 +50,7 @@ pub const SHORTCUTS: [(&str, &str); 21] = [
     ("shift-p", "Plan: ask what is missing and plan the story (k0 action)"),
     ("shift-w", "Work: do what the plan says (k0 action)"),
     ("shift-u", "Ultrawork: the work led by this session and done by agents (k0 action)"),
+    ("shift-t", "UAT: try the product for real, step by step (k0 action)"),
     ("shift-v", "Verify: check the story against its decisions (k0 action)"),
     ("shift-d", "Done: close the story (k0 action)"),
     ("=", "Bigger text"),
@@ -246,6 +247,7 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new(cmd!("shift-p"), PlanStory, None),
         KeyBinding::new(cmd!("shift-w"), WorkStory, None),
         KeyBinding::new(cmd!("shift-u"), UltraworkStory, None),
+        KeyBinding::new(cmd!("shift-t"), UatStory, None),
         KeyBinding::new(cmd!("m"), NextMode, None),
         KeyBinding::new(cmd!("shift-m"), EveryMode, None),
         // Not ⌘⇧ and an arrow: in a text box that selects to the end of the line, as everywhere.
@@ -277,6 +279,7 @@ pub fn bind(cx: &mut App) {
     cx.on_action(|_: &PlanStory, cx| on_session(cx, |s, w, cx| s.k0_action("k0-plan", w, cx)));
     cx.on_action(|_: &WorkStory, cx| on_session(cx, |s, w, cx| s.k0_action("k0-work", w, cx)));
     cx.on_action(|_: &UltraworkStory, cx| on_session(cx, |s, w, cx| s.k0_action("k0-ultrawork", w, cx)));
+    cx.on_action(|_: &UatStory, cx| on_session(cx, |s, w, cx| s.k0_action("k0-uat", w, cx)));
     cx.on_action(|_: &NextMode, cx| on_session(cx, |s, w, cx| s.next_mode(w, cx)));
     cx.on_action(|_: &EveryMode, cx| on_session(cx, |s, w, cx| s.every_mode(w, cx)));
 }
@@ -554,6 +557,26 @@ pub fn show_session(session_id: &str, cx: &mut App) -> bool {
     });
     let _ = handle;
     true
+}
+
+/// Opens a session in a tab without going to it: another session wrote to it, and the person is
+/// busy somewhere else.
+pub fn open_behind(wanted: Wanted, cx: &mut App, then: impl FnOnce(Result<(), String>, &mut App) + 'static) {
+    let gathering = cx.background_executor().spawn(async move { Opening::gather(wanted) });
+    cx.spawn(async move |cx| {
+        let opening = gathering.await;
+        cx.update(|cx| {
+            with_desk(cx, move |handle, desk, cx| {
+                // Opened by somebody else in the meantime: that tab will do.
+                if find(&opening.launch.session_id, cx).is_some() {
+                    return then(Ok(()), cx);
+                }
+                let added = handle.update(cx, |_, window, cx| desk.update(cx, |d, cx| d.add_behind(opening, window, cx)));
+                then(added.map(drop).map_err(|_| "The window is gone".to_string()), cx);
+            });
+        });
+    })
+    .detach();
 }
 
 pub fn open(wanted: Wanted, cx: &mut App) {
@@ -1019,8 +1042,14 @@ impl DeskView {
     }
 
     fn add(&mut self, opening: Opening, window: &mut Window, cx: &mut Context<Self>) -> Entity<SessionView> {
+        let view = self.add_behind(opening, window, cx);
+        self.show(Page::Session(view.entity_id()), cx);
+        view
+    }
+
+    /// A tab more, and the one in front stays in front.
+    fn add_behind(&mut self, opening: Opening, window: &mut Window, cx: &mut Context<Self>) -> Entity<SessionView> {
         let view = cx.new(|cx| SessionView::new(opening, window, cx));
-        let id = view.entity_id();
         let subscription = cx.subscribe_in(&view, window, move |this, view, event, window, cx| match event {
             SessionEvent::Close => this.remove(view.entity_id(), window, cx),
             SessionEvent::Changed => {
@@ -1030,7 +1059,7 @@ impl DeskView {
         });
         self._subscriptions.push(subscription);
         self.sessions.push(view.clone());
-        self.show(Page::Session(id), cx);
+        cx.notify();
         view
     }
 

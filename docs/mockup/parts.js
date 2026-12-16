@@ -5,7 +5,7 @@
 let awake = true
 const fresh = () => {
   const one = (v, k) => ({ v, k, sheet:null, menu:null, voice:null, form:null, file:null })
-  return { mac:{ ...one('session', 'K12'), panel:true, tab:'context', find:null, types:[], module:null, tickets:false, ticket:null, only:false, docs:false, off:[] }, phone:one('home', null), tablet:one('home', 'K12'), web:{ ...one('home', 'K12'), wide:true } }
+  return { mac:{ ...one('session', 'K12'), panel:true, tab:'context', find:null, types:[], module:null, tickets:false, ticket:null, uat:false, only:false, docs:false, off:[] }, phone:one('home', null), tablet:one('home', 'K12'), web:{ ...one('home', 'K12'), wide:true } }
 }
 let nav = fresh()
 const splits = d => d === 'tablet' || d === 'web' && nav.web.wide     // the list stays on the left
@@ -50,6 +50,7 @@ function steps(i, ix, s, d) {
 
 function talk(s, d) {
   const item = (i, ix) => i.you !== undefined ? `<div class="you ${i.open ? 'open' : ''}"><span class="said">${esc(i.you)}</span>${b('fold', '💬', {d, k:s.key, x:ix, c:'bubble', aria:i.open ? 'Fold the message' : 'Open the message'})}</div>`
+    : i.from ? `<div class="you from ${i.open ? 'open' : ''}"><span class="quiet">From ${i.from}</span><span class="said">${esc(i.said)}</span>${b('fold', '💬', {d, k:s.key, x:ix, c:'bubble', aria:i.open ? 'Fold the message' : 'Open the message'})}</div>`
     : i.bad ? `<div class="red">${esc(i.bad)}</div>` : i.cl ? `<div class="cl">${claude(i.cl, s, d)}</div>` : i.steps ? steps(i, ix, s, d) : `<div class="card done">${i.done.map(l => `<div>${esc(l)}</div>`).join('')}</div>`
   return `<div class="scroll talk" data-s="${d}-${s.key}" data-talk>${s.items.map(item).join('') || '<div class="quiet">Say what you want done.</div>'}${s.ask ? card(s, d) : ''}</div>`
 }
@@ -77,25 +78,29 @@ function card(s, d) {
 
 // ── The box ────────────────────────────────────────────────────────────────
 const draftOf = (s, d) => (s.draft || {})[d] || ''
-// The list under a slash, for what is being typed: the commands, then what one can be set to.
+// The list under a slash, for what is being typed: the commands, then what one can be set to. Under
+// an @, the other sessions.
 function slashList(s, d) {
   const text = draftOf(s, d), m = text.match(/(?:^|\s)(\/[\w-]*)$/), v = text.match(/^(\/\w+) (\w*)$/)
   if (v && VALUES[v[1]]) return VALUES[v[1]].filter(x => x[0].startsWith(v[2])).map(x => [v[1] + ' ' + x[0], x[0], x[1], inUse(s, v[1], x[0])])
+  const at = text.match(/(?:^|\s)@([\w-]*)$/)
+  if (at) return others(s, at[1]).map(o => [`@${o.key}-${o.title}`, `<span class="dot st-${o.st}"></span> ${o.key}-${o.title}`, `${o.repo} · ${K0.states[o.st].name}`])
   if (!m) return []
   return COMMANDS.filter(c => c[0].startsWith(m[1]) && (text.trim() === m[1] || !VALUES[c[0]])).map(c => [c[0], c[0], [c[1], c[2]].filter(Boolean).join(' — ')])
 }
 function popup(s, d) {
   const n = nav[d]
-  if (n.menu === 'steps' && big(d)) return `<div class="pop steps-pop">${stepList(s, d, K0.steps)}<div class="quiet">Then Verify and Done, at the top right.</div></div>`
+  if (n.menu === 'steps' && big(d)) return `<div class="pop steps-pop">${stepList(s, d, d === 'mac' ? K0.steps : HERE)}<div class="quiet">Then Verify and Done, at the top right.</div></div>`
   const rows = n.menu === 'effort' || n.menu === 'model' ? VALUES['/' + n.menu].map(x => [`/${n.menu} ${x[0]}`, x[0], x[1], inUse(s, '/' + n.menu, x[0])]) : slashList(s, d)
   return rows.length ? `<div class="pop ${n.menu ? 'right' : ''}">${rows.map(r => b('pick-cmd', `<span class="tick">${r[3] ? '✓' : ''}</span><span>${r[1]}</span><small>${esc(r[2] || '')}</small>`, {d, k:s.key, x:r[0], c:`line ${r[3] ? 'in-use' : ''}`})).join('')}</div>` : ''
 }
-const stepList = (s, d, list) => list.map(x => b('step', `<i>${x.number}</i><span><b>${x.name}</b><em>${x.name === nextOf(s) ? 'next' : x.optional ? 'optional' : ''}</em><small>${x.about}</small></span>${d === 'mac' && x.key ? `<kbd>${keyOf(x.key)}</kbd>` : ''}`, {d, k:s.key, x:x.name, c:`stepbtn ${x.name === nextOf(s) ? 'next' : ''}`})).join('')
+const nextOn = (s, d) => d === 'mac' || nextOf(s) !== 'UAT' ? nextOf(s) : 'Work'     // the UAT is the Mac's
+const stepList = (s, d, list) => list.map(x => b('step', `<i>${x.number}</i><span><b>${x.name}</b><em>${x.name === nextOn(s, d) ? 'next' : x.optional ? 'optional' : ''}</em><small>${x.about}</small></span>${d === 'mac' && x.key ? `<kbd>${keyOf(x.key)}</kbd>` : ''}`, {d, k:s.key, x:x.name, c:`stepbtn ${x.name === nextOn(s, d) ? 'next' : ''}`})).join('')
 
 const ready = t => !!t && !/^>.*\s$/s.test(t)     // after a quoted line the box waits for the answer
 function composer(s, d) {
   if (!awake && d !== 'mac') return `<div class="foot st-off"><div class="asleep" role="status"><b>Your Mac isn’t answering</b>You can read, but not write, until it is back.<br>${b('wake', 'Try again', {d})}</div></div>`
-  const draft = draftOf(s, d), mac = d === 'mac', wide = big(d), a = s.ask, next = nextOf(s), kbd = k => mac ? ` <kbd>${keyOf(k)}</kbd>` : ''
+  const draft = draftOf(s, d), mac = d === 'mac', wide = big(d), a = s.ask, next = nextOn(s, d), kbd = k => mac ? ` <kbd>${keyOf(k)}</kbd>` : ''
   const pin = !a ? '' : a.type === 'plan' ? `<div class="go">${b('plan', "Go, don't ask", {d, k:s.key, x:'free', c:'btn p'})}${b('plan', 'Go, edits allowed', {d, k:s.key, x:'edits'})}${b('plan', wide ? 'Go, ask me each time' : 'Go, ask me', {d, k:s.key, x:'ask'})}${wide ? '<span class="quiet">or write below what should change</span>' : ''}</div>`
     : a.type === 'questions' ? `<div class="row">${b('answer', 'Answer', {d, k:s.key, c:a.at < a.qs.length - 1 ? 'btn' : 'btn p', off:!answerable(s), more:'data-answer'})}<span class="claude-asks">Claude asks: ${a.qs.length > 1 ? `${a.at + 1}/${a.qs.length} ` : ''}${esc(a.qs[a.at].q)}</span>${wide ? b('show', 'Show', {d, k:s.key, c:'plain'}) : ''}</div>` : ''
   const back = s.st === 'stopped' ? b('resume', 'Resume', {d, k:s.key, c:'btn p'}) : ''

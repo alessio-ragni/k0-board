@@ -363,6 +363,8 @@ function norm(v, key = '') {
     for (const [k, x] of Object.entries(v)) {
       // So are a client's tickets (K1274).
       if (k === 'tickets') continue
+      // And a story's UAT (K1764).
+      if (k === 'uat') continue
       if (k === 'types' || k === 'modules' || (story && (k === 'type' || k === 'module'))) continue
       out[k] = norm(x, k)
     }
