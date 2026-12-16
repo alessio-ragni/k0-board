@@ -14,7 +14,7 @@ pub const BASE_TEXT: f32 = 16.0;
 
 /// The names of the repositories — over a column, and in the Old and Others lists — and a note's
 /// title, all in the app's own face.
-pub const COLUMN_NAME: f32 = 15.0;
+pub const COLUMN_NAME: f32 = 14.5;
 pub const REPO_ROW: f32 = 14.0;
 pub const NOTE_TITLE: f32 = 15.0;
 

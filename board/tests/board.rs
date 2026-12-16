@@ -577,20 +577,22 @@ fn the_bar_the_globe_and_new_things() {
 fn a_long_name_is_never_cut() {
     let mut r = rig(false);
     r.frame();
-    let name = SharedString::from(format!("name-{R}k0-desk"));
-    let short = r.bounds(name.clone());
-    {
-        let mut f = r.fake.lock().unwrap();
-        for c in f.board["columns"].as_array_mut().unwrap() {
+    let id = SharedString::from(format!("name-{R}k0-desk"));
+    let short = r.bounds(id.clone());
+    let mut called = |name: &'static str| {
+        for c in r.fake.lock().unwrap().board["columns"].as_array_mut().unwrap() {
             if c["path"] == format!("{R}k0-desk") {
-                c["name"] = json!("lennys-newsletterpodcastdata-all-of-it");
+                c["name"] = json!(name);
             }
         }
-    }
-    r.with(|v, _, cx| v.redraw(cx));
-    r.until("the long name", |v| v.board().is_some_and(|b| b.settled.columns.iter().any(|c| c.name.starts_with("lennys"))));
-    r.frame();
-    let long = r.bounds(name);
+        r.with(|v, _, cx| v.redraw(cx));
+        r.until(name, |v| v.board().is_some_and(|b| b.settled.columns.iter().any(|c| c.name == name)));
+        r.frame();
+        r.bounds(id.clone())
+    };
+    let usual = called("shop-website.com");
+    assert_eq!(usual.size.height, short.size.height, "sixteen letters fit on one line, beside the epics, the mark and the globe");
+    let long = called("lennys-newsletterpodcastdata-all-of-it");
     assert!(long.size.height > short.size.height * 1.5, "on two lines: {short:?} → {long:?}");
     r.shot("a long name");
 }

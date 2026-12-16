@@ -16,7 +16,7 @@ use gpui_kit::base::ObservedElement;
 use crate::glyph::{Glyph, glyph};
 use crate::logic;
 use crate::look::Look;
-use crate::model::{Decision, Said, Story};
+use crate::model::{Decision, Said};
 use crate::{BoardEvent, BoardView, Choice, Dismiss, Find, Side, ZoomIn, ZoomOut, ZoomReset};
 
 pub(crate) fn tip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {

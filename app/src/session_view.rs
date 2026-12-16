@@ -1443,7 +1443,7 @@ impl SessionView {
                     .cursor_pointer()
                     .when(ix == chosen, |d| d.bg(cx.theme().accent))
                     .when(valued, |d| d.child(div().w(px(14.)).flex_none().child(if s.picked { "✓" } else { "" })))
-                    .child(div().flex_none().font_weight(FontWeight::MEDIUM).child(s.label))
+                    .child(div().flex_none().when(valued, |d| d.min_w(px(62.))).font_weight(FontWeight::MEDIUM).child(s.label))
                     .child(div().min_w_0().truncate().text_sm().text_color(muted).child(s.about))
                     .on_click(cx.listener(move |this, _, window, cx| this.take(picked.clone(), true, window, cx)))
             }));
@@ -2680,7 +2680,8 @@ impl SessionView {
                         .text_color(muted)
                         .cursor_pointer()
                         .hover(|s| s.text_color(cx.theme().foreground))
-                        .tooltip(|window, cx| Tooltip::new("Where Claude summarises the conversation to make room. Click to change it").build(window, cx))
+                        // Open, the sizes are right under it: a tooltip would cover them.
+                        .when(!open, |d| d.tooltip(|window, cx| Tooltip::new("Where Claude summarises to make room: click to change it").build(window, cx)))
                         .child(said)
                         .child("▾")
                         .on_click(cx.listener(|this, _, _, cx| this.toggle_menu(Menu::Compact, cx))),

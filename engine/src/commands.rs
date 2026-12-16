@@ -100,7 +100,7 @@ pub const COMPACT_SIZES: [(&str, &str); 4] = [
     ("auto", "The size Claude Code picks for the model"),
     ("200k", "Summarises early: lighter, forgets sooner"),
     ("500k", "Half of a million-token model"),
-    ("1m", "All a million-token model holds"),
+    ("1M", "All a million-token model holds"),
 ];
 
 /// `500k`, `1m`, `200000`, or `200` for 200k: a size as `/autocompact` reads it, in tokens.
