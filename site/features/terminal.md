@@ -48,8 +48,17 @@ They are cards with buttons, edged in red, and they stay in sight over the box u
 a question ↑ ↓ and Enter are enough, and there is always room for words of your own. A message you
 write meanwhile waits, in sight, and goes once the card has its answer.
 
-What Claude wrote can be clicked too: a file, a story, a command such as `/k0-verify K42`, and every
-line of every list, which lands quoted in the box ready for your comment.
+What Claude wrote can be clicked too: a file, a story, a command such as `/k0-verify K42`, and the
+number or the bullet of every line of every list, which puts that line in the box, quoted, ready for
+your comment. The text of the line is only text: double-click a word and it is selected.
+
+## Copied with its formatting
+
+Select a piece of the conversation and press ⌘C. In Word, Pages or a mail the bold, the lists, the
+links and the space between paragraphs are still there. WhatsApp gets its own marks, `*bold*` and
+`- line`, and shows them as formatting. Where only plain text goes you see those marks as they are. A
+word, a command or a piece of one block of code is copied with none. On Windows there are only the
+marks, for now.
 
 ## Out to a terminal, and back
 
