@@ -59,6 +59,7 @@ for (const [k, m] of Object.entries(MODE)) {
   const c = modeColour.match(new RegExp(`Mode::${m} => Some\\(rgb\\(0x(\\w{6})\\)`))?.[1]
   same(`mode ${m}`, [wire.match(new RegExp(`Mode::${m} => "(\\w+)"`))?.[1], [...wire.matchAll(new RegExp(`Mode::${m} => "([^"]+)"`, 'g'))][1]?.[1], c ? '#' + c : null], [K0.modes[k].flag, K0.modes[k].name, K0.modes[k].colour])
 }
+same('the types of a story', [...part(read('core/src/db.rs'), 'pub const STORY_TYPES', ';\n', 'core/src/db.rs').replace(/^[^=]*=/, '').matchAll(/"(\w+)"/g)].map(m => m[1]), [...K0.types])
 same('the efforts', [...part(wire, 'pub const EFFORTS', ';\n', 'engine/src/wire.rs').replace(/^[^=]*=/, '').matchAll(/"(\w+)"/g)].map(m => m[1]), [...K0.efforts])
 
 // ── Steps, keys, words ─────────────────────────────────────────────────────
