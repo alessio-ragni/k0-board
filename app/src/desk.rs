@@ -55,13 +55,13 @@ pub const SHORTCUTS: [(&str, &str); 21] = [
     ("=", "Bigger text"),
     ("-", "Smaller text"),
     ("v", "Paste — pictures too"),
-    ("c", "Copy"),
+    ("c", "Copy — bold, lists and links too"),
     ("z", "Undo"),
 ];
 
 /// What a click does in a conversation, listed in Settings under the keys.
 pub const CLICKS: [(&str, &str); 4] = [
-    ("Click", "On a line of a list Claude wrote, or on its number: quoted in the box, ready for your comment"),
+    ("Click", "On the number or the bullet of a line Claude wrote: the line is quoted in the box, ready for your comment"),
     ("Click", "On a command Claude wrote (/k0-verify K42): put in the box, ready to send"),
     ("⌘-click", "On a command: sent at once"),
     ("Click", "On a story named in the conversation: its tab, or a session on it"),
@@ -145,7 +145,7 @@ pub fn command_clicked(command: String, send: bool, cx: &mut App) {
     on_session(cx, move |s, w, cx| s.command_clicked(&command, send, w, cx));
 }
 
-/// A line of a list clicked in a conversation, for the session on screen.
+/// The marker of a line of a list clicked in a conversation, for the session on screen.
 pub fn line_clicked(quote: String, cx: &mut App) {
     on_session(cx, move |s, w, cx| s.quote_line(&quote, w, cx));
 }

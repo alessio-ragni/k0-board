@@ -6,6 +6,17 @@ backwards.
 
 ## [Unreleased]
 
+### Added
+
+- **What you copy keeps its formatting.** Select part of a conversation, ⌘C, and the bold, the lists
+  and the space between paragraphs are still there in Word, Pages or a mail, and in WhatsApp, which
+  gets its own marks. A word or a command is copied as it is. On Windows, the marks only.
+
+### Changed
+
+- **A line of a list is quoted only from its number or bullet.** A click or a double click on its
+  text selects, and no longer puts the line in the box.
+
 ## [1.2.0] — 2026-12-16
 
 What a session is costing you is beside the work: how full the conversation is, how the week is

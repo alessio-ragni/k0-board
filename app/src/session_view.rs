@@ -2235,7 +2235,7 @@ impl SessionView {
         div().w_full().px_6().map(|d| if step { d.py_0p5() } else { d.py_3() }).child(body).into_any_element()
     }
 
-    /// As [`Self::text`], for what Claude wrote: a click on a line of a list quotes it in the box.
+    /// As [`Self::text`], for what Claude wrote: a click on the marker of a line of a list quotes it in the box.
     fn answer_text(&mut self, ix: usize, text: &str, cx: &mut Context<Self>) -> Entity<TextViewState> {
         let view = |cx: &mut Context<TextViewState>| {
             TextViewState::markdown(text, cx).on_list_item_click(

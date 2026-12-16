@@ -121,9 +121,14 @@ the box with a space after it, ⌘-click sends it. `/` alone, or a path that nam
 
 **A line of a list** in Claude's answers is something to answer. At rest it looks like any list;
 with the pointer on the line, its number takes a button's grey fill (a bullet becomes ↩), darker on
-the number itself, the pointer is a link's hand over the whole line, and nothing moves. A click on the number or the line quotes it in the box
-(`> 5. …`), under what is there, cursor two lines below; it never sends. A link in the line wins
-over the line, and a drag selects text. This goes for every list, not only the closing summary.
+the number itself, and nothing moves. Only a click on that marker (or on the box to tick, where there
+is one) quotes the line in the box (`> 5. …`), under what is there, cursor two lines below; it never
+sends. The hand is on the marker alone: the text of the line is text, to be clicked, double-clicked
+and dragged over to select it. This goes for every list, not only the closing summary.
+
+**What is copied keeps its formatting**: a selection goes to the clipboard as HTML and as plain text
+with WhatsApp's marks (`app/src/copying.rs`); one within a single style — a word, a command, a piece
+of a block of code — goes as it is.
 
 ## Keys
 

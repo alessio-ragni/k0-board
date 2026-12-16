@@ -44,8 +44,12 @@ it is. They cannot be changed yet.
 
 With the mouse: a click on a story named in the conversation opens it; a click on a command
 (`/k0-verify K42`) puts it in the box with a space after it, and ⌘-click (Ctrl-click on Windows) sends it at once. A
-click on a line of a list Claude wrote, or on its number, quotes it in the box, ready for your
-comment.
+click on the number or the bullet of a line Claude wrote quotes the line in the box, ready for your
+comment; on its text, a click only selects.
+
+What you select and copy (⌘C) keeps its bold, its lists and its links: formatted in Word, Pages or a
+mail, with WhatsApp's own marks (`*bold*`, `- line`) where only plain text goes. A word, a command or
+a piece of one block of code is copied as it is. On Windows only the marks, for now.
 
 A `/` opens the list of commands and skills wherever in the message it is written: ↑ ↓ move in it,
 Enter or Tab puts the one picked there, Esc puts the list away. Enter sends the command at once only

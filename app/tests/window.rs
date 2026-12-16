@@ -35,6 +35,13 @@ fn app() -> HeadlessAppContext {
     cx.update(|cx| {
         gpui_kit::init(cx);
         desk::init(cx);
+        // What is copied, the formatted text beside the plain one: never this computer's clipboard.
+        k0_desk::copying::init(cx, |copied, cx| {
+            cx.write_to_clipboard(match copied.html {
+                Some(html) => ClipboardItem::new_string_with_metadata(copied.plain, html),
+                None => ClipboardItem::new_string(copied.plain),
+            })
+        });
         let mode = if std::env::var_os("K0_DESK_DARK").is_some() { ThemeMode::Dark } else { ThemeMode::Light };
         Theme::change(mode, None, cx);
         k0_desk::look::paint(cx);
@@ -727,7 +734,14 @@ fn a_line_is_quoted_with_a_click() {
     r.on(|w, cx| w.within(line("3. ")).click("list-marker", cx));
     assert_eq!(input(&mut r), "> 3. Say publish and it goes online.\n\n");
     r.write("publish");
-    r.on(|w, cx| w.click_at(line("4. "), point(px(60.), px(8.)), cx));
+    // The text of a line is there to be selected: one click, two, three, and nothing is quoted.
+    let before = input(&mut r);
+    for count in 1..=3 {
+        let there = ClickOptions::new().with_offset(point(px(60.), px(8.))).with_count(count);
+        r.on(|w, cx| w.click_with_options(line("4. "), there, cx));
+        assert_eq!(input(&mut r), before, "{count} clicks on the text quote nothing");
+    }
+    r.on(|w, cx| w.within(line("4. ")).click("list-marker", cx));
     r.write("done");
     assert_eq!(input(&mut r), "> 3. Say publish and it goes online.\n\npublish\n\n> 4. Read it first.\n\ndone");
     r.on(|w, cx| w.within(line("- A")).click("list-marker", cx));
@@ -750,8 +764,74 @@ fn a_line_is_quoted_with_a_click() {
     assert_eq!(input(&mut r), format!("{}\n\n> Inside it\n\n", before.trim_end()));
 }
 
+/// What is selected is copied with its formatting: the plain text with WhatsApp's marks, and HTML.
+fn a_selection_is_copied_with_its_formatting() {
+    let first = "Nobody found **a free hour**.\n\n1. First thing\n2. **Second:** see `code*x*y`\n3. Third thing\n\n- [ ] to do\n";
+    let second = "Another, and a longer answer to tell the lines apart, all of it here to take up some room before the list.\n\n\
+                  - **one**\n- two\n";
+    let mut past = Conversation::new(Mode::Plan);
+    past.items.push(Item::Claude { live: false, text: first.into() });
+    past.items.push(Item::Claude { live: false, text: second.into() });
+    past.phase = Phase::Idle;
+    let mut r = desk_rig(vec![opening(std::env::temp_dir(), stand_in(), past, true, "K5-Copying")]);
+    let line = |text: &str, start: &str| ElementId::from(("list-item", text.find(start).unwrap()));
+    let bounds = |r: &mut Rig, id: ElementId| {
+        r.on(|w, cx| {
+            w.render_frame(cx);
+            w.find(id).bounds()
+        })
+    };
+    let copy = if cfg!(target_os = "macos") { "cmd-c" } else { "ctrl-c" };
+    let copied = |r: &mut Rig| {
+        r.press(copy);
+        let item = r.cx.update(|cx| cx.read_from_clipboard()).expect("something copied");
+        (item.text().unwrap(), item.metadata().cloned())
+    };
+    let one = bounds(&mut r, line(first, "1. "));
+    let two = bounds(&mut r, line(first, "2. "));
+    let three = bounds(&mut r, line(first, "3. "));
+    let last = bounds(&mut r, line(second, "- two"));
+    // From the words over the list to the end of its second line.
+    let top = point(one.left() + px(1.), one.top() - px(18.));
+    let end = |b: Bounds<Pixels>| point(b.left() + px(500.), b.center().y);
+    r.on(|w, cx| w.drag(top, end(two), cx));
+    r.shot("a selection to copy");
+    let (plain, html) = copied(&mut r);
+    assert_eq!(plain, "Nobody found *a free hour*.\n\n1. First thing\n2. *Second:* see `code*x*y`");
+    let html = html.expect("formatted too");
+    assert!(html.contains("<strong>a free hour</strong>") && html.contains("<ol><li>First thing</li>"), "{html}");
+    assert!(html.contains("<code>code*x*y</code>"), "{html}");
+
+    // Begun inside the list: its numbers stay.
+    r.on(|w, cx| w.drag(point(two.left() + px(22.), two.center().y), end(three), cx));
+    let (plain, html) = copied(&mut r);
+    assert_eq!(plain, "2. *Second:* see `code*x*y`\n3. Third thing");
+    assert!(html.unwrap().contains("<ol start=\"2\">"));
+
+    // One word, bold or code as it may be, is the word alone.
+    let word = |x: f32| ClickOptions::new().with_offset(point(px(x), px(10.))).with_count(2);
+    r.on(|w, cx| w.click_with_options(line(first, "2. "), word(40.), cx));
+    assert_eq!(copied(&mut r), ("Second".into(), None));
+
+    // Over two answers.
+    r.on(|w, cx| w.drag(point(three.left() + px(22.), three.center().y), end(last), cx));
+    let (plain, html) = copied(&mut r);
+    assert!(plain.starts_with("3. Third thing\n\n- ☐ to do\n\nAnother, and"), "{plain}");
+    assert!(plain.ends_with("the list.\n\n- *one*\n- two"), "{plain}");
+    assert!(html.unwrap().contains("<ul><li><strong>one</strong></li><li>two</li></ul>"));
+
+    // All of the answer.
+    r.on(|w, cx| w.click_at(line(second, "- two"), point(px(30.), px(10.)), cx));
+    r.press(if cfg!(target_os = "macos") { "cmd-a" } else { "ctrl-a" });
+    assert!(copied(&mut r).0.ends_with("the list.\n\n- *one*\n- two"));
+
+    // A line with a box to tick has no bullet: the box is what quotes it.
+    r.on(|w, cx| w.within(line(first, "- [ ]")).click("list-marker", cx));
+    assert_eq!(input(&mut r), "> to do\n\n");
+}
+
 /// Every way an answer writes a web address is a link in its line: the click is the link's own, and
-/// the rest of the line is still there to be quoted.
+/// the line is quoted from its marker.
 fn an_address_is_a_link_wherever_it_is_written() {
     let said = "**Cosa resta a te**\n\n- `localhost:8084/orders/view/a1b2c3d4-0000-42c0` (il tuo ordine) e premi «Invia»\n\
                 - `https://my-shop.com` in code\n- localhost:8084/admin with no code\n- k0-board.com with no scheme\n- `logger.info` is code\n";
@@ -768,7 +848,9 @@ fn an_address_is_a_link_wherever_it_is_written() {
         assert_eq!(input(&mut r), "", "{address}: the link's own click, not a line quoted");
     }
     r.on(|w, cx| w.click_at(line("- `logger"), point(px(50.), px(10.)), cx));
-    assert_eq!(input(&mut r), "> logger.info is code\n\n", "what is not an address is the line's");
+    assert_eq!(input(&mut r), "", "the text of a line quotes nothing either");
+    r.on(|w, cx| w.within(line("- `logger")).click("list-marker", cx));
+    assert_eq!(input(&mut r), "> logger.info is code\n\n", "its marker does");
 }
 
 fn one_face_and_one_size() {
@@ -2450,6 +2532,7 @@ fn main() {
             ("context and the next step", context_and_the_next_step),
             ("your messages on the right", your_messages_on_the_right),
             ("a line is quoted with a click", a_line_is_quoted_with_a_click),
+            ("a selection is copied with its formatting", a_selection_is_copied_with_its_formatting),
             ("an address is a link wherever it is written", an_address_is_a_link_wherever_it_is_written),
             ("one face and one size", one_face_and_one_size),
             ("the tabs are tabs", the_tabs_are_tabs),
