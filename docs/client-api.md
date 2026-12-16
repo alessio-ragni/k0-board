@@ -51,8 +51,9 @@ A **head**: `id`, `key` (`T12`; `null` while the cloud has not numbered it), `ti
 of the text until there is a better one), `status`, `type`, `module`, `blocking`, `blocking_scope`
 (`everyone`, `requester` or empty), `requester`, `mine`, `requested_at`, `links` (`[{url, label}]`),
 `comments` (how many), `last_comment`, `times` (`{first_reply, taken_on, closed}`, each `{at, after}` with
-`after` counted from the request, or `null`), `unread`: whether the status, the comments or the files are
-other than when this person last opened it. One never opened is unread if something happened on it after
+`after` counted from the request, or `null`), `unread`: whether anything
+that shows — status, title, type, module, blocking, links, comments, files — is other than when this person
+last opened it. One never opened is unread if something happened on it after
 they came in. Whatever a person does themselves leaves the request read.
 
 The whole request adds `original`, `comments` as a list (`{voice, author, text, at}`, `voice` being

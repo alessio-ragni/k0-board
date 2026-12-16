@@ -40,6 +40,19 @@ language sql immutable set search_path = public as $$
             substring(url from '^[^:]+://([^/?#]*)'), '^.*@', ''), ':', 1)) as host) x
 $$;
 
+-- A name that says what the file is. The type is checked when it goes up, the name is whatever somebody
+-- wrote: a page called invoice.html must not be saved as one because it was sent as a PDF. Cut first and
+-- looked at after, or the cut could take the right ending off and leave another.
+create or replace function public.k0_file_name(name text, mime text) returns text
+language sql immutable set search_path = public as $$
+  select case when lower(substring(plain from '\.([^.]*)$')) = any (ends) then plain
+              else left(plain, 190) || '.' || ends[1] end
+    from (select left(coalesce(nullif(btrim(regexp_replace(coalesce(k0_file_name.name, ''),
+                   '[[:cntrl:]/\\\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]', '', 'g')), ''), 'file'), 200) as plain,
+                 case mime when 'image/png' then '{png}' when 'image/jpeg' then '{jpg,jpeg}' when 'image/webp' then '{webp}'
+                   when 'image/gif' then '{gif}' when 'image/heic' then '{heic}' when 'application/pdf' then '{pdf}' else '{bin}' end::text[] as ends) f
+$$;
+
 -- Whether "close it" counts where the ticket stands: may_close in core/src/tickets.rs. `held` is where
 -- a Blocked one was before: one that stopped halfway through the work has been started.
 create or replace function public.k0_may_close(status text, by_whom text, held text default null) returns boolean
@@ -133,5 +146,5 @@ language sql stable security definer set search_path = public as $$
 $$;
 
 revoke execute on function
-  public.k0_derived_uid(text), public.k0_link_label(text), public.k0_may_close(text, text, text), public.k0_ticket_now(public.records)
+  public.k0_derived_uid(text), public.k0_file_name(text, text), public.k0_link_label(text), public.k0_may_close(text, text, text), public.k0_ticket_now(public.records)
   from public, anon, authenticated;

@@ -356,9 +356,9 @@ function waitingFiles(list, drop, retry) {
 }
 
 function timeline(r) {
-  return el('ol', { class: 'timeline' }, m.history(r, Date.now()).map(l => (l.note
+  return el('ol', { class: 'timeline' }, m.history(r, Date.now()).map((l, i) => (l.note
     ? el('li', { class: 'note' }, el('span', {}, l.note), el('span', { class: 'meta' }, moment(l.at)))
-    : el('li', {}, pill(l.status), el('span', { class: 'meta' }, [l.status === 'New' && l.by === 'owner' ? 'opened by ' + l.who : l.who, moment(l.at)].filter(Boolean).join(' · ')),
+    : el('li', {}, pill(l.status), el('span', { class: 'meta' }, [i === 0 && l.by === 'owner' ? 'opened by ' + l.who : l.who, moment(l.at)].filter(Boolean).join(' · ')),
       l.lasted === null ? null : el('span', { class: 'lasted' }, l.going ? 'for ' + m.duration(l.lasted) + ' so far' : m.duration(l.lasted))))))
 }
 

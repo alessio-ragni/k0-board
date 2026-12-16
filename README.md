@@ -337,8 +337,9 @@ questions: *is it blocking?*, *for everyone or only for you?* If a file does not
 all the same and only that file is sent again.
 
 The list has three tabs: **Open**, with what waits for their answer on top; **To validate**, what is Online
-or Answered; **Done**. A dot marks a request whose status, comments or files changed since that person last
-opened it. On top are the median times of the last 90 days — first reply, taken on, closed — with a
+or Answered; **Done**. A dot marks a request that changed since that person last opened it: its status, title,
+type, module, whether it blocks, links, comments or files. What they change themselves does not mark it
+for them. On top are the median times of the last 90 days — first reply, taken on, closed — with a
 dash where there is nothing to measure. On a request they comment, add files, correct its type and
 module, and, whoever they are among those who see it, say *It works* or reopen it saying why. They can
 close it until the work starts. Every request has an address of its own.

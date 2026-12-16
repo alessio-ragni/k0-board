@@ -7,8 +7,8 @@
 -- reads, like everything else a client does (k0_ticket_now). docs/client-api.md is the manual.
 
 -- ── What each person has read ────────────────────────────────────────────────
--- What a request looked like the last time its page was opened: its status, and how many comments
--- and files it had. Never a time: the computers that answer have clocks of their own.
+-- What a request looked like the last time its page was opened (k0_ticket_mark): everything the list
+-- shows of it, and how many comments and files it had. Never a time: the computers that answer have clocks of their own.
 create table public.client_seen (
   account_id   uuid not null references public.accounts (id) on delete cascade,
   workspace_id uuid not null references public.workspaces (id) on delete cascade,
@@ -117,23 +117,62 @@ language sql stable security definer set search_path = public as $$
     from x, (select coalesce((t.data->>'requested_at')::bigint, 0) as asked) r
 $$;
 
-create or replace function public.k0_ticket_mark(t public.records, status_now text) returns text
+-- The addresses in a text: links_in in core/src/tickets.rs, which a computer runs on what a client wrote.
+create function public.k0_links_in(said text) returns setof text
+language plpgsql immutable set search_path = public as $$
+declare
+  u text;
+begin
+  for u in select m[1] from regexp_matches(coalesce(said, ''), '\m(https?://[^\s<>"''`«»“”]+)', 'gi') m loop
+    while u ~ '[.,;:!?*…]$'
+       or (right(u, 1) = ')' and length(replace(u, '(', '')) > length(replace(u, ')', '')))
+       or (right(u, 1) = ']' and length(replace(u, '[', '')) > length(replace(u, ']', '')))
+       or (right(u, 1) = '}' and length(replace(u, '{', '')) > length(replace(u, '}', ''))) loop
+      u := left(u, -1);
+    end loop;
+    if u ~* '^https?://[^/?#]' then
+      return next u;
+    end if;
+  end loop;
+end $$;
+
+-- What a request looks like to a client, in a word that changes when it does. `d` is its data as it is
+-- now (k0_ticket_now). What a computer fills in by itself when it first reads a request is not a
+-- change: the title made from the first line, the links already there in the text.
+create function public.k0_ticket_mark(t public.records, d jsonb) returns text
 language sql stable security definer set search_path = public as $$
-  select status_now || ' ' || (select count(*) from k0_ticket_parts(t, 'ticket_comment'))
-                    || ' ' || (select count(*) from k0_ticket_parts(t, 'ticket_attachment'))
+  select md5(jsonb_build_array(
+    d->>'status',
+    case when btrim(coalesce(d->>'title', '')) = first.line
+           or (right(btrim(d->>'title'), 1) = '…' and starts_with(first.line, left(btrim(d->>'title'), -1))) then ''
+         else btrim(coalesce(d->>'title', '')) end,
+    coalesce(d->>'type', ''), coalesce(d->>'module', ''),
+    coalesce(d->>'blocking', '0') in ('1', 'true'), coalesce(d->>'blocking_scope', ''),
+    (select count(*) from k0_ticket_parts(t, 'ticket_comment')),
+    (select count(*) from k0_ticket_parts(t, 'ticket_attachment')),
+    (select coalesce(jsonb_agg(distinct u order by u), '[]') from (
+      select l->>'url' as u from jsonb_array_elements(d->'links') l where d ? 'links'
+      union all
+      select l.data->>'url' from k0_ticket_parts(t, 'ticket_link') l where not d ? 'links'
+      union all
+      select x from k0_links_in(t.data->>'original') x where t.data->>'settled_at' is null and not d ? 'links'
+      union all
+      select x from k0_ticket_parts(t, 'ticket_comment') c, k0_links_in(c.data->>'text') x
+       where c.data->>'settled_at' is null and c.data->>'voice' = 'client') links))::text)
+    from (select coalesce(nullif(btrim((regexp_match(t.data->>'original', '[^\s][^\n\r]*'))[1]), ''), 'Untitled') as line) first
 $$;
 
 -- Whether something changed since the caller last opened it. One never opened counts as changed
 -- when something happened on it after they came in: what was there before is not news.
-create or replace function public.k0_ticket_unread(t public.records, status_now text) returns boolean
+create function public.k0_ticket_unread(t public.records, d jsonb) returns boolean
 language sql stable security definer set search_path = public as $$
   select coalesce(
-    (select s.mark <> k0_ticket_mark(t, status_now) from client_seen s where s.account_id = auth.uid() and s.ticket = t.uid),
+    (select s.mark <> k0_ticket_mark(t, d) from client_seen s where s.account_id = auth.uid() and s.ticket = t.uid),
     (select greatest((t.data->>'requested_at')::bigint,
                      (select max((r.data->>'at')::bigint) from records r
                        where r.workspace_id = t.workspace_id and not r.deleted and r.data->>'ticket_id_uid' = t.uid::text
                          and (r.kind in ('ticket_comment', 'ticket_attachment')
-                              or (r.kind = 'ticket_event' and r.data->>'kind' = 'status'))))
+                              or (r.kind = 'ticket_event' and r.data->>'kind' in ('status', 'edited')))))
             > extract(epoch from m.joined_at) * 1000
        from k0_client_member((t.data->>'space_uid')::uuid) m),
     false)
@@ -161,7 +200,7 @@ language sql stable security definer set search_path = public as $$
     'last_comment', (select k0_client_comment_view(c) from k0_ticket_parts(t, 'ticket_comment') c
                       order by (c.data->>'at')::bigint desc, c.seq desc limit 1),
     'times', k0_ticket_times(t, d->>'status'),
-    'unread', k0_ticket_unread(t, d->>'status'))
+    'unread', k0_ticket_unread(t, d))
     from (select (k0_ticket_now(t)).data as d offset 0) n
 $$;
 
@@ -181,7 +220,7 @@ begin
   whole := whole || jsonb_build_object('closable',
     k0_may_close(whole->>'status', k0_client_side(t.workspace_id), t.data->>'held_status'));
   insert into client_seen (account_id, workspace_id, ticket, mark)
-  values (auth.uid(), t.workspace_id, t.uid, k0_ticket_mark(t, whole->>'status'))
+  values (auth.uid(), t.workspace_id, t.uid, k0_ticket_mark(t, (k0_ticket_now(t)).data))
   on conflict on constraint client_seen_pkey do update set mark = excluded.mark, at = now();
   return whole;
 end $$;
@@ -411,18 +450,6 @@ begin
   return k0_client_seen(space, ticket);
 end $$;
 
--- A name that says what the file is. The type is checked when it goes up, the name is whatever somebody
--- wrote: a page called invoice.html must not be saved as one because it was sent as a PDF.
-create function public.k0_file_name(name text, mime text) returns text
-language sql immutable set search_path = public as $$
-  select case when lower(substring(plain from '\.([^.]*)$')) = any (ends) then left(plain, 200)
-              else left(plain, 190) || '.' || ends[1] end
-    from (select coalesce(nullif(btrim(regexp_replace(coalesce(k0_file_name.name, ''),
-                   '[[:cntrl:]/\\\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]', '', 'g')), ''), 'file') as plain,
-                 case mime when 'image/png' then '{png}' when 'image/jpeg' then '{jpg,jpeg}' when 'image/webp' then '{webp}'
-                   when 'image/gif' then '{gif}' when 'image/heic' then '{heic}' when 'application/pdf' then '{pdf}' else '{bin}' end::text[] as ends) f
-$$;
-
 create or replace function public.k0_client_attach(space uuid, ticket uuid, file uuid, name text) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare
@@ -463,9 +490,9 @@ alter policy "k0: who sees a ticket sends files" on storage.objects
 
 -- ── Who may call what ────────────────────────────────────────────────────────
 revoke execute on function
-  public.k0_file_name(text, text), public.k0_client_side(uuid), public.k0_space_types(jsonb), public.k0_space_modules(jsonb), public.k0_space_data(uuid, uuid),
-  public.k0_ticket_times(public.records, text), public.k0_ticket_mark(public.records, text),
-  public.k0_ticket_unread(public.records, text), public.k0_client_did(public.records, text, jsonb),
+  public.k0_links_in(text), public.k0_client_side(uuid), public.k0_space_types(jsonb), public.k0_space_modules(jsonb), public.k0_space_data(uuid, uuid),
+  public.k0_ticket_times(public.records, text), public.k0_ticket_mark(public.records, jsonb),
+  public.k0_ticket_unread(public.records, jsonb), public.k0_client_did(public.records, text, jsonb),
   public.k0_client_ask(uuid, uuid, text, boolean, text, text, uuid, text), public.k0_client_seen(uuid, uuid),
   public.k0_client_close(uuid, uuid), public.k0_client_edit(uuid, uuid, text, text)
   from public, anon, authenticated;

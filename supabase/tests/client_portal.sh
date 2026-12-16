@@ -93,7 +93,24 @@ open "$OWNER" "$T"
 sql "update records set data = data || '{\"settled_at\":1}', changed_at = changed_at + 1 where workspace_id = '$WS' and data->>'ticket_id_uid' = '$T'"
 is "a computer reading it is no news" "$(dot "$OWNER" "$T")" false
 call "$ANNA" k0_client_edit "{$S,\"ticket\":\"$T\",\"type\":\"Bug\"}" >/dev/null
-is "nor is a corrected type" "$(dot "$OWNER" "$T")/$(one "$OWNER" "$T" type)" false/Bug
+is "a corrected type marks it for the other, not for who did it" "$(dot "$OWNER" "$T")/$(dot "$ANNA" "$T")/$(one "$OWNER" "$T" type)" true/false/Bug
+# What the computer with the board changes by itself, or Claude on it: no row of a client's.
+told() { sql "update records set data = data || '$2', changed_at = changed_at + 1 where uid = '$1'"; }
+sql "update records set data = data || '{\"settled_at\":1}', changed_at = changed_at + 1 where workspace_id = '$WS' and data->>'ticket_id_uid' = '$T'"; told "$T" '{"type":"Bug"}'
+open "$OWNER" "$T"; open "$ANNA" "$T"; told "$T" '{"title":"The map stays white","settled_at":1}'
+is "the title made from the first line is no change" "$(dot "$OWNER" "$T")/$(dot "$ANNA" "$T")" false/false
+for F in title:White-map type:Change module:Billing blocking:0 blocking_scope:requester; do
+  open "$OWNER" "$T"; open "$ANNA" "$T"; told "$T" "{\"${F%%:*}\":\"${F#*:}\"}"
+  is "a changed ${F%%:*} is news to both" "$(dot "$OWNER" "$T")/$(dot "$ANNA" "$T")" true/true
+done
+L=$(uid); call "$ANNA" k0_client_ask "{$S,\"request\":\"$L\",\"original\":\"See (https://jam.dev/c/a_(b)), thanks.\"}" >/dev/null
+call "$ANNA" k0_client_comment "{$S,\"ticket\":\"$L\",\"comment\":\"$(uid)\",\"said\":\"And HTTPS://x.test/y?z=1!\"}" >/dev/null; open "$OWNER" "$L"
+link() { sql "insert into records (workspace_id, kind, uid, data) values ('$WS', 'ticket_link', gen_random_uuid(), jsonb_build_object('ticket_id_uid', '$L', 'url', '$1', 'label', 'Page', 'at', 1))"; }
+link 'https://jam.dev/c/a_(b)'; link 'HTTPS://x.test/y?z=1'
+sql "update records set data = data || '{\"settled_at\":1}', changed_at = changed_at + 1 where workspace_id = '$WS' and (uid = '$L' or data->>'ticket_id_uid' = '$L')"
+is "the links found in what was written are not" "$(dot "$OWNER" "$L")/$(dot "$ANNA" "$L")" false/false
+link 'https://new.test'; is "one added is" "$(dot "$OWNER" "$L")/$(dot "$ANNA" "$L")" true/true
+told "$T" '{"title":"","type":"","module":"Map","blocking":1,"blocking_scope":"everyone"}'
 mac "$T" 'In evaluation'
 is "a new status is" "$(dot "$ANNA" "$T")/$(dot "$OWNER" "$T")" true/true
 sql "insert into space_members (workspace_id, space_uid, account_id, joined_at) values ('$WS', '$SPACE', '$(id out)', now() + interval '1 minute')"
@@ -161,7 +178,8 @@ no "changes are counted" 429 'Too many changes' "$ANNA" k0_client_edit "{$S,\"ti
 sql "insert into client_acts (account_id, kind) select '$(id owner)', 'ticket' from generate_series(1, 50)"
 is "the owner's requests are not" "$(call "$OWNER" k0_client_ask "{$S,\"request\":\"$(uid)\",\"original\":\"one more\"}" | field status)" New
 is "what was read is nobody's to read" "$(curl -sS -o /dev/null -w '%{http_code}' "$API_URL/rest/v1/client_seen?select=*" -H "apikey: $ANON_KEY" -H "Authorization: Bearer $OWNER")" 403
-is "only the doors are open" "$(sql "select string_agg(p.proname, ' ' order by p.proname) from pg_proc p where p.pronamespace = 'public'::regnamespace and (p.proname like 'k0\_client%' or p.proname in ('k0_ticket_now', 'k0_ticket_times', 'k0_ticket_mark', 'k0_ticket_unread', 'k0_space_types', 'k0_space_modules', 'k0_space_data')) and has_function_privilege('authenticated', p.oid, 'execute')")" \
+is "and cut before its ending is looked at" "$(sql "select right(k0_file_name(repeat('a', 195) || '.html.pdf', 'application/pdf'), 9) || ' ' || max(length(k0_file_name(repeat('a', n) || '.html.pdf', 'application/pdf'))) || ' ' || bool_and(k0_file_name(repeat('a', n) || '.html.pdf', 'application/pdf') like '%.pdf') from generate_series(180, 210) n")" 'aaaaa.pdf 200 true'
+is "only the doors are open" "$(sql "select string_agg(p.proname, ' ' order by p.proname) from pg_proc p where p.pronamespace = 'public'::regnamespace and (p.proname like 'k0\_client%' or p.proname in ('k0_ticket_now', 'k0_ticket_times', 'k0_ticket_mark', 'k0_ticket_unread', 'k0_links_in', 'k0_file_name', 'k0_space_types', 'k0_space_modules', 'k0_space_data')) and has_function_privilege('authenticated', p.oid, 'execute')")" \
   "k0_client_ask k0_client_attach k0_client_close k0_client_comment k0_client_edit k0_client_reopen k0_client_seen k0_client_spaces k0_client_ticket k0_client_tickets k0_client_upload_path k0_client_validate k0_clients"
 is "and none to somebody who has not signed in" "$(sql "select count(*) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'k0\_client%' and has_function_privilege('anon', p.oid, 'execute')")" 0
 sql "update space_members set removed_at = now() where account_id = '$(id anna)'"

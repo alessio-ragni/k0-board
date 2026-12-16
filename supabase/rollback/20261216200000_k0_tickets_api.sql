@@ -39,7 +39,7 @@ begin
       'k0_ticket_upload_path', 'k0_ticket_validate', 'k0_ticket_watch', 'k0_ticket_words_refused',
       'k0_webhook_answers', 'k0_webhook_door', 'k0_webhook_events', 'k0_webhook_gone',
       'k0_webhook_round', 'k0_webhook_send', 'k0_webhook_url_ok', 'k0_webhook_went', 'k0_webhooks',
-      'k0_ticket_now', 'k0_may_close', 'k0_link_label', 'k0_derived_uid'])
+      'k0_ticket_now', 'k0_may_close', 'k0_link_label', 'k0_derived_uid', 'k0_file_name'])
   loop
     execute format('drop function %s', f);
   end loop;

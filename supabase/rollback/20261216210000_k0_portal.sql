@@ -274,6 +274,6 @@ grant execute on function public.k0_client_ask(uuid, uuid, text, boolean, text, 
 
 -- Nothing uses these any more.
 drop function public.k0_storage_does(boolean), public.k0_client_seen(uuid, uuid), public.k0_client_close(uuid, uuid),
-  public.k0_client_edit(uuid, uuid, text, text), public.k0_client_did(public.records, text, jsonb), public.k0_file_name(text, text),
-  public.k0_ticket_unread(public.records, text), public.k0_ticket_mark(public.records, text), public.k0_ticket_times(public.records, text),
+  public.k0_client_edit(uuid, uuid, text, text), public.k0_client_did(public.records, text, jsonb), public.k0_links_in(text),
+  public.k0_ticket_unread(public.records, jsonb), public.k0_ticket_mark(public.records, jsonb), public.k0_ticket_times(public.records, text),
   public.k0_client_side(uuid), public.k0_space_types(jsonb), public.k0_space_modules(jsonb), public.k0_space_data(uuid, uuid);

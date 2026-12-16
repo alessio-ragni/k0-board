@@ -426,7 +426,7 @@ begin
       raise sqlstate 'PT400' using message = 'A request holds at most ' || (select on_a_request from k0_file_limits()) || ' files.';
     end if;
     perform k0_client_row(k.workspace_id, 'ticket_attachment', k0_ticket_attach.file, jsonb_build_object(
-      'ticket_id_uid', t.uid, 'name', left(coalesce(nullif(btrim(k0_ticket_attach.name), ''), 'file'), 200),
+      'ticket_id_uid', t.uid, 'name', k0_file_name(k0_ticket_attach.name, kept->>'mimetype'),
       'mime', kept->>'mimetype', 'size', (kept->>'size')::bigint, 'storage_path', path, 'at', k0_ms()));
   end if;
   return k0_ticket_seen_by_api(t, k0_client_view(t));
