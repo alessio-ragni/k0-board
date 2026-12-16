@@ -271,8 +271,9 @@ textarea{flex:1;min-width:0;width:100%;background:var(--background);border:1px s
 .wave i{width:6px;height:14px;border-radius:3px;background:currentColor;animation:wave 1s ease-in-out infinite}
 .wave i:nth-child(2n){animation-delay:-.35s}.wave i:nth-child(3n){animation-delay:-.6s}.wave i:nth-child(5n){animation-delay:-.15s}
 @keyframes wave{50%{height:46px}}
-.heard{font-size:21px;line-height:1.4;min-height:118px;text-wrap:pretty}
-.heard:empty:before{content:"Speak now.";color:var(--muted-foreground)}
+.heard{font-size:21px;line-height:1.4;padding:18px 0;text-align:center;color:var(--muted-foreground)}
+.locked{flex:1;display:grid;place-content:center;justify-items:center;gap:20px}
+.locked b{font-size:40px;font-weight:800}
 
 .form{padding:18px 16px;display:flex;flex-direction:column;gap:14px}
 .form h2{font-size:23px;line-height:1.25}

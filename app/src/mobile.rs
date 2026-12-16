@@ -185,6 +185,8 @@ impl Render for MobileCard {
                 let text = |k: &str| device[k].as_str().unwrap_or_default().to_string();
                 let id = text("id");
                 div()
+                    .id(if ix == 0 { "mobile-device".into() } else { ElementId::from(("mobile-device", ix)) })
+                    .test_support()
                     .flex()
                     .items_center()
                     .gap_3()

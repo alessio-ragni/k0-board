@@ -335,6 +335,8 @@ app/      the window
   whereabouts   the side panel's Story
   link, moving  the old k0's orders, and bringing its terminals here
 probe/    the scripts the first measurements were made with
+mobile/       k0 on a phone, a tablet and in a browser, not announced yet: the core they share with the
+              window (Rust) and the app (Flutter); docs/mobile/README.md
 docs/mockup/  k0 drawn on every device, kept as k0 is: `cargo test` fails when the two part ways
 site/     k0-board.com: the feature pages, and app/ — k0 Cloud on the web (board, Projects, Keys, admin)
 supabase/ k0 Cloud's database: one `records` table of documents, written by the computers and,

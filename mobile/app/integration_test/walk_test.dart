@@ -87,9 +87,11 @@ void main() {
     // Two questions on a card, a message that waits for the answer.
     await home();
     await tap(find.text('Native-Board'));
-    await until(find.text('Which colour?', findRichText: true).hitTestable().evaluate().isEmpty
-        ? find.textContaining('Which colour?')
-        : find.textContaining('Which colour?'));
+    await until(
+      find.text('Which colour?', findRichText: true).hitTestable().evaluate().isEmpty
+          ? find.textContaining('Which colour?')
+          : find.textContaining('Which colour?'),
+    );
     await tap(find.text('Blue'));
     await shot('07-question');
     await t.enterText(find.byType(TextField).last, 'And tell me when it is done');

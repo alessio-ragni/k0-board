@@ -235,8 +235,43 @@ The events: `{"k0":"line","line":<what Claude printed>}` (only the lines the tab
 refuses or allows by itself are not passed on), `{"k0":"op","op":<an op above>}` for everything
 done to the session wherever it was done (pictures as a count of `{}`), `{"k0":"closed","code",
 "complaint"}`, and — to a newcomer only, right after `hello` — each card still waiting as its
-`line`, then `{"k0":"phase","phase","mode"}`. With nobody listening `publish` reads one counter and
+`line`, then `{"k0":"phase","phase","mode","stopped"}` and `{"k0":"can","commands":[[name, about, hint, own]],
+"models":[[id, name]],"model","effort"}`. `{"k0":"beat"}` says nothing: it wakes a stream that is over. With nobody listening `publish` reads one counter and
 returns.
+
+### 4.7 The second door — k0 Mobile (Rust only)
+
+`server/src/mobile.rs`, `docs/mobile/README.md`. Off, and not spoken of, until `"mobile"` is in
+`config.json`.
+
+On the first door, for this Mac alone:
+
+| | |
+|---|---|
+| `GET /api/mobile` | `{shown, on, address, port, problem, voice, devices:[{id, name, kind, added, seen}]}`; `shown` is whether the line is in `config.json`, `problem` why it is on and not reachable |
+| `POST /api/mobile` | `{on}`: written to `config.json`, the door opened or closed; answers as the `GET` |
+| `POST /api/mobile/code` | a new code: `{code, until, address, link, qr:[rows of "#" and " "]}`; 409 while it is off |
+| `DELETE /api/mobile/device/:id` | that device is out, and its streams end |
+
+The second door listens on `127.0.0.1:<port + 1>` and `tailscale serve --bg` carries it, on 443 or,
+when that is taken by somebody else, 8443 or 10443. `Host` has to be the address Tailscale gives,
+`Origin` (when present) that address, and a request come through Funnel is refused: `403`. Outside
+`/api/` it serves the files of `web-mobile/`, with an `etag` and a policy that lets the page load
+nothing from elsewhere. Under `/api/` everything but `pair` needs the device's secret, as
+`authorization: Bearer` or in the `k0` cookie: `401` without. `K0_MOBILE_ALONE=1` leaves Tailscale
+out, for tests and simulators.
+
+| | |
+|---|---|
+| `POST /api/pair` | `{code, name, kind: iphone\|android\|web}` → `{device, name, secret}`, or for `web` a cookie (`HttpOnly`, `SameSite=Strict`, `Secure`) and no secret; 403 with the reason |
+| `GET /api/me`, `DELETE /api/me` | who this is, and whether the Mac can write down what is said; out |
+| `GET /api/home?since=<stamp>` | `{stories, repos, open, stamp, now}`, or `{same: true, stamp, now}`. A story has `stand` (`stopped ask approve turn work planning none`), `wants` (one line, worked out in code), `here` (false when it is open in a Terminal), `next`, `planned` |
+| `GET /api/session/:id/stream` | as §4.6 |
+| `GET /api/session/:id/history` | `{lines, cut, cwd}`: the end of the transcript, only what is shown of it |
+| `POST /api/session/:id/send` | `{op}`; where the session runs is k0's to say. Pictures are dropped |
+| `POST /api/story` | `{title, text, repo_path}` |
+| `POST /api/story/:id/start` | `{command}` (`k0-discuss`, `k0-plan`, `k0-work`, `k0-ultrawork`, `k0-verify`) or `{resume: true}` |
+| `POST /api/voice`, `…/:id`, `…/:id/end`, `DELETE …/:id` | a recording begun (`{id, rate}`), its sound in pieces (16-bit mono), its text (`{text, ms}`), thrown away |
 
 ## 5. Shapes (A)
 

@@ -81,18 +81,23 @@ class _AppState extends State<App> with WidgetsBindingObserver {
           onPointerDown: (_) => lock.touched(),
           child: Scaffold(
             backgroundColor: p.titleBar,
+            // Over the screen's top edge the bar's colour, under its bottom the paper.
             body: SafeArea(
+              bottom: false,
               child: ColoredBox(
                 color: p.background,
-                child: lock.locked
-                    ? Locked(lock)
-                    : switch (k0.paired) {
-                        null => const Center(child: CircularProgressIndicator()),
-                        false => Pairing(k0),
-                        true => LayoutBuilder(
-                          builder: (context, box) => box.maxWidth >= roomForTwo ? _wide(p) : _narrow(),
-                        ),
-                      },
+                child: SafeArea(
+                  top: false,
+                  child: lock.locked
+                      ? Locked(lock)
+                      : switch (k0.paired) {
+                          null => const Center(child: CircularProgressIndicator()),
+                          false => Pairing(k0),
+                          true => LayoutBuilder(
+                            builder: (context, box) => box.maxWidth >= roomForTwo ? _wide(p) : _narrow(),
+                          ),
+                        },
+                ),
               ),
             ),
           ),

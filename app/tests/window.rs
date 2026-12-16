@@ -2655,6 +2655,57 @@ fn a_connected_window_is_the_same_conversation() {
     let _ = std::fs::remove_dir_all(base);
 }
 
+/// Settings → k0 Mobile: nothing of it until the config file has its line; then switched on, a code
+/// for a device, the device on the list, and out again.
+fn k0_mobile_in_the_settings() {
+    let base = std::env::temp_dir().join(format!("k0-desk-mobile-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(base.join("k0")).unwrap();
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    unsafe { std::env::set_var("K0_MOBILE_ALONE", "1") };
+    let mut r = board_rig_starting(port, &base);
+    let ask = move |port: u16, method: &str, path: &str, body: serde_json::Value| {
+        k0_desk::serving::request(port, method, path, Some(&body), Duration::from_secs(10)).map(|a| a.json()).unwrap_or_default()
+    };
+    let none = serde_json::json!({});
+    wait_for(&mut r, "the server", |_| ask(port, "GET", "/api/mobile", serde_json::json!({}))["shown"] == false);
+    let there = |r: &mut Rig, id: &'static str| r.on(|w, cx| { w.render_frame(cx); w.try_find(id).is_some() });
+    r.press("cmd-,");
+    for _ in 0..10 {
+        r.settle();
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(!there(&mut r, "mobile"), "k0 does not speak of it");
+
+    std::fs::write(base.join("k0/config.json"), r#"{"mobile": false}"#).unwrap();
+    wait_for(&mut r, "k0 Mobile in the settings", |r| there(r, "mobile"));
+    let down = |r: &mut Rig| r.on(|w, cx| {
+        w.render_frame(cx);
+        w.scroll("theme-dark", ScrollDelta::Pixels(point(px(0.), px(-420.))), cx);
+    });
+    down(&mut r);
+    r.click("mobile-on");
+    wait_for(&mut r, "the door open", |_| ask(port, "GET", "/api/mobile", serde_json::json!({}))["address"].is_string());
+    wait_for(&mut r, "the button for a device", |r| there(r, "mobile-new-code"));
+    r.click("mobile-new-code");
+    wait_for(&mut r, "the code", |r| there(r, "mobile-code"));
+    r.shot("settings, k0 Mobile");
+    // The code on the screen is for a person: the test asks for one of its own, which takes its place.
+    let code = ask(port, "POST", "/api/mobile/code", none.clone());
+    let paired = ask(port + 1, "POST", "/api/pair", serde_json::json!({"code": code["code"], "name": "iPhone", "kind": "iphone"}));
+    assert!(paired["secret"].is_string(), "{paired}");
+    wait_for(&mut r, "the device on the list", |r| there(r, "mobile-device"));
+    assert!(!there(&mut r, "mobile-code"), "the code is spent");
+    r.shot("settings, k0 Mobile, a device");
+    r.click(("mobile-forget", 0usize));
+    wait_for(&mut r, "the device out", |_| ask(port, "GET", "/api/mobile", serde_json::json!({}))["devices"] == serde_json::json!([]));
+    r.click("mobile-off");
+    wait_for(&mut r, "the door closed", |_| ask(port, "GET", "/api/mobile", serde_json::json!({}))["address"].is_null());
+    unsafe { std::env::remove_var("K0_MOBILE_ALONE") };
+    drop(r);
+    let _ = std::fs::remove_dir_all(base);
+}
+
 fn main() {
     // Nothing here may touch the real list of conversations.
     let home = std::env::temp_dir().join(format!("k0-desk-test-{}", std::process::id()));
@@ -2724,6 +2775,7 @@ fn main() {
             ("the gallery", the_gallery),
             ("the board in the window", || the_board_in_the_window(false)),
             ("the embedded server", the_embedded_server),
+            ("k0 mobile in the settings", k0_mobile_in_the_settings),
             ("a session remembers its model and effort", a_session_remembers_its_model_and_effort),
             ("a connected window is the same conversation", a_connected_window_is_the_same_conversation),
         ] {

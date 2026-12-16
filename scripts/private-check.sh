@@ -24,7 +24,7 @@ secrets='-----BEGIN [A-Z ]*PRIVATE KEY|sk-ant-[A-Za-z0-9_-]{8}|gh[pousr]_[A-Za-z
 home='/(Users|home)/[A-Za-z][A-Za-z0-9._-]*'
 mail='[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}'
 # Made up, or public on purpose: the names used in examples, and how to write to k0's author.
-fine='/(Users|home)/(a|me|you|someone|somebody|name|user|runner|ada|x|u|anna|test|repo)([^A-Za-z0-9._-]|$)|@([a-z0-9-]+\.)*(example|test|invalid)(\.[a-z]+)?|noreply@|git@[Gg]it[Hh]ub\.com|user:secret@github\.com|@email\.com|@(mail\.)?k0-board\.com|a@gmail\.com|@types/|@[0-9]+\.[0-9]'
+fine='/(Users|home)/(a|me|you|someone|somebody|name|user|runner|ada|x|u|anna|test|repo)([^A-Za-z0-9._-]|$)|@([a-z0-9-]+\.)*(example|test|invalid)(\.[a-z]+)?|noreply@|git@[Gg]it[Hh]ub\.com|user:secret@github\.com|@email\.com|@(mail\.)?k0-board\.com|a@gmail\.com|@types/|@[123]x\.png|@[0-9]+\.[0-9]'
 
 # Reads `place<TAB>line`, prints what must not go out.
 judge() {

@@ -677,13 +677,19 @@ class _TalkViewState extends State<TalkView> {
       child: wide
           ? Row(
               children: [
-                Flexible(
-                  child: Text(story.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: strong),
+                Expanded(
+                  child: Row(
+                    children: [
+                      Flexible(
+                        child: Text(story.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: strong),
+                      ),
+                      const SizedBox(width: 13),
+                      Text(_state, style: const TextStyle(color: ink)),
+                      const SizedBox(width: 13),
+                      Flexible(child: where),
+                    ],
+                  ),
                 ),
-                const SizedBox(width: 13),
-                Text(_state, style: const TextStyle(color: ink)),
-                const SizedBox(width: 13),
-                Expanded(child: where),
                 for (final x in closing) inBar(x),
               ],
             )

@@ -32,14 +32,15 @@ function scene(d, x) {
   }
   if (d === 'mac') { if (x === 'search') { n.find = ''; return } if (x === 'pair') return; go('mac', 'home'); if (x === 'labels') n.menu = 'module'; return }
   if (x === 'pair') n.paired = false
-  go(d, x === 'waiting' ? 'home' : x)
+  if (x === 'screen') n.paired = true
+  go(d, { waiting:'home', screen:'pair' }[x] || x)
 }
-const SHOWN = d => FEATURES.filter(f => !(d !== 'mac' && f[d].startsWith('No: ')) && !(d === 'mac' && f.id === 'reach'))
+const SHOWN = d => FEATURES.filter(f => !(d !== 'mac' && f[d].startsWith('No: ')) && !(d === 'mac' && ['reach', 'lock', 'screen'].includes(f.id)))
 // The feature asked for or, once the person goes elsewhere on the device, the one in front of them.
 function inFront(d) {
   const n = nav[d], s = get(n.k)
   if (d === 'mac' && n.find !== null) return 'search'
-  if (n.v === 'new') return 'new'; if (n.v === 'pair') return 'reach'; if (n.v === 'stories') return 'board'
+  if (n.v === 'new') return 'new'; if (n.v === 'pair') return n.paired === false ? 'reach' : 'screen'; if (n.v === 'lock') return 'lock'; if (n.v === 'stories') return 'board'
   if (n.v === 'home' && !splits(d)) return d === 'mac' ? 'board' : 'waiting'
   return !s ? 'waiting' : s.ask ? { questions:'question', plan:'plan', permission:'permission' }[s.ask.type] : s.st === 'stopped' ? 'stopped' : s.st === 'work' ? 'steps' : s.key === 'K17' ? 'line' : 'talk'
 }
@@ -118,11 +119,9 @@ function fit() {
 const PHRASE = { K4:'Go. And when the preview is up, give me the link.', K12:'Keep the state and the arrows, hide the rest.', K14:'Keep the dot on the tabs behind, and make it a bit bigger.', K17:'Twice as big as now.', K2:'Not today. Try it on a copy of the data first.', new:'On the site, the links in the footer don’t work on phones. I’d like them fixed.' }
 let hearing
 function listen(d, k, x) {
-  const n = nav[d]; n.voice = { k, x, text:'' }
-  const w = (PHRASE[k] || 'Go on, and tell me when you have finished.').split(' '); let i = 0
-  clearInterval(hearing); draw()
-  hearing = setInterval(() => { if (!n.voice || i >= w.length) return clearInterval(hearing); n.voice.text += (i ? ' ' : '') + w[i++]; document.querySelectorAll('.heard').forEach(e => e.textContent = n.voice.text) }, 210)
+  clearTimeout(hearing); nav[d].voice = { k, x, text:PHRASE[k] || 'Go on, and tell me when you have finished.', writing:false }; draw()
 }
+function written(e) { const v = nav[e.d].voice; nav[e.d].voice = null; if (!v) return; const was = value(e.d, v.k, v.x); put(e.d, v.k, v.x, was ? was + (/\s$/.test(was) ? '' : ' ') + v.text : v.text); if (v.k === 'new') return compose(e.d); if (v.x === 'draft') go(e.d, splits(e.d) ? nav[e.d].v === 'stories' ? 'stories' : 'home' : 'session', v.k) }
 function put(d, k, x, text) {                      // where what was written or said belongs
   if (k === 'find') return void (nav.mac.find = text)
   if (k === 'files') return void (nav.mac.file_q = text)
@@ -158,8 +157,10 @@ const ACT = {
   'pick-cmd':e => { const s = get(e.k), [c, v] = e.x.split(' '), t = draftOf(s, e.d); nav[e.d].menu = null; if (v) { setValue(s, c, v); if (t.startsWith(c)) put(e.d, e.k, 'draft', ''); return } put(e.d, e.k, 'draft', t.replace(/\/[\w-]*$/, '') + c + ' '); toBox(e.d, e.k) },
   unqueue:e => { const s = get(e.k); put(e.d, e.k, 'draft', s.queue); s.queue = null }, stop:e => stop(get(e.k)), resume:e => resume(get(e.k)), mode:e => { const s = get(e.k); s.mode = s.mode === 'plan' ? 'free' : 'plan' },
   menu:e => { if (e.x === 'steps' && !big(e.d)) return void (nav[e.d].sheet = e.k); nav[e.d].menu = nav[e.d].menu === e.x ? null : e.x }, close:e => { nav[e.d].sheet = null }, stay:() => false, step:e => doStep(e.d, e.k, e.x),
-  mic:e => { listen(e.d, e.k, e.x); return false }, 'voice-no':e => { nav[e.d].voice = null; clearInterval(hearing) },
-  'voice-ok':e => { const v = nav[e.d].voice; clearInterval(hearing); nav[e.d].voice = null; if (!v.text) return; const was = value(e.d, v.k, v.x); put(e.d, v.k, v.x, was ? was + (/\s$/.test(was) ? '' : ' ') + v.text : v.text); if (v.k === 'new') return compose(e.d); if (v.x === 'draft') go(e.d, splits(e.d) ? nav[e.d].v === 'stories' ? 'stories' : 'home' : 'session', v.k) },
+  mic:e => { listen(e.d, e.k, e.x); return false }, 'voice-no':e => { nav[e.d].voice = null; clearTimeout(hearing) },
+  // The Mac writes it down: the words are there at the end, not while one speaks.
+  'voice-ok':e => { nav[e.d].voice.writing = true; clearTimeout(hearing); hearing = setTimeout(() => { written(e); draw() }, 900) },
+  unlock:e => go(e.d, 'home'), screen:e => { nav[e.d].screen = !!e.x },
   compose:e => compose(e.d), repo:e => { nav[e.d].form.repo = e.x }, create:e => { const f = nav[e.d].form, s = create(f.title.trim().replace(/\s+/g, '-'), f.text.trim(), f.repo, e.x); e.x ? go(e.d, splits(e.d) ? 'home' : 'session', s.key) : go(e.d, 'stories') },
   'car-kind':e => { hush(); car = parked(e.x) }, 'car-open':() => { greet(); return false }, 'car-park':() => { hush(); car = parked(car.kind) }, 'car-home':carHome, 'car-hush':carHome,
   'car-ask':() => { greet(); return false }, 'car-who':() => { who(); return car.screen === 'list' }, 'car-list':() => { hush(); car.play = false; car.screen = 'list' }, 'car-last':() => { tapped(get(car.last)); return false }, 'car-running':() => { running(); return false }, 'car-item':e => { tapped(get(e.k)); return false },
@@ -187,7 +188,7 @@ document.addEventListener('keydown', ev => {
   const f = ev.target.dataset && ev.target.dataset.f
   if (f && ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) { const [d, k, x] = f.split(':'); if (x === 'draft') { ACT.send({d, k}); draw() } }
   if (ev.key === 'Enter' && ev.target.matches('.lines-of [data-a],a[data-a]')) { ev.preventDefault(); ev.target.click() }
-  if (ev.key === 'Escape') { for (const d in nav) nav[d].sheet = nav[d].voice = nav[d].menu = null; nav.mac.find = null; clearInterval(hearing); draw() }
+  if (ev.key === 'Escape') { for (const d in nav) nav[d].sheet = nav[d].voice = nav[d].menu = null; nav.mac.find = null; clearTimeout(hearing); draw() }
 })
 setInterval(() => document.querySelectorAll('[data-since]').forEach(e => e.textContent = clock(+e.dataset.since)), 1000)
 addEventListener('resize', () => { fit(); tabs() })

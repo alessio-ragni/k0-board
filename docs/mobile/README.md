@@ -2,9 +2,78 @@
 
 k0 Mobile (iPhone, Android phone and tablet, web) and k0 Car (CarPlay) are for unblocking the
 sessions running on the Mac while away from it. They run no Claude of their own: they connect to k0,
-as any other app does (`docs/contract.md` §4.6). Nothing of them is written yet. The names are
-provisional.
+as any other app does (`docs/contract.md` §4.6). The names are provisional.
 
 - [`../mockup`](../mockup/README.md): how they look and behave, beside k0 on the Mac.
 - [`carplay-request.md`](carplay-request.md): the text for asking Apple for the CarPlay
-  entitlement, and where each of Apple's rules is met.
+  entitlement, and where each of Apple's rules is met. Nothing of k0 Car is written yet.
+
+**k0 Mobile is not announced.** Nothing in k0 speaks of it until its line is in
+`~/.k0/config.json`: `"mobile": false` puts it in Settings, switched off.
+
+## How it is put together
+
+```
+ iPhone · Android · browser                     the Mac
+┌────────────────────────┐   Tailscale    ┌──────────────────────────────────────────┐
+│ mobile/app   (Flutter) │   https, with  │ tailscale serve ─► 127.0.0.1:4320        │
+│   what is drawn        │◄──its own ────►│   server/src/mobile.rs: the second door  │
+│ mobile/core    (Rust)  │   certificate  │        │ who may come in, and to what    │
+│   what a session is    │                │        ▼                                 │
+└────────────────────────┘                │   the relay ─► the session's tab in k0   │
+                                          │   Whisper   ─► what was said, as text    │
+                                          └──────────────────────────────────────────┘
+```
+
+- **`mobile/core`** is the conversation the window on the Mac keeps (`engine`), behind five C
+  functions: an event of the relay goes in, what changed on screen comes out. It is linked into the
+  iPhone's app, a library in Android's, WebAssembly in a browser. The car will use the same one.
+- **`mobile/app`** talks over the network and draws. One interface: narrow it is the phone's, from
+  900 points up it is the tablet's, with the list always on the left.
+- **The second door** (`docs/contract.md` §4.7) has a short list of routes and no other. The first
+  one, `127.0.0.1:4319`, is not changed by any of this.
+
+## Who may come in
+
+- Only devices on the same Tailscale network reach the address at all. Nothing goes through k0 Cloud.
+- Each has to be let in once, with a code read off the Mac's screen: good for five minutes, once, and
+  thrown away after five wrong ones. What it then shows at every request is kept on the Mac only as a
+  hash, in `~/.k0/mobile.json`, never in the database.
+- *Disconnect*, in Settings or on the device, closes at once even what it was listening to.
+- The app asks for a face or a finger when it opens and after five minutes it was not touched. With
+  *Keep the screen on* it does not ask again until it is left. A browser has no such thing: there,
+  being connected is what counts.
+- What is said travels to the Mac while one speaks, is written down there by Whisper and deleted.
+
+## Switching it on
+
+1. In Tailscale's admin page, under DNS: MagicDNS and **HTTPS Certificates** on. The name of the Mac
+   goes into the public register of certificates, for good; nobody can reach it from there.
+2. `"mobile": false` in `~/.k0/config.json`, then Settings → k0 Mobile → On.
+3. **Connect a device**: the app reads the square, a browser opens the address and writes the code.
+
+Before going out, leave the Mac in *Away* with k0 open: it cannot be woken from here.
+
+## Building it
+
+`scripts/mobile.sh` says what it needs and does each part: `web`, `ios`, `android`. The page a
+browser opens goes into `web-mobile/`, where k0's server looks for it (beside the repository, or
+where `K0_ROOT` says): a k0 built without it answers that it has none. Everything the page needs
+comes from the Mac, fonts included. The apps are put on one's own devices with a cable, in developer
+mode; an iPhone's lasts as long as its signature, a year with a paid account.
+
+## Trying it
+
+- `cargo test`: the door and who may come in (`server/src/mobile/tests.rs`), the core, the slim lines
+  of the past, Settings (`app/tests/window.rs`), and the app's colours and words against the mockup's.
+- `scripts/mobile-trial/run.sh start`: a k0 of its own, with a stand-in Claude, to connect to.
+  `… walk <device>` goes down every screen on a simulator, an emulator or a device and photographs it.
+- `mobile/app/integration_test/live_test.dart`: one session, from the code to the answer.
+- What a simulator cannot show — the camera, a real microphone, a real face, the network outside —
+  is tried on a real device.
+
+## What it does not do
+
+No notifications, no pictures, no files, no side panel, no search: it is for unblocking and
+answering. A session open in a Terminal can be read and not answered. Windows has no board to
+connect to yet.

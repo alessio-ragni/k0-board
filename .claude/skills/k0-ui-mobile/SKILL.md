@@ -32,8 +32,12 @@ Claude runs there: it connects to k0 on the Mac.
 
 - The first screen is **who waits**, each with one line on what it wants. That line is not on the
   Mac's board, on purpose.
+- **Your face or your finger** opens the app, and again after five minutes it was not touched. *Keep
+  the screen on* stops both, for as long as the app is in sight. Never in a browser.
 - **Wherever one can write, one can speak.** With the box empty the big button is the microphone;
-  with text in it, Send. What is said lands in the box and is read before it goes.
+  with text in it, Send. What is said is written down by the Mac, not by the phone: the
+  words come when one has finished, never while speaking, and there is always a way to write instead.
+  They land in the box and are read before they go.
 - The three answers to a plan, and Answer, stay over the box, within reach of the thumb. What a
   finger presses is at least 44 points high.
 - Verify and Done are in the list beside Next on the phone, in the bar where there is room.
@@ -56,5 +60,8 @@ Claude runs there: it connects to k0 on the Mac.
 ## Checklist
 
 - [ ] Is it in the mockup first, on every device, or with the reason why not?
+- [ ] Is the rule in code in one place — `mobile/core` for what a session is, `mobile/app/lib` for how it
+      is drawn — and never written a second time for one device?
+- [ ] Does `scripts/mobile-trial/run.sh walk <device>` pass, on a phone and on a tablet?
 - [ ] Do `node scripts/mockup/check.mjs` and `node scripts/mockup/walk.mjs` pass?
 - [ ] Would somebody who knows k0 on the Mac find it without being told?
