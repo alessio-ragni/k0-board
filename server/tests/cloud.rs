@@ -925,6 +925,49 @@ fn what_a_client_does_on_the_web_reaches_the_ticket() {
 }
 
 #[test]
+fn what_a_client_did_while_this_machine_was_off_is_read_in_order_and_once() {
+    let w = world("tickets-off");
+    w.sb.lock().unwrap().next_ticket = Some(5);
+    w.sign_in();
+    // As k0_client_ask writes it (supabase/migrations/20261216150000_k0_people.sql).
+    let ticket = json!({"key_num": 4, "space_uid": uid(9), "status": "New", "source": "portal", "requester": "Anna", "requester_id": uid(8),
+        "title": "", "original": "La mappa è vuota", "type": "", "module": "Map", "blocking": 1, "blocking_scope": "everyone",
+        "requested_at": 1000, "created_at": 1000, "updated_at": 1000});
+    w.from_client("ticket", 1, ticket);
+    w.round();
+    let (_, t) = w.call("GET", "/api/tickets/T4", None);
+    assert_eq!((t["status"].as_str(), t["blocking"].as_bool(), t["space_uid"].as_str()), (Some("New"), Some(true), Some(uid(9).as_str())), "{t}");
+    w.call("PATCH", "/api/tickets/T4", Some(json!({"status": "Online"})));
+    w.round();
+
+    let event = |n: u32, kind: &str, at: i64| w.from_client("ticket_event", n, json!({"ticket_id_uid": uid(1), "kind": kind, "status": "", "by": "client", "at": at}));
+    // It works, then it does not, and only then does this machine wake up.
+    event(2, "validated", 5000);
+    event(3, "reopened", 6000);
+    w.from_client("ticket_comment", 4, json!({"ticket_id_uid": uid(1), "voice": "client", "author": "Anna", "text": "Di nuovo vuota", "at": 6000}));
+    w.round();
+    let (_, t) = w.call("GET", "/api/tickets/T4", None);
+    assert_eq!((t["status"].as_str(), t["last_comment"]["text"].as_str()), (Some("New"), Some("Di nuovo vuota")), "{t}");
+
+    // Read once: back Online, and everything asked for again from the start, it stays there.
+    w.call("PATCH", "/api/tickets/T4", Some(json!({"status": "Online"})));
+    w.round();
+    cloud::set_pulled_to(&w.app, &json!(0));
+    w.round();
+    w.round();
+    assert_eq!(w.call("GET", "/api/tickets/T4", None).1["status"], "Online");
+    let row = w.sb.lock().unwrap().record(&format!("ticket_event:{}", uid(3))).cloned().unwrap();
+    assert!(row["data"]["settled_at"].is_i64(), "the cloud hears that it was read: {row}");
+
+    // One that was closed can be taken up again.
+    w.call("PATCH", "/api/tickets/T4", Some(json!({"status": "Closed"})));
+    w.round();
+    event(5, "reopened", 7000);
+    w.round();
+    assert_eq!(w.call("GET", "/api/tickets/T4", None).1["status"], "New");
+}
+
+#[test]
 fn a_clients_files_come_down_to_this_machine() {
     let w = world("tickets-files");
     w.sb.lock().unwrap().next_ticket = Some(5);

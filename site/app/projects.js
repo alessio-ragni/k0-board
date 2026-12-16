@@ -1,17 +1,50 @@
 // Projects: a client's bucket of repositories, with its list of modules. A project is a `space`
 // row in `records`; the repositories offered are the `project` rows each computer sends up, by
 // name and git address only. Computers bring projects down and never write them.
+//
+// Its people and its invite links are not part of that row: each change to them is made at once, and
+// leaves what is being written in the project as it is.
 import { api, el, gate, header } from './cloud.js'
 
 const root = document.getElementById('root')
 let person = null
 let projects = [] // { uid, name, repos: [uid], modules: [{ name, hint }], fresh }
 let repos = [] // { uid, name, remote }
+let people = [] // { space, account, name, email, sees, joined_at, removed_at }
+let invites = [] // { space, id, code, sees, expires_at, joined }
+let peopleTrouble = null
+const sees = new Map() // project uid → what the next link will show
 let message = null
 
 const ws = () => encodeURIComponent(person.workspace)
 
+const SEES = { all: 'Everything', own: 'Only their own' }
+const day = iso => new Date(iso).toLocaleDateString()
+const linkOf = i => location.origin + '/app/join.html#' + i.code
+
+// Projects can be changed even when their people cannot be read.
+async function loadPeople() {
+  try {
+    ({ people, invites } = await api('/rest/v1/rpc/k0_people', { method: 'POST', body: { ws: person.workspace } }))
+    peopleTrouble = null
+  } catch (e) {
+    peopleTrouble = e.message
+  }
+}
+
+async function change(call, body, done) {
+  try {
+    await api('/rest/v1/rpc/' + call, { method: 'POST', body })
+    message = done ? { ok: done } : null
+    await loadPeople()
+  } catch (e) {
+    message = { error: e.message }
+  }
+  render()
+}
+
 async function load() {
+  const asked = loadPeople()
   const rows = await api('/rest/v1/records?select=kind,uid,data&deleted=is.false&kind=in.(space,project)' +
     '&workspace_id=eq.' + ws() + '&order=seq.asc')
   repos = rows.filter(r => r.kind === 'project')
@@ -23,6 +56,7 @@ async function load() {
     repos: Array.isArray(r.data && r.data.repos) ? r.data.repos : [],
     modules: Array.isArray(r.data && r.data.modules) ? r.data.modules : []
   })).sort((a, b) => a.name.localeCompare(b.name))
+  await asked
 }
 
 // Which project a repository is in already, other than `except`.
@@ -61,7 +95,7 @@ async function save(p, button) {
 
 async function remove(p) {
   if (p.fresh) { projects = projects.filter(x => x !== p); return render() }
-  if (!confirm('Delete the project “' + p.name + '”? Its repositories and stories stay as they are.')) return
+  if (!confirm('Delete the project “' + p.name + '”? Its repositories and stories stay as they are. Its people can no longer come in; what they wrote is kept.')) return
   try {
     await api('/rest/v1/records?workspace_id=eq.' + ws() + '&kind=eq.space&uid=eq.' + p.uid,
       { method: 'PATCH', body: { deleted: true, changed_at: Date.now() } })
@@ -106,6 +140,60 @@ function moduleList(p) {
       'Add module'))
 }
 
+function seesPicker(value, label, onpick) {
+  return el('select', { 'aria-label': label, onchange: e => onpick(e.target.value) },
+    Object.entries(SEES).map(([v, words]) => el('option', { value: v, selected: v === value }, words)))
+}
+
+function personRow(p, m) {
+  const who = m.name || m.email || 'Somebody'
+  return el('tr', { class: m.removed_at ? 'gone' : null },
+    el('td', {}, m.name || ''),
+    el('td', {}, m.email || ''),
+    el('td', {}, m.removed_at ? 'Removed ' + day(m.removed_at) : 'Since ' + day(m.joined_at)),
+    el('td', {}, m.removed_at ? null : seesPicker(m.sees, 'What ' + who + ' sees',
+      v => change('k0_set_person', { space: p.uid, account: m.account, sees: v }))),
+    el('td', {}, m.removed_at
+      ? el('button', { type: 'button', onclick: () => change('k0_set_person',
+        { space: p.uid, account: m.account, removed: false }, who + ' can come in again.') }, 'Let back in')
+      : el('button', { type: 'button', class: 'danger', onclick: () => change('k0_set_person',
+        { space: p.uid, account: m.account, removed: true },
+        who + ' can no longer come in, not even with the link. What they wrote is kept.') }, 'Remove')))
+}
+
+function inviteRow(i) {
+  const copy = el('button', { type: 'button' }, 'Copy')
+  copy.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(linkOf(i)); copy.textContent = 'Copied' } catch { copy.textContent = 'Select it and copy' }
+  })
+  return el('div', { class: 'invite' },
+    el('code', { class: 'secret' }, linkOf(i)),
+    el('span', { class: 'meta' }, SEES[i.sees] + ' · until ' + day(i.expires_at) + ' · ' +
+      (i.joined === 1 ? '1 person came in' : i.joined + ' people came in')),
+    copy,
+    el('button', { type: 'button', class: 'danger', onclick: () => change('k0_revoke_invite', { invite: i.id },
+      'The link is off. Whoever came in with it stays.') }, 'Turn off'))
+}
+
+function peopleList(p) {
+  if (p.fresh) return el('p', { class: 'empty' }, 'Save the project, then invite its people.')
+  if (peopleTrouble) return el('p', { class: 'error' }, 'The people could not be read: ' + peopleTrouble)
+  const mine = people.filter(m => m.space === p.uid)
+  const links = invites.filter(i => i.space === p.uid)
+  return el('div', { class: 'people' },
+    mine.length
+      ? el('table', { class: 'list' },
+        el('thead', {}, el('tr', {}, ['Name', 'Email', '', 'Sees', ''].map(h => el('th', {}, h)))),
+        el('tbody', {}, mine.map(m => personRow(p, m))))
+      : el('p', { class: 'empty' }, 'Nobody yet. Whoever opens an invite link and signs in with Google is in at once.'),
+    links.map(inviteRow),
+    el('div', { class: 'invite-new' },
+      el('button', { type: 'button', onclick: () => change('k0_new_invite',
+        { space: p.uid, sees: sees.get(p.uid) || 'all' },
+        'The link is ready to send. It lasts 30 days and lets in whoever has it.') }, 'New invite link'),
+      el('label', {}, 'Whoever comes in sees ', seesPicker(sees.get(p.uid) || 'all', 'What whoever comes in sees', v => sees.set(p.uid, v)))))
+}
+
 function projectCard(p) {
   const saveButton = el('button', { type: 'button', class: 'primary' }, 'Save')
   saveButton.addEventListener('click', () => save(p, saveButton))
@@ -116,6 +204,8 @@ function projectCard(p) {
     repoList(p),
     el('h3', {}, 'Modules'),
     moduleList(p),
+    el('h3', {}, 'People'),
+    peopleList(p),
     el('div', { class: 'actions' }, saveButton,
       el('button', { type: 'button', class: 'danger', onclick: () => remove(p) }, p.fresh ? 'Discard' : 'Delete')))
 }

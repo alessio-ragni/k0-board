@@ -238,6 +238,7 @@ table.list th {
 table.list td { overflow-wrap: anywhere; }
 .tag { font-size: .72rem; font-weight: 700; padding: 1px 8px; border-radius: 999px; color: var(--pill-ink); }
 .tag.pending { background: var(--PLANNED); }
+.tag.client { background: var(--PLANNING); }
 .tag.approved { background: var(--COMPLETED); }
 
 /* ── Projects ───────────────────────────────────────────────────────────── */
@@ -267,6 +268,15 @@ main.projects .lead { color: var(--muted); margin: 8px 0 16px; }
 .repo .meta { font-size: .78rem; }
 .modules { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
 .module { display: grid; grid-template-columns: minmax(140px, 1fr) minmax(0, 3fr) auto; gap: 8px; width: 100%; }
+.people { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+.people .gone td { color: var(--muted); }
+.people select { font: inherit; font-size: .88rem; }
+.invite { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 8px 12px; align-items: center; width: 100%; }
+.invite .secret { font-size: .8rem; }
+.invite .meta { color: var(--muted); font-size: .78rem; }
+.invite-new { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.invite-new label { color: var(--muted); font-size: .88rem; }
+.gate ul.in { list-style: none; margin: 0 0 12px; padding: 0; font-weight: 600; }
 .project .actions { display: flex; gap: 8px; margin-top: 18px; }
 .project .actions .danger { margin-left: auto; }
 .nav { display: flex; gap: 14px; }
@@ -284,6 +294,8 @@ main.projects .lead code { overflow-wrap: anywhere; }
   .board { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 600px) {
+  .invite { grid-template-columns: auto auto; justify-content: start; }
+  .invite .secret, .invite .meta { grid-column: 1 / -1; }
   header.top { padding: 10px 16px; }
   .who .email { display: none; }
   .note { padding: 10px 16px 0; }
