@@ -335,7 +335,8 @@ out, for tests and simulators.
   blocking (bool), blocking_scope, project_path, space_uid, story {id, key, title, state} | null, links
   [{url, label}], comments (how many), last_comment {voice, author, text, at} | null, updated_at`.
 - **ticketView** (Rust only): ticketHead with `original`, `comments` as the list, `attachments [{name,
-  mime, size, at, local_path, trouble}]`, `events [{kind, status, by, at}]` and `times {first_reply,
+  mime, size, at, local_path, trouble}]`, `events [{kind (status, validated, reopened,
+  closed, close_refused, edited), status, by (client, owner, api, ai, k0), who, at}]` and `times {first_reply,
   taken_on, closed}`, each `{at, after (ms from the request)}` or null.
 - **uat**: `story_id, title, intro, risks, risks_accepted_at, restore, state (draft, ready, running, waiting: only steps for a person are left, finished), counts, parts [{id, n,
   title, about, restore, done, steps [{id, n, label ("1.2"), action, expect, actor, touches, state, by, note, shot, at}]}], pictures

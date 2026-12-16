@@ -5,8 +5,9 @@
 //! that story, and only ever forwards. Everything that may be done to a ticket is here, for the API
 //! and the sync alike, so the rules are the same whoever asks.
 //!
-//! Nobody outside this machine changes a ticket: a client only adds rows (a request, a comment, "it
-//! works", "it does not"), which [`Db::settle_tickets`] reads when they come down from the cloud.
+//! Nobody outside this machine changes a ticket: a client, or a program with a key, only adds rows
+//! (a request, a comment, "it works", "it does not", "close it", "this is what it should say"),
+//! which [`Db::settle_tickets`] reads when they come down from the cloud.
 
 use crate::db::{Db, Result, err};
 use crate::js::{self, Row};
@@ -394,7 +395,7 @@ impl Db {
     pub fn ticket_view(&self, id: i64) -> Result<Value> {
         let Some(r) = self.ticket_row(id)? else { return Ok(Value::Null) };
         let mut v = self.ticket_head(&r)?;
-        let events = self.ticket_parts("ticket_event", "kind, status, by, at", id)?;
+        let events = self.ticket_parts("ticket_event", "kind, status, by, who, at", id)?;
         let comments = self.ticket_parts("ticket_comment", "voice, author, text, at", id)?;
         v["times"] = times(&r, &events, &comments);
         v["original"] = js::or_null(&r, "original");
@@ -436,11 +437,11 @@ impl Db {
                 int(now),
             ],
         )?;
-        self.ticket_event(id, "status", "New", by, at, None)?;
+        self.ticket_event(id, "status", "New", (by, ""), at, None)?;
         // Asked for then, but where it stands is said now: the client's week, and how long the first
         // reply took, are counted from here and not from a request that may be months old.
         if let Some(status) = n.status.as_deref() {
-            self.move_ticket(id, status, by, now, None)?;
+            self.move_ticket(id, status, (by, ""), now, None)?;
         }
         self.keep_links(id, &n.original, at)?;
         if n.story_id.is_some() {
@@ -482,7 +483,7 @@ impl Db {
         }
         // After the story, whose own state may have moved it: what was asked for has the last word.
         if let Some(s) = js::s(fields, "status") {
-            self.move_ticket(id, s, "ai", js::now(), None)?;
+            self.move_ticket(id, s, ("ai", ""), js::now(), None)?;
         }
         Ok(())
     }
@@ -515,10 +516,11 @@ impl Db {
         Ok(self.get("SELECT uid FROM ticket WHERE id = ?", &[int(id)])?.and_then(|r| js::s(&r, "uid").map(String::from)).unwrap_or_default())
     }
 
-    fn ticket_event(&self, id: i64, kind: &str, status: &str, by: &str, at: i64, uid: Option<&str>) -> Result<()> {
+    /// `by` is which side did it and the name of whoever it was, empty when nobody said.
+    fn ticket_event(&self, id: i64, kind: &str, status: &str, by: (&str, &str), at: i64, uid: Option<&str>) -> Result<()> {
         self.run(
-            "INSERT OR IGNORE INTO ticket_event (uid, ticket_id, kind, status, by, at, settled_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            &[opt(uid), int(id), text(kind), text(status), text(by), int(at), int(js::now())],
+            "INSERT OR IGNORE INTO ticket_event (uid, ticket_id, kind, status, by, who, at, settled_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            &[opt(uid), int(id), text(kind), text(status), text(by.0), text(by.1), int(at), int(js::now())],
         )?;
         Ok(())
     }
@@ -538,7 +540,7 @@ impl Db {
 
     /// Writes a status and its line in the history; nothing when the ticket is there already.
     /// `cause` names what made it move when another machine may see the same thing and act on it.
-    fn move_ticket(&self, id: i64, status: &str, by: &str, at: i64, cause: Option<&str>) -> Result<bool> {
+    fn move_ticket(&self, id: i64, status: &str, by: (&str, &str), at: i64, cause: Option<&str>) -> Result<bool> {
         let Some(t) = self.ticket_row(id)? else { return Ok(false) };
         let was = js::s(&t, "status").unwrap_or("New").to_string();
         if was == status || !STATUSES.contains(&status) {
@@ -570,7 +572,7 @@ impl Db {
     fn ticket_follows(&self, id: i64, state: &str) -> Result<()> {
         let (Some(target), Some(t)) = (status_for(state), self.ticket_row(id)?) else { return Ok(()) };
         if let Some(to) = forward(js::s(&t, "status").unwrap_or("New"), js::s(&t, "held_status"), target) {
-            self.move_ticket(id, &to, "k0", js::now(), None)?;
+            self.move_ticket(id, &to, ("k0", ""), js::now(), None)?;
         }
         Ok(())
     }
@@ -591,7 +593,7 @@ impl Db {
             if now - since < validate_after(js::s(&r, "space_uid")) {
                 continue;
             }
-            if self.move_ticket(js::i(&r, "id").unwrap_or(0), "Validated", "k0", now, Some(&format!("quiet:{since}")))? {
+            if self.move_ticket(js::i(&r, "id").unwrap_or(0), "Validated", ("k0", ""), now, Some(&format!("quiet:{since}")))? {
                 stories.extend(js::i(&r, "story_id"));
             }
         }
@@ -599,9 +601,10 @@ impl Db {
     }
 
     /// Applies the rules to what came down from the cloud and nobody has looked at yet: a request
-    /// gets its links and its title, a comment its links, "it works" validates the ticket and "it
-    /// does not" makes it New again, for the AI to look at first. Each row is done once. Answers
-    /// the stories whose copy in `.k0/` now says something else.
+    /// gets its links and its title, a comment its links, "it works" validates the ticket, "it does
+    /// not" makes it New again, for the AI to look at first, "close it" closes it and a correction
+    /// is written on it. Each row is done once. `k0_ticket_now` in the cloud follows the same rules
+    /// (supabase/migrations). Answers the stories whose copy in `.k0/` now says something else.
     pub fn settle_tickets(&self) -> Result<Vec<i64>> {
         let now = int(js::now());
         let mut stories = HashSet::new();
@@ -617,8 +620,8 @@ impl Db {
                 self.run("UPDATE ticket SET key_num = ? WHERE id = ?", &[int(self.ticket_number(None, true)?), int(id)])?;
             }
             let uid = derived_uid(&format!("ticket-event:{}:New:asked", self.ticket_uid(id)?));
-            if self.ticket_parts("ticket_event", "id", id)?.is_empty() {
-                self.ticket_event(id, "status", "New", "client", at, Some(&uid))?;
+            if self.get("SELECT 1 FROM ticket_event WHERE ticket_id = ? AND kind = 'status' AND status = 'New'", &[int(id)])?.is_none() {
+                self.ticket_event(id, "status", "New", ("client", ""), at, Some(&uid))?;
             }
             self.run(
                 "UPDATE ticket SET settled_at = ?, requested_at = ?, created_at = CASE WHEN created_at = 0 THEN ?2 ELSE created_at END WHERE id = ?",
@@ -631,19 +634,31 @@ impl Db {
             }
             self.run("UPDATE ticket_comment SET settled_at = ? WHERE id = ?", &[now.clone(), int(js::i(&c, "id").unwrap_or(0))])?;
         }
-        for e in self.all("SELECT id, uid, ticket_id, kind, at FROM ticket_event WHERE settled_at IS NULL ORDER BY at, id", &[])? {
+        for e in self.all("SELECT * FROM ticket_event WHERE settled_at IS NULL ORDER BY at, id", &[])? {
             let id = js::i(&e, "ticket_id").unwrap_or(0);
             if let Some(t) = self.ticket_row(id)? {
                 let at = js::i(&e, "at").unwrap_or_else(js::now);
                 let cause = js::s(&e, "uid").map(String::from);
-                let there = rank(js::s(&t, "status").unwrap_or("New"));
+                let by = (js::s(&e, "by").unwrap_or("client"), js::s(&e, "who").unwrap_or(""));
+                let status = js::s(&t, "status").unwrap_or("New");
+                let there = rank(status);
                 let to = match js::s(&e, "kind") {
                     Some("validated") if there == rank("Online") => Some("Validated"),
                     Some("reopened") if there >= rank("Online") => Some("New"),
+                    Some("closed") if may_close(status, by.0) => Some("Closed"),
+                    Some("closed") if there < rank("Closed") => {
+                        let uid = cause.as_ref().map(|c| derived_uid(&format!("ticket-event:{}:close_refused:{c}", js::s(&t, "uid").unwrap_or(""))));
+                        self.ticket_event(id, "close_refused", "", ("k0", by.1), at, uid.as_deref())?;
+                        None
+                    }
+                    Some("edited") => {
+                        self.correct_ticket(id, js::s(&e, "data").unwrap_or(""), at)?;
+                        None
+                    }
                     _ => None,
                 };
                 if let Some(to) = to {
-                    if self.move_ticket(id, to, "client", at, cause.as_deref())? {
+                    if self.move_ticket(id, to, by, at, cause.as_deref())? {
                         stories.extend(js::i(&t, "story_id"));
                     }
                 }
@@ -651,6 +666,41 @@ impl Db {
             self.run("UPDATE ticket_event SET settled_at = ? WHERE id = ?", &[now.clone(), int(js::i(&e, "id").unwrap_or(0))])?;
         }
         Ok(stories.into_iter().collect())
+    }
+
+    /// Writes a correction that came from the cloud: the fields that may be corrected from there and
+    /// no others. The door it came through has checked the type and the module against the project.
+    fn correct_ticket(&self, id: i64, data: &str, at: i64) -> Result<()> {
+        let Ok(Value::Object(said)) = serde_json::from_str::<Value>(data) else { return Ok(()) };
+        let fields: Row = said
+            .iter()
+            .filter(|(k, _)| ["title", "type", "module", "blocking", "blocking_scope"].contains(&k.as_str()))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        if !fields.is_empty() && refusal(&fields).is_none() {
+            self.patch_ticket(id, &fields, None)?;
+        }
+        if let Some(links) = said.get("links").and_then(Value::as_array) {
+            let wanted: Vec<&str> = links.iter().filter_map(Value::as_str).collect();
+            // One that came in a later comment was not there to be left out.
+            for l in self.all("SELECT id, url FROM ticket_link WHERE ticket_id = ? AND at <= ?", &[int(id), int(at)])? {
+                if !wanted.contains(&js::s(&l, "url").unwrap_or("")) {
+                    self.run("DELETE FROM ticket_link WHERE id = ?", &[int(js::i(&l, "id").unwrap_or(0))])?;
+                }
+            }
+            self.keep_links(id, &wanted.join("\n"), at)?;
+            self.run("UPDATE ticket SET updated_at = ? WHERE id = ?", &[int(js::now()), int(id)])?;
+        }
+        Ok(())
+    }
+}
+
+/// Whether "close it" counts where the ticket stands. A program's does until the ticket is over; a
+/// person's only until somebody has started working on it.
+fn may_close(status: &str, by: &str) -> bool {
+    match by {
+        "api" => rank(status) < rank("Closed"),
+        _ => status == "Blocked" || (0..rank("In progress")).contains(&rank(status)),
     }
 }
 

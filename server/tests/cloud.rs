@@ -959,6 +959,27 @@ fn what_a_client_did_while_this_machine_was_off_is_read_in_order_and_once() {
     let row = w.sb.lock().unwrap().record(&format!("ticket_event:{}", uid(3))).cloned().unwrap();
     assert!(row["data"]["settled_at"].is_i64(), "the cloud hears that it was read: {row}");
 
+    // A program corrects it and closes it while nobody looks: read in order, once, and the cloud
+    // hears who it was.
+    w.from_client("ticket_event", 6, json!({"ticket_id_uid": uid(1), "kind": "edited", "status": "", "by": "api", "who": "Robot",
+        "data": "{\"title\":\"Empty map\",\"links\":[\"https://jam.dev/c/a\"]}", "at": 6400}));
+    w.from_client("ticket_event", 7, json!({"ticket_id_uid": uid(1), "kind": "closed", "status": "", "by": "api", "who": "Robot", "at": 6500}));
+    w.round();
+    let (_, t) = w.call("GET", "/api/tickets/T4", None);
+    assert_eq!(
+        (t["status"].as_str(), t["title"].as_str(), t["links"][0]["label"].as_str()),
+        (Some("Closed"), Some("Empty map"), Some("Jam")),
+        "{t}"
+    );
+    w.call("PATCH", "/api/tickets/T4", Some(json!({"title": "Map, empty", "status": "Online"})));
+    w.round();
+    cloud::set_pulled_to(&w.app, &json!(0));
+    w.round();
+    let (_, t) = w.call("GET", "/api/tickets/T4", None);
+    assert_eq!((t["status"].as_str(), t["title"].as_str()), (Some("Online"), Some("Map, empty")), "{t}");
+    let row = w.sb.lock().unwrap().record(&format!("ticket_event:{}", uid(6))).cloned().unwrap();
+    assert!(row["data"]["settled_at"].is_i64() && row["data"]["who"] == "Robot" && row["data"]["data"].is_string(), "{row}");
+
     // One that was closed can be taken up again.
     w.call("PATCH", "/api/tickets/T4", Some(json!({"status": "Closed"})));
     w.round();

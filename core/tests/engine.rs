@@ -1034,6 +1034,70 @@ fn what_a_client_writes_is_settled_once() {
 }
 
 #[test]
+fn a_close_from_the_cloud_counts_until_the_work_starts_and_a_programs_always() {
+    let (db, _d) = fresh("ticket-close");
+    let says = |t: i64, by: &str| {
+        let sql = format!("INSERT INTO ticket_event (ticket_id, kind, by, who, at) VALUES (?, 'closed', '{by}', 'Anna', 2000)");
+        change(&db, t, &sql);
+        db.settle_tickets().unwrap();
+    };
+    for (from, by, to) in [
+        ("New", "client", "Closed"), ("Accepted", "owner", "Closed"), ("Blocked", "client", "Closed"),
+        ("In progress", "client", "In progress"), ("Online", "owner", "Online"), ("Online", "api", "Closed"),
+        ("In progress", "api", "Closed"), ("Validated", "api", "Validated"), ("Validated", "client", "Validated"),
+    ] {
+        let t = ticket(&db, None);
+        db.patch_ticket(t, &row(json!({"status": from})), None).unwrap();
+        says(t, by);
+        assert_eq!(stands(&db, t), to, "{from} closed by {by}");
+        let v = db.ticket_view(t).unwrap();
+        let last = v["events"].as_array().unwrap().iter().find(|e| e["status"] == "Closed");
+        assert_eq!(last.map(|e| (e["by"].as_str(), e["who"].as_str())), (to == "Closed").then_some((Some(by), Some("Anna"))));
+        let refused = v["events"].as_array().unwrap().iter().filter(|e| e["kind"] == "close_refused" && e["who"] == "Anna").count();
+        assert_eq!(refused, (to != "Closed" && from != "Validated") as usize, "the history says it came too late: {from}, {by}");
+    }
+}
+
+#[test]
+fn a_correction_from_the_cloud_is_written_once_and_only_where_it_may() {
+    let (db, _d) = fresh("ticket-edited");
+    db.run("INSERT INTO ticket (original, requested_at) VALUES ('Non va\nhttps://example.com/a https://example.com/b', 1000)", &[]).unwrap();
+    let t = 1;
+    let says = |data: &str, at: i64| {
+        db.run(
+            "INSERT INTO ticket_event (ticket_id, kind, by, who, data, at) VALUES (?, 'edited', 'api', 'Robot', ?, ?)",
+            &[rusqlite::types::Value::Integer(t), rusqlite::types::Value::Text(data.into()), rusqlite::types::Value::Integer(at)],
+        )
+        .unwrap();
+    };
+    // Both come down together, and the request still gets its first line of history.
+    says(r#"{"title":"Map is empty","type":"Their own","module":"Map","blocking":true,"blocking_scope":"everyone",
+        "links":["https://example.com/b","https://jam.dev/c/x"],"status":"Closed","original":"no","story_id":9}"#, 2000);
+    db.run("INSERT INTO ticket_comment (ticket_id, voice, text, at) VALUES (1, 'client', 'https://example.com/later', 3000)", &[]).unwrap();
+    db.settle_tickets().unwrap();
+    let v = db.ticket_view(t).unwrap();
+    assert_eq!(
+        (v["title"].as_str(), v["type"].as_str(), v["module"].as_str(), v["blocking"].as_bool(), v["blocking_scope"].as_str()),
+        (Some("Map is empty"), Some("Their own"), Some("Map"), Some(true), Some("everyone"))
+    );
+    assert!(v["status"] == "New" && v["original"].as_str().unwrap().starts_with("Non va") && v["story"].is_null(), "{v}");
+    let urls = |v: &Value| v["links"].as_array().unwrap().iter().map(|l| l["url"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    assert_eq!(urls(&v), ["https://example.com/b", "https://jam.dev/c/x", "https://example.com/later"]);
+    assert_eq!(v["events"].as_array().unwrap().iter().filter(|e| e["kind"] == "status" && e["status"] == "New").count(), 1);
+
+    db.patch_ticket(t, &row(json!({"title": "Changed here"})), None).unwrap();
+    db.settle_tickets().unwrap();
+    assert_eq!(db.ticket_view(t).unwrap()["title"], "Changed here", "already read");
+    for junk in ["", "[1]", "not json", r#"{"blocking":"yes","title":"x"}"#] {
+        says(junk, 4000);
+    }
+    says(r#"{"blocking":false}"#, 5000);
+    db.settle_tickets().unwrap();
+    let v = db.ticket_view(t).unwrap();
+    assert_eq!((v["title"].as_str(), v["blocking"].as_bool(), v["blocking_scope"].as_str()), (Some("Changed here"), Some(false), Some("")));
+}
+
+#[test]
 fn numbers_without_the_cloud_are_provisional() {
     let (db, _d) = fresh("ticket-keys");
     let a = db.create_ticket(NewTicket { original: "x".into(), cloud_keys: true, ..Default::default() }).unwrap();
