@@ -184,7 +184,7 @@ document.addEventListener('input', ev => {
 document.addEventListener('keydown', ev => {
   const f = ev.target.dataset && ev.target.dataset.f
   if (f && ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) { const [d, k, x] = f.split(':'); if (x === 'draft') { ACT.send({d, k}); draw() } }
-  if (ev.key === 'Enter' && ev.target.matches('li[data-a],a[data-a]')) { ev.preventDefault(); ev.target.click() }
+  if (ev.key === 'Enter' && ev.target.matches('.lines-of [data-a],a[data-a]')) { ev.preventDefault(); ev.target.click() }
   if (ev.key === 'Escape') { for (const d in nav) nav[d].sheet = nav[d].voice = nav[d].menu = null; nav.mac.find = null; clearInterval(hearing); draw() }
 })
 setInterval(() => document.querySelectorAll('[data-since]').forEach(e => e.textContent = clock(+e.dataset.since)), 1000)

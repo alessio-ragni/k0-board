@@ -36,7 +36,9 @@ function claude(html, s, d) {
     .replace(/<pre>([\s\S]*?)<\/pre>/g, (_, c) => `<div class="code"><pre>${c}</pre>${b('copy', `${icon.copy} Copy`, {c:'copy', x:c})}</div>`)
   return html.replace(/<(ol|ul)(?: start="(\d+)")?>([\s\S]*?)<\/\1>/g, (_, kind, from, body) => {
     let n = +(from || 1) - 1
-    return `<${kind} class="lines-of">${body.replace(/<li>([\s\S]*?)<\/li>/g, (_, t) => { n++; const mark = kind === 'ol' ? n + '.' : '•'; return `<li ${awake ? `role="button" tabindex="0" data-a="quote" data-d="${d}" data-k="${s.key}" data-x="${esc(`> ${kind === 'ol' ? mark + ' ' : ''}${stripped(t)}`)}"` : ''}><span class="n ${kind}">${mark}</span><span>${t}</span></li>` })}</${kind}>`
+    return `<${kind} class="lines-of">${body.replace(/<li>([\s\S]*?)<\/li>/g, (_, t) => { n++; const mark = kind === 'ol' ? n + '.' : '•', quote = `role="button" tabindex="0" aria-label="Answer this line" data-a="quote" data-d="${d}" data-k="${s.key}" data-x="${esc(`> ${kind === 'ol' ? mark + ' ' : ''}${stripped(t)}`)}"`, finger = d === 'phone' || d === 'tablet'
+      // With a mouse only the marker quotes, and the text is there to be selected; a finger has the whole line.
+      return `<li ${awake && finger ? quote : ''}><span class="n ${kind}" ${awake && !finger ? quote : ''}>${mark}</span><span>${t}</span></li>` })}</${kind}>`
   })
 }
 

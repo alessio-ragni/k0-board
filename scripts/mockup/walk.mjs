@@ -47,13 +47,14 @@ try {
   await F('board'); ok('board', (await ev(`document.querySelectorAll('.columns .note').length`)) === 10); await shot('board'); await click('[data-a=filter][data-x=off]'); ok('filter', (await ev(`document.querySelectorAll('.columns .note').length`)) === 6); await click('[data-a=filter][data-x=off]')
   await F('search'); await type('[data-f="mac:find:q"]', 'footer'); ok('search', /Fix-Footer/.test(await text('.hits')) && !/Native/.test(await text('.hits'))); await click('[data-a=hit]'); ok('opens it', await ev('nav.mac.k') === 'K6')
   ok('+N more', /\+\d more/.test(await text('[data-more]')), await text('[data-more]')); await click('.mac [data-k=K19]'); await sleep(50); ok('tab brought into sight', await ev(`(()=>{const f=document.querySelector('.tab.front').getBoundingClientRect(),t=document.querySelector('.tabs').getBoundingClientRect();return f.right<=t.right+2})()`))
+  await F('line'); ok('mac: only the marker quotes', await ev(`!document.querySelector('.mac li[data-a]') && !!document.querySelector('.mac .n[data-a=quote]')`)); await click('.mac [data-a=quote]', 3); await sleep(40); ok('mac: line quoted', (await val('[data-f="mac:K17:draft"]')).startsWith('> 4. Say whether'))
   await F('next'); await shot('mac-steps'); await click('.pop [data-x=Work]'); ok('step', /k0-work K4/.test(await text('.talk')))
   // ── phone, tablet, web
   for (const d of ['phone', 'tablet', 'web']) {
     await click('[data-a=reset]'); await V(d)
     for (const x of await ev(`[...document.querySelectorAll('.features button')].map(b=>b.dataset.x)`)) { await F(x); ok(`${d}: ${x} opens and is named`, await ev(`document.querySelector('.features [aria-pressed=true]').textContent===document.querySelector('.notes h2').textContent && document.querySelector('.features [aria-pressed=true]').dataset.x==='${x}'`)) }
     await F('write'); await click(`.${d} .foot .mic`); await sleep(2600); await click('[data-a=voice-ok]'); ok(d + ': said, not sent', /^Go\./.test(await val(`[data-f="${d}:K4:draft"]`)) && await st('K4') === 'turn'); await click('.foot [data-a=send]'); ok(d + ': sent', await st('K4') === 'work')
-    await F('line'); await click('li[data-a=quote]', 2); ok(d + ': line quoted', (await val(`[data-f="${d}:K17:draft"]`)).startsWith('> 3. Choose'), await val(`[data-f="${d}:K17:draft"]`))
+    await F('line'); await click('[data-a=quote]', 2); ok(d + ': line quoted', (await val(`[data-f="${d}:K17:draft"]`)).startsWith('> 3. Choose'), await val(`[data-f="${d}:K17:draft"]`))
     await F('plan'); await click('[data-a=plan][data-x=free]'); ok(d + ': plan', await st('K14') === 'work'); await F('permission'); await click('[data-a=allow][data-x=no]'); ok(d + ': permission', await st('K2') === 'work')
     await F('new'); await click('.mic.xl'); await sleep(4200); await click('[data-a=voice-ok]'); await click('[data-a=create][data-x=Plan]'); ok(d + ': story', await st('K20') === 'work')
     await F('waiting'); await shot(d)

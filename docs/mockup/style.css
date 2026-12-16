@@ -159,10 +159,11 @@ main{padding:22px 24px 40px}
 .lines-of li{display:flex;gap:6px;padding:8px 2px;border-radius:6px}
 .mac .lines-of li{padding:2px}
 .lines-of .n{flex:none;min-width:26px;text-align:center;color:var(--muted-foreground);border-radius:5px}
-.lines-of li[data-a]{cursor:pointer}
-.lines-of li[data-a]:hover .n{background:var(--btn);color:var(--foreground)}
-.lines-of li[data-a]:hover .n.ul{font-size:0}
-.lines-of li[data-a]:hover .n.ul:after{content:"↩";font-size:15px}
+.lines-of [data-a]{cursor:pointer}
+.lines-of li:hover .n{background:var(--btn);color:var(--foreground)}
+.lines-of .n[data-a]:hover{background:var(--btn-edge)}
+.lines-of li:hover .n.ul{font-size:0}
+.lines-of li:hover .n.ul:after{content:"↩";font-size:15px}
 .step{display:flex;gap:8px;align-items:center;color:var(--muted-foreground);font-size:14.5px;max-width:100%}
 .step .about{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .step span{flex:none}.step .about{flex:0 1 auto}
