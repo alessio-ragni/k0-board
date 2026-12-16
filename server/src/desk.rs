@@ -166,6 +166,11 @@ impl Desk {
         json!({"ok": true})
     }
 
+    /// Whether a session in one of its tabs stopped halfway: the board does not know, a phone is told.
+    pub fn stopped(&self, session: &str) -> bool {
+        self.connected() && self.state.lock().unwrap().windows.iter().any(|(id, w)| id == session && w.state == "stopped")
+    }
+
     /// The sessions K0 Desk holds asleep, added to the live ones while it is connected.
     pub fn add_held(&self, live: &mut HashMap<String, Live>) {
         if !self.connected() {

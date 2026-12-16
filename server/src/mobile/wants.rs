@@ -14,15 +14,22 @@ use serde_json::Value;
 const TAIL: u64 = 384 * 1024;
 const LONG: usize = 180;
 
+/// What it wants, and whether that is a yes: a plan or a permission, and not a question.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Want {
+    pub said: String,
+    pub approval: bool,
+}
+
 #[derive(Default)]
 pub struct Wants {
     /// By transcript: how long the file was, the status it was read for, and what came of it.
-    known: Mutex<HashMap<String, (u64, String, String)>>,
+    known: Mutex<HashMap<String, (u64, String, Want)>>,
 }
 
 impl Wants {
     /// `status` is the board's word: `ASK`, `PLANNED`, `IDLE`, `WORKING`, `PLANNING`.
-    pub fn of(&self, transcript: &Path, status: &str) -> String {
+    pub fn of(&self, transcript: &Path, status: &str) -> Want {
         let key = transcript.to_string_lossy().into_owned();
         let size = std::fs::metadata(transcript).map_or(0, |m| m.len());
         if let Some((was, for_, said)) = self.known.lock().unwrap().get(&key)
@@ -36,16 +43,17 @@ impl Wants {
     }
 }
 
-pub fn wants(lines: &[Value], status: &str) -> String {
+pub fn wants(lines: &[Value], status: &str) -> Want {
+    let plain = |said: String| Want { said, approval: false };
     if matches!(status, "WORKING" | "PLANNING") {
         let mut talk = Conversation::new(Mode::Ask);
         history::replay(lines, &mut talk);
         // What it set itself to do says more than the file it is reading.
         let task = talk.tasks.iter().find(|t| t.state == conversation::TaskState::Doing);
-        return match task {
+        return plain(match task {
             Some(t) => cut(if t.doing.is_empty() { &t.subject } else { &t.doing }),
             None => cut(&talk.activity.said()),
-        };
+        });
     }
     // What was asked and not yet answered, in the order it was asked, and the last words.
     let mut open: Vec<(&str, &str, &Value)> = Vec::new();
@@ -68,22 +76,24 @@ pub fn wants(lines: &[Value], status: &str) -> String {
     if let Some(input) = asked("AskUserQuestion") {
         let questions = input["questions"].as_array().map_or(&[][..], Vec::as_slice);
         let first = cut(questions.first().and_then(|q| q["question"].as_str()).unwrap_or("It has a question."));
-        return match questions.len() {
+        return plain(match questions.len() {
             0 | 1 => first,
             n => format!("{first} ({n} questions)"),
-        };
+        });
     }
     if let Some(input) = asked("ExitPlanMode") {
         let title = input["plan"].as_str().unwrap_or_default().lines().map(bare).find(|l| !l.is_empty()).unwrap_or_default();
-        return if title.is_empty() { "Its plan is ready.".into() } else { cut(&format!("Its plan is ready: {title}")) };
+        let said = if title.is_empty() { "Its plan is ready.".into() } else { cut(&format!("Its plan is ready: {title}")) };
+        return Want { said, approval: true };
     }
     if matches!(status, "ASK" | "PLANNED")
         && let Some((_, name, input)) = open.last()
     {
         let about = conversation::about(name, input);
-        return cut(&if about.is_empty() { format!("Wants to use {name}.") } else { format!("Wants to use {name}: {about}") });
+        let said = cut(&if about.is_empty() { format!("Wants to use {name}.") } else { format!("Wants to use {name}: {about}") });
+        return Want { said, approval: true };
     }
-    ending(last)
+    plain(ending(last))
 }
 
 /// The end of an answer: its last question if it closes on one, or its last line.
@@ -143,25 +153,26 @@ mod tests {
     #[test]
     fn a_question_a_plan_and_a_permission() {
         let ask = used("1", "AskUserQuestion", json!({"questions": [{"question": "Which one?"}, {"question": "And?"}]}));
-        assert_eq!(wants(&[ask.clone()], "ASK"), "Which one? (2 questions)");
+        assert_eq!(wants(&[ask.clone()], "ASK").said, "Which one? (2 questions)");
         let answered = json!({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "1"}]}});
         let plan = used("2", "ExitPlanMode", json!({"plan": "\n# Piano — **Refunds**\n\nText"}));
-        assert_eq!(wants(&[ask, answered, plan], "PLANNED"), "Its plan is ready: Piano — Refunds");
+        assert_eq!(wants(&[ask, answered, plan], "PLANNED").said, "Its plan is ready: Piano — Refunds");
         let run = used("3", "Bash", json!({"command": "cargo test"}));
-        assert_eq!(wants(&[run], "ASK"), "Wants to use Bash: cargo test");
+        assert_eq!(wants(std::slice::from_ref(&run), "ASK").said, "Wants to use Bash: cargo test");
+        assert!(wants(&[run], "ASK").approval, "a permission is a yes, although the board calls it a question");
     }
 
     #[test]
     fn your_turn_is_the_end_of_the_answer() {
         let text = |t: &str| vec![said(json!([{"type": "text", "text": t}]))];
-        assert_eq!(wants(&text("Done.\n\n**What's left**\n\n3. Open [the page](http://x) and say `go`.\n"), "IDLE"), "Open the page and say go.");
-        assert_eq!(wants(&text("Shall I publish it?\n\nIt takes a minute."), "IDLE"), "Shall I publish it?");
-        assert_eq!(wants(&[], "IDLE"), "");
-        assert!(wants(&text(&"word ".repeat(200)), "IDLE").chars().count() <= LONG + 1);
+        assert_eq!(wants(&text("Done.\n\n**What's left**\n\n3. Open [the page](http://x) and say `go`.\n"), "IDLE").said, "Open the page and say go.");
+        assert_eq!(wants(&text("Shall I publish it?\n\nIt takes a minute."), "IDLE").said, "Shall I publish it?");
+        assert_eq!(wants(&[], "IDLE").said, "");
+        assert!(wants(&text(&"word ".repeat(200)), "IDLE").said.chars().count() <= LONG + 1);
     }
 
     #[test]
     fn at_work_it_is_what_it_is_doing() {
-        assert_eq!(wants(&[used("1", "Read", json!({"file_path": "/a/b/main.rs"}))], "WORKING"), "Reading main.rs");
+        assert_eq!(wants(&[used("1", "Read", json!({"file_path": "/a/b/main.rs"}))], "WORKING").said, "Reading main.rs");
     }
 }

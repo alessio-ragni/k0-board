@@ -83,7 +83,7 @@ impl From<&Value> for Order {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Held {
     pub session: String,
-    /// `awake` or `asleep`.
+    /// `awake`, `asleep`, or `stopped` for one whose Claude went away halfway.
     pub state: &'static str,
     pub name: String,
     pub cwd: String,

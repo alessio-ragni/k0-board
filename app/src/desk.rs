@@ -792,6 +792,8 @@ pub struct DeskView {
     back: Page,
     /// Settings has a tab: open until its × is pressed, whatever tab is in front meanwhile.
     settings_open: bool,
+    /// k0 Mobile's part of the settings, there while they are open.
+    mobile: Option<Entity<crate::mobile::MobileCard>>,
     search: Option<Entity<Launcher>>,
     /// A file the board asked to show.
     file: Option<Entity<Viewer>>,
@@ -865,6 +867,7 @@ impl DeskView {
             page: Page::Board,
             back: Page::Board,
             settings_open: false,
+            mobile: None,
             search: None,
             file: None,
             extra: None,
@@ -1079,6 +1082,7 @@ impl DeskView {
     /// ⌘, and the menu's Settings…: its tab opened, or brought in front.
     pub fn toggle_settings(&mut self, cx: &mut Context<Self>) {
         self.settings_open = true;
+        self.mobile.get_or_insert_with(|| cx.new(crate::mobile::MobileCard::new));
         self.search = None;
         self.strip_at = None;
         self.page = Page::Settings;
@@ -1088,6 +1092,7 @@ impl DeskView {
     /// Settings' ×: the tab goes, and the one before it comes back.
     pub fn close_settings(&mut self, cx: &mut Context<Self>) {
         self.settings_open = false;
+        self.mobile = None;
         if self.page == Page::Settings {
             let back = self.back;
             self.show(back, cx);
@@ -1561,6 +1566,7 @@ impl DeskView {
                                 .on_click(move |_, _, cx| settings::change(cx, |s| s.closing_summary = on))
                         })),
                     ))
+                    .children(self.mobile.clone())
                     .child(row("Shortcuts", "The keys of the window. They cannot be changed yet.").child(
                         div().id("shortcuts").test_support().flex().flex_col().gap_1().children(SHORTCUTS.iter().map(|(key, what)| {
                             div()

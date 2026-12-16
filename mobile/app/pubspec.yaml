@@ -12,6 +12,12 @@ dependencies:
   material_ui: ^1.1.0
   flutter_secure_storage: ^11.2.0
   http: ^1.7.0
+  local_auth: ^3.0.4
+  markdown: ^7.4.0
+  mobile_scanner: ^7.5.1
+  record: ^7.2.0
+  url_launcher: ^6.3.3
+  wakelock_plus: ^1.8.2
   web: ^1.1.2
 
 dev_dependencies:
@@ -27,3 +33,9 @@ flutter:
     - family: Inter
       fonts:
         - asset: fonts/Inter.ttf
+    - family: JetBrainsMono
+      fonts:
+        - asset: fonts/JetBrainsMono.ttf
+    - family: NotoEmoji
+      fonts:
+        - asset: fonts/NotoEmoji.ttf

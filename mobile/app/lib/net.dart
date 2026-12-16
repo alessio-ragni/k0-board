@@ -42,18 +42,37 @@ class Mac {
 
   Future<void> forget() async {
     _secret = '';
-    if (!kIsWeb) await _kept.deleteAll();
+    if (kIsWeb) return;
+    for (final key in ['address', 'secret', 'home']) {
+      await _kept.delete(key: key);
+    }
   }
+
+  /// How things last stood, for when the Mac does not answer. Kept where the key is; a page keeps nothing.
+  Future<void> keep(String home) async {
+    if (!kIsWeb) await _kept.write(key: 'home', value: home);
+  }
+
+  Future<String?> recall() async => kIsWeb ? null : _kept.read(key: 'home');
+
+  /// The app's own switches, kept on this device: the screen always on.
+  Future<bool> flag(String name) async => await _kept.read(key: 'flag-$name') == 'on';
+  Future<void> setFlag(String name, bool on) => _kept.write(key: 'flag-$name', value: on ? 'on' : 'off');
 
   bool get known => kIsWeb || _secret.isNotEmpty;
 
   Map<String, String> get _headers => {
-        'content-type': 'application/json',
-        if (_secret.isNotEmpty) 'authorization': 'Bearer $_secret',
-      };
+    'content-type': 'application/json',
+    if (_secret.isNotEmpty) 'authorization': 'Bearer $_secret',
+  };
 
-  Future<Map<String, dynamic>> ask(String method, String path,
-      {Object? body, List<int>? bytes, Duration wait = const Duration(seconds: 20)}) async {
+  Future<Map<String, dynamic>> ask(
+    String method,
+    String path, {
+    Object? body,
+    List<int>? bytes,
+    Duration wait = const Duration(seconds: 20),
+  }) async {
     final request = http.Request(method, Uri.parse('$address$path'))..headers.addAll(_headers);
     if (bytes != null) {
       request.bodyBytes = bytes;
