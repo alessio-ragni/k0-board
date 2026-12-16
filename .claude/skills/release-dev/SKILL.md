@@ -63,6 +63,8 @@ how). Then `npm run -s site`. Read them as somebody who has never seen k0.
 ```bash
 scripts/private-check.sh                       # keys, home folders, addresses, private names
 npm run -s site:check
+node scripts/mockup/check.mjs                  # the mockup is still k0, on every device
+node scripts/mockup/walk.mjs                   # and every path of it works
 cargo build -p k0-engine --bin fake-claude
 cargo test --workspace -- --include-ignored    # as the release workflow runs them
 ```

@@ -1,0 +1,57 @@
+'use strict'
+// k0 on the Mac, as its own tests photograph it: the sessions, the board and the search.
+
+function macStrip() {
+  const n = nav.mac, front = n.v === 'session' && get(n.k), all = live()
+  return `<nav class="strip" aria-label="Tabs">${b('home', `k0 <kbd>${keyOf('0')}</kbd>`, {d:'mac', c:'board ' + (front ? '' : 'front'), aria:'The board'})}<div class="tabs" data-s="mac-tabs" data-tabs>${all.map((s, i) => `<span class="tab st-${s.st} ${s === front ? 'front' : ''}">${b('open', `${s === front ? '' : `<span class="dot st-${s.st}"></span>`}<span>${esc(name(s))}</span>${i < 9 ? `<kbd>⌘${i + 1}</kbd>` : ''}`, {d:'mac', k:s.key, c:'', aria:`${name(s)}, ${stateOf(s)}`})}${s === front ? b('untab', '×', {d:'mac', c:'x', aria:'Close the tab'}) : ''}</span>`).join('')}</div>${b('find', '<span data-more></span>', {d:'mac', c:'more', aria:'Search every session'})}</nav>`
+}
+
+const heading = t => `<h6>${t}</h6>`
+const thousands = k => k >= 1000 ? `${k / 1000}M` : `${k}k`
+function contextTab(s) {
+  const size = s.compacts === '1M' ? 1000 : parseInt(s.compacts), share = s.used / size, full = share >= .8
+  const pace = p => p < 100 / 7 * .8 ? 'under' : p <= 100 / 7 ? 'near' : 'over'
+  const done = s.tasks.filter(t => t[0] === 'done').length
+  return heading('CONTEXT') + (s.used ? `<div class="figure ${full ? 'hot' : ''}"><b>${thousands(s.used)}</b> of ${thousands(size)} tokens · ${Math.round(share * 100)}%</div><div class="meter"><i style="width:${Math.min(100, share * 100)}%" class="${full ? 'hot' : ''}"></i></div>${full ? '<div class="quiet">Nearly full: a summary is coming</div>' : ''}` : '<div class="quiet">Nothing said yet</div>')
+    + `<div class="compacts">${b('menu', `Compacts at ${s.compacts} ▾`, {d:'mac', k:s.key, x:'compacts', c:'plain'})}${nav.mac.menu === 'compacts' ? `<div class="pop">${VALUES['/autocompact'].map(v => b('pick-cmd', `<span class="tick">${s.compacts === v[0] ? '✓' : ''}</span><span>${v[0]}</span>`, {d:'mac', k:s.key, x:'/autocompact ' + v[0], c:'line'})).join('')}</div>` : ''}</div>`
+    + heading('THIS WEEK') + `<div class="figure"><b>${WEEK.left}%</b> left · ${WEEK.used}% used</div><div class="week">${WEEK.days.map((x, i) => `<span class="${i === WEEK.today ? 'today' : ''}"><i class="${x[1] === null ? '' : pace(x[1])}">${x[1] ?? ''}</i>${x[0]}</span>`).join('')}</div><div class="quiet">${WEEK.resets}</div>`
+    + heading('TASKS') + (s.tasks.length ? `<div class="quiet">${done} of ${s.tasks.length} done</div>${s.tasks.map(t => `<div class="task ${t[0]}"><i></i>${esc(t[1])}</div>`).join('')}` : '<div class="quiet">No tasks yet</div>')
+}
+function storyTab(s) {
+  const row = x => `<div class="sits">${get(x[0]) ? b('link', `<code>${x[0]}</code> ${esc(x[1])}`, {d:'mac', k:x[0], c:'plain'}) : `<span><code>${x[0]}</code> ${esc(x[1])}</span>`}<div class="quiet">${x[2]}</div></div>`
+  return (s.epic ? heading('EPIC') + `<div class="sits"><span><code>${s.epic[0]}</code> <b>${s.epic[1]}</b></span><div class="quiet">${s.epic[2]} of ${s.epic[3]} done</div><div class="meter"><i class="good" style="width:${s.epic[2] / s.epic[3] * 100}%"></i></div></div>` : '<div class="quiet" style="margin-top:14px">No epic: this story stands on its own</div>')
+    + (s.before.length ? heading('BEFORE IT') + s.before.map(row).join('') : '') + (s.after.length ? heading('AFTER IT') + s.after.map(row).join('') : '')
+    + (s.not.length ? heading('NOT DOING') + s.not.map(t => `<div class="sits quiet"><s>${esc(t)}</s></div>`).join('') : '') + b('none', 'Open roadmap', {c:'btn full', off:true, more:'title="The roadmap is not in the mockup"'})
+}
+const OTHERS = [['Cargo.toml', '', ''], ['README.md', '', ''], ['main.rs', 'app/src', ''], ['shortcuts.md', 'docs', '']]
+function filesTab(s) {
+  const n = nav.mac, q = (n.file_q || '').toLowerCase()
+  const rows = [...s.files, ...(n.all ? OTHERS : [])].filter(f => (!n.docs || /\.(md|html|pdf|txt)$/.test(f[0])) && (f[1] + '/' + f[0]).toLowerCase().includes(q))
+  return `<input class="files-q" data-f="mac:files:q" placeholder="Search files" aria-label="Search files" value="${esc(n.file_q || '')}"><div class="switches">${b('only', `${n.all ? '☐' : '☑'} Only modified`, {c:'plain'})}${b('docs', `${n.docs ? '☑' : '☐'} Only documents`, {c:'plain'})}</div>${rows.map(f => b('file', `<span>${f[0]}${f[2] ? ` <em class="${f[2]}">${f[2]}</em>` : ''}</span><small>${f[1] || '.'}</small>`, {d:'mac', x:(f[1] ? f[1] + '/' : '') + f[0], c:'file-row'})).join('') || '<div class="quiet">Nothing changed</div>'}`
+}
+function panel(s) {
+  const t = nav.mac.tab
+  return `<aside class="panel scroll" data-s="mac-panel"><div class="ptabs">${[['context', 'Context'], ['story', 'Story'], ['files', 'Files']].map(x => b('ptab', x[1], {d:'mac', x:x[0], c:t === x[0] ? 'on-tab' : '', more:`aria-pressed="${t === x[0]}"`})).join('')}</div>${t === 'story' ? storyTab(s) : t === 'files' ? filesTab(s) : contextTab(s)}</aside>`
+}
+const viewer = f => `<aside class="viewer"><header><b>${esc(f.split('/').pop())}</b><span class="grow"></span>${/\.(md|html)$/.test(f) ? b('none', 'Export PDF', {c:'plain', more:'title="Saves it in Downloads"'}) : ''}${b('file', 'Close', {d:'mac', x:'', c:'plain'})}</header><pre>${esc(f)}\n\nThe file opens here, beside the conversation.</pre></aside>`
+
+// ── The board ──────────────────────────────────────────────────────────────
+const round = (i, l) => `<span class="round" title="${l}">${svg(i, 19)}</span>`
+function board() {
+  const off = nav.mac.off, states = [...Object.entries(K0.states).map(([k, v]) => [k, v.name]), ['done', 'Done'], ['out', 'Out']]
+  const top = `<div class="btop"><span class="word">k0</span>${round('<path d="M12 5v14M5 12h14"/>', 'New')}${round('<path d="M4 6h16M4 12h11M4 18h7"/>', 'Changelog')}${round('<path d="M6 19V9M12 19V5M18 19v-7"/>', 'Usage')}<div class="filters">${states.map(([k, l]) => b('filter', `<i class="n-${k}"></i>${l}`, {d:'mac', x:k, c:'chip', more:`aria-pressed="${!(off.includes(k) || k === 'done' || k === 'out')}"`})).join('')}<br><span class="seg"><button type="button" aria-pressed="true">Kanban</button><button type="button" disabled title="Not in the mockup">List</button><button type="button" disabled title="Not in the mockup">Roadmap</button></span><span class="chip solid">All repositories</span></div><span class="grow"></span><span class="load"><i></i><span>RAM 70%<br>CPU 23%<br><small>closes at 12h</small></span></span><span class="power"><i>zᶻ</i><i>⌂</i><i class="on">◎</i><i>⛍</i></span></div>`
+  const small = s => b('open', `<div class="l1"><b>${s.key}</b><span>${s.mem || ''}</span><span>${s.ago}</span></div><div class="t">${esc(s.title)}</div>${s.arrow ? '<div class="arrow" title="Waits on K12">↘</div>' : ''}`, {d:'mac', k:s.key, c:`note small n-${onBoard(s)}`})
+  return `<div class="bwrap">${top}<div class="scroll columns" data-s="mac-board">${REPOS.map(r => `<div><h5><span class="acts">＋ ⇥</span>${r}<span class="grow"></span><em>${EPICS[r]}</em><i class="${MARK[r][0]}" title="${MARK[r][2]}">${MARK[r][1]}</i></h5>${S.filter(s => s.repo === r && !off.includes(onBoard(s))).sort((x, y) => (ORDER.indexOf(x.st) + 9) % 9 - (ORDER.indexOf(y.st) + 9) % 9).map(small).join('')}</div>`).join('')}<div class="rest"><h5>Old <small>2</small></h5><p>＋ notes</p><p>＋ old-tool</p></div><div class="rest"><h5>Others <small>3</small></h5><p>＋ dotfiles</p><p>＋ recipes</p><p>＋ scratch</p></div></div><span class="zoom">−&emsp;100%&emsp;＋</span></div>`
+}
+
+// ── The search, ⌘K ─────────────────────────────────────────────────────────
+function found() {
+  const q = (nav.mac.find || '').toLowerCase(), on = S.filter(s => (name(s) + ' ' + s.repo + ' ' + s.tldr).toLowerCase().includes(q))
+  return on.sort((x, y) => (ORDER.indexOf(x.st) + 9) % 9 - (ORDER.indexOf(y.st) + 9) % 9).map(s => `<div class="hit"><span class="dot st-${s.st}"></span><span><b>${esc(name(s))}</b><small>${s.repo} · ${s.st === 'none' ? `${s.board} · a story` : `${stateOf(s)} · open in a tab`}</small></span>${b('hit', s.st === 'none' ? 'Open' : 'Show', {d:'mac', k:s.key, c:s.st === 'none' ? 'btn' : 'btn p'})}</div>`).join('') || '<div class="quiet" style="padding:14px 20px">Nothing by that name</div>'
+}
+const search = () => nav.mac.find === null ? '' : `<div class="veil find" data-a="unfind" data-d="mac"><div class="sheet" role="dialog" aria-label="Search" data-a="stay"><div class="q"><input data-f="mac:find:q" placeholder="K42, a word of a title or of the notes, an epic, a repository, a session…" aria-label="Search" value="${esc(nav.mac.find)}">${b('none', 'Open a folder…', {})}</div><div class="hits" data-hits>${found()}</div><footer>↵ session&emsp;⌘↵ on the board&emsp;↑↓ move&emsp;esc close</footer></div></div>`
+
+function mac() {
+  const n = nav.mac, s = n.v === 'session' && get(n.k)
+  return `<div class="device mac">${macStrip()}${s ? `${bar(s, 'mac')}<div class="desk ${n.file ? 'reading' : n.panel ? 'with-panel' : ''}"><div class="right">${talk(s, 'mac')}${composer(s, 'mac')}</div>${n.file ? viewer(n.file) : n.panel ? panel(s) : ''}</div>` : board()}${search()}</div>`
+}

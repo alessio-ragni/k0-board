@@ -1,0 +1,193 @@
+'use strict'
+// The page around the devices: which one is shown, what is said beside it, and what every button does.
+
+let view = 'mac', theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light', feature = null
+const VIEWS = [['mac', 'Mac'], ['phone', 'Phone'], ['tablet', 'Tablet'], ['web', 'Web'], ['car', 'Car'], ['all', 'Together'], ['features', 'Features']]
+const DEVICE = { mac:'Mac', phone:'Phone', tablet:'Tablet', web:'Web', car:'Car' }
+
+// The colours, from k0.js and nowhere else.
+const css = (o, p = '') => Object.entries(o).map(([k, v]) => `--${p}${k.replace(/_/g, '-')}:${v}`).join(';')
+const stateCss = Object.entries(K0.states).map(([k, v]) => `--${k}:${v.colour}`).join(';')
+document.head.insertAdjacentHTML('beforeend', `<style>:root{${stateCss};${css(K0.paper.light)};${css(K0.days, 'day-')}}:root[data-theme=dark]{${css(K0.paper.dark)}}${Object.keys(K0.states).map(k => `.st-${k}{--c:var(--${k})}.n-${k}{--c:var(--${k})}:root[data-theme=dark] .n-${k}{--c:hsl(from var(--${k}) h calc(s * .85) calc(l * .9))}`).join('')}.st-none,.n-none{--c:var(--off)}</style>`)
+
+// ── Where a feature is shown, on each device ───────────────────────────────
+const KEY = { ask:'K12', plan:'K14', permission:'K2', turn:'K4', working:'K16', list:'K17', queue:'K12', commands:'K4', effort:'K4', steps:'K4', context:'K4', story:'K12', files:'K4' }
+const ONLY_MAC = ['context', 'story', 'files', 'board', 'search']
+function scene(d, x) {
+  const n = nav[d], k = KEY[x]
+  if (d !== 'mac' && ONLY_MAC.includes(x)) x = x === 'board' ? 'stories' : 'waiting'
+  Object.assign(n, { sheet:null, menu:null, voice:null, file:null }); if (d === 'mac') n.find = null
+  if (k && !(d !== 'mac' && ONLY_MAC.includes(x))) {
+    const now = get(k), first = seed().find(s => s.key === k), needs = ['ask', 'queue', 'plan', 'permission'].includes(x)
+    if (!now || needs && !now.ask || x === 'working' && now.st !== 'work') { clearTimeout(timers[k]); S = S.filter(s => s.key !== k).concat(first) }
+    const s = get(k); delete seen[`${d}-${k}`]
+    if (x !== 'waiting' && x !== 'stories') go(d, splits(d) ? 'home' : 'session', k)
+    if (x === 'queue') s.queue = 'Run the tests too.'; else if (x === 'ask') s.queue = null
+    if (x === 'commands') put(d, k, 'draft', '/'); else if (/^\/[\w-]*\s?$/.test(draftOf(s, d))) put(d, k, 'draft', '')
+    if (x === 'effort') big(d) ? n.menu = 'effort' : put(d, k, 'draft', '/effort ')
+    if (x === 'steps') big(d) ? n.menu = 'steps' : n.sheet = k
+    if (d === 'mac' && ['context', 'story', 'files'].includes(x)) { n.panel = true; n.tab = x }
+    return
+  }
+  if (d === 'mac') { if (x === 'search') { n.find = ''; return } if (x === 'pair') return; return go('mac', 'home') }
+  if (x === 'pair') n.paired = false
+  go(d, x === 'waiting' ? 'home' : x)
+}
+const SHOWN = d => FEATURES.filter(f => !(d !== 'mac' && f[d].startsWith('No: ')) && !(d === 'mac' && f.id === 'reach'))
+// The feature asked for or, once the person goes elsewhere on the device, the one in front of them.
+function inFront(d) {
+  const n = nav[d], s = get(n.k)
+  if (d === 'mac' && n.find !== null) return 'search'
+  if (n.v === 'new') return 'new'; if (n.v === 'pair') return 'reach'; if (n.v === 'stories') return 'board'
+  if (n.v === 'home' && !splits(d)) return d === 'mac' ? 'board' : 'waiting'
+  return !s ? 'waiting' : s.ask ? { questions:'question', plan:'plan', permission:'permission' }[s.ask.type] : s.st === 'work' ? 'steps' : s.key === 'K17' ? 'line' : 'talk'
+}
+const current = d => { const l = SHOWN(d); return l.find(f => f.id === feature) || l.find(f => f.id === inFront(d)) || l[0] }
+
+function beside(d) {
+  const f = current(d), list = `<nav class="features" aria-label="Features">${SHOWN(d).map(x => b('feature', x.name, {d, x:x.id, c:'', more:`aria-pressed="${x === f}"`})).join('')}</nav>`
+  const others = Object.keys(DEVICE).filter(x => x !== d).map(x => `<dt>${DEVICE[x]}</dt><dd>${f[x]}</dd>`).join('')
+  return [list, `<div class="notes"><h2>${f.name}</h2><p class="here">${f[d]}</p><dl>${others}</dl></div>`]
+}
+
+const ahead = () => K0.ahead.length ? `<div class="notes"><h2>Decided here, still to be done in k0</h2><ul class="decide">${K0.ahead.map(x => `<li><b>${x.what}</b>${x.why}</li>`).join('')}</ul></div>` : ''
+const carSide = () => `<div class="notes"><h2>In the car</h2><div class="seg">${['voice', 'buttons'].map(x => b('car-kind', x === 'voice' ? 'Voice' : 'Buttons', {x, c:'', more:`aria-pressed="${car.kind === x}"`})).join('')}</div>
+  <p class="here">${car.kind === 'voice' ? 'k0 opens talking. Two big buttons are always there to begin with: New story and Who waits.' : 'k0 greets you, then leaves four big buttons. Each one opens the voice screen and guides you from there.'}</p>
+  <div class="jump">${Object.entries(TALKS).map(([i, t]) => b('car-talk', t.name, {x:i, c:'', more:`aria-pressed="${car.d === i}"`})).join('')}</div>
+  <div class="play">${car.steps ? b('car-play', car.play ? 'Pause' : ended() ? 'Play again' : 'Play', {c:'btn p'}) + b('car-next', 'Next line', {off:ended()}) : ''}${b('sound', sound ? 'Voice on' : 'Voice off', {more:`aria-pressed="${sound}"`})}</div>
+  <div class="lines" data-s="lines" data-talk aria-live="polite">${car.log.map((l, i) => `<div class="${l.you ? 'me' : ''} ${i === car.log.length - 1 ? 'now' : ''}"><b>${l.you ? 'You' : 'k0'}</b>  ${esc(l.k0 || l.you)}</div>`).join('') || '<div>Open k0 on the car’s screen, or pick a conversation above. What is said is written here, never in the car.</div>'}</div></div>`
+const carRules = () => `<div class="notes"><h3>What holds in both versions</h3><ul>${['There is always something to press: to begin, to go back, to stop.', 'Plans, permissions and closing a story need a clear yes to that very question. Anything else counts as no.', 'Answers and “go” are sent at once, and k0 repeats what it sent.', 'While k0 speaks or listens, Apple wants the voice screen up, with two buttons at most. Grids and lists come before and after.', 'Apple does not allow the text of an answer on the car’s screen. Names and states are fine.', 'The microphone is on only while the listening screen is up. Music comes back when you have finished.', 'k0 speaks the language of the story. It is English here because the repository is.'].map(x => `<li>${x}</li>`).join('')}</ul></div>`
+const table = () => `<div class="notes"><h2>Every feature, on every device</h2><p class="here">Press one to see it. When k0 changes, this list changes with it.</p><div class="scroll-x"><table><thead><tr><th></th>${Object.values(DEVICE).map(x => `<th>${x}</th>`).join('')}</tr></thead><tbody>${FEATURES.map(f => `<tr><th>${f.name}</th>${Object.keys(DEVICE).map(d => { const no = f[d].startsWith('No: '), t = no ? f[d].slice(4) : f[d]; return `<td class="${no ? 'absent' : ''}">${no ? `<b>Not here.</b> ${t[0].toUpperCase() + t.slice(1)}` : d === 'car' || d === 'mac' && f.id === 'reach' ? t : `${t} ${b('see', 'See it', {d, x:f.id, c:'see'})}`}</td>` }).join('')}</tr>`).join('')}</tbody></table></div></div>${ahead()}`
+
+function page() {
+  if (view === 'features') return `<div class="four">${table()}</div>`
+  if (view === 'car') return `<div class="with-notes"><div class="fit" data-car>${carScreen()}</div>${carSide()}</div>${carRules()}`
+  if (view === 'all') return `<div class="four"><p>All of these show the same sessions. Answer on one and look at the others.</p><div class="pair"><div class="fit" data-w>${mac()}</div><div class="fit" data-h>${phone()}</div></div><div class="pair2"><div class="fit" data-car>${carScreen()}</div>${carSide()}</div></div>`
+  const [list, side] = beside(view)
+  if (view === 'phone') return `<div class="with-list three">${list}<div class="fit" data-h>${phone()}</div>${side}</div>`
+  const size = view === 'web' ? `<div class="seg small">${b('web-wide', 'Wide window', {x:'1', c:'', more:`aria-pressed="${nav.web.wide}"`})}${b('web-wide', 'Narrow window', {x:'', c:'', more:`aria-pressed="${!nav.web.wide}"`})}</div>` : ''
+  return `<div class="with-list">${list}<div>${size}<div class="fit" data-w>${{ mac, tablet, web }[view]()}</div>${side}</div></div>`
+}
+function head() {
+  const p = (a, x, l, on) => b(a, l, {x, c:'', more:`aria-pressed="${on}"`})
+  return `<h1><span class="k0i">k0</span>The mockup</h1><nav class="seg" aria-label="Device">${VIEWS.map(([x, l]) => p('view', x, l, view === x)).join('')}</nav><span class="grow"></span><div class="seg" aria-label="Theme">${p('theme', 'light', 'Light', theme === 'light')}${p('theme', 'dark', 'Dark', theme === 'dark')}</div><div class="seg" aria-label="The Mac">${p('awake', '1', 'Mac awake', awake)}${p('awake', '', 'Mac asleep', !awake)}</div>${b('reset', 'Start over', {c:'flat'})}`
+}
+
+// ── Drawing: everything again, keeping the cursor and the scroll ───────────
+const seen = {}
+function draw() {
+  const f = document.activeElement, fid = f && f.dataset && f.dataset.f, sel = fid && [f.selectionStart, f.selectionEnd], pos = {}
+  document.querySelectorAll('[data-s]').forEach(e => { pos[e.dataset.s] = [e.scrollTop, e.scrollLeft] })
+  document.documentElement.dataset.theme = theme
+  $('#top').innerHTML = head(); $('#main').innerHTML = page(); fit()
+  document.querySelectorAll('[data-s]').forEach(e => {
+    const p = pos[e.dataset.s], c = $('[data-card]', e), n = e.childElementCount
+    if (e.hasAttribute('data-talk')) {
+      const grew = seen[e.dataset.s] !== n; seen[e.dataset.s] = n
+      e.scrollTop = !p || grew ? (c ? Math.max(0, c.offsetTop - e.offsetTop - 10) : e.scrollHeight) : p[0]
+    } else if (p) { e.scrollTop = p[0]; e.scrollLeft = p[1] }
+  })
+  if (fid) { const e = $(`[data-f="${CSS.escape(fid)}"]`); if (e) { e.focus({preventScroll:true}); try { e.setSelectionRange(...sel) } catch {} } }
+  if (nav.mac.find !== null && !fid) { const e = $('[data-f="mac:find:q"]'); if (e) e.focus({preventScroll:true}) }
+  tabs()
+}
+const grow = e => { e.style.height = 'auto'; e.style.height = Math.min(e.scrollHeight + 4, 260) + 'px'; e.style.overflowY = e.scrollHeight > 256 ? 'auto' : 'hidden'; e.scrollTop = e.scrollHeight }
+// +N more: the tabs not wholly in sight. The one in front is brought into sight when it changes.
+function tabs() {
+  const t = $('[data-tabs]'), out = $('[data-more]'); if (!t) return
+  const front = $('.tab.front', t), k = nav.mac.v === 'session' ? nav.mac.k : '', moved = seen.tab !== k
+  const count = () => { const n = [...t.children].filter(e => { const l = e.offsetLeft - t.scrollLeft; return l < -1 || l + e.offsetWidth > t.clientWidth + 1 }).length; out.textContent = n ? `+${n} more` : ''; out.parentElement.hidden = !n }
+  count()                                          // first, because its own width takes room from the tabs
+  if (front && moved) { const l = front.offsetLeft; if (l < t.scrollLeft || l + front.offsetWidth > t.scrollLeft + t.clientWidth) t.scrollLeft = l + front.offsetWidth - t.clientWidth; count() }
+  seen.tab = k
+  t.onscroll = count
+}
+function fit() {
+  document.querySelectorAll('textarea[rows="1"]').forEach(grow)
+  const small = innerWidth <= 1000, el = q => $(q + '>*'), set = (e, z) => { e.style.zoom = z; return e.offsetWidth * z }
+  const p = el('[data-h]'), w = el('[data-w]'), c = el('[data-car]'), aside = $('.features'), room = $('#main').clientWidth - (small ? 56 : 80) - (aside && !small ? aside.offsetWidth + 24 : 0)
+  document.querySelectorAll('.fit>*').forEach(e => e.style.zoom = 1)
+  const tall = innerHeight - $('#top').offsetHeight - 80
+  const pw = p && innerWidth <= 600 && view === 'phone' ? 0 : p ? set(p, Math.min(1, Math.max(.62, tall / p.offsetHeight), room / p.offsetWidth)) : 0
+  if (w) set(w, view === 'all' ? Math.min(1.15, (small ? room : room - pw - 100) / w.offsetWidth) : Math.min(1.35, room / w.offsetWidth, small ? 1.35 : Math.max(.7, (tall - (view === 'web' ? 46 : 0)) / w.offsetHeight)))
+  if (c) set(c, Math.min(1, (small ? room : room * .56) / c.offsetWidth))
+}
+
+// ── What each button does ──────────────────────────────────────────────────
+const PHRASE = { K4:'Go. And when the preview is up, give me the link.', K12:'Keep the state and the arrows, hide the rest.', K14:'Keep the dot on the tabs behind, and make it a bit bigger.', K17:'Twice as big as now.', K2:'Not today. Try it on a copy of the data first.', new:'On the site, the links in the footer don’t work on phones. I’d like them fixed.' }
+let hearing
+function listen(d, k, x) {
+  const n = nav[d]; n.voice = { k, x, text:'' }
+  const w = (PHRASE[k] || 'Go on, and tell me when you have finished.').split(' '); let i = 0
+  clearInterval(hearing); draw()
+  hearing = setInterval(() => { if (!n.voice || i >= w.length) return clearInterval(hearing); n.voice.text += (i ? ' ' : '') + w[i++]; document.querySelectorAll('.heard').forEach(e => e.textContent = n.voice.text) }, 210)
+}
+function put(d, k, x, text) {                      // where what was written or said belongs
+  if (k === 'find') return void (nav.mac.find = text)
+  if (k === 'files') return void (nav.mac.file_q = text)
+  if (k === 'new') return void (nav[d].form[x === 'title' ? 'title' : 'text'] = text)
+  const s = get(k); if (!s) return
+  if (x === 'words' && s.ask && s.ask.qs) s.ask.qs[s.ask.at].words = text
+  else if (x === 'no' && s.ask) s.ask.words = text
+  else (s.draft = s.draft || {})[d] = text
+}
+const value = (d, k, x) => { if (k === 'new') return nav[d].form.text; const s = get(k); return x === 'words' ? s.ask.qs[s.ask.at].words : x === 'no' ? s.ask.words : draftOf(s, d) }
+function go(d, v, k) { const n = nav[d]; n.v = v; n.sheet = n.voice = n.menu = n.file = null; if (k !== undefined) n.k = k; if (v === 'new') n.form = { text:'', title:'', repo:'site' } }
+const open = (d, k) => { const s = get(k); if (!s) return; if (s.st === 'none') return void (nav[d].sheet = k); delete seen[`${d}-${k}`]; splits(d) && nav[d].v === 'stories' ? (nav[d].k = k, nav[d].menu = null) : go(d, splits(d) ? 'home' : 'session', k) }
+const toBox = (d, k) => setTimeout(() => { const t = $(`[data-f="${d}:${k}:draft"]`); if (t) { t.focus({preventScroll:true}); t.setSelectionRange(t.value.length, t.value.length) } })
+function compose(d) { const f = nav[d].form; f.title = /footer/i.test(f.text) ? 'Fix-Footer-Links' : f.text.replace(/[^\p{L}\p{N} ]/gu, '').split(/\s+/).filter(w => w.length > 2).slice(0, 4).map(w => w[0].toUpperCase() + w.slice(1)).join('-') || 'New-Story' }
+function doStep(d, k, x) { const s = get(k); nav[d].sheet = nav[d].menu = null; s.st === 'none' ? begin(s, x) : say(s, `/k0-${x.toLowerCase()} ${s.key}`); splits(d) ? go(d, nav[d].v === 'stories' ? 'stories' : 'home', k) : go(d, 'session', k) }
+
+const ACT = {
+  view:e => { view = e.x; location.hash = e.x; scrollTo(0, 0); const f = nav[view] && SHOWN(view).find(f => f.id === feature); if (f) scene(view, f.scene) }, theme:e => { theme = e.x }, awake:e => { awake = !!e.x; if (!awake) { hush(); car.play = false } }, wake:() => { awake = true },
+  reset:() => { Object.values(timers).forEach(clearTimeout); clearInterval(hearing); hush(); for (const k in seen) delete seen[k]; S = seed(); const w = nav.web.wide; nav = fresh(); nav.web.wide = w; awake = true; seq = 20; car = parked(car.kind); feature = null },
+  feature:e => { feature = e.x; scene(e.d, FEATURES.find(f => f.id === e.x).scene) }, see:e => { view = e.d; location.hash = e.d; scrollTo(0, 0); ACT.feature(e) }, none:() => false, 'web-wide':e => { nav.web.wide = !!e.x; if (!nav.web.k) nav.web.k = (live()[0] || {}).key; if (['home', 'session'].includes(nav.web.v)) nav.web.v = e.x ? 'home' : 'session' },
+  home:e => go(e.d, 'home'), stories:e => go(e.d, 'stories'), new:e => go(e.d, 'new'), pair:e => go(e.d, 'pair'), unpair:e => { nav[e.d].paired = false }, paired:e => { nav[e.d].paired = true; go(e.d, 'home') },
+  open:e => open(e.d, e.k), link:e => open(e.d, e.k), untab:() => go('mac', 'home'),
+  find:() => { nav.mac.find = '' }, unfind:() => { nav.mac.find = null }, hit:e => { nav.mac.find = null; open('mac', e.k) },
+  filter:e => { const o = nav.mac.off; nav.mac.off = o.includes(e.x) ? o.filter(x => x !== e.x) : [...o, e.x] },
+  panel:() => { nav.mac.panel = !nav.mac.panel }, ptab:e => { nav.mac.tab = e.x; nav.mac.menu = null }, only:() => { nav.mac.all = !nav.mac.all }, docs:() => { nav.mac.docs = !nav.mac.docs }, file:e => { nav.mac.file = e.x || null },
+  fold:e => { const i = get(e.k).items[+e.x]; i.open = !i.open }, copy:(e, el) => { navigator.clipboard && navigator.clipboard.writeText(el.previousElementSibling.textContent).catch(() => {}); el.lastChild.textContent = ' Copied'; setTimeout(() => { if (el.isConnected) el.lastChild.textContent = ' Copy' }, 1200); return false },
+  cmd:(e, el, ev) => { const s = get(e.k); if (ev.metaKey || ev.ctrlKey) return say(s, e.x); put(e.d, e.k, 'draft', e.x + ' '); toBox(e.d, e.k) },
+  pick:e => { const a = get(e.k).ask, q = a.qs[a.at], i = +e.x; if (q.many) q.picked = q.picked.includes(i) ? q.picked.filter(x => x !== i) : [...q.picked, i].sort(); else { q.picked = [i]; if (a.at < a.qs.length - 1) a.at++ } },
+  q:e => { get(e.k).ask.at = +e.x }, show:e => { const c = $(`[data-s="${e.d}-${e.k}"] [data-card]`); if (c) c.scrollIntoView({block:'nearest'}); return false }, answer:e => answer(get(e.k)), plan:e => approvePlan(get(e.k), e.x), allow:e => { const s = get(e.k); permit(s, e.x, s.ask.words.trim()) },
+  send:e => { const s = get(e.k), t = value(e.d, e.k, 'draft'); if (t.trim()) { put(e.d, e.k, 'draft', ''); say(s, t) } },
+  quote:e => { const was = value(e.d, e.k, 'draft').trimEnd(); put(e.d, e.k, 'draft', (was ? was + '\n\n' : '') + e.x + '\n\n'); toBox(e.d, e.k) },
+  'pick-cmd':e => { const s = get(e.k), [c, v] = e.x.split(' '), t = draftOf(s, e.d); nav[e.d].menu = null; if (v) { setValue(s, c, v); if (t.startsWith(c)) put(e.d, e.k, 'draft', ''); return } put(e.d, e.k, 'draft', t.replace(/\/[\w-]*$/, '') + c + ' '); toBox(e.d, e.k) },
+  unqueue:e => { const s = get(e.k); put(e.d, e.k, 'draft', s.queue); s.queue = null }, stop:e => stop(get(e.k)), mode:e => { const s = get(e.k); s.mode = s.mode === 'plan' ? 'free' : 'plan' },
+  menu:e => { if (e.x === 'steps' && !big(e.d)) return void (nav[e.d].sheet = e.k); nav[e.d].menu = nav[e.d].menu === e.x ? null : e.x }, close:e => { nav[e.d].sheet = null }, stay:() => false, step:e => doStep(e.d, e.k, e.x),
+  mic:e => { listen(e.d, e.k, e.x); return false }, 'voice-no':e => { nav[e.d].voice = null; clearInterval(hearing) },
+  'voice-ok':e => { const v = nav[e.d].voice; clearInterval(hearing); nav[e.d].voice = null; if (!v.text) return; const was = value(e.d, v.k, v.x); put(e.d, v.k, v.x, was ? was + (/\s$/.test(was) ? '' : ' ') + v.text : v.text); if (v.k === 'new') return compose(e.d); if (v.x === 'draft') go(e.d, splits(e.d) ? nav[e.d].v === 'stories' ? 'stories' : 'home' : 'session', v.k) },
+  compose:e => compose(e.d), repo:e => { nav[e.d].form.repo = e.x }, create:e => { const f = nav[e.d].form, s = create(f.title.trim().replace(/\s+/g, '-'), f.text.trim(), f.repo, e.x); e.x ? go(e.d, splits(e.d) ? 'home' : 'session', s.key) : go(e.d, 'stories') },
+  'car-kind':e => { hush(); car = parked(e.x) }, 'car-open':() => { greet(); return false }, 'car-park':() => { hush(); car = parked(car.kind) }, 'car-home':carHome, 'car-hush':carHome,
+  'car-ask':() => { greet(); return false }, 'car-who':() => { who(); return car.screen === 'list' }, 'car-list':() => { hush(); car.play = false; car.screen = 'list' }, 'car-last':() => { tapped(get(car.last)); return false }, 'car-running':() => { running(); return false }, 'car-item':e => { tapped(get(e.k)); return false },
+  'car-talk-now':e => { carTalk(e.x, TALKS[e.x].steps(), TALKS[e.x].no); return false }, 'car-talk':e => { ACT.reset(); return ACT['car-talk-now'](e) },
+  'car-yes':() => { hush(); car.i = car.steps.findIndex((s, i) => i > car.i && s.yes) - 1; car.play = true; advance(); return false },
+  'car-no':() => { hush(); car.steps = [...car.steps.slice(0, car.i + 1), {you:'No.', ui:li}, {k0:car.no, ui:sp('Nothing done')}]; car.play = true; advance(); return false },
+  'car-play':() => { if (car.play) { car.play = false; hush(); return } if (ended()) { if (TALKS[car.d]) return ACT['car-talk']({x:car.d}); greet(); return false } car.play = true; advance(); return false },
+  'car-next':() => { hush(); car.play = false; advance(); return false }, sound:() => { sound = !sound; if (!sound && 'speechSynthesis' in window) speechSynthesis.cancel() },
+}
+
+const MOVES = ['open', 'link', 'home', 'stories', 'new', 'pair', 'find', 'unfind', 'hit', 'untab', 'step', 'create', 'paired', 'answer', 'plan', 'allow', 'send']
+document.addEventListener('click', ev => { const el = ev.target.closest('[data-a]'); if (!el || el.disabled) return; if (MOVES.includes(el.dataset.a)) feature = null; if (ACT[el.dataset.a]({ d:el.dataset.d, k:el.dataset.k, x:el.dataset.x }, el, ev) !== false) draw() })
+document.addEventListener('input', ev => {
+  const f = ev.target.dataset.f; if (!f) return
+  const [d, k, x] = f.split(':'), had = x === 'draft' && ready(value(d, k, x))
+  put(d, k, x, ev.target.value)
+  if (ev.target.rows === 1) grow(ev.target)
+  if (k === 'find') $('[data-hits]').innerHTML = found()
+  else if (k === 'files') draw()
+  else if (k === 'new') document.querySelectorAll('[data-cont]').forEach(e => e.disabled = !nav[d].form.text.trim())
+  else if (x === 'words') document.querySelectorAll('[data-answer]').forEach(e => e.disabled = !answerable(get(k)))
+  else if (x === 'draft') { nav[d].menu = null; if (d !== 'mac' && had !== ready(ev.target.value)) draw(); else { const p = $(`[data-pop="${d}"]`); if (p) p.innerHTML = popup(get(k), d) } }
+})
+document.addEventListener('keydown', ev => {
+  const f = ev.target.dataset && ev.target.dataset.f
+  if (f && ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) { const [d, k, x] = f.split(':'); if (x === 'draft') { ACT.send({d, k}); draw() } }
+  if (ev.key === 'Enter' && ev.target.matches('.lines-of [data-a],a[data-a]')) { ev.preventDefault(); ev.target.click() }
+  if (ev.key === 'Escape') { for (const d in nav) nav[d].sheet = nav[d].voice = nav[d].menu = null; nav.mac.find = null; clearInterval(hearing); draw() }
+})
+setInterval(() => document.querySelectorAll('[data-since]').forEach(e => e.textContent = clock(+e.dataset.since)), 1000)
+addEventListener('resize', () => { fit(); tabs() })
+const asked = location.hash.slice(1); if (VIEWS.some(v => v[0] === asked)) view = asked
+draw()
