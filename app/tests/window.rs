@@ -2152,6 +2152,87 @@ fn the_real_thing(folder: PathBuf) {
     println!("the real Claude Code: done, {asked} permissions asked");
 }
 
+/// Two real Claudes, in `K0_DESK_TALK=<folder>`, with a k0 of their own in it: one asks the other
+/// what only it can read, then has it do something because the person's words say so.
+fn two_real_claudes(folder: PathBuf) {
+    use k0_server::services::run::{Child, Cmd, HttpReq, HttpResp, Output, Real, Runner, SpawnOpts};
+    /// The real processes to look at, and nothing started, stopped or fetched.
+    struct Looks;
+    impl Runner for Looks {
+        fn run(&self, cmd: &Cmd) -> Output {
+            if cmd.program.ends_with("/ps") { Real.run(cmd) } else { Output::failure(1, "not in a trial") }
+        }
+        fn spawn(&self, _: &Cmd, _: &SpawnOpts) -> Result<Child, String> {
+            Err("not in a trial".into())
+        }
+        fn signal(&self, pid: i32, sig: i32) -> Result<(), i32> {
+            if sig == 0 { Real.signal(pid, 0) } else { Err(1) }
+        }
+        fn http(&self, _: &HttpReq) -> Result<HttpResp, String> {
+            Err("not in a trial".into())
+        }
+    }
+    let port = 46000 + (std::process::id() % 900) as u16;
+    let (one, two) = (folder.join("one"), folder.join("two"));
+    for dir in [&one, &two, &folder.join("k0")] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    std::fs::write(two.join("colour.txt"), "teal\n").unwrap();
+    std::fs::write(folder.join("k0/config.json"), r#"{"terminal": "k0-desk"}"#).unwrap();
+    let server = k0_server::start_with(
+        k0_server::Config {
+            port,
+            k0_home: folder.join("k0"),
+            db: folder.join("k0/k0.db"),
+            config: folder.join("k0/config.json"),
+            // Where Claude Code says which sessions are running.
+            home: k0_engine::launch::home(),
+            root: folder.clone(),
+            cloud: false,
+        },
+        Arc::new(Looks),
+    )
+    .unwrap();
+    unsafe { std::env::set_var("K0_PORT", port.to_string()) };
+    let asks = opening(one, find_claude(), Conversation::new(Mode::Plan), false, "K91-Asks");
+    let mut knows = opening(two.clone(), find_claude(), Conversation::new(Mode::Free), false, "K92-Knows");
+    knows.launch.mode = Mode::Free;
+    let mut r = desk_rig(vec![asks, knows]);
+    r.cx.update(k0_desk::link::start);
+    let (a, b) = (session_named(&mut r, "K91-Asks"), session_named(&mut r, "K92-Knows"));
+    let show = |r: &mut Rig| {
+        for (who, v) in [("K91", &a), ("K92", &b)] {
+            let items = r.cx.update(|cx| v.read(cx).session().talk.items.clone());
+            items.iter().for_each(|i| println!("{who} {i:?}"));
+        }
+    };
+    let id = a.entity_id();
+    let desk = desk_of(&mut r);
+    r.on(|w, cx| desk.update(cx, |d, cx| d.go_to(id, w, cx)));
+    r.view = a.clone();
+    r.until("ready", |v| v.session().talk.phase == Phase::Idle);
+    // k0 has to know both tabs: the app tells it every couple of seconds.
+    for _ in 0..60 {
+        r.settle();
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let heard = |n: usize| move |v: &SessionView| {
+        v.session().talk.phase == Phase::Idle && v.session().talk.items.iter().filter(|i| matches!(i, Item::Session { .. })).count() >= n
+    };
+    r.write("Ask @K92-Knows which colour is written in the file colour.txt of its folder, then tell me the colour. ");
+    r.press("enter");
+    r.until("an answer from the other", heard(1));
+    show(&mut r);
+    assert!(said(&r.items()).to_lowercase().contains("teal"), "{}", said(&r.items()));
+    r.write("Have @K92-Knows create a file done.txt in its folder with the word yes in it, and tell me when it is there. ");
+    r.press("enter");
+    r.until("the work done", heard(2));
+    show(&mut r);
+    assert_eq!(std::fs::read_to_string(two.join("done.txt")).unwrap().trim(), "yes");
+    println!("two real Claudes: they talked, and one worked for the other");
+    server.shutdown();
+}
+
 /// There and back with a real board and a real terminal: `K0_DESK_BOARD=<port>` of a k0 made for
 /// the purpose, with one story in it. A terminal window opens on the screen, and is closed again.
 fn the_board(port: u16) {
@@ -2388,6 +2469,23 @@ fn the_board_in_the_window(dark: bool) {
     let d = desk_of(&mut r);
     assert_eq!(page(&mut r), Page::Board);
     r.shot(if dark { "board dark" } else { "board" });
+
+    // Under an `@`, the stories somebody can be asked about: with a session, and not over.
+    r.cx.update(|cx| {
+        let near = k0_desk::peers::all(d.entity_id(), "", cx);
+        let stories = d.read(cx).board_view().read(cx).board().unwrap().stories().to_vec();
+        let mut expected = 0;
+        for s in &stories {
+            let over = matches!(s.state.as_str(), "Done" | "Postponed" | "Discarded");
+            let offered = near.iter().find(|n| n.peer.story == Some(s.id));
+            assert_eq!(offered.is_some(), s.session_id.is_some() && !over, "{} {} {:?}", s.key, s.state, s.session_id);
+            if let Some(n) = offered {
+                assert!(n.peer.name.starts_with(&format!("{}-", s.key)), "{}", n.peer.name);
+                expected += 1;
+            }
+        }
+        assert!(expected > 0 && expected < stories.len(), "{expected} of {}", stories.len());
+    });
 
     // ⌘K on the board is the window's one search, not the board's own finder.
     r.press("cmd-k");
@@ -2891,7 +2989,8 @@ fn main() {
         std::env::set_var("K0_CLOUD", "off");
         std::env::set_var("K0_PORT", std::env::var("K0_DESK_BOARD").unwrap_or("1".into()));
     }
-    if std::env::var_os("K0_DESK_REAL").is_none() && std::env::var_os("K0_DESK_BOARD").is_none() {
+    let talk = std::env::var_os("K0_DESK_TALK");
+    if talk.is_none() && std::env::var_os("K0_DESK_REAL").is_none() && std::env::var_os("K0_DESK_BOARD").is_none() {
         // A session the window opens by itself starts the stand-in, never Claude Code.
         unsafe { std::env::set_var("K0_DESK_CLAUDE", stand_in().unwrap()) };
     }
@@ -2904,6 +3003,8 @@ fn main() {
         println!("ok: the live board, dark");
     } else if let Ok(port) = std::env::var("K0_DESK_BOARD") {
         the_board(port.parse().unwrap());
+    } else if let Some(folder) = talk {
+        two_real_claudes(folder.into());
     } else if let Some(folder) = std::env::var_os("K0_DESK_REAL") {
         the_real_thing(folder.into());
     } else {
