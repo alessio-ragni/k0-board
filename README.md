@@ -166,8 +166,15 @@ question has something: the ones left empty go as *not answered*. Once answered,
   Claude writes it again. While a question waits, a message waits too, in sight.
 - A session left alone for five minutes gives its memory back and wakes when you write in it.
 - Typing `/` lists the commands, with what each one does; after `/model `, `/effort `
-  and `/autocompact `, what each can be set to, the one in use ticked: a pick is applied at once. `@` opens
-  no list. `/login` signs in again, and the sessions follow.
+  and `/autocompact `, what each can be set to, the one in use ticked: a pick is applied at once.
+- **Typing `@` lists the other sessions**, open or asleep, found by a few letters of their name or by
+  their story's number. Name one in a message (*ask @K42-Fix-Login which port it uses*) and Claude
+  writes to it and gets its answer by itself: k0 wakes the other one if it sleeps, in a tab behind
+  yours, and passes the messages on even while it works; one with a question or a plan waiting for
+  you hears them after your answer. The other session only answers, unless your own words ask
+  it for work. After ten messages in all they stop and come back to you; your next `@` starts again.
+  Ask to close the other one and it checks its story against your decisions and closes, as with Done.
+- `/login` signs in again, and the sessions follow.
 - **Settings → Shortcuts** lists every key of the window: ⌘ on a Mac, Ctrl on Windows. They
   cannot be changed yet; the scheme they follow is in `docs/shortcuts.md`.
 - **What you copy keeps its formatting.** Bold, lists, links and the space between paragraphs go

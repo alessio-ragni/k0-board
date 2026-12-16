@@ -3,6 +3,7 @@
 //! The window is one way to show a conversation; this crate is the conversation. It can be tested
 //! against a recorded exchange, on a machine with no screen and no Claude account.
 
+pub mod between;
 pub mod board;
 pub mod closing;
 pub mod commands;

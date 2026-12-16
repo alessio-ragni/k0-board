@@ -24,6 +24,7 @@ pub mod run;
 pub mod servers;
 pub mod sessions;
 pub mod sync;
+pub mod talks;
 pub mod tickets;
 pub mod update;
 pub mod usage;
@@ -50,6 +51,7 @@ pub struct State {
     pub pdf: pdf::State,
     pub servers: servers::State,
     pub sync: sync::State,
+    pub talks: talks::State,
     pub tickets: tickets::State,
     pub update: update::State,
     pub usage: usage::State,

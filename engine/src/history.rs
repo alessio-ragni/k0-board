@@ -209,7 +209,7 @@ fn spoken(text: &str) -> String {
         return format!("{} {}", command.trim(), args.trim()).trim().to_string();
     }
     let text = text.trim();
-    if text.starts_with('<') && !text.starts_with("<pasted_content") { String::new() } else { text.to_string() }
+    if text.starts_with('<') && !text.starts_with("<pasted_content") && !crate::between::is_from(text) { String::new() } else { text.to_string() }
 }
 
 fn between<'a>(text: &'a str, open: &str, close: &str) -> Option<&'a str> {
@@ -236,6 +236,21 @@ mod tests {
             json!({"type": "user", "isSidechain": true, "message": {"content": "an agent's"}}),
             json!({"type": "file-history-snapshot"}),
         ]
+    }
+
+    /// A message from another session and one with k0's note are the same read back as when they came.
+    #[test]
+    fn what_sessions_said_to_each_other_is_kept() {
+        let a = crate::between::Peer { id: "a".into(), name: "K1-Ask".into(), cwd: "/r".into(), story: None };
+        let from = crate::between::message(&a, "Which port?", "ask @K2", true, 9);
+        let mine = format!("ask @K1-Ask{}", crate::between::note(&[a]));
+        let lines = [json!({"type": "user", "message": {"content": from}}), json!({"type": "user", "message": {"content": mine}})];
+        let mut talk = Conversation::new(Mode::Ask);
+        replay(&lines, &mut talk);
+        assert_eq!(talk.items, [
+            Item::Session { name: "K1-Ask".into(), text: "Which port?".into() },
+            Item::You { text: "ask @K1-Ask".into(), pictures: 0 },
+        ]);
     }
 
     /// What an app draws from the slim lines is what the window draws from the file.

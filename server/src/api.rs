@@ -392,6 +392,12 @@ fn session_send(app: &App, session: &str, body: &Value) -> Res {
     if session.is_empty() || !RELAY_OPS.contains(&kind) {
         return send(400, json!({"ok": false, "error": format!("Nothing k0 can do with “{kind}”")}));
     }
+    on_the_tab(app, session, body)
+}
+
+/// Has the k0 app do `body.op` on the session's tab.
+pub(crate) fn on_the_tab(app: &App, session: &str, body: &Value) -> Res {
+    let op = &body["op"];
     if !app.desk.connected() {
         return send(503, json!({"ok": false, "error": "k0 is not open on this Mac"}));
     }
@@ -502,6 +508,9 @@ fn route(app: &App, req: &Req) -> Res {
     }
     if resource == Some("mobile") {
         return crate::mobile::local_api(app, req, &seg);
+    }
+    if resource == Some("session") && post && (action == Some("link") || matches!(id_raw, Some("tell" | "finish")) && action.is_none()) {
+        return services::talks::api(app, req, id_raw.unwrap_or_default());
     }
     if resource == Some("session") && action == Some("send") && post {
         return session_send(app, id_raw.unwrap_or_default(), &req.body()?);

@@ -56,7 +56,8 @@ const seed = () => [
     epic:null, before:[], after:[], not:[], tasks:[], files:[['tray.rs', 'mac/src', 'changed']],
     items:[ {you:'Where had we got to?'}, {cl:'<h5>What I did</h5><ol><li>Put the four modes in the menu.</li><li>Wrote the test for each.</li></ol><h5>What’s left for you</h5><ol start="3"><li>Choose how big the text is in Driving.</li><li>Say whether Away also keeps the screen on.</li></ol>'} ] },
   { key:'K19', title:'File-Viewer', repo:'k0-desk', st:'off', ago:'8 h', mode:'plan', planned:true, effort:'medium', model:'Opus 5.5', used:44, compacts:'1M', wants:'', tldr:'A file opens beside the conversation.', epic:null, before:[], after:[], not:[], tasks:[], files:[],
-    items:[ {you:'Open the files beside the conversation.'}, {cl:'<p>Done. A file opens on the right, or over the whole width.</p>'} ] },
+    items:[ {you:'Open the files beside the conversation.'}, {cl:'<p>Done. A file opens on the right, or over the whole width.</p>'},
+      {from:'K4-Pricing-Page', said:'Which command opens a file from the page?'}, {cl:'<p>I told K4: a click on its name is enough, no command is needed.</p>'} ] },
   { key:'K5', title:'Blog-Rss', repo:'site', st:'none', board:'Planned', planned:true, ago:'6 h', mode:'plan', wants:'', tldr:'The blog can be followed from a feed reader.', items:[] },
   { key:'K8', title:'Split-Invoice-Lines', repo:'payments', st:'none', board:'Backlog', ago:'2 d', mode:'plan', wants:'', tldr:'An invoice shows one line for each thing bought.', items:[] },
 ]
@@ -75,6 +76,8 @@ const COMMANDS = [
   ['/k0-verify', '[K42]', 'Checks the story against what you decided'], ['/k0-work', '[K42]', 'Does the work'], ['/k0-plan', '[K42]', 'Plans the story'], ['/k0-discuss', '[K42]', 'Talks it through first'], ['/k0-done', '[K42]', 'Closes the story'],
   ['/model', '', 'The model that answers'], ['/effort', '', 'How hard Claude thinks before it answers'], ['/autocompact', '', 'Where Claude compacts the conversation'], ['/plan', '[what to plan]', 'Goes into Plan'], ['/terminal', '', 'Moves the conversation to a terminal'],
 ]
+// The other sessions, under an @: found by letters in their order, scattered through the name.
+const others = (s, typed) => S.filter(o => o !== s && o.items.length && [...typed.toLowerCase()].reduce((at, c) => at < 0 ? at : `${o.key}-${o.title}`.toLowerCase().indexOf(c, at) + 1 || -1, 0) >= 0)
 const VALUES = {
   '/model': [['opus', 'Opus 5.5'], ['sonnet', 'Sonnet 5.5'], ['haiku', 'Haiku 5.5']],
   '/effort': K0.efforts.map(e => [e, '']),

@@ -166,6 +166,11 @@ impl Desk {
         json!({"ok": true})
     }
 
+    /// Whether the app has a tab for this session.
+    pub fn holds(&self, session: &str) -> bool {
+        self.connected() && self.state.lock().unwrap().windows.iter().any(|(id, _)| id == session)
+    }
+
     /// The sessions K0 Desk holds asleep, added to the live ones while it is connected.
     pub fn add_held(&self, live: &mut HashMap<String, Live>) {
         if !self.connected() {

@@ -20,6 +20,9 @@ pub const QUIET: std::time::Duration = std::time::Duration::from_secs(40);
 #[derive(Clone, Debug, PartialEq)]
 pub enum Op {
     Say { text: String, pictures: Vec<Picture> },
+    /// From another session, already written as Claude reads it (`between`). Not the person's: it
+    /// waits while a card is open, and is never the answer to one. Heard back as a `Say`.
+    Hear { text: String },
     Answer { id: String, answers: Vec<(String, String)> },
     Approve { id: String, remember: bool },
     Reject { id: String, why: String },
@@ -41,6 +44,7 @@ impl Op {
                     "data": base64::engine::general_purpose::STANDARD.encode(&p.bytes),
                 })).collect::<Vec<_>>(),
             }),
+            Op::Hear { text } => json!({"op": "hear", "text": text}),
             Op::Answer { id, answers } => json!({
                 "op": "answer", "id": id,
                 "answers": answers.iter().map(|(q, a)| json!([q, a])).collect::<Vec<_>>(),
@@ -72,6 +76,7 @@ impl Op {
                     })
                     .collect(),
             },
+            "hear" => Op::Hear { text: s("text")? },
             "answer" => Op::Answer {
                 id: s("id")?,
                 answers: v["answers"]
@@ -201,7 +206,7 @@ pub fn mirror(talk: &mut Conversation, event: &Value) -> Vec<Change> {
                     talk.effort = effort;
                     vec![Change::Around]
                 }
-                Some(Op::Stop) | None => Vec::new(),
+                Some(Op::Hear { .. } | Op::Stop) | None => Vec::new(),
             }
         }
         _ => Vec::new(),
@@ -219,6 +224,7 @@ mod tests {
                 text: "hi".into(),
                 pictures: vec![Picture { media_type: "image/png".into(), bytes: vec![1, 2, 3] }],
             },
+            Op::Hear { text: "from another".into() },
             Op::Answer { id: "r1".into(), answers: vec![("Q?".into(), "A".into())] },
             Op::Approve { id: "r2".into(), remember: true },
             Op::Reject { id: "r3".into(), why: "no".into() },
