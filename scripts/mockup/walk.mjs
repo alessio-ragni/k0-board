@@ -61,10 +61,10 @@ try {
   for (const d of ['phone', 'tablet', 'web']) {
     await click('[data-a=reset]'); await V(d)
     for (const x of await ev(`[...document.querySelectorAll('.features button')].map(b=>b.dataset.x)`)) { await F(x); ok(`${d}: ${x} opens and is named`, await ev(`document.querySelector('.features [aria-pressed=true]').textContent===document.querySelector('.notes h2').textContent && document.querySelector('.features [aria-pressed=true]').dataset.x==='${x}'`)) }
-    await F('write'); await click(`.${d} .foot .mic`); await sleep(2600); await click('[data-a=voice-ok]'); ok(d + ': said, not sent', /^Go\./.test(await val(`[data-f="${d}:K4:draft"]`)) && await st('K4') === 'turn'); await click('.foot [data-a=send]'); ok(d + ': sent', await st('K4') === 'work')
+    await F('write'); await click(`.${d} .foot .mic`); await sleep(2600); await click('[data-a=voice-ok]'); await sleep(1100); ok(d + ': said, not sent', /^Go\./.test(await val(`[data-f="${d}:K4:draft"]`)) && await st('K4') === 'turn'); await click('.foot [data-a=send]'); ok(d + ': sent', await st('K4') === 'work')
     await F('line'); await click('[data-a=quote]', 2); ok(d + ': line quoted', (await val(`[data-f="${d}:K17:draft"]`)).startsWith('> 3. Choose'), await val(`[data-f="${d}:K17:draft"]`))
     await F('plan'); await click('[data-a=plan][data-x=free]'); ok(d + ': plan', await st('K14') === 'work'); await F('permission'); await click('[data-a=allow][data-x=no]'); ok(d + ': permission', await st('K2') === 'work')
-    await F('new'); await click('.mic.xl'); await sleep(4200); await click('[data-a=voice-ok]'); await click('[data-a=create][data-x=Plan]'); ok(d + ': story', await st('K20') === 'work')
+    await F('new'); await click('.mic.xl'); await sleep(300); await click('[data-a=voice-ok]'); await sleep(1100); await click('[data-a=create][data-x=Plan]'); ok(d + ': story', await st('K20') === 'work')
     await F('waiting'); await shot(d)
   }
   await V('phone'); ok('phone: the first tab says k0, as on the Mac', await ev(`document.querySelector('.phone .strip .board').innerHTML`) === 'k0')

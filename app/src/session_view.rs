@@ -465,7 +465,11 @@ impl SessionView {
         let launch = &self.session.launch;
         Held {
             session: launch.session_id.clone(),
-            state: if self.session.is_running() { "awake" } else { "asleep" },
+            state: match self.session.is_running() {
+                _ if self.session.talk.stopped => "stopped",
+                true => "awake",
+                false => "asleep",
+            },
             name: launch.name.clone(),
             cwd: launch.cwd.display().to_string(),
             updated_at: self.since,
@@ -1691,7 +1695,7 @@ impl SessionView {
 
     /// Goes back to a session that stopped halfway, where it was.
     pub fn resume(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.say(RESUME, &[], window, cx);
+        self.say(k0_engine::conversation::RESUME, &[], window, cx);
     }
 
     /// Whether it has just stopped halfway: true once for every time it does.
@@ -3749,11 +3753,6 @@ pub fn thousands(n: u64) -> String {
         n.to_string()
     }
 }
-
-/// What Resume sends: the conversation is whole, but the last step may be half done.
-pub const RESUME: &str = "You were interrupted halfway: Claude Code was closed from outside. Before repeating anything, \
-check what the last step left half done. Ask again any question that got no answer, and start again any agent or \
-command that was running in the background and is still needed. Then carry on from where you were.";
 
 const VERIFY: &str = "/k0-verify";
 

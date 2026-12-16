@@ -2,16 +2,16 @@ import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
 
-
-
-final DynamicLibrary _lib =
-    Platform.isAndroid ? DynamicLibrary.open('libk0_mobile_core.so') : DynamicLibrary.process();
+final DynamicLibrary _lib = Platform.isAndroid ? DynamicLibrary.open('libk0_mobile_core.so') : DynamicLibrary.process();
 
 final _open = _lib.lookupFunction<Pointer<Void> Function(), Pointer<Void> Function()>('k0_open');
 final _close = _lib.lookupFunction<Void Function(Pointer<Void>), void Function(Pointer<Void>)>('k0_close');
 final _room = _lib.lookupFunction<Pointer<Uint8> Function(Size), Pointer<Uint8> Function(int)>('k0_room');
-final _call = _lib.lookupFunction<Pointer<Uint8> Function(Pointer<Void>, Pointer<Uint8>, Size),
-    Pointer<Uint8> Function(Pointer<Void>, Pointer<Uint8>, int)>('k0_call');
+final _call = _lib
+    .lookupFunction<
+      Pointer<Uint8> Function(Pointer<Void>, Pointer<Uint8>, Size),
+      Pointer<Uint8> Function(Pointer<Void>, Pointer<Uint8>, int)
+    >('k0_call');
 final _free = _lib.lookupFunction<Void Function(Pointer<Uint8>), void Function(Pointer<Uint8>)>('k0_free');
 
 /// Nothing to wait for here: the code is in the app.

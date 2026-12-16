@@ -50,7 +50,7 @@ const FEATURES = [
     mac:'A click on the number or the bullet of a line quotes it in the box. It never sends; the text of the line is there to be selected.', phone:'A tap anywhere on the line does it. After a quoted line the big button is the microphone, to answer aloud.', tablet:'As on the phone.', web:'From the number, as on the Mac; then the microphone, as on the phone.', car:'No: k0 says the things left one at a time.',
     shots:['lists at rest', 'a number under the pointer', 'a bullet under the pointer', 'three lines quoted', 'settings, the closing summary'] },
   { id:'write', name:'Writing and sending', scene:'turn',
-    mac:'The box takes the colour of the state. Send, Stop and Mode are under it.', phone:'With the box empty the big button is the microphone; what you say lands in the box, and goes only with Send.', tablet:'As on the phone.', web:'As on the phone. The microphone needs a safe address, which Tailscale gives.', car:'By voice alone. Answers and “go” are sent at once, and k0 repeats them.',
+    mac:'The box takes the colour of the state. Send, Stop and Mode are under it.', phone:'With the box empty the big button is the microphone; what you say is sent to the Mac while you speak, written down there, and lands in the box; it goes only with Send.', tablet:'As on the phone.', web:'As on the phone. The microphone needs a safe address, which Tailscale gives.', car:'By voice alone. Answers and “go” are sent at once, and k0 repeats them.',
     shots:['the composer, mode {name}', 'a list being written'] },
   { id:'commands', name:'The list under a slash', scene:'commands',
     mac:'It opens wherever a / is written. After /model, /effort and /autocompact it holds what each can be set to.', phone:'The same.', tablet:'The same.', web:'The same.', car:'No: you say what you want in your own words.',
@@ -100,12 +100,19 @@ const FEATURES = [
     car:'Always in the top corner, off until you press it. k0 then speaks by itself: who is blocked, one at a time, the longest wait first. It never interrupts, uses no sounds, and is quiet when nobody needs you.',
     shots:[] },
   { id:'reach', name:'Reaching the Mac', scene:'pair',
-    mac:'Settings turns k0 Mobile on, shows the code, and lists the devices that can come in. Not built yet.', phone:'You read the code once. When the Mac does not answer, you still see how things stood.', tablet:'As on the phone.', web:'You open the Mac’s address and write the code once.', car:'It uses the phone’s connection, and says so when the Mac does not answer.',
+    mac:'Settings turns k0 Mobile on, shows the code, and lists the devices that can come in. Until it is announced, only who has “mobile” in k0’s config file sees it.', phone:'You read the square on the Mac’s screen once, or write the code. When the Mac does not answer, you still see how things stood.', tablet:'As on the phone.', web:'You open the Mac’s address and write the code once.', car:'It uses the phone’s connection, and says so when the Mac does not answer.',
+    shots:[] },
+  { id:'lock', name:'Your face or your finger', scene:'lock',
+    mac:'No: the Mac has its own.', phone:'Asked when the app opens, and after five minutes it was not touched.', tablet:'As on the phone.', web:'No: a page cannot ask for it; only a browser you connected comes in.', car:'No: the car opens with the phone.',
+    shots:[] },
+  { id:'screen', name:'The screen always on', scene:'screen',
+    mac:'No: the Nerd mode does it.', phone:'A switch under Connection to your Mac. While k0 stays open it does not ask for your face again.', tablet:'As on the phone: for a tablet left beside you.', web:'The same switch, for as long as the page is in sight.', car:'No: the car keeps its own screen on.',
     shots:[] },
 ]
 
 // Photographs of k0 that the mockup leaves out, and why.
 const LEFT_OUT = {
+  'settings, k0 Mobile': 'Settings is not in the mockup.', 'settings, k0 Mobile, a device': 'Settings is not in the mockup.',
   'settings': 'Settings is not in the mockup.', 'settings dark': 'Settings is not in the mockup.', 'settings from the file': 'Settings is not in the mockup.',
   '{page_name}': 'Changelog, Usage and What’s New are not in the mockup.', '{page_name} not yet': 'Changelog, Usage and What’s New are not in the mockup.',
   'roadmap': 'The roadmap is not in the mockup.', 'roadmap-story': 'The roadmap is not in the mockup.',

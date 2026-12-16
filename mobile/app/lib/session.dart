@@ -29,33 +29,39 @@ class Session extends ChangeNotifier {
       final done = Completer<void>();
       // What arrives while the past is being read waits here, and comes after it.
       List<Map<String, dynamic>>? waiting = [];
-      _heard = mac.listen(id).listen((event) async {
-        if (event['k0'] == 'hello') {
-          try {
-            final past = await mac.ask('GET', '/api/session/$id/history', wait: const Duration(seconds: 40));
-            if (_over) return;
-            cut = past['cut'] == true;
-            _all(_core.call({'do': 'history', 'lines': past['lines'], 'cwd': past['cwd']}));
-            for (final late in waiting ?? const <Map<String, dynamic>>[]) {
-              _hear(late);
-            }
-            waiting = null;
-            linked = true;
-            notifyListeners();
-          } on Exception {
-            if (!done.isCompleted) done.complete();
-          }
-        } else if (waiting != null) {
-          waiting!.add(event);
-        } else {
-          _hear(event);
-          notifyListeners();
-        }
-      }, onError: (Object _) {
-        if (!done.isCompleted) done.complete();
-      }, onDone: () {
-        if (!done.isCompleted) done.complete();
-      });
+      _heard = mac
+          .listen(id)
+          .listen(
+            (event) async {
+              if (event['k0'] == 'hello') {
+                try {
+                  final past = await mac.ask('GET', '/api/session/$id/history', wait: const Duration(seconds: 40));
+                  if (_over) return;
+                  cut = past['cut'] == true;
+                  _all(_core.call({'do': 'history', 'lines': past['lines'], 'cwd': past['cwd']}));
+                  for (final late in waiting ?? const <Map<String, dynamic>>[]) {
+                    _hear(late);
+                  }
+                  waiting = null;
+                  linked = true;
+                  notifyListeners();
+                } on Exception {
+                  if (!done.isCompleted) done.complete();
+                }
+              } else if (waiting != null) {
+                waiting!.add(event);
+              } else {
+                _hear(event);
+                notifyListeners();
+              }
+            },
+            onError: (Object _) {
+              if (!done.isCompleted) done.complete();
+            },
+            onDone: () {
+              if (!done.isCompleted) done.complete();
+            },
+          );
       await done.future;
       await _heard?.cancel();
       if (_over) return;

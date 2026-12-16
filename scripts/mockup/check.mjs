@@ -78,6 +78,24 @@ for (const w of K0.words) {
 }
 waits('filled-buttons', /\.label\("Next question[^"]*"\)\s*\.primary\(\)/.test(read('app/src/asks.rs')), 'a filled Next question')
 
+// ── k0 Mobile ──────────────────────────────────────────────────────────────
+const phone = read('mobile/app/lib/look.dart'), talk = read('mobile/app/lib/talk.dart'), app = fs.readdirSync(path.join(root, 'mobile/app/lib')).filter(f => f.endsWith('.dart')).map(f => read('mobile/app/lib/' + f)).join('\n')
+for (const [k, s] of Object.entries(K0.states)) {
+  const m = phone.match(new RegExp(`\\b${k}\\('([^']+)', Color\\(0xff(\\w{6})\\)`))
+  same(`k0 Mobile's ${k}`, [m?.[1], '#' + m?.[2]], [k === 'off' ? 'Asleep' : s.name, s.colour])
+}
+for (const m of Object.values(K0.modes)) if (m.colour) same(`k0 Mobile's mode ${m.name}`, '#' + phone.match(new RegExp(`'${m.flag}': Color\\(0xff(\\w{6})\\)`))?.[1], m.colour)
+const DART = { background:'background', foreground:'foreground', muted:'muted', muted_foreground:'mutedForeground', border:'border', accent:'accent', title_bar:'titleBar', note:'note', note_edge:'noteEdge' }
+for (const theme of ['light', 'dark']) {
+  const paper = part(phone, `static const ${theme} = Paper(`, ');', 'mobile/app/lib/look.dart')
+  for (const [k, v] of Object.entries(K0.paper[theme])) if (DART[k]) same(`k0 Mobile's ${theme} ${k}`, '#' + paper.match(new RegExp(`\\b${DART[k]}: Color\\(0xff(\\w{6})\\)`))?.[1], v)
+}
+for (const s of K0.steps) if (!talk.replace(/\s+/g, ' ').includes(`'${s.name}'`) || !talk.includes(s.about)) wrong.push(`k0 Mobile does not have the step ${s.name} as the mockup says it`)
+for (const w of ['Write to Claude', 'Or answer in your own words', 'pick one', 'pick as many as you like', 'Next question', 'Claude wants to use', 'Allow from now on', "Go, don't ask", 'Go, edits allowed', 'or write below what should change', 'Queued — goes after you answer', 'Your Mac is writing it down…', 'Keep the screen on']) {
+  if (!app.includes(w)) wrong.push(`“${w}” is in the mockup, and k0 Mobile does not say it`)
+  if (!drawn.includes(w)) wrong.push(`“${w}” is in k0 Mobile, and the mockup does not show it`)
+}
+
 // ── Features and photographs ───────────────────────────────────────────────
 const DEVICES = ['mac', 'phone', 'tablet', 'web', 'car'], ids = new Set(), placed = new Set(Object.keys(LEFT_OUT))
 for (const f of FEATURES) {

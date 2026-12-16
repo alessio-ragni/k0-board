@@ -12,7 +12,7 @@
 use std::collections::HashSet;
 
 use k0_engine::commands::{self, Typing};
-use k0_engine::conversation::{Ask, AskKind, Change, Conversation, Item, Phase, ToolState};
+use k0_engine::conversation::{Ask, AskKind, Change, Conversation, Item, Phase, RESUME, ToolState};
 use k0_engine::wire::{EFFORTS, Mode};
 use k0_engine::{history, links, relay};
 use serde_json::{Value, json};
@@ -124,6 +124,7 @@ impl Talk {
             "efforts": EFFORTS,
             "cwd": t.cwd,
             "open": t.open_ask(),
+            "resume": RESUME,
         })
     }
 
