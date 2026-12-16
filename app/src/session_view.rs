@@ -88,10 +88,15 @@ const PATIENCE: Duration = Duration::from_secs(45);
 /// How often the branch in the bar is read again, while the session is on screen.
 const PLACE_EVERY: Duration = Duration::from_secs(3);
 
+/// How often a message kept as it was, because part of it is selected, is looked at again.
+const SELECTION_EVERY: Duration = Duration::from_millis(500);
+
 /// What each message needs on screen beyond what it says.
 #[derive(Default)]
 struct Row {
     text: Option<Entity<TextViewState>>,
+    /// What `text` was last given to draw.
+    said: String,
     /// A step's output, or one of your messages in full.
     unfolded: bool,
     /// The last step of a run of them: the whole run listed.
@@ -123,6 +128,8 @@ pub struct SessionView {
     /// The run of steps on screen: only the last one in the conversation is shown.
     last_steps: Option<usize>,
     cut: bool,
+    /// Waiting for a selection to be gone, to bring the stories named in that message up to date.
+    naming: Option<Task<()>>,
     story: Option<i64>,
     /// What the session was opened to do (`k0-plan`), told to k0 when it is attached.
     command: Option<String>,
@@ -281,6 +288,7 @@ impl SessionView {
         let subscriptions = vec![
             cx.subscribe_in(&input, window, Self::typed),
             Self::intercept(window, cx),
+            cx.observe_global::<desk::StoryNames>(|this, cx| this.name_stories_again(cx)),
             cx.subscribe(&files_query, |this, _, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
                     // A search looks in the whole repository unless "Only modified" says otherwise.
@@ -307,6 +315,7 @@ impl SessionView {
             offline_said: false,
             last_steps: None,
             cut: opening.cut,
+            naming: None,
             story: opening.story,
             command: opening.command.clone(),
             attached: opening.attached,
@@ -676,6 +685,7 @@ impl SessionView {
                 Change::Grew(ix, more) => {
                     if let Some(text) = self.rows.get(ix).and_then(|r| r.text.clone()) {
                         text.update(cx, |text, cx| text.push_str(&more, cx));
+                        self.rows[ix].said.push_str(&more);
                     }
                 }
                 Change::Changed(ix) if ix < self.rows.len() => {
@@ -684,6 +694,7 @@ impl SessionView {
                     {
                         let finished = linkified(text, self.cwd(), cx);
                         view.update(cx, |view, cx| view.set_text(&finished, cx));
+                        self.rows[ix].said = finished;
                     }
                     // A step changed: the line that stands for its run may say something else.
                     let end = self.run_end(ix).min(self.rows.len() - 1);
@@ -2182,11 +2193,7 @@ impl SessionView {
                     .into_any_element()
             }
             Item::You { text, pictures } => {
-                let mut said = linkified(&text, self.cwd(), cx);
-                if pictures > 0 {
-                    let count = if pictures == 1 { "1 picture".into() } else { format!("{pictures} pictures") };
-                    said = if said.is_empty() { format!("*{count}*") } else { format!("{said}\n\n*{count}*") };
-                }
+                let said = your_words(&text, pictures, self.cwd(), cx);
                 div()
                     .flex()
                     .justify_end()
@@ -2235,6 +2242,44 @@ impl SessionView {
         div().w_full().px_6().map(|d| if step { d.py_0p5() } else { d.py_3() }).child(body).into_any_element()
     }
 
+    /// The stories named in the messages already on screen, shown as the board has them now: the dot
+    /// of their state and their name. A message with something selected in it is left as it is until
+    /// the selection is gone, since a new text would take it away.
+    fn name_stories_again(&mut self, cx: &mut Context<Self>) {
+        self.naming = None;
+        let mut selected = false;
+        for ix in 0..self.rows.len() {
+            let Some(view) = self.rows[ix].text.clone() else { continue };
+            let said = match &self.session.talk.items[ix] {
+                Item::Claude { text, live: false } if links::names_a_story(text) => linkified(text, self.cwd(), cx),
+                Item::You { text, pictures } if links::names_a_story(text) => your_words(text, *pictures, self.cwd(), cx),
+                _ => continue,
+            };
+            if self.rows[ix].said == said {
+                continue;
+            }
+            if !view.read(cx).selected_text().is_empty() {
+                selected = true;
+                continue;
+            }
+            view.update(cx, |view, cx| view.set_text(&said, cx));
+            self.rows[ix].said = said;
+            self.scroll.update(cx, |s, cx| s.remeasure_items(ix..ix + 1, cx));
+            cx.notify();
+        }
+        if selected {
+            self.naming = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(SELECTION_EVERY).await;
+                let _ = this.update(cx, |this, cx| this.name_stories_again(cx));
+            }));
+        }
+    }
+
+    /// What a message is drawn from, its links and its stories' dots in it. Empty until it is drawn.
+    pub fn drawn(&self, ix: usize) -> &str {
+        self.rows.get(ix).map_or("", |r| &r.said)
+    }
+
     /// As [`Self::text`], for what Claude wrote: a click on the marker of a line of a list quotes it in the box.
     fn answer_text(&mut self, ix: usize, text: &str, cx: &mut Context<Self>) -> Entity<TextViewState> {
         let view = |cx: &mut Context<TextViewState>| {
@@ -2243,11 +2288,19 @@ impl SessionView {
                 |line, _, cx| desk::line_clicked(links::quote(line.text(), line.number().map(|n| n.as_ref())), cx),
             )
         };
-        self.rows[ix].text.get_or_insert_with(|| cx.new(view)).clone()
+        let row = &mut self.rows[ix];
+        row.text.get_or_insert_with(|| {
+            row.said = text.to_string();
+            cx.new(view)
+        }).clone()
     }
 
     fn text(&mut self, ix: usize, text: &str, cx: &mut Context<Self>) -> Entity<TextViewState> {
-        self.rows[ix].text.get_or_insert_with(|| cx.new(|cx| TextViewState::markdown(text, cx))).clone()
+        let row = &mut self.rows[ix];
+        row.text.get_or_insert_with(|| {
+            row.said = text.to_string();
+            cx.new(|cx| TextViewState::markdown(text, cx))
+        }).clone()
     }
 
     /// The worktree Claude went into, if it is not working in the folder it was opened in.
@@ -3239,6 +3292,17 @@ impl Render for SessionView {
 /// as the board knows it.
 pub fn linkified(text: &str, cwd: &std::path::Path, cx: &App) -> String {
     links::linkify_named(text, cwd, &|key| desk::story_name(key, cx), &|name| desk::known_command(name, cx))
+}
+
+/// One of your messages in full, and how many pictures went with it.
+fn your_words(text: &str, pictures: usize, cwd: &std::path::Path, cx: &App) -> String {
+    let said = linkified(text, cwd, cx);
+    let count = match pictures {
+        0 => return said,
+        1 => "1 picture".to_string(),
+        n => format!("{n} pictures"),
+    };
+    if said.is_empty() { format!("*{count}*") } else { format!("{said}\n\n*{count}*") }
 }
 
 /// A Copy in the corner of every block of code: what is in the block goes to the clipboard.

@@ -830,6 +830,98 @@ fn a_selection_is_copied_with_its_formatting() {
     assert_eq!(input(&mut r), "> to do\n\n");
 }
 
+/// What the message at `ix` is drawn from.
+fn drawn(r: &mut Rig, ix: usize) -> String {
+    r.on(|w, cx| w.render_frame(cx));
+    let view = r.view.clone();
+    r.cx.update(|cx| view.read(cx).drawn(ix).to_string())
+}
+
+/// A story's dot and name in the messages already on screen are the ones the board has now.
+fn a_story_named_in_a_message_follows_the_board() {
+    let board = |r: &mut Rig, title: &str, state: &str| {
+        let story = k0_engine::links::StoryRef { name: format!("K1751-{title}"), state: state.into(), id: 1 };
+        r.cx.update(|cx| cx.set_global(desk::StoryNames([("K1751".to_string(), story)].into())));
+        r.settle();
+    };
+    let mut past = Conversation::new(Mode::Plan);
+    past.items.push(Item::Claude { live: false, text: "Made **K1751 · Sellers**, open it.".into() });
+    past.say("And K1751 then?\nTell me", 1);
+    past.items.push(Item::Claude { live: false, text: "Nothing to open here.".into() });
+    past.items.push(Item::Claude { live: true, text: "Still writing of K1751".into() });
+    past.phase = Phase::Idle;
+    let mut r = desk_rig(vec![opening(std::env::temp_dir(), stand_in(), past, true, "K5-Following")]);
+    board(&mut r, "Sellers", "Backlog");
+    r.click(("fold", 1usize));
+    assert_eq!(drawn(&mut r, 0), "Made **[K1751-Sellers ⚪](<k0:story/K1751>)**, open it.");
+    assert_eq!(drawn(&mut r, 1), "And [K1751-Sellers ⚪](<k0:story/K1751>) then?\nTell me\n\n*1 picture*");
+    r.shot("a story before it is worked on");
+
+    board(&mut r, "Sellers", "Working");
+    assert_eq!(drawn(&mut r, 0), "Made **[K1751-Sellers 🔵](<k0:story/K1751>)**, open it.");
+    assert!(drawn(&mut r, 1).starts_with("And [K1751-Sellers 🔵]"), "your own message too");
+    assert_eq!(drawn(&mut r, 2), "Nothing to open here.");
+    assert_eq!(drawn(&mut r, 3), "Still writing of K1751", "an answer being written is left to finish");
+    r.shot("the same story at work");
+
+    board(&mut r, "Buyers", "Review");
+    assert_eq!(drawn(&mut r, 0), "Made **[K1751-Buyers 🔴](<k0:story/K1751>) · Sellers**, open it.", "renamed: what was written is another name now");
+
+    // Selected, it keeps its words until the selection is gone.
+    let copy = if cfg!(target_os = "macos") { "cmd-c" } else { "ctrl-c" };
+    r.on(|w, cx| {
+        w.render_frame(cx);
+        let at = w.find(("fold", 1usize)).bounds();
+        let body = w.find("session-body").bounds();
+        let y = at.top() - px(48.);
+        w.drag(point(body.left() + px(26.), y), point(body.left() + px(400.), y), cx);
+    });
+    r.press(copy);
+    let copied = r.cx.update(|cx| cx.read_from_clipboard()).and_then(|c| c.text()).unwrap_or_default();
+    assert!(copied.contains("K1751-Buyers"), "the first answer is selected: {copied:?}");
+    board(&mut r, "Buyers", "Done");
+    assert!(drawn(&mut r, 0).contains("K1751-Buyers 🔴"), "not under a selection");
+    assert!(drawn(&mut r, 1).contains("K1751-Buyers 🟢"), "the others at once");
+    r.on(|w, cx| w.click("session-body", cx));
+    let end = Instant::now() + Duration::from_secs(10);
+    while !drawn(&mut r, 0).contains("K1751-Buyers 🟢") {
+        assert!(Instant::now() < end, "never brought up to date");
+    }
+}
+
+/// With a conversation in front, a story moved on the board changes its dot there.
+fn a_change_on_the_board_reaches_a_conversation() {
+    let root = std::env::temp_dir().join(format!("k0-desk-follow-{}", std::process::id()));
+    let k0 = old_k0(&root);
+    let mut r = board_rig(k0.port, false);
+    let mut past = Conversation::new(Mode::Plan);
+    past.items.push(Item::Claude { live: false, text: "See K17.".into() });
+    past.phase = Phase::Idle;
+    let one = opening(std::env::temp_dir(), stand_in(), past, true, "Following");
+    r.cx.update(|cx| desk::open_gathered(one, cx));
+    let d = desk_of(&mut r);
+    wait_for(&mut r, "its tab", |r| r.cx.update(|cx| d.read(cx).sessions().len() == 1));
+    r.view = r.cx.update(|cx| d.read(cx).sessions()[0].clone());
+    let before = drawn(&mut r, 0);
+    assert!(before.starts_with("See [K17-"), "{before}");
+    assert!(!before.contains('🟣'));
+    fn postpone(v: &mut serde_json::Value) {
+        if v["key"] == "K17" && v["state"].is_string() {
+            v["state"] = "Postponed".into();
+        }
+        match v {
+            serde_json::Value::Object(o) => o.values_mut().for_each(postpone),
+            serde_json::Value::Array(a) => a.iter_mut().for_each(postpone),
+            _ => {}
+        }
+    }
+    let mut board: serde_json::Value = serde_json::from_str(BOARD_FIXTURE).unwrap();
+    postpone(&mut board);
+    k0.pages.lock().unwrap().insert("board".into(), board);
+    wait_for(&mut r, "the dot of a story put aside", |r| drawn(r, 0).contains('🟣'));
+    let _ = std::fs::remove_dir_all(root);
+}
+
 /// Every way an answer writes a web address is a link in its line: the click is the link's own, and
 /// the line is quoted from its marker.
 fn an_address_is_a_link_wherever_it_is_written() {
@@ -1921,7 +2013,7 @@ fn old_k0(root: &std::path::Path) -> OldK0 {
             let plain = path.split('?').next().unwrap_or("").to_string();
             let page = plain.trim_start_matches("/api/").to_string();
             let (code, answer) = match (method.as_str(), plain.as_str()) {
-                ("GET", "/api/board") => (200, board.clone()),
+                ("GET", "/api/board") => (200, given.lock().unwrap().get("board").unwrap_or(&board).clone()),
                 ("GET", "/api/status") => (200, serde_json::json!({ "urgent": null, "waiting": [], "mode": null })),
                 ("GET", "/api/projects") => (200, board["projects"].clone()),
                 ("GET", "/api/changelog" | "/api/usage" | "/api/whatsnew" | "/api/files") => match given.lock().unwrap().get(&page) {
@@ -2573,6 +2665,8 @@ fn main() {
             ("your messages on the right", your_messages_on_the_right),
             ("a line is quoted with a click", a_line_is_quoted_with_a_click),
             ("a selection is copied with its formatting", a_selection_is_copied_with_its_formatting),
+            ("a story named in a message follows the board", a_story_named_in_a_message_follows_the_board),
+            ("a change on the board reaches a conversation", a_change_on_the_board_reaches_a_conversation),
             ("an address is a link wherever it is written", an_address_is_a_link_wherever_it_is_written),
             ("one face and one size", one_face_and_one_size),
             ("the tabs are tabs", the_tabs_are_tabs),

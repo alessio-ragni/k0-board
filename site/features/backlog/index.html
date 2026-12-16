@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
   <link rel="stylesheet" href="/site.css">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Decide it, then check it","description":"A backlog for Claude Code: stories discussed in rounds, every decision written down, and /k0-verify holding the finished work against each one before Done.","url":"https://k0-board.com/features/backlog/","dateModified":"2026-12-15","isPartOf":{"@type":"WebSite","name":"k0","url":"https://k0-board.com/"},"about":{"@type":"SoftwareApplication","name":"k0","applicationCategory":"DeveloperApplication"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Decide it, then check it","description":"A backlog for Claude Code: stories discussed in rounds, every decision written down, and /k0-verify holding the finished work against each one before Done.","url":"https://k0-board.com/features/backlog/","dateModified":"2026-12-16","isPartOf":{"@type":"WebSite","name":"k0","url":"https://k0-board.com/"},"about":{"@type":"SoftwareApplication","name":"k0","applicationCategory":"DeveloperApplication"}}</script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -69,6 +69,10 @@ remember why. The backlog adds what the work is <em>about</em>, and a check agai
 <p><strong>An epic</strong> is a reason with several stories under it. <strong>A story</strong> is one post-it, the thing you
 work on. <strong>A task</strong> is a story cut out of another one. Each gets a key, <code>K150</code>: one number for
 your whole account, the same in every repository and on every machine, never reused.</p>
+<p><strong>A type and a module</strong> say what a story is at a glance. The type is the kind of work: Bug, Feature,
+Change, Question or Chore. The module is the area of the application it is about, from the list of the
+project its repository is in; a repository in no project has types and no modules. The commands choose
+both when they make a story, and you correct them in its editor.</p>
 <h2>Why decisions, and why a counter-check</h2>
 <p>You explain a piece of work for half an hour, the model says it understood, and then it builds
 something that quietly contradicts the one thing you settled at minute twenty. You notice three

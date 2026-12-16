@@ -808,6 +808,18 @@ impl DeskView {
         take_keys_from_board(cx);
         let subscriptions = vec![
             cx.subscribe_in(&board, window, Self::board_said),
+            // The stories' names and states, for the links in the conversations, read again as the
+            // board changes, whatever page is in front.
+            cx.observe(&board, |_, board, cx| {
+                let board = board.read(cx);
+                if board.board().is_none() {
+                    return;
+                }
+                let names = board.story_names();
+                if cx.try_global::<StoryNames>().is_none_or(|n| n.0 != names) {
+                    cx.set_global(StoryNames(names));
+                }
+            }),
             cx.observe_window_appearance(window, |_, _, cx| look::apply(cx)),
         ];
         let this = cx.weak_entity();
@@ -1690,11 +1702,6 @@ pub fn server_changed(cx: &mut App) {
 
 impl Render for DeskView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // The stories' names, for the links in the conversations: read again as the board changes.
-        let names = self.board.read(cx).story_names();
-        if cx.try_global::<StoryNames>().is_none_or(|n| n.0 != names) {
-            cx.set_global(StoryNames(names));
-        }
         let title = match self.page {
             Page::Board => if crate::dev() { "k0 Dev".to_string() } else { "k0".to_string() },
             Page::Settings => "Settings".to_string(),

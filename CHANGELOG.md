@@ -6,23 +6,8 @@ backwards.
 
 ## [Unreleased]
 
-### Added
-
-- **A type and a module on every story.** The type says what kind of work it is — Bug, Feature,
-  Change, Question or Chore — and the module which area of the application it is about, taken
-  from the list of the project its repository is in (a repository in no project has types but no
-  modules). Both show at the foot of the post-it and in the List, are picked in the story's
-  editor, and filter the board: a pill per type, which can be switched off together like the
-  status pills, and a menu of modules, both remembered. The skills that make stories choose them
-  by themselves; you correct them on the post-it.
-- **What you copy keeps its formatting.** Select part of a conversation, ⌘C, and the bold, the lists
-  and the space between paragraphs are still there in Word, Pages or a mail, and in WhatsApp, which
-  gets its own marks. A word or a command is copied as it is. On Windows, the marks only.
-
 ### Changed
 
-- **A line of a list is quoted only from its number or bullet.** A click or a double click on its
-  text selects, and no longer puts the line in the box.
 - **A plan or a permission is orange, a question is red**, in the tab, the bar and the box of a
   session too, as on the board. The tabs put the red ones first, then the orange ones.
 - **A button looks like a button.** *Next question* was white with an outline, like the choices above
@@ -39,10 +24,28 @@ backwards.
 What a session is costing you is beside the work: how full the conversation is, how the week is
 going, what Claude is doing. The commands that take a value show the values, and each session keeps
 the effort and the model you gave it. Work that belongs to another repository, or that comes from a
-program of yours, arrives on the board as a story.
+program of yours, arrives on the board as a story, and every story says what kind of work it is.
+What Claude writes can be answered line by line, and copied out with its formatting.
 
 ### Added
 
+- **A type and a module on every story.** The type says what kind of work it is — Bug, Feature,
+  Change, Question or Chore — and the module which area of the application it is about, taken
+  from the list of the project its repository is in (a repository in no project has types but no
+  modules). Both show at the foot of the post-it and in the List, are picked in the story's
+  editor, and filter the board: a pill per type, which can be switched off together like the
+  status pills, and a menu of modules, both remembered. The skills that make stories choose them
+  by themselves; you correct them on the post-it.
+- **What you copy keeps its formatting.** Select part of a conversation, ⌘C, and the bold, the lists
+  and the space between paragraphs are still there in Word, Pages or a mail, and in WhatsApp, which
+  gets its own marks. A word or a command is copied as it is. On Windows, the marks only.
+- **Answer a line of a list by its number.** With the pointer on a line Claude wrote, its number
+  lights up as a button (a bullet becomes ↩): a click quotes the line in the box, ready for your
+  comment, and nothing is sent until you send it. The text of the line is only text: a click or a
+  double click on it selects.
+- **A piece of work ends with what was done and what is left for you**, as one numbered list, so a
+  session you come back to hours later is read in a moment. It counts from a new conversation;
+  **Settings → Closing summary** switches it off.
 - **Stories from outside.** A program of yours can leave a story on the board with a key, even
   while your computer is off: it gets its K number at once, waits in k0 Cloud, and lands in Backlog
   in the right repository when k0 runs. Keys are made and revoked on k0-board.com/app/keys.html;
@@ -68,12 +71,15 @@ program of yours, arrives on the board as a story.
 
 ### Changed
 
+- **A story named in a conversation shows how it stands now.** Its dot changes colour, and its name
+  changes, as the story does on the board, in the messages already written too.
+- **A story's name is no longer said twice.** When Claude writes the key and then the name
+  (*K42 · Fix-It*), only the link with the whole name is left. A different name stays.
 - **The board is written in the app's own font**, smaller, and a repository's name is never cut.
   Over a column there is the number of its open epics and one mark without a number: a dot for
   changes, an arrow for commits not pushed, a tick. Notes no longer carry it.
 - **The mark opens every file of the repository**, the changed ones first, with a search and *Only
   modified*.
-- **A line of a list shows the hand of a link** under the pointer, and its button is smaller.
 - **Settings is a tab**, white and with its ×, opened with ⌘, or from the k0 menu; it is no longer
   a button on the right. Its first line is the version, with **Check for Updates**.
 - **The k0 menu says where the update stands**: *Check for Updates…*, then *Restart to Update* once

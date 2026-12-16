@@ -5,7 +5,7 @@ summary: A backlog for Claude Code: stories discussed in rounds, every decision 
 kicker: decided, then checked
 order: 120
 since: 0.5.0
-updated: 2026-12-15
+updated: 2026-12-16
 related: lifecycle, worktree, views
 ---
 
@@ -17,6 +17,11 @@ remember why. The backlog adds what the work is *about*, and a check against it.
 **An epic** is a reason with several stories under it. **A story** is one post-it, the thing you
 work on. **A task** is a story cut out of another one. Each gets a key, `K150`: one number for
 your whole account, the same in every repository and on every machine, never reused.
+
+**A type and a module** say what a story is at a glance. The type is the kind of work: Bug, Feature,
+Change, Question or Chore. The module is the area of the application it is about, from the list of the
+project its repository is in; a repository in no project has types and no modules. The commands choose
+both when they make a story, and you correct them in its editor.
 
 ## Why decisions, and why a counter-check
 

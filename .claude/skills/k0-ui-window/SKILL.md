@@ -118,7 +118,10 @@ There is no Done button anywhere: a page closes with its ×.
 
 Every link has the colour of the text and a faint line under it, and takes its colour only under
 the pointer. A story is one link — its whole name and the dot of its state — with a **wavy** line;
-everything else has a straight one. A web address is a link wherever it is written, in code too and
+everything else has a straight one. The dot is the story's state on the board, not its session's, and
+follows it in the messages already on screen (one with something selected waits for the selection to
+go). The name written again right after the key (`K42 · Fix-It`, `K42 «Fix it»`) is shown once, only
+when it is the same name. A web address is a link wherever it is written, in code too and
 without its `https://` (`localhost:8084/admin`, `k0-board.com`); only a block of code is left alone.
 A `/command` the session knows is a link: a click puts it in
 the box with a space after it, ⌘-click sends it. `/` alone, or a path that names nothing, is never a link.
