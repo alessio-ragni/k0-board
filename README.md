@@ -18,6 +18,12 @@ and settings are all tabs or panels inside it.
   corner), Kanban or List, filters by status. A double click on a post-it opens its session; a
   note's next-step button (Discuss, Plan, Work, Ultrawork) opens a session that sends
   `/k0-plan K42` at once and ties it to the story.
+- **Type and module.** With the backlog on, a post-it wears its type (Bug, Feature, Change,
+  Question, Chore) and its module, the area of the application it is about, taken from the
+  modules of the project its repository is in on k0 Cloud; a repository in no project has no
+  modules. The story's editor picks them, the List shows them beside the state, and the bar
+  filters by them: a pill per type (and *None*), switched off together like the status pills, and
+  a menu of modules. A module the project has since dropped stays on the story, faded.
 - **Roadmap**, the third switch beside Kanban and List, is one repository's road: its open epics
   in their order as a strip of stages, each as long as its stories and filling as they close;
   then a band per epic with its stories as bricks in the colour of their state, ordered so that

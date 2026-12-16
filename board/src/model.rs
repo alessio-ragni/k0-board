@@ -155,6 +155,10 @@ pub struct Story {
     pub state: String,
     pub starred: bool,
     pub keep_alive: bool,
+    /// What kind of work it is (`Bug`, `Feature`, …); empty when nobody said.
+    pub kind: String,
+    /// The part of its project's application it is about; empty when nobody said.
+    pub module: String,
     pub sort_hint: i64,
     pub parent_story_id: Option<i64>,
     pub project_path: String,
@@ -192,6 +196,8 @@ impl Story {
             state: text(&v["state"]),
             starred: yes(&v["starred"]),
             keep_alive: yes(&v["keep_alive"]),
+            kind: text(&v["type"]),
+            module: text(&v["module"]),
             sort_hint: num(&v["sort_hint"]),
             parent_story_id: opt_num(&v["parent_story_id"]),
             project_path: text(&v["project_path"]),
@@ -257,6 +263,8 @@ pub struct Column {
     pub name: String,
     pub git: Option<Git>,
     pub server: Option<Server>,
+    /// The modules of the project this repository is in; empty when it is in none.
+    pub modules: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -265,6 +273,7 @@ pub struct Project {
     pub name: String,
     pub last_used: i64,
     pub git: Option<Git>,
+    pub modules: Vec<String>,
 }
 
 impl Project {
@@ -274,6 +283,7 @@ impl Project {
             name: text(&v["name"]),
             last_used: num(&v["last_used"]),
             git: Git::read(&v["git"]),
+            modules: list(&v["modules"], text),
         }
     }
 }
@@ -383,6 +393,8 @@ pub struct Settled {
     pub close_idle_after_hours: i64,
     /// What the dot beside the name says, when it has something to say.
     pub whats_new: Option<String>,
+    /// The types a story can have, in the order they are offered.
+    pub types: Vec<String>,
 }
 
 /// One answer of `/api/board`, the settled half and the living half put together.
@@ -420,6 +432,7 @@ impl Settled {
                 name: text(&c["name"]),
                 git: Git::read(&c["git"]),
                 server: Server::read(&c["server"]),
+                modules: list(&c["modules"], text),
             }),
             stories: list(&v["stories"], Story::read),
             projects: list(&v["projects"], Project::read),
@@ -427,9 +440,37 @@ impl Settled {
             backlog: yes(&v["backlog"]),
             close_idle_after_hours: num(&v["closeIdleAfterHours"]),
             whats_new: jumped.or(newer),
+            types: {
+                let t = list(&v["types"], text);
+                if t.is_empty() { STORY_TYPES.iter().map(|x| x.to_string()).collect() } else { t }
+            },
         }
     }
+
+    /// The modules a story in this repository can have: its project's, or none.
+    pub fn modules_for(&self, path: &str) -> Vec<String> {
+        self.columns
+            .iter()
+            .find(|c| c.path == path && !c.modules.is_empty())
+            .map(|c| c.modules.clone())
+            .or_else(|| self.projects.iter().find(|p| p.path == path).map(|p| p.modules.clone()))
+            .unwrap_or_default()
+    }
+
+    /// Every module of every repository on the board, once each, in the order first met.
+    pub fn all_modules(&self) -> Vec<String> {
+        let mut out: Vec<String> = vec![];
+        for m in self.columns.iter().flat_map(|c| c.modules.iter()).chain(self.projects.iter().flat_map(|p| p.modules.iter())) {
+            if !out.contains(m) {
+                out.push(m.clone());
+            }
+        }
+        out
+    }
 }
+
+/// What a server that does not send its list of types offers: the same five it would.
+pub const STORY_TYPES: [&str; 5] = ["Bug", "Feature", "Change", "Question", "Chore"];
 
 impl Board {
     /// Reads an answer. `before` is the last whole board, used when the server says `same`.

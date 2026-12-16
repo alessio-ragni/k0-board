@@ -591,6 +591,8 @@ impl BoardView {
             _ => (false, false),
         };
         let flagged = backlog && s.starred;
+        // A module its project no longer lists stays on the story, shown faded.
+        let module_known = b.settled.modules_for(&s.project_path).contains(&s.module);
         let geo = self.geo.clone();
         let warn = l.warn;
         let keep = l.keep;
@@ -801,6 +803,38 @@ impl BoardView {
                                 .font_weight(FontWeight::BOLD)
                                 .tooltip(tip("Drives the sessions its arrows point to"))
                                 .child("CONDUCTOR"),
+                        )
+                    })
+                    .when(backlog && !s.kind.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .id(SharedString::from(format!("type-{id}"))).test_support()
+                                .px(u(6.))
+                                .py(u(1.))
+                                .rounded(u(4.))
+                                .border_1()
+                                .border_color(soft)
+                                .text_size(u(11.6))
+                                .tooltip(tip("Its type"))
+                                .child(s.kind.clone()),
+                        )
+                    })
+                    .when(backlog && !s.module.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .id(SharedString::from(format!("module-{id}"))).test_support()
+                                .px(u(6.))
+                                .py(u(1.))
+                                .rounded(u(4.))
+                                .bg(hsla(0., 0., 0., 0.06))
+                                .text_size(u(11.6))
+                                .when(!module_known, |d| d.opacity(0.5))
+                                .tooltip(tip(if module_known {
+                                    "Its module"
+                                } else {
+                                    "Its module, which its project no longer lists"
+                                }))
+                                .child(s.module.clone()),
                         )
                     })
                     .when(backlog && !waiting.is_empty(), |d| {

@@ -86,7 +86,7 @@ none, make it:
 curl -sS --max-time 30 -X POST "http://127.0.0.1:$PORT/api/backlog/story" \
   -H 'content-type: application/json' -d @"$SCRATCH/k0-conductor.json"
 # {"project_path": "<the epic's repository>", "epic_key": "K7", "title": "Ultrawork · K7",
-#  "body": "<the contract line>", "lang": "<the user's language>"}
+#  "body": "<the contract line>", "lang": "<the user's language>", "type": "Chore"}
 ```
 
 Then put this session on it — no window is opened, this session *is* the window:

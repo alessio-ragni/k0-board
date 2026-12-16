@@ -95,6 +95,10 @@ guess made in another repository costs twice.
 
 - **`title`**: 2 to 4 words, capitalised, joined by dashes: `Rate-Limits-Migration`.
 - **`lang`**: the user's language (`it`, `en`…).
+- **`type`** — one of `Bug`, `Feature`, `Change`, `Question`, `Chore` — always, and **`module`**
+  when `TARGET` is in a project that has modules (`GET /api/spaces`, the project whose `repos` have
+  a `path` equal to `TARGET`). Chosen by you, as `/k0-story` says under *Write it*: never asked, and
+  never a module that is not in that list.
 - **`body`**: opens with `TLDR: ` and one sentence saying what has to happen. Then:
 
 ```markdown
@@ -133,7 +137,8 @@ curl -sS --max-time 30 -X POST "http://127.0.0.1:$PORT/api/backlog/story" \
   -H 'content-type: application/json' -d @"$SCRATCH/k0-handover.json"
 ```
 
-with `{"project_path": "$TARGET", "title", "body", "prompt", "lang"}`. Read `key` and `id` from the
+with `{"project_path": "$TARGET", "title", "body", "prompt", "lang", "type", "module"}` (`module` only
+when there is a list to take it from). Read `key` and `id` from the
 answer.
 
 ### 6. The arrow leaves the sender

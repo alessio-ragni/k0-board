@@ -12,10 +12,10 @@ document.head.insertAdjacentHTML('beforeend', `<style>:root{${stateCss};${css(K0
 
 // ── Where a feature is shown, on each device ───────────────────────────────
 const KEY = { ask:'K12', plan:'K14', permission:'K2', turn:'K4', working:'K16', list:'K17', queue:'K12', commands:'K4', effort:'K4', steps:'K4', context:'K4', story:'K12', files:'K4' }
-const ONLY_MAC = ['context', 'story', 'files', 'board', 'search']
+const ONLY_MAC = ['context', 'story', 'files', 'board', 'labels', 'search']
 function scene(d, x) {
   const n = nav[d], k = KEY[x]
-  if (d !== 'mac' && ONLY_MAC.includes(x)) x = x === 'board' ? 'stories' : 'waiting'
+  if (d !== 'mac' && ONLY_MAC.includes(x)) x = x === 'board' || x === 'labels' ? 'stories' : 'waiting'
   Object.assign(n, { sheet:null, menu:null, voice:null, file:null }); if (d === 'mac') n.find = null
   if (k && !(d !== 'mac' && ONLY_MAC.includes(x))) {
     const now = get(k), first = seed().find(s => s.key === k), needs = ['ask', 'queue', 'plan', 'permission'].includes(x)
@@ -29,7 +29,7 @@ function scene(d, x) {
     if (d === 'mac' && ['context', 'story', 'files'].includes(x)) { n.panel = true; n.tab = x }
     return
   }
-  if (d === 'mac') { if (x === 'search') { n.find = ''; return } if (x === 'pair') return; return go('mac', 'home') }
+  if (d === 'mac') { if (x === 'search') { n.find = ''; return } if (x === 'pair') return; go('mac', 'home'); if (x === 'labels') n.menu = 'module'; return }
   if (x === 'pair') n.paired = false
   go(d, x === 'waiting' ? 'home' : x)
 }
@@ -146,6 +146,7 @@ const ACT = {
   open:e => open(e.d, e.k), link:e => open(e.d, e.k), untab:() => go('mac', 'home'),
   find:() => { nav.mac.find = '' }, unfind:() => { nav.mac.find = null }, hit:e => { nav.mac.find = null; open('mac', e.k) },
   filter:e => { const o = nav.mac.off; nav.mac.off = o.includes(e.x) ? o.filter(x => x !== e.x) : [...o, e.x] },
+  type:e => { const o = nav.mac.types; nav.mac.types = o.includes(e.x) ? o.filter(x => x !== e.x) : [...o, e.x] }, module:e => { nav.mac.module = e.x ? e.x.slice(1) : null; nav.mac.menu = null },
   panel:() => { nav.mac.panel = !nav.mac.panel }, ptab:e => { nav.mac.tab = e.x; nav.mac.menu = null }, only:() => { nav.mac.all = !nav.mac.all }, docs:() => { nav.mac.docs = !nav.mac.docs }, file:e => { nav.mac.file = e.x || null },
   fold:e => { const i = get(e.k).items[+e.x]; i.open = !i.open }, copy:(e, el) => { navigator.clipboard && navigator.clipboard.writeText(el.previousElementSibling.textContent).catch(() => {}); el.lastChild.textContent = ' Copied'; setTimeout(() => { if (el.isConnected) el.lastChild.textContent = ' Copy' }, 1200); return false },
   cmd:(e, el, ev) => { const s = get(e.k); if (ev.metaKey || ev.ctrlKey) return say(s, e.x); put(e.d, e.k, 'draft', e.x + ' '); toBox(e.d, e.k) },

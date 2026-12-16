@@ -5,6 +5,11 @@
 const REPOS = ['k0-desk', 'payments', 'site']
 const EPICS = { 'k0-desk':2, payments:1, site:1 }
 const MARK = { 'k0-desk':['red', '●', 'Changes'], payments:['ok', '✓', 'All saved'], site:['red', '↑', 'Commits not pushed'] }
+// The modules of the project a repository is in; a repository in no project has none.
+const MODULES = { 'k0-desk':['Board', 'Sessions'], payments:[], site:['Pages'] }
+// A story's type and its module. One with neither shows nothing.
+const LABELS = { K12:['Feature', 'Board'], K14:['Change', 'Sessions'], K2:['Feature', ''], K4:['Feature', 'Pages'], K6:['Bug', 'Pages'], K17:['Change', ''], K5:['Feature', 'Pages'], K8:['Question', ''] }
+const labelsOf = s => LABELS[s.key] || ['', '']
 const WEEK = { left:62, used:38, days:[['M', 17], ['T', 13], ['W', 8], ['T', null], ['F', null], ['S', null], ['S', null]], today:2, resets:'Resets Sunday 21:49' }
 
 const seed = () => [

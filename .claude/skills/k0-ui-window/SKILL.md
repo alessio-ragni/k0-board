@@ -58,6 +58,10 @@ development version.
   number** — a dot for changes, an arrow up for commits not pushed, a tick when all is saved — that
   opens every file of the repository, and the globe.
 - **A note has no git mark.** Old and Others, at the right, keep the mark with its number.
+- **A note's type and module** are two small labels at its foot: the type outlined, the module
+  filled, faint when its project no longer lists it. An empty one draws nothing. The bar filters by
+  them: a pill per type, and *None*, beside the states' pills, and one menu for the module, there
+  only when some repository has modules. The menu opens under its own button.
 
 ## The k0 menu
 

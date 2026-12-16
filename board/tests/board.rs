@@ -75,6 +75,11 @@ fn stand_in() -> (u16, Arc<Mutex<Fake>>) {
                     ("GET", p) if p.starts_with("/api/backlog/epic/") => serde_json::from_str(EPIC).unwrap(),
                     ("GET", "/api/backlog") => json!({ "stories": [{ "id": 1, "decisions_total": 5, "decisions_open": 4, "checks_total": 4, "checks_passed": 2, "violations_open": 1 }] }),
                     ("POST", "/api/story") => json!({ "id": 99, "key": "K99", "title": body["title"], "project_path": body["project_path"] }),
+                    // A change answers with the story it changed, as k0 does.
+                    ("PATCH", p) if p.strip_prefix("/api/story/").is_some_and(|id| id.parse::<i64>().is_ok()) => {
+                        f.asked.push((method.clone(), path.clone(), body.clone()));
+                        json!({ "id": p["/api/story/".len()..].parse::<i64>().unwrap(), "title": body["title"], "project_path": body["project_path"] })
+                    }
                     _ => {
                         f.asked.push((method.clone(), path.clone(), body.clone()));
                         json!({ "ok": true, "id": 99, "key": "K9", "done": [], "skipped": [], "closed": [] })
@@ -531,6 +536,73 @@ fn the_editor(dark: bool) {
     assert!(asked.iter().any(|(m, p, b)| m == "PATCH" && p == "/api/story/5" && b["title"] == "Menubar-Modes"), "{asked:?}");
 }
 
+/// A menu of the bar opens right under its own button, wherever the bar has put it.
+fn under(r: &mut Rig, button: &'static str, menu: &'static str) {
+    let (b, m) = (r.bounds(button), r.bounds(menu));
+    let gap = f32::from(m.top() - b.bottom());
+    assert!((0. ..12.).contains(&gap), "{menu} is {gap} px below {button}");
+    assert!(m.left() <= b.right() && m.right() >= b.left(), "{menu} is beside {button}");
+}
+
+/// K1273: a type and a module on the note, picked in the editor, filtered from the bar.
+fn types_and_modules(dark: bool) {
+    let mut r = rig(dark);
+    {
+        let mut f = r.fake.lock().unwrap();
+        f.board["types"] = json!(["Bug", "Feature", "Change", "Question", "Chore"]);
+        f.board["columns"][0]["modules"] = json!(["Search", "Map"]);
+        let stories = f.board["stories"].as_array_mut().unwrap();
+        for s in stories.iter_mut() {
+            if s["id"] == json!(5) {
+                s["type"] = json!("Bug");
+                s["module"] = json!("Search");
+            }
+        }
+    }
+    r.with(|v, _, cx| v.redraw(cx));
+    r.until("labels", |v| v.board().is_some_and(|b| b.stories().iter().any(|s| s.kind == "Bug")));
+    r.frame();
+    assert!(r.has("type-5") && r.has("module-5"), "the note wears its type and its module");
+    assert!(!r.has("type-6"), "a note nobody labelled wears nothing");
+    r.shot("labels");
+
+    r.click("type-filter-Bug");
+    assert!(!r.has(note(5)) && r.has(note(6)), "the Bug pill takes the bugs off the board");
+    r.click("type-filter-none");
+    assert!(!r.has(note(6)), "None takes the stories with no type");
+    r.click("type-filter-Bug");
+    r.click("type-filter-none");
+    assert!(r.has(note(5)) && r.has(note(6)));
+
+    r.click("module-filter");
+    assert!(r.has("module-menu"));
+    under(&mut r, "module-filter", "module-menu");
+    r.shot("module-menu");
+    r.click(("module-row", 2usize));
+    assert!(r.has(note(5)) && !r.has(note(6)), "only the stories about Search");
+    r.click("module-filter");
+    r.click(("module-row", 0usize));
+    assert!(r.has(note(6)), "All modules again");
+    r.click("repo-filter");
+    under(&mut r, "repo-filter", "repo-menu");
+    r.click("repo-filter");
+
+    let at = r.bounds(note(5)).center();
+    r.on(|w, cx| w.pointer_move(at, None, cx));
+    r.settle();
+    r.click("corner-5");
+    assert!(r.has(("editor-type", 0usize)) && r.has(("editor-module", 1usize)), "the editor offers the types and the project's modules");
+    r.shot("editor-labels");
+    r.click(("editor-type", 1usize));
+    r.click(("editor-module", 1usize));
+    r.click("editor-save");
+    let asked = r.asked();
+    assert!(
+        asked.iter().any(|(m, p, b)| m == "PATCH" && p == "/api/backlog/story/5" && b == &json!({ "type": "Feature", "module": "Map" })),
+        "{asked:?}"
+    );
+}
+
 fn the_bar_the_globe_and_new_things() {
     let mut r = rig(false);
     // The globe of a server that is up: one click stops it, after waiting to see if a second comes.
@@ -652,6 +724,7 @@ fn main() {
         ("the editor", Box::new(|| the_editor(false))),
         ("the bar, the globe and new things", Box::new(the_bar_the_globe_and_new_things)),
         ("the editor, dark", Box::new(|| the_editor(true))),
+        ("types and modules", Box::new(|| types_and_modules(false))),
         ("a long name is never cut", Box::new(a_long_name_is_never_cut)),
         ("forty repositories and the text size", Box::new(|| forty_repositories_and_the_text_size(false))),
         ("forty repositories, dark", Box::new(|| forty_repositories_and_the_text_size(true))),

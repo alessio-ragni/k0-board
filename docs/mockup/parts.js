@@ -5,7 +5,7 @@
 let awake = true
 const fresh = () => {
   const one = (v, k) => ({ v, k, sheet:null, menu:null, voice:null, form:null, file:null })
-  return { mac:{ ...one('session', 'K12'), panel:true, tab:'context', find:null, only:false, docs:false, off:[] }, phone:one('home', null), tablet:one('home', 'K12'), web:{ ...one('home', 'K12'), wide:true } }
+  return { mac:{ ...one('session', 'K12'), panel:true, tab:'context', find:null, types:[], module:null, only:false, docs:false, off:[] }, phone:one('home', null), tablet:one('home', 'K12'), web:{ ...one('home', 'K12'), wide:true } }
 }
 let nav = fresh()
 const splits = d => d === 'tablet' || d === 'web' && nav.web.wide     // the list stays on the left
@@ -22,9 +22,10 @@ const icon = {
 }
 const stripped = h => h.replace(/<[^>]+>/g, '')
 
+const labels = s => { const [t, m] = labelsOf(s); return t || m ? `<div class="labels">${t ? `<span>${t}</span>` : ''}${m ? `<span class="module">${m}</span>` : ''}</div>` : '' }
 function note(s, d, o = {}) {
   const mic = o.mic && s.st === 'turn' && awake
-  return `<div class="note-wrap ${mic ? 'has-mic' : ''}">${b('open', `<div class="l1"><b>${s.key}</b><span>${stateOf(s)}</span><span>${s.repo} · ${s.ago}</span></div><div class="t">${esc(s.title)}</div><div class="w">${esc(wantsOf(s))}</div>`, {d, k:s.key, c:`note n-${onBoard(s)} ${o.slim ? 'slim' : ''} ${splits(d) && !['new', 'pair'].includes(nav[d].v) && nav[d].k === s.key ? 'here' : ''}`})}${mic ? b('mic', icon.mic, {d, k:s.key, x:'draft', c:'say', aria:`Speak to ${name(s)}`}) : ''}</div>`
+  return `<div class="note-wrap ${mic ? 'has-mic' : ''}">${b('open', `<div class="l1"><b>${s.key}</b><span>${stateOf(s)}</span><span>${s.repo} · ${s.ago}</span></div><div class="t">${esc(s.title)}</div><div class="w">${esc(wantsOf(s))}</div>${o.labels ? labels(s) : ''}`, {d, k:s.key, c:`note n-${onBoard(s)} ${o.slim ? 'slim' : ''} ${splits(d) && !['new', 'pair'].includes(nav[d].v) && nav[d].k === s.key ? 'here' : ''}`})}${mic ? b('mic', icon.mic, {d, k:s.key, x:'draft', c:'say', aria:`Speak to ${name(s)}`}) : ''}</div>`
 }
 
 // Claude's text: links, lists whose lines can be answered, code with its Copy.

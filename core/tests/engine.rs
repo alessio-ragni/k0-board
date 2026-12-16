@@ -794,3 +794,56 @@ fn the_k0_folder_keeps_what_was_left_out() {
     assert_eq!(decisions[1]["text"], "No admin view");
     assert_eq!(decisions[2]["text"], "Free tier");
 }
+
+// ── K1273: a type and a module on every story ────────────────────────────────
+
+#[test]
+fn a_story_has_a_type_and_a_module() {
+    let (db, dir) = fresh("labels");
+    let r = repo(&dir, "repo");
+    let s = story(&db, &r, "Plain");
+    assert_eq!(s["type"], "", "nobody said, so none");
+    assert_eq!(s["module"], "");
+    let made = db
+        .create_story(NewStory {
+            title: "Broken export".into(),
+            project_path: r.clone(),
+            kind: Some("Bug".into()),
+            module: Some("Billing".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!((made["type"].as_str(), made["module"].as_str()), (Some("Bug"), Some("Billing")));
+
+    let changed = db.patch_story(id(&s), &row(json!({"type": "Chore", "module": "Ops"}))).unwrap().unwrap();
+    assert_eq!((changed["type"].as_str(), changed["module"].as_str()), (Some("Chore"), Some("Ops")));
+    let cleared = db.patch_story(id(&s), &row(json!({"type": null, "module": null}))).unwrap().unwrap();
+    assert_eq!((cleared["type"].as_str(), cleared["module"].as_str()), (Some(""), Some("")), "none is the empty word");
+
+    let refused = db.patch_story(id(&s), &row(json!({"type": "Epic"})));
+    assert!(refused.is_err(), "a type that is not in the list");
+    assert_eq!(db.get_story(id(&s)).unwrap().unwrap()["type"], "", "and nothing was written");
+
+    assert_eq!(k0_core::db::type_refusal(&r, &json!("Feature")), None);
+    assert_eq!(k0_core::db::type_refusal(&r, &json!("")), None);
+    assert!(k0_core::db::type_refusal(&r, &json!("feature")).unwrap().contains("Bug, Feature, Change, Question, Chore"));
+    let modules = vec!["Billing".to_string(), "Maps".to_string()];
+    assert_eq!(k0_core::db::module_refusal(&modules, &json!("Maps")), None);
+    assert_eq!(k0_core::db::module_refusal(&modules, &json!("")), None);
+    assert!(k0_core::db::module_refusal(&modules, &json!("Ops")).unwrap().contains("Billing, Maps"));
+    assert!(k0_core::db::module_refusal(&[], &json!("Ops")).unwrap().contains("in no project"));
+
+    let sid = id(&made);
+    assert_eq!(mirror::write_story(&db, true, sid), None);
+    let file = PathBuf::from(&r).join(".k0/stories/K2-broken-export.md");
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains("color: yellow\ntype: Bug\nmodule: Billing\nstarred: false\n"), "{text}");
+    mirror::write_story(&db, true, id(&s));
+    let plain = std::fs::read_to_string(PathBuf::from(&r).join(".k0/stories/K1-plain.md")).unwrap();
+    assert!(!plain.contains("type:") && !plain.contains("module:"), "an unlabelled story keeps the file it had");
+
+    let (empty, _d2) = fresh("labels-restore");
+    mirror::import_repo(&empty, &r);
+    let back = empty.get_story_by_key(&r, 2.0).unwrap().unwrap();
+    assert_eq!((back["type"].as_str(), back["module"].as_str()), (Some("Bug"), Some("Billing")));
+}

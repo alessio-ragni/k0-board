@@ -195,6 +195,7 @@ impl Render for BoardView {
             )
             .when(self.new_menu, |d| d.child(self.new_menu_card(&l, cx)))
             .when(self.repo_menu, |d| d.child(self.repo_menu_card(&l, cx)))
+            .when(self.module_menu, |d| d.child(self.module_menu_card(&l, cx)))
             .when_some(self.epic_dialog.clone(), |d, chosen| d.child(self.epic_card(&chosen, &l, cx)))
             .when(self.finder.is_some(), |d| d.child(self.finder_card(&l, window, cx)))
             .when_some(self.arrow_menu, |d, (from, to, at)| d.child(self.arrow_menu_card(from, to, at, &l, cx)))
@@ -316,6 +317,31 @@ impl BoardView {
                             .on_click(cx.listener(move |this, _, _, cx| this.toggle_filter(&status, cx)))
                     })))
                     .when(backlog, |d| {
+                        let types: Vec<String> = self.board.as_ref().map(|b| b.settled.types.clone()).unwrap_or_default();
+                        let pills = types.into_iter().map(|t| (t.clone(), t)).chain(std::iter::once((String::new(), "None".to_string())));
+                        d.child(div().flex().flex_wrap().gap(px(4.)).children(pills.map(|(kind, label)| {
+                            let on = !self.prefs.hidden_types.contains(&kind);
+                            let id = if kind.is_empty() { "type-filter-none".to_string() } else { format!("type-filter-{kind}") };
+                            let tip_text = if kind.is_empty() { "Stories with no type".to_string() } else { format!("Stories of type {kind}") };
+                            div()
+                                .id(SharedString::from(id)).test_support()
+                                .px(px(9.))
+                                .py(px(4.))
+                                .rounded(px(6.))
+                                .border_1()
+                                .border_color(l.line)
+                                .bg(l.paper)
+                                .text_size(l.t(13.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .cursor_pointer()
+                                .when(!on, |d| d.opacity(0.38))
+                                .hover(|d| d.border_color(l.muted))
+                                .tooltip(tip(tip_text))
+                                .child(label)
+                                .on_click(cx.listener(move |this, _, _, cx| this.toggle_type(&kind, cx)))
+                        })))
+                    })
+                    .when(backlog, |d| {
                         let road = self.prefs.roadmap;
                         let list = self.prefs.list && !road;
                         let half = |id: &'static str, label: &'static str, lit: bool| {
@@ -350,6 +376,8 @@ impl BoardView {
                         d.child(
                             div()
                                 .id("repo-filter").test_support()
+                                .relative()
+                                .child(crate::kanban::record(self.geo.clone(), |g, b| g.repo_filter = Some(b)))
                                 .max_w(px(160.))
                                 .px(px(12.))
                                 .py(px(5.))
@@ -372,6 +400,37 @@ impl BoardView {
                                             s.focus(window, cx);
                                         });
                                     }
+                                    cx.notify();
+                                })),
+                        )
+                    })
+                    .when(backlog && (self.prefs.module.is_some() || self.board.as_ref().is_some_and(|b| !b.settled.all_modules().is_empty())), |d| {
+                        let label = match self.prefs.module.as_deref() {
+                            None => "All modules".to_string(),
+                            Some("") => "No module".to_string(),
+                            Some(m) => m.to_string(),
+                        };
+                        d.child(
+                            div()
+                                .id("module-filter").test_support()
+                                .relative()
+                                .child(crate::kanban::record(self.geo.clone(), |g, b| g.module_filter = Some(b)))
+                                .max_w(px(160.))
+                                .px(px(12.))
+                                .py(px(5.))
+                                .rounded_full()
+                                .border_1()
+                                .border_color(if self.module_menu { l.muted } else { l.line })
+                                .bg(if self.module_menu { l.bg } else { l.paper })
+                                .text_size(l.t(14.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .whitespace_nowrap()
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .cursor_pointer()
+                                .child(label)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.module_menu = !this.module_menu;
                                     cx.notify();
                                 })),
                         )
@@ -614,9 +673,17 @@ impl BoardView {
             )
     }
 
+    /// Where a menu `width` wide goes: under its button, and never past the board's right edge.
+    fn under(&self, button: Option<Bounds<Pixels>>, width: f32) -> (Pixels, Pixels) {
+        let (Some(b), Some(root)) = (button, self.geo.borrow().root) else { return (px(22.), px(52.)) };
+        let left = (b.left() - root.left()).min(root.size.width - px(width + 12.)).max(px(12.));
+        (left, b.bottom() - root.top() + px(6.))
+    }
+
     fn repo_menu_card(&self, l: &Look, cx: &mut Context<Self>) -> impl IntoElement {
         let rows = self.repo_options(cx);
         let chosen = self.prefs.repo.clone();
+        let (left, top) = self.under(self.geo.borrow().repo_filter, 280.);
         div()
             .absolute()
             .inset_0()
@@ -629,8 +696,8 @@ impl BoardView {
                 Self::card(l)
                     .id("repo-menu").test_support()
                     .absolute()
-                    .top(px(52.))
-                    .left(px(820.))
+                    .top(top)
+                    .left(left)
                     .w(px(280.))
                     .occlude()
                     .child(div().mb(px(5.)).child(Input::new(&self.q_repo).small().font_family(l.sans.clone()).text_size(l.t(15.))))
@@ -657,6 +724,47 @@ impl BoardView {
                                 .collect()
                         }),
                     ),
+            )
+    }
+
+    fn module_menu_card(&self, l: &Look, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut rows: Vec<(Option<String>, String)> = vec![(None, "All modules".into()), (Some(String::new()), "No module".into())];
+        if let Some(b) = &self.board {
+            rows.extend(b.settled.all_modules().into_iter().map(|m| (Some(m.clone()), m)));
+        }
+        let chosen = self.prefs.module.clone();
+        let (left, top) = self.under(self.geo.borrow().module_filter, 240.);
+        div()
+            .absolute()
+            .inset_0()
+            .id("module-menu-scrim").test_support()
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.module_menu = false;
+                cx.notify();
+            }))
+            .child(
+                Self::card(l)
+                    .id("module-menu").test_support()
+                    .absolute()
+                    .top(top)
+                    .left(left)
+                    .w(px(240.))
+                    .occlude()
+                    .child(div().id("module-rows").test_support().max_h(px(320.)).overflow_y_scroll().children(
+                        rows.into_iter().enumerate().map(|(i, (value, name))| {
+                            let on = value == chosen;
+                            div()
+                                .id(("module-row", i)).test_support()
+                                .px(px(12.))
+                                .py(px(8.))
+                                .rounded(px(7.))
+                                .cursor_pointer()
+                                .when(on, |d| d.bg(l.hover))
+                                .hover(|d| d.bg(l.hover))
+                                .child(name)
+                                .on_click(cx.listener(move |this, _, _, cx| this.choose_module(value.clone(), cx)))
+                        }),
+                    )),
             )
     }
 
@@ -1127,6 +1235,14 @@ impl BoardView {
             .map(|b| b.settled.epics.iter().filter(|e| Some(&e.project_path) == ed.project.as_ref()).cloned().collect())
             .unwrap_or_default();
         let now = self.board.as_ref().map(|b| b.now).unwrap_or_default();
+        let types: Vec<String> = self.board.as_ref().map(|b| b.settled.types.clone()).unwrap_or_default();
+        let modules: Vec<String> =
+            self.board.as_ref().zip(ed.project.as_ref()).map(|(b, p)| b.settled.modules_for(p)).unwrap_or_default();
+        // A module the project dropped is still offered, so the story's own is never hidden.
+        let mut modules = modules;
+        if !ed.module.is_empty() && !modules.contains(&ed.module) {
+            modules.push(ed.module.clone());
+        }
         let st_delete = story.clone();
         let session_alive = story.as_ref().is_some_and(|s| s.session_alive);
         let has_session = story.as_ref().is_some_and(|s| s.session_id.is_some());
@@ -1255,6 +1371,44 @@ impl BoardView {
                                 this.ed_epic.update(cx, |s, cx| s.set_value(t, window, cx));
                                 cx.notify();
                             }))
+                    })))
+                })
+            })
+            .when(backlog, |d| {
+                let chip = |group: &'static str, i: usize, text: String, on: bool| {
+                    div()
+                        .id((group, i)).test_support()
+                        .px(px(8.))
+                        .py(px(2.))
+                        .rounded(px(5.))
+                        .border_1()
+                        .border_color(if on { l.ink } else { l.line })
+                        .when(on, |d| d.bg(l.ink).text_color(l.bg))
+                        .text_size(l.t(12.5))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .cursor_pointer()
+                        .child(text)
+                };
+                d.child(label("Type")).child(div().flex().flex_wrap().gap(px(6.)).children(types.iter().enumerate().map(|(i, t)| {
+                    let t = t.clone();
+                    let on = ed.kind == t;
+                    chip("editor-type", i, t.clone(), on).on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(Side::Editor(ed)) = &mut this.side {
+                            ed.kind = if ed.kind == t { String::new() } else { t.clone() };
+                        }
+                        cx.notify();
+                    }))
+                })))
+                .when(!modules.is_empty(), |d| {
+                    d.child(label("Module")).child(div().flex().flex_wrap().gap(px(6.)).children(modules.iter().enumerate().map(|(i, m)| {
+                        let m = m.clone();
+                        let on = ed.module == m;
+                        chip("editor-module", i, m.clone(), on).on_click(cx.listener(move |this, _, _, cx| {
+                            if let Some(Side::Editor(ed)) = &mut this.side {
+                                ed.module = if ed.module == m { String::new() } else { m.clone() };
+                            }
+                            cx.notify();
+                        }))
                     })))
                 })
             })

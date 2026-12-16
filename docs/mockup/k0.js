@@ -39,11 +39,12 @@ const K0 = {
     m:'mode', 'shift-m':'every mode', 'shift-s':'Discuss', 'shift-p':'Plan', 'shift-w':'Work', 'shift-u':'Ultrawork',
     'shift-v':'Verify', 'shift-d':'Done', '=':'bigger', '-':'smaller', v:'paste', c:'copy', z:'undo',
   },
+  types: ['Bug', 'Feature', 'Change', 'Question', 'Chore'],   // core/src/db.rs `STORY_TYPES`
   efforts: ['low', 'medium', 'high', 'xhigh', 'max'],   // engine/src/wire.rs `EFFORTS`
   // Words a person reads in both. Each has to be somewhere in k0's source.
   words: ['Write to Claude', 'Or answer in your own words', 'pick one', 'pick as many as you like', 'Next question', 'Claude wants to use', 'Allow', 'Allow from now on',
     "Go, don't ask", 'Go, edits allowed', 'Go, ask me each time', 'or write below what should change', 'Queued — goes after you answer', 'Then Verify and Done, at the top right.',
-    'Search files', 'Only modified', 'Only documents', 'Open a folder…', 'All repositories', 'Open roadmap', 'Compacts at', 'BEFORE IT', 'AFTER IT', 'NOT DOING', 'THIS WEEK', 'TASKS'],
+    'Search files', 'Only modified', 'Only documents', 'Open a folder…', 'All repositories', 'All modules', 'No module', 'Open roadmap', 'Compacts at', 'BEFORE IT', 'AFTER IT', 'NOT DOING', 'THIS WEEK', 'TASKS'],
   // Where the mockup is ahead of k0 on purpose: decided, drawn here, still to be done there. The
   // check lets these through, and fails once k0 has caught up, so that the line is taken away.
   ahead: [

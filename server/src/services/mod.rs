@@ -65,6 +65,7 @@ pub fn not_yet() -> (u16, Value) {
 pub fn startup(app: &App) {
     servers::reconcile(app);
     usage::start(app);
+    sync::learn_for_modules(app);
     sync::start(app);
     mode::start(app);
 }

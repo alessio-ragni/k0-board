@@ -89,8 +89,9 @@ that already apply to it — so the first thing a task does is not re-explain th
    genuine unknowns, run rounds on them the way that file describes — do not invent your own
    rules. Usually one question is enough.
 
-6. **Create the tasks.** One `POST` each, `parent_key` set to the parent's key, `epic_key` and
-   `lang` copied from the parent:
+6. **Create the tasks.** One `POST` each, `parent_key` set to the parent's key, `epic_key`,
+   `lang`, `type` and `module` copied from the parent (leave out the ones the parent has empty;
+   a task that is plainly a different kind of work than its parent gets its own `type`):
 
    ```bash
    curl -sS --max-time 30 -X POST "http://127.0.0.1:$PORT/api/backlog/story" \

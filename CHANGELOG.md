@@ -8,6 +8,13 @@ backwards.
 
 ### Added
 
+- **A type and a module on every story.** The type says what kind of work it is — Bug, Feature,
+  Change, Question or Chore — and the module which area of the application it is about, taken
+  from the list of the project its repository is in (a repository in no project has types but no
+  modules). Both show at the foot of the post-it and in the List, are picked in the story's
+  editor, and filter the board: a pill per type, which can be switched off together like the
+  status pills, and a menu of modules, both remembered. The skills that make stories choose them
+  by themselves; you correct them on the post-it.
 - **What you copy keeps its formatting.** Select part of a conversation, ⌘C, and the bold, the lists
   and the space between paragraphs are still there in Word, Pages or a mail, and in WhatsApp, which
   gets its own marks. A word or a command is copied as it is. On Windows, the marks only.

@@ -67,6 +67,17 @@ the same.
   story, so `/k0-plan` is where to begin. No key in it — it does not exist before the `POST`,
   and a session opened on a story already knows which one it is.
 
+- **`type`** — what kind of work it is, one of `Bug`, `Feature`, `Change`, `Question`, `Chore`.
+  Pick it yourself from what he said; never ask. Something broken is a `Bug`, something new a
+  `Feature`, something that already exists made to behave differently a `Change`, something to
+  find out a `Question`, housekeeping nobody will notice a `Chore`. He corrects it on the post-it
+  if you got it wrong.
+- **`module`** — only when `REPO` is in a project that has modules: look it up once with
+  `curl -sS --max-time 30 "http://127.0.0.1:$PORT/api/spaces"` and find the project whose `repos`
+  have a `path` equal to `REPO`. Pick the one module, by its `name` and its `hint`, that the story
+  is about; leave the field out when none fits or the repository is in no project. Never write a
+  module that is not in that list — the server refuses it.
+
 Do not invent scope. If he described half a thing, the story is half a thing — a story is
 allowed to be thin, and `/k0-discuss` exists for the rest.
 
@@ -77,8 +88,9 @@ curl -sS --max-time 30 -X POST "http://127.0.0.1:$PORT/api/backlog/story" \
   -H 'content-type: application/json' -d @"$SCRATCH/k0-story.json"
 ```
 
-with `{ "project_path": "…", "title": "…", "body": "…", "prompt": "…", "lang": "it", "epic_key": "K7" }` —
-`project_path` is `REPO`, and `epic_key` only when there is one. Write the JSON to a file and
+with `{ "project_path": "…", "title": "…", "body": "…", "prompt": "…", "lang": "it", "type": "Bug", "module": "Billing", "epic_key": "K7" }` —
+`project_path` is `REPO`, `module` only when there is a list to take it from, and `epic_key` only
+when there is one. Write the JSON to a file and
 send it with `-d @file`: a body dictated by voice will have quotes and newlines in it and will
 not survive being pasted inline.
 

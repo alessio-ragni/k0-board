@@ -658,3 +658,79 @@ fn with_the_cloud_off_nothing_is_asked() {
     assert_eq!((code, body["enabled"].clone(), body["providers"].clone()), (200, json!(false), json!([])));
     assert!(s.fake.calls().is_empty(), "no request at all");
 }
+
+#[test]
+fn a_story_takes_its_module_from_its_project() {
+    let w = world("labels");
+    let app = &w.app;
+    w.sign_in();
+    sync::round(app);
+    let mine = sync::project_of(app, &w.repo);
+    let uid = "55555555-5555-4555-8555-555555555555";
+    portal_writes(&w, uid, json!({"name": "Client", "repos": [mine.uid], "modules": [{"name": "Search", "hint": ""}, {"name": "Map", "hint": ""}]}), false, 100);
+    sync::round(app);
+
+    let call = |m: &str, url: &str, body: Value| k0_server::testing::call(app, m, url, Some(body));
+    let (code, made) = call("POST", "/api/backlog/story", json!({"project_path": w.repo, "title": "Map-Is-Blank", "type": "Bug", "module": "Map"}));
+    assert_eq!(code, 200, "{made}");
+    assert_eq!((made["type"].clone(), made["module"].clone()), (json!("Bug"), json!("Map")));
+    let id = made["id"].as_i64().unwrap();
+
+    let (code, why) = call("POST", "/api/backlog/story", json!({"project_path": w.repo, "title": "X", "module": "Billing"}));
+    assert_eq!(code, 400, "a module its project does not list");
+    assert!(why["error"].as_str().unwrap().contains("Search, Map"), "{why}");
+    let (code, why) = call("PATCH", &format!("/api/backlog/story/{id}"), json!({"type": "Epic"}));
+    assert_eq!(code, 400, "a type that is not one of the five");
+    assert!(why["error"].as_str().unwrap().contains("Bug, Feature, Change, Question, Chore"), "{why}");
+    let (code, _) = call("PATCH", &format!("/api/story/{id}"), json!({"module": "Nowhere"}));
+    assert_eq!(code, 400, "the board's own door checks too");
+    assert_eq!(w.get(id)["module"], "Map", "and nothing changed");
+
+    let (code, after) = call("PATCH", &format!("/api/backlog/story/{id}"), json!({"type": "Change", "module": "Search"}));
+    assert_eq!(code, 200, "{after}");
+    assert_eq!((after["type"].clone(), after["module"].clone()), (json!("Change"), json!("Search")));
+    let (code, _) = call("PATCH", &format!("/api/backlog/story/{id}"), json!({"module": ""}));
+    assert_eq!(code, 200, "no module is always allowed");
+
+    let (_, board) = k0_server::testing::call(app, "GET", "/api/board", None);
+    assert_eq!(board["types"], json!(["Bug", "Feature", "Change", "Question", "Chore"]));
+    let column = board["columns"].as_array().unwrap().iter().find(|c| c["path"] == json!(w.repo)).cloned().unwrap();
+    assert_eq!(column["modules"], json!(["Search", "Map"]), "the board knows which modules this repository offers");
+    let story = board["stories"].as_array().unwrap().iter().find(|s| s["id"] == json!(id)).cloned().unwrap();
+    assert_eq!((story["type"].clone(), story["module"].clone()), (json!("Change"), json!("")));
+
+    let elsewhere = w.dir.join("home/other");
+    std::fs::create_dir_all(elsewhere.join(".git")).unwrap();
+    let other = elsewhere.to_string_lossy().into_owned();
+    let (code, why) = call("POST", "/api/story", json!({"project_path": other, "title": "Y", "module": "Map"}));
+    assert_eq!(code, 400, "a repository in no project has no modules");
+    assert!(why["error"].as_str().unwrap().contains("in no project"), "{why}");
+    let (code, _) = call("POST", "/api/story", json!({"project_path": other, "title": "Y", "type": "Question"}));
+    assert_eq!(code, 200, "but it has the types");
+}
+
+#[test]
+fn the_modules_are_there_when_k0_starts_offline() {
+    let w = world("labels-offline");
+    w.sign_in();
+    sync::round(&w.app);
+    let id = js::i(&w.story("Map-Is-Blank", None), "id").unwrap();
+    let mine = sync::project_of(&w.app, &w.repo);
+    let uid = "66666666-6666-4666-8666-666666666666";
+    portal_writes(&w, uid, json!({"name": "Client", "repos": [mine.uid], "modules": [{"name": "Map", "hint": ""}]}), false, 100);
+    sync::round(&w.app);
+
+    // The same k0, started again with no network: nothing is remembered but the database.
+    w.sb.lock().unwrap().up = false;
+    let again = App::open_with(Config { cloud: true, ..Config::scratch(&w.dir) }, w.fake.clone()).unwrap();
+    assert!(sync::modules_of(&again, &again.db.lock().unwrap(), &w.repo).is_empty(), "a start that has learnt nothing yet");
+    sync::learn_for_modules(&again);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while sync::modules_of(&again, &again.db.lock().unwrap(), &w.repo).is_empty() {
+        assert!(std::time::Instant::now() < until, "the repositories were never learnt");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let (code, after) =
+        k0_server::testing::call(&again, "PATCH", &format!("/api/backlog/story/{id}"), Some(json!({"module": "Map"})));
+    assert_eq!((code, after["module"].clone()), (200, json!("Map")), "a good module is taken offline too");
+}
