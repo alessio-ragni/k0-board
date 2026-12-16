@@ -23,6 +23,16 @@ backwards.
 
 - **A line of a list is quoted only from its number or bullet.** A click or a double click on its
   text selects, and no longer puts the line in the box.
+- **A plan or a permission is orange, a question is red**, in the tab, the bar and the box of a
+  session too, as on the board. The tabs put the red ones first, then the orange ones.
+- **A button looks like a button.** *Next question* was white with an outline, like the choices above
+  it: now it is black, and every other button that was white is grey. White with an outline is only
+  for what you pick or write in.
+- **The dark board is navy**, like the sessions; it was brown.
+- **A session that asks you something says *Needs answer***, the word the board uses.
+- **k0 is drawn on every device in one place**, for whoever works on k0: the Mac, the phone, the
+  tablet, the web and the car, kept the same by the tests. Nothing to see in the app yet: the phone
+  app will be built from it.
 
 ## [1.2.0] — 2026-12-16
 

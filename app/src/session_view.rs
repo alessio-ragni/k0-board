@@ -2278,14 +2278,14 @@ impl SessionView {
             .gap_y_1()
             .px_6()
             .py_2()
-            .bg(look::state(talk.phase))
+            .bg(look::state(look::Stand::of(talk)))
             .text_color(ink)
             .child(div().id("state-name").font_weight(FontWeight::SEMIBOLD).child(match self.turn_started {
                 // How long Claude has been at it, next to what it is doing.
                 Some(since) if matches!(talk.phase, Phase::Working | Phase::Starting) => {
-                    format!("{} · {}", look::state_name(talk.phase), clock(since.elapsed()))
+                    format!("{} · {}", look::state_name(look::Stand::of(talk)), clock(since.elapsed()))
                 }
-                _ => look::state_name(talk.phase).to_string(),
+                _ => look::state_name(look::Stand::of(talk)).to_string(),
             }))
             // A name to be read letter by letter, as in a terminal.
             .child(
@@ -2315,7 +2315,7 @@ impl SessionView {
             .child(div().flex_1())
             .when(self.story.is_some(), |d| {
                 // Filled with the bar's colour, a shade darker: it changes as the bar does.
-                let fill = darker(look::state(talk.phase), 0.82);
+                let fill = darker(look::state(look::Stand::of(talk)), 0.82);
                 let sends = |id: &'static str, label: String, text: &'static str, cx: &mut Context<Self>| {
                     pill(id.into(), label, fill, look::ink(), look::ink().opacity(0.25), !off, cx.listener(move |this, _, window, cx| this.say(text, &[], window, cx)))
                 };
@@ -3005,6 +3005,7 @@ impl SessionView {
         let signed_out = self.session.talk.needs_login;
         let talk = &self.session.talk;
         let phase = talk.phase;
+        let stand = look::Stand::of(talk);
         let effort = if talk.effort.is_empty() { "Effort".to_string() } else { format!("Effort: {}", capitalised(&talk.effort)) };
         let model = if talk.model.is_empty() { "Model".to_string() } else { format!("Model: {}", model_name(&talk.model)) };
         let next = self.next_button(cx);
@@ -3015,7 +3016,7 @@ impl SessionView {
         let (family, size) = look::body(cx);
         div()
             .when_some(plan, |d, plan| {
-                d.border_t_1().border_color(look::state(Phase::Waiting)).child(div().id("pinned").test_support().pt_2().pb_2().child(plan))
+                d.border_t_1().border_color(look::state(stand)).child(div().id("pinned").test_support().pt_2().pb_2().child(plan))
             })
             .px_6()
             .pt_2()
@@ -3079,7 +3080,7 @@ impl SessionView {
                     .relative()
                     .rounded_lg()
                     .border_2()
-                    .border_color(look::state(phase))
+                    .border_color(look::state(stand))
                     .child(canvas(move |bounds, _, _| drawn.set(bounds), |_, _, _, _| {}).absolute().top_0().left_0().size_full())
                     .child(
                         Textarea::new(&self.input)

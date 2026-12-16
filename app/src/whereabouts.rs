@@ -132,7 +132,8 @@ pub fn body(answer: Option<&Result<Value, String>>, cx: &App) -> AnyElement {
                 .border_1()
                 .border_color(cx.theme().border)
                 .cursor_pointer()
-                .hover(|s| s.bg(cx.theme().accent))
+                .bg(cx.theme().secondary)
+                .hover(|s| s.bg(cx.theme().secondary_hover))
                 .font_weight(FontWeight::SEMIBOLD)
                 .child("Open roadmap")
                 .on_click(move |_, _, cx| desk::open_roadmap(repo.clone(), cx)),
