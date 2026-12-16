@@ -3485,6 +3485,8 @@ impl SessionView {
                     .border_color(look::state(stand))
                     // A file held over the session: this is where it will go.
                     .group_drag_over::<ExternalPaths>(SESSION, |s| s.border_color(cx.theme().foreground))
+                    // The same over the box itself: without it gpui gives the box no place to look at.
+                    .drag_over::<ExternalPaths>(|s, _, _, cx| s.border_color(cx.theme().foreground))
                     .child(canvas(move |bounds, _, _| drawn.set(bounds), |_, _, _, _| {}).absolute().top_0().left_0().size_full())
                     .child(
                         Textarea::new(&self.input)
@@ -3620,6 +3622,8 @@ impl Render for SessionView {
             .test_support()
             .group(SESSION)
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| this.dropped(paths, window, cx)))
+            .relative()
+            .child(canvas(|_, _, _| {}, |_, _, window, _| drag_after_typing(window)).absolute().size_0())
             .size_full()
             .flex()
             .flex_col()
@@ -3883,6 +3887,20 @@ fn brought(item: &ClipboardItem) -> Vec<Brought> {
         }
     }
     all
+}
+
+/// While the last thing done in the window was typing, gpui takes nothing to be under the pointer,
+/// and a file dragged in does not count as the mouse moving: it would be let go on nothing. The
+/// same move, said again as the mouse's own, puts that right.
+fn drag_after_typing(window: &mut Window) {
+    window.on_mouse_event(|e: &MouseMoveEvent, phase, window, cx| {
+        if phase == DispatchPhase::Capture && cx.has_active_drag() && window.last_input_was_keyboard() {
+            let moved = e.clone();
+            window.defer(cx, move |window, cx| {
+                window.dispatch_event(PlatformInput::MouseMove(moved), cx);
+            });
+        }
+    });
 }
 
 /// Files dragged in, as if they had been copied and pasted.

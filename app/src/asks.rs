@@ -484,7 +484,7 @@ fn actions(ix: usize, ask: &Ask, draft: &Draft, id: &str, cx: &mut Context<Sessi
 
 /// A box for one's own words on a card: pictures and files can be pasted in it or dropped on it, as
 /// in the message box.
-fn words_box(input: &Entity<TextareaState>, n: usize, cx: &mut Context<SessionView>) -> Stateful<Div> {
+fn words_box(input: &Entity<TextareaState>, n: usize, cx: &mut Context<SessionView>) -> impl IntoElement + use<> {
     let (view, words, under) = (cx.weak_entity(), input.clone(), input.clone());
     let (family, size) = look::body(cx);
     div()
