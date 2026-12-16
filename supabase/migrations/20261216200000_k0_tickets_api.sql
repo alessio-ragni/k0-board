@@ -494,15 +494,20 @@ create table public.ticket_looks (
   primary key (workspace_id, ticket)
 );
 
+-- It runs for every row a computer writes, under the lock of the board: so it reads what it needs, as
+-- k0_client_head says it, and never the comments, which a client can make as many as they like.
 create or replace function public.k0_ticket_look(t public.records) returns jsonb
 language sql stable security definer set search_path = public as $$
   select jsonb_build_object(
-    'status', h->>'status',
+    'status', d->>'status',
     -- Empty until somebody gives it one: the first words of the request do not count as a change.
-    'title', case when btrim(coalesce((k0_ticket_now(t)).data->>'title', '')) = '' then '' else md5(h->>'title') end,
-    'type', md5(h->>'type'), 'module', md5(h->>'module'), 'blocking', h->'blocking', 'blocking_scope', md5(h->>'blocking_scope'),
-    'links', md5(coalesce((select string_agg(l->>'url', ' ' order by l->>'url') from jsonb_array_elements(h->'links') l), '')))
-    from (select k0_client_head(t) as h offset 0) x
+    'title', case when btrim(coalesce(d->>'title', '')) = '' then '' else md5(btrim(d->>'title')) end,
+    'type', md5(coalesce(d->>'type', '')), 'module', md5(coalesce(d->>'module', '')),
+    'blocking', coalesce(d->>'blocking', '0') in ('1', 'true'), 'blocking_scope', md5(coalesce(d->>'blocking_scope', '')),
+    'links', md5(coalesce(case when d ? 'links'
+      then (select string_agg(l->>'url', ' ' order by l->>'url') from jsonb_array_elements(d->'links') l)
+      else (select string_agg(l.data->>'url', ' ' order by l.data->>'url') from k0_ticket_parts(t, 'ticket_link') l) end, '')))
+    from (select (k0_ticket_now(t)).data as d offset 0) x
 $$;
 
 -- ── Webhooks ─────────────────────────────────────────────────────────────────

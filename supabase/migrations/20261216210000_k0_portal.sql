@@ -187,9 +187,11 @@ $$;
 
 -- Whether something changed since the caller last opened it. One never opened counts as changed
 -- when something happened on it after they came in: what was there before is not news.
+-- Not looked at inside a trigger: what a webhook sends has no `unread` (k0_ticket_seen_by_api), and a
+-- computer writing two hundred rows would read every comment again for each.
 create function public.k0_ticket_unread(t public.records, d jsonb) returns boolean
 language sql stable security definer set search_path = public as $$
-  select coalesce(
+  select pg_trigger_depth() = 0 and coalesce(
     (select s.mark <> k0_ticket_mark(t, d) from client_seen s where s.account_id = auth.uid() and s.ticket = t.uid),
     (select greatest((t.data->>'requested_at')::bigint,
                      (select max((r.data->>'at')::bigint) from records r

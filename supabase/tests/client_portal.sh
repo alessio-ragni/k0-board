@@ -193,6 +193,16 @@ soon "and the client's" "$ANNA" k0_client_tickets "{$S}"
 soon "opening the one with sixty comments" "$OWNER" k0_client_seen "{$S,\"ticket\":\"$H\"}"
 push() { sql "insert into records (workspace_id, kind, uid, data) values ('$WS', '$1', gen_random_uuid(), '$2')"; }
 FROM=$(ms); push ticket_event "{\"ticket_id_uid\":\"$H\",\"kind\":\"status\",\"status\":\"Online\",\"by\":\"k0\",\"at\":1,\"settled_at\":1}"; in_time "a computer writes on it" $(($(ms) - FROM))
+# Five hours of it while the computer with the board is off: then it sends back what it has read, two
+# hundred rows at a time (send_up in server/src/services/sync.rs), and again for ever if one batch fails.
+FULL=$(node -p 'JSON.stringify(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).original.slice(0,9990))' "$TMP/ask-many")
+sql "insert into records (workspace_id, kind, uid, data) select '$WS', 'ticket_comment', gen_random_uuid(), jsonb_build_object('ticket_id_uid', '$H', 'voice', 'client', 'author', 'Anna', 'text', replace($(printf "'%s'" "$FULL")::jsonb #>> '{}', 'a.test', 'a' || n || '.test'), 'at', k0_ms()) from generate_series(1, 300) n"
+is "the owner has news of it" "$(dot "$OWNER" "$H")" true
+sql "select jsonb_agg(jsonb_build_object('workspace_id', workspace_id, 'kind', kind, 'uid', uid, 'data', data || '{\"settled_at\":1}', 'changed_at', changed_at + 1)) from (select * from records where workspace_id = '$WS' and kind = 'ticket_comment' and data->>'ticket_id_uid' = '$H' and data->>'settled_at' is null order by seq desc limit 200) r" > "$TMP/batch"
+FROM=$(ms); CODE=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$API_URL/rest/v1/records?on_conflict=workspace_id,kind,uid" -H "apikey: $ANON_KEY" -H "Authorization: Bearer $OWNER" -H 'content-type: application/json' -H 'prefer: resolution=merge-duplicates,return=minimal' -d "@$TMP/batch"); TOOK=$(($(ms) - FROM))
+is "two hundred rows about it go up" "$(printf %s "$CODE" | cut -c1)/$(sql "select count(*) from records where workspace_id = '$WS' and data->>'ticket_id_uid' = '$H' and data->>'settled_at' = '1' and kind = 'ticket_comment'")" 2/200
+in_time "  in time" "$TOOK"
+is "and it is news still" "$(dot "$OWNER" "$H")" true
 N=0; again
 for X in $HOSTILE; do
   N=$((N + 1)); [ "$N" -le 6 ] || break
