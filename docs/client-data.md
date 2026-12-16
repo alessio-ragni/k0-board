@@ -12,9 +12,10 @@ hand, with Claude, by whoever runs k0 Cloud. There is no button, on purpose.
 | `space_members`, `client_acts` | which projects they are in, how much they sent in the last day |
 | `records`, kind `ticket` | their requests: `requester_id` is their account, `requester` their name |
 | `records`, kinds `ticket_*` | what is on those requests, and **their comments on other people's**, which carry the name alone |
+| `api_tickets` | the email a program gave for a request it opened for them ([tickets-api.md](tickets-api.md)) |
 | the bucket `ticket-attachments` | their files |
 | the owner's computers | the same rows in k0's database, the files in `~/.k0/cache/attachments/<ticket>/` |
-| elsewhere | a story somebody wrote quoting them, the email that said they joined |
+| elsewhere | whatever the owner's own programs kept of what the API and the webhooks gave them; a story somebody wrote quoting them, the email that said they joined |
 
 ## The steps
 
@@ -27,11 +28,15 @@ What follows is everything. Take a backup, show the list to the owner, and only 
    select id, email, name from accounts where email = 'person@example.com';
    select uid, data->>'key_num' as t, left(data->>'original', 60) from records
     where kind = 'ticket' and data->>'requester_id' = '<account id>';
+   -- Opened for them by a program, perhaps before they had an account: these requests go too.
+   select ticket from api_tickets where requester_email = lower('person@example.com');
    -- Comments on other requests have only the name: read them before choosing.
    select c.uid, c.data->>'author', left(c.data->>'text', 60) from records c
     where c.kind = 'ticket_comment' and c.data->>'voice' = 'client' and c.data->>'author' = '<name>';
    select name from storage.objects
-    where bucket_id = 'ticket-attachments' and owner_id = '<account id>';
+    where bucket_id = 'ticket-attachments' and (owner_id = '<account id>'
+      -- One sent by a program has no owner: it goes with its request.
+      or split_part(name, '/', 2) in ('<the requests above>'));
    ```
 
 2. **The files**, from the Storage page of k0 Cloud or its API. Deleting their rows with SQL would
@@ -44,7 +49,8 @@ What follows is everything. Take a backup, show the list to the owner, and only 
    ```sql
    with gone as (
      select workspace_id, uid from records
-      where kind = 'ticket' and data->>'requester_id' = '<account id>'
+      where kind = 'ticket' and (data->>'requester_id' = '<account id>'
+         or uid in (select ticket from api_tickets where requester_email = lower('person@example.com')))
    )
    update records r set deleted = true, data = '{}', machine = 'by hand',
           changed_at = (extract(epoch from now()) * 1000)::bigint
@@ -56,7 +62,12 @@ What follows is everything. Take a backup, show the list to the owner, and only 
    update records set deleted = true, data = '{}', machine = 'by hand',
           changed_at = (extract(epoch from now()) * 1000)::bigint
     where kind in ('ticket_comment', 'ticket_attachment') and uid in ('<the ones chosen in step 1>');
+
+   delete from api_tickets where requester_email = lower('person@example.com');
    ```
+
+   The stream of events and the webhooks hold references only: with the rows gone there is nothing to
+   read in them.
 
 4. **The computers.** Leave k0 running, signed in, on each of them until the requests are gone from
    *Tickets*, then delete their folders in `~/.k0/cache/attachments/`. One that stays off would keep

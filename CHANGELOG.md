@@ -34,6 +34,13 @@ backwards.
   or only their own requests, change it for one person at a time, and remove somebody: if a link is
   still on, you are asked whether to turn it off too, since with another account it would let them back
   in. An email tells you who joined. They have no board and never see your stories. The page where they write comes next.
+- **Your programs can work on your clients' requests.** On k0-board.com, each project now has *API & webhooks*.
+  Make a key, and a program of yours opens a request, reads it, comments, attaches files, corrects it,
+  and says that it is validated or closed. Add a webhook, and an address of yours is told when a request
+  arrives, moves or gets a comment, with a signature to check and a button to send a test. If the address
+  does not answer, k0 Cloud tries again for a day, then lets that message go; the page says how the last
+  one went. Emails and chat messages are still yours to write: this is what you build them on. Update k0
+  on all your computers first: an older one would miss what your programs change.
 - **A session that stops halfway turns red.** When something closed its Claude in the middle of the
   work, the tab went white, like one asleep, and you had to find it yourself. Now it says
   *Stopped*, in a red stronger than a question's, goes before every other tab, and the Mac tells

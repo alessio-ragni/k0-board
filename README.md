@@ -353,6 +353,22 @@ why ([docs/client-api.md](docs/client-api.md)). They only ever add: the rows com
 applied here, and the files are kept in `~/.k0/cache/attachments/`. A k0 Cloud that does not know tickets yet is no trouble: they stay on
 this computer, numbered `T~1` until the cloud gives them their number, and the board syncs as always.
 
+### Tickets and your own programs
+
+k0 sends no email and talks to no chat: a program of yours does, with a key. In *API & webhooks* of a
+project, at **k0-board.com/app/projects.html**, **New key** makes one for that project, shown once. With it a
+program opens a request, reads it, comments, attaches files, corrects its title, type, module, links and
+whether it blocks, and says that it is validated or closed. It cannot choose a status, reopen or delete.
+
+**New webhook** gives an address that is told, signed, when something happens to a request; **Send test**
+tries it, and the line under it says how the last one went. One that does not answer is tried again
+for a day and then let go, and only that page says so. A program that nobody can reach from outside
+reads the same events as a stream. Every call, with a program to start from:
+[docs/tickets-api.md](docs/tickets-api.md).
+
+What a program asks for is written on the board by k0, so update k0 on every computer that has the
+board before giving a key out: one from before this would read a correction and pass over it.
+
 ## Stories from outside, through k0 Cloud
 
 A program of yours can leave a story on the board even while your computer is off. It sends the
@@ -423,8 +439,10 @@ supabase/ k0 Cloud's database: one `records` table of documents, written by the 
           moves rows both ways, and projects only ever come down. Stories left from outside wait
           in `story_deposits` until server/src/services/deposits.rs writes them on the board.
           Tickets are `records` too: a client only adds rows, through the `k0_client_*` functions
-          (docs/client-api.md), and server/src/services/tickets.rs applies the rules to them when
-          they come down. `space_members` and `space_invites` say who a project lets in
+          (docs/client-api.md) or, for a program, `k0_ticket_*` (docs/tickets-api.md), and
+          server/src/services/tickets.rs applies the rules to them when they come down.
+          `k0_ticket_now` says what a ticket is until then. Webhooks leave from here (`pg_net`,
+          `pg_cron`), never from a computer. `space_members` and `space_invites` say who a project lets in
 ```
 
 Two rules hold it together. **One conversation is never open in two places**: before resuming, it

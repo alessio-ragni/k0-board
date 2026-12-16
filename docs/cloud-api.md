@@ -5,6 +5,9 @@ on your k0 board, even while your computer is off. The story waits in k0 Cloud a
 **Backlog**, in the repository you named, within a few seconds of k0 running. Nothing starts it:
 discussing, planning and working on it happen in k0.
 
+For the requests of a client, which are not stories, there is another key and other calls:
+[tickets-api.md](tickets-api.md).
+
 ## The key
 
 Make one at **k0-board.com/app/keys.html**, signed in with the same account as k0. It is shown once.
