@@ -8,6 +8,8 @@ publish = false
 # the same routes and answers as k0's Node server — plus the loops that run behind it.
 [dependencies]
 k0-core = { path = "../core" }
+# The conversation, for the devices that read it over the network.
+k0-engine = { path = "../engine" }
 serde_json = { version = "1", features = ["preserve_order"] }
 tiny_http = "0.12"
 flate2 = "1"
@@ -21,6 +23,8 @@ getrandom = "0.2"
 rusqlite = { version = "0.37", features = ["bundled"] }
 # The page a document is printed from: markdown laid out (GitHub flavour), raw HTML never run.
 markdown = "1"
+# The code a phone reads off the screen to be let in.
+qrcodegen = "1.8"
 
 [[bin]]
 name = "k0-server"

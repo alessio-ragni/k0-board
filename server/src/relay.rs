@@ -61,6 +61,15 @@ pub fn publish(session: &str, event: &Value) {
     LISTENING.fetch_sub(gone, Ordering::Relaxed);
 }
 
+/// Wakes every listener with a word that says nothing, so a stream that is over ends now.
+pub fn nudge() {
+    for list in LISTENERS.lock().unwrap().values() {
+        for (_, listener) in list {
+            let _ = listener.send(r#"{"k0":"beat"}"#.to_string());
+        }
+    }
+}
+
 /// A new listener on `session`.
 pub fn subscribe(session: &str) -> Listener {
     let (tx, rx) = mpsc::channel();

@@ -2,3 +2,9 @@ target/
 probe/out/
 dist/
 .DS_Store
+# k0 Mobile: what scripts/mobile.sh builds, and who signs the app on this Mac.
+web-mobile/
+mobile/app/ios/native/
+mobile/app/ios/Flutter/Team.xcconfig
+mobile/app/android/app/src/main/jniLibs/
+mobile/app/web/k0_mobile_core.wasm

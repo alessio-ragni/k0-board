@@ -179,7 +179,7 @@ pub fn stream_of(method: &str, url: &str) -> Option<String> {
     (tail == "stream" && ok).then_some(id)
 }
 
-fn header<'a>(r: &'a tiny_http::Request, name: &str) -> Option<&'a str> {
+pub fn header<'a>(r: &'a tiny_http::Request, name: &str) -> Option<&'a str> {
     r.headers().iter().find(|h| h.field.as_str().as_str().eq_ignore_ascii_case(name)).map(|h| h.value.as_str())
 }
 
@@ -233,7 +233,7 @@ fn handle(app: Arc<App>, mut request: tiny_http::Request, port: u16) {
     }
 }
 
-fn respond(request: tiny_http::Request, reply: Reply, may_zip: bool) {
+pub fn respond(request: tiny_http::Request, reply: Reply, may_zip: bool) {
     let mut headers: Vec<tiny_http::Header> = vec![];
     let mut push = |k: &str, v: &str| {
         if let Ok(h) = tiny_http::Header::from_bytes(k.as_bytes(), v.as_bytes()) {
