@@ -54,9 +54,15 @@ That is the marketing site only: the k0 app itself still makes no request for fo
   stories your computer has sent to k0 Cloud, in the same six columns as the local board, with
   the live status of each one. Click a card to read its description, plan and decisions. Nothing
   can be edited here: the board is edited from k0 on your computer.
+- **`app/projects.html`** — the projects: their repositories, their modules and their people, with the
+  invite links. The people are changed at once, the rest with Save.
+- **`app/join.html`** — where an invite link leads. The code is after the `#`, so no server is ever sent
+  it; it waits in the tab during the trip to Google. Somebody let in this way has no board: the
+  other pages show them the projects they are in.
 - **`app/keys.html`** — the keys a program of yours needs to leave a story on the board from outside:
   made with a name and shown once, revoked from the same list (docs/cloud-api.md).
-- **`app/admin.html`** — for admins only: the accounts, pending first, with Approve and Revoke,
+- **`app/admin.html`** — for admins only: the accounts, pending first, then clients with their project, with Approve
+  and Revoke,
   and the list of access requests.
 
 `app/cloud.js` is shared by all of them: sign-in (PKCE), the session, and the fetch helpers. They are

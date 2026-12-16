@@ -1,0 +1,113 @@
+# What a client can do, door by door
+
+A client is a person of a project: somebody who opened an invite link and signed in with Google.
+They have no board and read no table. Everything they can do is one of the functions below, in
+`supabase/migrations/20261216150000_k0_people.sql`; the pages of k0-board.com/app call them, and so
+can anything else signed in as that person.
+
+Every call is a `POST` with a JSON body to `https://pegjzrbsogextluajmjm.supabase.co/rest/v1/rpc/…`,
+with `apikey` (k0 Cloud's public key) and `Authorization: Bearer <the person's access token>`.
+`site/app/cloud.js` has `api()`, which does it.
+
+## The rule
+
+**A client only adds rows; the computer that has the board decides.** A request, a comment, "it
+works", "it does not" are new rows of `records`. The Mac reads them (`settle_tickets` in
+`core/src/tickets.rs`), changes the ticket and marks each one read with `settled_at`. With the Mac
+off nothing is lost, and what a client reads already counts the rows that nobody has read yet.
+
+**What a client reads is named field by field** (`k0_client_head`, `k0_client_view`). A new field of a
+ticket stays hidden until somebody writes it there. The story behind it, its repository, its plan,
+prompts, log and decisions, and everybody's email address are never sent.
+
+**One check for all of it** (`k0_client_sees`): the person is in the project and was not removed, the
+project is still there, the ticket is of that project, and, for somebody who sees only their own,
+they are the one who asked. Files go through it too.
+
+## Coming in
+
+| | |
+|---|---|
+| `k0_invite {code}` | for anybody, signed in or not: `{name, trouble}`, the project's name and, when the link no longer works, why |
+| `k0_join {code}` | `{space, name, own}`. In at once, with what the link shows; a second time changes nothing. `own` is true for the owner, who does not become a client. Refused: a link that does not exist (404), turned off, expired or of a deleted project (410), a person who was removed (403) |
+| `k0_client_spaces {}` | the projects the person is in: `[{space, name, sees, modules: ["…"]}]`, `sees` being `all` or `own`. `k0_me` carries the same list as `projects` |
+
+## Reading
+
+| | |
+|---|---|
+| `k0_client_tickets {space}` | the requests, newest first, each as a *head* |
+| `k0_client_ticket {space, ticket}` | one request: the head, and everything on it |
+
+A **head**: `id`, `key` (`T12`; `null` while the cloud has not numbered it), `title` (the first line
+of the text until there is a better one), `status`, `type`, `module`, `blocking`, `blocking_scope`
+(`everyone`, `requester` or empty), `requester`, `mine`, `requested_at`, `links` (`[{url, label}]`),
+`comments` (how many), `last_comment`.
+
+The whole request adds `original`, `comments` as a list (`{voice, author, text, at}`, `voice` being
+`client`, `ai` or `owner`), `attachments` (`{id, name, mime, size, path, at}`) and `events`
+(`{kind, status, by, at}`; `kind` is `status`, `validated` or `reopened`). Times are milliseconds.
+Links are found by the Mac, so a request nobody has read yet has none.
+
+## Writing
+
+Each answers the whole request as it is now.
+
+| | |
+|---|---|
+| `k0_client_ask {space, request, original, blocking?, blocking_scope?, module?}` | a new request, with its T number at once. `request` is a UUID the page makes up: the same one sent twice is one request. `blocking_scope` is required when `blocking` is true; `module` is one of the project's |
+| `k0_client_comment {space, ticket, comment, said}` | `comment` is a UUID the page makes up, as above |
+| `k0_client_validate {space, ticket}` | from Online or Answered. Again, nothing more happens |
+| `k0_client_reopen {space, ticket, why}` | from Online, Answered, Validated or Closed. `why` is required and stays as a comment. It becomes New |
+| `k0_client_attach {space, ticket, file, name}` | puts on the request a file that has already gone up |
+
+## Files
+
+They are kept in the private bucket `ticket-attachments`, at `<board>/<ticket>/<file>`: `file` is a
+UUID the page makes up, and the first part is the one in the `path` of any attachment or, for the
+first file, in the answer of `k0_client_upload_path {space, ticket, file}`, which gives the whole path.
+
+1. `k0_client_upload_path` → the path.
+2. `POST /storage/v1/object/ticket-attachments/<path>` with the file as the body and its
+   `content-type`. If the answer is that it is already there, go on.
+3. `k0_client_attach`. Its size and type are read from the bucket, not taken from the page.
+
+To read one: `GET /storage/v1/object/authenticated/ticket-attachments/<path>`, with the same headers.
+
+PNG, JPEG, WebP, GIF, HEIC and PDF, 10 MB each. SVG and HTML are refused because they can carry a
+script. The type is the one the browser declares: show a file as a picture or a download, never as
+a page.
+
+## Limits
+
+| | |
+|---|---|
+| A request | 20,000 characters, 20 files |
+| A comment, or the reason for reopening | 10,000 characters |
+| One person | 10 requests an hour and 50 a day; 60 comments an hour; 100 files a day |
+
+## When it is not a 200
+
+The body is `{"message": "…"}`, a sentence that can be shown as it is.
+
+| | |
+|---|---|
+| `400` | something is missing, too long or not one of the choices |
+| `401` | not signed in |
+| `403` | not in this project, or no longer |
+| `404` | no such request, or not one this person sees; a file that has not arrived |
+| `409` | it cannot be done from the status it is in, or the id belongs to something else |
+| `410` | the link or the project is closed |
+| `429` | too many, for now |
+
+## For the owner
+
+The *People* section of k0-board.com/app/projects.html uses `k0_people {ws}`, `k0_set_person {space,
+account, sees?, removed?}`, `k0_new_invite {space, sees?}` and `k0_revoke_invite {invite}`. A link lasts
+30 days and lets in any number of people. Nothing here deletes anything: see
+[client-data.md](client-data.md) for when somebody asks for that.
+
+## Trying it
+
+`sh supabase/tests/space_people.sh`, against a Supabase on your own computer; the top of the file
+says what it needs.

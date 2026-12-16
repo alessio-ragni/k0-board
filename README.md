@@ -280,6 +280,19 @@ is picked from.
 
 In the code a project is a *space*, because *project* already means one repository.
 
+### Its people
+
+**People**, in the same page, is who a client's project lets in. **New invite link** makes a link to
+send: it lasts 30 days, lets in whoever has it, as many as they are, and **Turn off** stops it
+before. Whoever opens it and signs in with Google is in at once, with nobody to approve them, and
+you get an email saying who joined what. Before making the link you choose what they will see,
+*Everything* in the project or *Only their own* requests, and for each person you change it whenever
+you like. **Remove** shuts somebody out, the link included, until **Let back in**.
+
+They are people of that project, not users of k0: they have no board, and never see a story, a plan,
+a repository or somebody else's email. Nothing they wrote is deleted by removing them or by deleting
+the project; when one asks for it, [docs/client-data.md](docs/client-data.md) says how.
+
 ## Tickets
 
 A ticket is a client's request, and it is not a story: it has a number of its own (**T12**, counted
@@ -307,9 +320,10 @@ There is nothing to press: for now Claude answers tickets and moves them, throug
 themselves; the text itself is never rewritten. Names, words and comments stay in k0's database and
 in k0 Cloud: a story's file in `.k0/` says only `tickets: [T12 Online]`.
 
-The page where clients write is not there yet. What it will leave in k0 Cloud this k0 already takes:
-the rows come down, the rules are applied here, and the files are kept in
-`~/.k0/cache/attachments/`. A k0 Cloud that does not know tickets yet is no trouble: they stay on
+The page where clients write is not there yet, but what it will call is: k0 Cloud lets the people of a
+project read its requests, open one, comment, attach pictures and PDFs, validate and reopen it saying
+why ([docs/client-api.md](docs/client-api.md)). They only ever add: the rows come down, the rules are
+applied here, and the files are kept in `~/.k0/cache/attachments/`. A k0 Cloud that does not know tickets yet is no trouble: they stay on
 this computer, numbered `T~1` until the cloud gives them their number, and the board syncs as always.
 
 ## Stories from outside, through k0 Cloud
@@ -374,13 +388,14 @@ app/      the window
   link, moving  the old k0's orders, and bringing its terminals here
 probe/    the scripts the first measurements were made with
 docs/mockup/  k0 drawn on every device, kept as k0 is: `cargo test` fails when the two part ways
-site/     k0-board.com: the feature pages, and app/ — k0 Cloud on the web (board, Projects, Keys, admin)
+site/     k0-board.com: the feature pages, and app/ — k0 Cloud on the web (board, Projects, Keys, admin, join)
 supabase/ k0 Cloud's database: one `records` table of documents, written by the computers and,
           for projects (`space` rows), by the web page; the sync (server/src/services/sync.rs)
           moves rows both ways, and projects only ever come down. Stories left from outside wait
           in `story_deposits` until server/src/services/deposits.rs writes them on the board.
-          Tickets are `records` too: a client only adds rows, and server/src/services/tickets.rs
-          applies the rules to them when they come down
+          Tickets are `records` too: a client only adds rows, through the `k0_client_*` functions
+          (docs/client-api.md), and server/src/services/tickets.rs applies the rules to them when
+          they come down. `space_members` and `space_invites` say who a project lets in
 ```
 
 Two rules hold it together. **One conversation is never open in two places**: before resuming, it

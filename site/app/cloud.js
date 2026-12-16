@@ -123,6 +123,16 @@ export async function api(path, { method = 'GET', body } = {}) {
   return data
 }
 
+// The one thing a page asks before anybody signs in: what an invite link opens.
+export async function invitation(code) {
+  const res = await fetch(URL_BASE + '/rest/v1/rpc/k0_invite', {
+    method: 'POST', headers: { apikey: KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ code })
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(data.message || 'HTTP ' + res.status)
+  return data
+}
+
 export function me() { return api('/rest/v1/rpc/k0_me', { method: 'POST', body: {} }) }
 
 // ── DOM helpers shared by both pages ────────────────────────────────────────
@@ -143,7 +153,14 @@ export function el(tag, attrs, ...children) {
   return node
 }
 
-const LABELS = { github: 'Sign in with GitHub', google: 'Sign in with Google' }
+// What somebody's client sees for now: the projects they are in. They have no board.
+export function clientOf(projects) {
+  return [el('h1', {}, 'You are in'),
+    el('ul', { class: 'in' }, projects.map(p => el('li', {}, p.name))),
+    el('p', {}, 'This is where you will send requests and follow them. The page for it opens soon.')]
+}
+
+export const LABELS = { github: 'Sign in with GitHub', google: 'Sign in with Google' }
 
 // The header: the name on the left, the person on the right once there is one.
 export function header(person, extra) {
@@ -178,6 +195,11 @@ export async function gate(root) {
     try {
       const person = await me()
       if (person && person.approved) return person
+      const projects = (person && person.projects) || []
+      if (projects.length) {
+        show(person, ...clientOf(projects))
+        return null
+      }
       show(person, el('h1', {}, 'You are on the list'),
         el('p', {}, 'You are on the list — your account opens when it has been approved.'))
       return null
