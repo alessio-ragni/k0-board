@@ -16,7 +16,7 @@ use k0_core::tickets::{self, NewTicket};
 use k0_core::{Db, backlog, mirror};
 use rusqlite::types::Value as SqlV;
 use serde_json::{Value, json};
-use std::sync::Mutex;
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 
 #[derive(Default)]
@@ -24,8 +24,8 @@ pub struct State {
     /// The cloud knows tickets, and when it was last asked.
     open: AtomicBool,
     asked: AtomicI64,
-    /// Comments, links, files and events that came down before their ticket did.
-    early: Mutex<Vec<Value>>,
+    /// When everything the cloud had was last down here and read.
+    heard: AtomicI64,
 }
 
 /// The pref naming the account whose counter this machine's tickets are numbered by.
@@ -209,6 +209,16 @@ fn patch(app: &App, db: &Db, t: &Row, id: i64, body: &Row) -> Res {
 
 // ── On the clock ─────────────────────────────────────────────────────────────
 
+/// How recent the last word from the cloud has to be before its silence means anything.
+const RECENT: i64 = 2 * 60_000;
+
+/// Whether a client's silence can be believed. What they wrote is in the cloud first: a Mac that
+/// was off or asleep for a week would otherwise validate a ticket they answered yesterday. Where
+/// there is no cloud, no client can have written.
+pub fn may_validate(app: &App, db: &Db) -> bool {
+    !counted_by_cloud(app, db) || js::now() - app.svc.tickets.heard.load(Ordering::SeqCst) < RECENT
+}
+
 /// Once an hour: the tickets no client has answered for long enough are validated.
 pub fn validate(app: &App, db: &Db) {
     if let Ok(stories) = db.validate_quiet_tickets(js::now()) {
@@ -268,7 +278,16 @@ fn meet(app: &App) -> CloudResult<()> {
 pub fn forget(app: &App) {
     app.svc.tickets.open.store(false, Ordering::SeqCst);
     app.svc.tickets.asked.store(0, Ordering::SeqCst);
-    app.svc.tickets.early.lock().unwrap().clear();
+    app.svc.tickets.heard.store(0, Ordering::SeqCst);
+    let _ = app.db.lock().unwrap().run("DELETE FROM ticket_early", &[]);
+}
+
+/// As if this k0 had just started: what it keeps only in memory is gone.
+#[doc(hidden)]
+pub fn woke(app: &App) {
+    app.svc.tickets.open.store(false, Ordering::SeqCst);
+    app.svc.tickets.asked.store(0, Ordering::SeqCst);
+    app.svc.tickets.heard.store(0, Ordering::SeqCst);
 }
 
 /// Tickets made without the cloud get their number, oldest first.
@@ -284,29 +303,68 @@ pub fn give_numbers(app: &App) -> CloudResult<()> {
     Ok(())
 }
 
-/// Keeps the rows that came down before the ticket they are about: the ticket may be further on,
-/// since a row that changed is sent again after the ones that did not.
-pub fn hold_early(app: &App, db: &Db, records: &[Value]) -> k0_core::Result<()> {
-    let mut early = app.svc.tickets.early.lock().unwrap();
-    for r in records {
-        let kind = r["kind"].as_str().unwrap_or("");
-        if kind == "ticket" || !TICKET_TABLES.contains(&kind) || js::opt_truthy(r.get("deleted")) {
-            continue;
-        }
-        if sync::id_of_uid(db, "ticket", &r["data"]["ticket_id_uid"])?.is_none() {
-            early.push(r.clone());
+/// Sets aside the rows that came down before what they point at — a comment before its ticket, a
+/// ticket before its story — and answers the others. What they point at may be further on, since a
+/// row that changed is sent again after the ones that did not; a ticket written without its story
+/// would say so to the cloud at the next change. A newer copy of a row takes the place of one that
+/// waits.
+pub fn hold_early(db: &Db, records: &[Value]) -> k0_core::Result<Vec<Value>> {
+    let gone = |r: &Value| js::opt_truthy(r.get("deleted"));
+    let coming = |kind: &str| -> HashSet<String> {
+        records.iter().filter(|r| r["kind"] == kind && !gone(r)).map(|r| js::str_or_empty(r.get("uid"))).collect()
+    };
+    let there = |table: &str, coming: &HashSet<String>, uid: &Value| -> k0_core::Result<bool> {
+        Ok(!js::truthy(uid) || coming.contains(&js::to_string(uid)) || sync::id_of_uid(db, table, uid)?.is_some())
+    };
+    let (stories, mut tickets) = (coming("story"), coming("ticket"));
+    let mut early: HashSet<usize> = HashSet::new();
+    // The tickets first: what belongs to one that waits, waits with it.
+    for own in [true, false] {
+        for (i, r) in records.iter().enumerate() {
+            let kind = r["kind"].as_str().unwrap_or("");
+            if !TICKET_TABLES.contains(&kind) || (kind == "ticket") != own {
+                continue;
+            }
+            let uid = js::str_or_empty(r.get("uid"));
+            db.run("DELETE FROM ticket_early WHERE kind = ? AND uid = ?", &[SqlV::Text(kind.into()), SqlV::Text(uid.clone())])?;
+            let ready = gone(r)
+                || if own {
+                    there("story", &stories, &r["data"]["story_id_uid"])?
+                } else {
+                    there("ticket", &tickets, &r["data"]["ticket_id_uid"])?
+                };
+            if !ready {
+                db.run(
+                    "INSERT INTO ticket_early (kind, uid, seq, record) VALUES (?, ?, ?, ?)",
+                    &[
+                        SqlV::Text(kind.into()),
+                        SqlV::Text(uid.clone()),
+                        SqlV::Integer(r["seq"].as_i64().unwrap_or(0)),
+                        SqlV::Text(r.to_string()),
+                    ],
+                )?;
+                early.insert(i);
+                if own {
+                    tickets.remove(&uid);
+                }
+            }
         }
     }
-    Ok(())
+    Ok(records.iter().enumerate().filter(|(i, _)| !early.contains(i)).map(|(_, r)| r.clone()).collect())
 }
 
-/// After everything has come down: the rows held for their ticket are written, then the rules are
-/// applied to what the client did.
+/// After everything has come down, and only then: the rows set aside are written — what they point
+/// at is here, or is nowhere — and the rules are applied to what the client did.
 pub fn settle(app: &App) -> CloudResult<()> {
     let db = app.db.lock().unwrap();
-    let early = std::mem::take(&mut *app.svc.tickets.early.lock().unwrap());
+    let early: Vec<Value> = db
+        .all("SELECT record FROM ticket_early ORDER BY seq", &[])?
+        .iter()
+        .filter_map(|r| serde_json::from_str(js::s(r, "record")?).ok())
+        .collect();
     if !early.is_empty() {
         sync::apply(app, &db, &early)?;
+        db.run("DELETE FROM ticket_early", &[])?;
     }
     let mut stories = vec![];
     sync::transaction(&db, || {
@@ -316,6 +374,7 @@ pub fn settle(app: &App) -> CloudResult<()> {
     for id in stories {
         mirror::write_story(&db, app.backlog_on(), id);
     }
+    app.svc.tickets.heard.store(js::now(), Ordering::SeqCst);
     Ok(())
 }
 
@@ -341,7 +400,8 @@ fn is_uid(s: &str) -> bool {
 }
 
 /// Brings down the attachments that are not here yet, a few a round, into
-/// `<K0_HOME>/cache/attachments/<ticket>/`. One that fails says why and is tried again later.
+/// `<K0_HOME>/cache/attachments/<ticket>/`. One that fails says why and is tried again later, after
+/// the others: one that never answers must not keep them, or the rest of the sync, waiting.
 pub fn fetch_files(app: &App) -> CloudResult<()> {
     let now = js::now();
     let rows = app.db.lock().unwrap().all(
@@ -353,9 +413,10 @@ pub fn fetch_files(app: &App) -> CloudResult<()> {
     )?;
     for r in rows {
         let got = fetch_file(app, &r);
+        let silent = got.as_ref().is_err_and(|e| e.offline);
         let (path, trouble) = match got {
             Ok(p) => (SqlV::Text(p), SqlV::Null),
-            Err(e) if e.offline => return Err(e),
+            Err(_) if silent => (SqlV::Null, SqlV::Text("k0 Cloud did not answer. k0 tries again by itself.".into())),
             Err(e) => (SqlV::Null, SqlV::Text(e.message)),
         };
         // This machine's own columns: the row has nothing new to say to the cloud.
@@ -363,10 +424,13 @@ pub fn fetch_files(app: &App) -> CloudResult<()> {
         db.conn().execute_batch("UPDATE sync_flag SET applying = 1").map_err(k0_core::Error::from)?;
         let wrote = db.run(
             "UPDATE ticket_attachment SET local_path = ?, trouble = ?, tried_at = ? WHERE id = ?",
-            &[path, trouble, SqlV::Integer(now), SqlV::Integer(js::i(&r, "id").unwrap_or(0))],
+            &[path, trouble, SqlV::Integer(js::now()), SqlV::Integer(js::i(&r, "id").unwrap_or(0))],
         );
         db.conn().execute_batch("UPDATE sync_flag SET applying = 0").map_err(k0_core::Error::from)?;
         wrote?;
+        if silent {
+            break;
+        }
     }
     Ok(())
 }

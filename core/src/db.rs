@@ -414,6 +414,15 @@ static SCHEMA: LazyLock<String> = LazyLock::new(|| {
     at         INTEGER NOT NULL,
     settled_at INTEGER
   );
+  -- Rows that came down from the cloud before what they point at, as they came: they wait here, on
+  -- disk, until everything has come down (tickets.rs in the server).
+  CREATE TABLE IF NOT EXISTS ticket_early (
+    kind   TEXT NOT NULL,
+    uid    TEXT NOT NULL,
+    seq    INTEGER NOT NULL DEFAULT 0,
+    record TEXT NOT NULL,
+    PRIMARY KEY (kind, uid)
+  );
   CREATE INDEX IF NOT EXISTS idx_ticket_story       ON ticket(story_id);
   CREATE INDEX IF NOT EXISTS idx_ticket_comment     ON ticket_comment(ticket_id, at);
   CREATE INDEX IF NOT EXISTS idx_ticket_link        ON ticket_link(ticket_id);

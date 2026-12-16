@@ -32,6 +32,10 @@ struct Sb {
     /// The tickets' counter, `None` for a cloud older than tickets: it refuses their rows too.
     next_ticket: Option<i64>,
     files: Vec<(String, Vec<u8>)>,
+    /// How many records a page has, as the real one answers `limit`; 0 is all of them.
+    page: usize,
+    /// Files whose answer never comes.
+    stuck: Vec<String>,
 }
 
 impl Sb {
@@ -140,6 +144,9 @@ fn answer(sb: &Mutex<Sb>, r: &HttpReq) -> Option<Result<HttpResp, String>> {
         }
         ("GET", p) if p.starts_with("/storage/v1/object/authenticated/ticket-attachments/") => {
             let name = p.rsplit_once("ticket-attachments/").unwrap().1;
+            if s.stuck.iter().any(|f| f == name) {
+                return Some(Err("timed out".into()));
+            }
             match s.files.iter().find(|(k, _)| k == name) {
                 Some((_, bytes)) => Some(Ok(HttpResp { status: 200, headers: vec![], body: bytes.clone() })),
                 None => reply(404, Some(json!({"message": "Object not found"}))),
@@ -169,6 +176,9 @@ fn answer(sb: &Mutex<Sb>, r: &HttpReq) -> Option<Result<HttpResp, String>> {
                 .filter(|v| v["seq"].as_i64().unwrap() > since && v["machine"] != not_me.as_str())
                 .collect();
             rows.sort_by_key(|v| v["seq"].as_i64().unwrap());
+            if s.page > 0 {
+                rows.truncate(param("limit").parse::<usize>().unwrap().min(s.page));
+            }
             reply(200, Some(Value::Array(rows)))
         }
         _ => reply(404, Some(json!({"message": format!("nothing at {path}")}))),
@@ -208,6 +218,8 @@ fn world(name: &str) -> World {
         deaf: false,
         next_ticket: None,
         files: vec![],
+        page: 0,
+        stuck: vec![],
     }));
     let s2 = sb.clone();
     fake.on_http(move |r| answer(&s2, r));
@@ -932,4 +944,100 @@ fn a_clients_files_come_down_to_this_machine() {
     file(4, "big.mov", "ws1/big.mov", 900_000_000);
     w.round();
     assert!(w.file_of("T4")["trouble"].as_str().unwrap().contains("25 MB"));
+}
+
+/// Stories enough to fill `n` rows of the cloud, from another machine.
+fn crowd(w: &World, from: u32, n: u32) {
+    for i in 0..n {
+        w.from_client("story", from + i, json!({"title": format!("S{i}"), "key_num": 1000 + from + i, "project_path": "/x", "state": "Backlog", "created_at": 1, "updated_at": 1}));
+    }
+}
+
+#[test]
+fn a_mac_just_woken_listens_before_it_validates() {
+    let w = world("tickets-woken");
+    w.sb.lock().unwrap().next_ticket = Some(5);
+    w.sign_in();
+    w.from_client("ticket", 1, json!({"key_num": 4, "original": "x", "requested_at": 1000}));
+    w.round();
+    w.call("PATCH", "/api/tickets/T4", Some(json!({"status": "Online"})));
+    w.round();
+    let day = 86_400_000;
+    let status = || w.call("GET", "/api/tickets/T4", None).1["status"].as_str().unwrap().to_string();
+    // Eight days asleep; the client wrote yesterday, and nothing has come down yet.
+    w.app.db.lock().unwrap().run("UPDATE ticket_event SET at = at - 8 * 86400000", &[]).unwrap();
+    w.from_client("ticket_comment", 2, json!({"ticket_id_uid": uid(1), "voice": "client", "text": "Provo domani", "at": js::now() - day}));
+    k0_server::services::tickets::woke(&w.app);
+    let tick = || drop(k0_server::tick::tick_locked(&w.app, &w.app.db.lock().unwrap()));
+    tick();
+    assert_eq!(status(), "Online", "not before the cloud has been heard");
+    w.round();
+    tick();
+    assert_eq!(status(), "Online", "the client wrote yesterday");
+    // Had nobody written, it would be.
+    w.app.db.lock().unwrap().run("DELETE FROM ticket_comment", &[]).unwrap();
+    w.round();
+    w.app.pace.last_run.lock().unwrap().remove("tickets");
+    tick();
+    assert_eq!(status(), "Validated");
+}
+
+#[test]
+fn a_ticket_that_comes_before_its_story_is_tied_to_it() {
+    let w = world("tickets-before-story");
+    w.sb.lock().unwrap().next_ticket = Some(5);
+    w.from_client("ticket", 1, json!({"key_num": 4, "original": "x", "requested_at": 1000, "story_id_uid": uid(900), "settled_at": 5}));
+    w.from_client("ticket_comment", 2, json!({"ticket_id_uid": uid(1), "voice": "client", "text": "y", "at": 2000}));
+    crowd(&w, 100, 500);
+    crowd(&w, 900, 1);
+    w.sb.lock().unwrap().page = 500;
+    w.sign_in();
+    w.round();
+    let t = w.call("GET", "/api/tickets/T4", None).1;
+    assert_eq!((t["story"]["key"].as_str(), t["comments"].as_array().map(Vec::len)), (Some("K1900"), Some(1)), "{t}");
+    w.round();
+    let up = w.sb.lock().unwrap().record(&format!("ticket:{}", uid(1))).cloned().unwrap();
+    assert_eq!(up["data"]["story_id_uid"], uid(900), "and the cloud never hears otherwise");
+}
+
+#[test]
+fn what_waits_for_its_ticket_waits_past_the_round() {
+    let w = world("tickets-long-way");
+    w.sb.lock().unwrap().next_ticket = Some(5);
+    w.from_client("ticket_comment", 2, json!({"ticket_id_uid": uid(1), "voice": "client", "text": "prima", "at": 2000}));
+    crowd(&w, 100, 10_100);
+    w.from_client("ticket", 1, json!({"key_num": 4, "original": "x", "requested_at": 1000}));
+    w.sb.lock().unwrap().page = 500;
+    w.sign_in();
+    w.round();
+    assert_eq!(w.call("GET", "/api/tickets/T4", None).0, 404, "not all down yet");
+    // Closed and opened again half way: what was waiting is still here.
+    k0_server::services::tickets::woke(&w.app);
+    w.round();
+    let t = w.call("GET", "/api/tickets/T4", None).1;
+    assert_eq!(t["comments"].as_array().map(Vec::len), Some(1), "{t}");
+}
+
+#[test]
+fn a_file_that_never_answers_holds_nobody_up() {
+    let w = world("tickets-stuck-file");
+    w.sign_in();
+    {
+        let mut sb = w.sb.lock().unwrap();
+        sb.next_ticket = Some(5);
+        sb.deposits = Some(vec![]);
+        sb.stuck = vec!["ws1/a.png".into()];
+        sb.files.push(("ws1/b.png".into(), b"b".to_vec()));
+    }
+    w.from_client("ticket", 1, json!({"key_num": 4, "original": "x", "requested_at": 1000}));
+    for (n, f) in [(2, "a"), (3, "b")] {
+        w.from_client("ticket_attachment", n, json!({"ticket_id_uid": uid(1), "name": format!("{f}.png"), "size": 1, "storage_path": format!("ws1/{f}.png"), "at": n}));
+    }
+    w.round();
+    w.round();
+    let files = w.call("GET", "/api/tickets/T4", None).1["attachments"].clone();
+    assert!(files[0]["local_path"].is_null() && files[0]["trouble"].is_string(), "{files}");
+    assert!(files[1]["local_path"].is_string(), "the next one came: {files}");
+    let asked = w.sb.lock().unwrap().calls.iter().filter(|c| c.ends_with("k0_take_deposits")).count();
+    assert_eq!(asked, 2, "and stories from outside were asked for each time");
 }

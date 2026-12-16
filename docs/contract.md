@@ -246,7 +246,7 @@ What clients asked for (`core/src/tickets.rs`). `:T` is a key, `T12` or `T~3`; a
 |---|---|---|
 | `GET /api/tickets?repo=&space=` | both optional | every ticket, the newest request first, each as **ticketHead** (§5) |
 | `GET /api/tickets/:T` | | 404 `Ticket not found`; **ticketView** |
-| `POST /api/tickets` | `original` (what the client wrote) or `title`; `story_key`, `project_path` or `space_uid`; `requester, requester_id, type, module, blocking` (boolean), `blocking_scope` (`everyone`, `requester`), `status, source` (`portal, api, claude, import`; `claude` when missing), `requested_at` | ticketView *(mirrors the story)*. A ticket made for a story starts where that story is. 400 with a sentence for anything missing, unknown or too long (`original` 50 000 characters, the rest 200) |
+| `POST /api/tickets` | `original` (what the client wrote) or `title`; `story_key`, `project_path` or `space_uid`; `requester, requester_id, type, module, blocking` (boolean), `blocking_scope` (`everyone`, `requester`), `status, source` (`portal, api, claude, import`; `claude` when missing), `requested_at` | ticketView *(mirrors the story)*. A ticket made for a story starts where that story is. A `status` given here is dated now, whatever `requested_at` says. 400 with a sentence for anything missing, unknown or too long (`original` 50 000 characters, the rest 200) |
 | `PATCH /api/tickets/:T` | `status, title, type, module, blocking, blocking_scope, story_key` (null takes it off its story) | ticketView *(mirrors both stories)*. A status asked for here may go back. `original` and `requester` are refused: `What the client wrote, and who wrote it, is never changed: add a comment instead.` |
 | `POST /api/tickets/:T/comment` | `text, author?, voice?` (`ai`, the default, or `owner`) | ticketView. `client` is refused: the client's own comments come from k0 Cloud |
 
@@ -416,9 +416,9 @@ nothing of it; the skills read it. The k0 app's `settings.json` has `handover_au
 | — power guard, every minute | `mode.guard()` | B |
 | — idle sweep, every minute (offset 30 s) | closes terminals idle past `closeIdleTerminalsAfterHours` | B |
 | — update check, hourly (asks npm at most daily) | | B |
-| — tickets, hourly (Rust only) | validates the ones no client has answered for seven days | |
+| — tickets, hourly (Rust only) | validates the ones no client has answered for seven days; with k0 Cloud, only within two minutes of a round that brought everything down | |
 | Usage reader (`usage.start`) | reads transcripts into `usage_*` | B |
-| Cloud sync (`sync.start`, every 5 s) | outbox → Supabase, pull; in Rust also the repositories as `project` rows (read once a minute, sent when they change) and `space` rows brought down, and stories left from outside (`deposits.rs`, [cloud-api.md](cloud-api.md)) written in Backlog; and tickets (`tickets.rs`): their rows wait in the outbox until `k0_reserve_tickets` answers, then everything is read once more from the start, numbers are given, what clients wrote is settled and their files (25 MB at most) fetched | B |
+| Cloud sync (`sync.start`, every 5 s) | outbox → Supabase, pull; in Rust also the repositories as `project` rows (read once a minute, sent when they change) and `space` rows brought down, and stories left from outside (`deposits.rs`, [cloud-api.md](cloud-api.md)) written in Backlog; and tickets (`tickets.rs`): their rows wait in the outbox until `k0_reserve_tickets` answers, then everything is read once more from the start and numbers are given. Rows that come before their ticket, and tickets before their story, wait in `ticket_early` until a round has brought everything down; then they are written and what clients wrote is settled. Their files (25 MB at most) come last | B |
 | Machine and dev-server sampling (3–4 s while watched) | process table, listeners | B |
 | Writer jobs | `claude -p` for ChangeLog and What's New | B |
 | Desk long-poll | holds `GET /api/desk/next` up to 25 s | **A** |

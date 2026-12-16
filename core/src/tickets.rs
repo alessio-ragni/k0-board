@@ -406,7 +406,7 @@ impl Db {
         let at = n.requested_at.unwrap_or(now);
         let key = self.ticket_number(n.cloud_key, n.cloud_keys)?;
         let title = js::trim(&n.title).to_string();
-        let status = n.status.as_deref().unwrap_or("New");
+        let by = if n.source == "portal" { "client" } else { "ai" };
         let (_, id) = self.run(
             "INSERT INTO ticket (key_num, space_uid, project_path, status, source, requester, requester_id, title, original,
                                  type, module, blocking, blocking_scope, requested_at, created_at, updated_at, settled_at)
@@ -415,7 +415,7 @@ impl Db {
                 int(key),
                 opt(n.space_uid.as_deref()),
                 opt(n.project_path.as_deref()),
-                text(status),
+                text("New"),
                 text(if n.source.is_empty() { "claude" } else { &n.source }),
                 text(&n.requester),
                 opt(n.requester_id.as_deref()),
@@ -431,7 +431,12 @@ impl Db {
                 int(now),
             ],
         )?;
-        self.ticket_event(id, "status", status, if n.source == "portal" { "client" } else { "ai" }, at, None)?;
+        self.ticket_event(id, "status", "New", by, at, None)?;
+        // Asked for then, but where it stands is said now: the client's week, and how long the first
+        // reply took, are counted from here and not from a request that may be months old.
+        if let Some(status) = n.status.as_deref() {
+            self.move_ticket(id, status, by, now, None)?;
+        }
         self.keep_links(id, &n.original, at)?;
         if n.story_id.is_some() {
             self.link_ticket(id, n.story_id)?;

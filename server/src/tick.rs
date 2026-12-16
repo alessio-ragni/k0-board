@@ -212,7 +212,7 @@ pub fn tick_locked(app: &App, db: &Db) -> HashMap<String, Live> {
     if due(app, "update", HOUR) {
         update::check(app);
     }
-    if due(app, "tickets", HOUR) {
+    if tickets::may_validate(app, db) && due(app, "tickets", HOUR) {
         tickets::validate(app, db);
     }
     watcher::forget_dead_sessions(app, &live);

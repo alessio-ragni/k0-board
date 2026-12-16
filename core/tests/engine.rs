@@ -1032,3 +1032,21 @@ fn the_file_of_a_story_says_only_where_its_tickets_stand() {
     }
     assert_eq!(file(), said);
 }
+
+#[test]
+fn a_status_given_at_birth_is_dated_today() {
+    let (db, _d) = fresh("ticket-born-online");
+    const DAY: i64 = 86_400_000;
+    let now = js::now();
+    let t = db
+        .create_ticket(NewTicket { original: "x".into(), status: Some("Online".into()), requested_at: Some(now - 90 * DAY), ..Default::default() })
+        .unwrap();
+    let v = db.ticket_view(t).unwrap();
+    assert_eq!((v["status"].as_str(), v["requested_at"].as_i64()), (Some("Online"), Some(now - 90 * DAY)));
+    assert_eq!(v["events"][0]["status"], "New");
+    assert!(v["times"]["first_reply"]["after"].as_i64().unwrap() >= 90 * DAY, "{v}");
+    db.validate_quiet_tickets(now + DAY).unwrap();
+    assert_eq!(stands(&db, t), "Online", "the client has a week from now");
+    db.validate_quiet_tickets(now + 8 * DAY).unwrap();
+    assert_eq!(stands(&db, t), "Validated");
+}

@@ -1004,26 +1004,27 @@ pub fn labels_refusal(app: &App, db: &k0_core::db::Db, project_path: &str, body:
     k0_core::db::module_refusal(&modules_of(app, db, project_path), m)
 }
 
-/// `bringDown()`: what other machines changed, five hundred rows at a time.
-fn bring_down(app: &App) -> CloudResult<()> {
+/// `bringDown()`: what other machines changed, five hundred rows at a time. Whether that was all of
+/// it: a round stops at ten thousand rows, and the next one goes on.
+fn bring_down(app: &App) -> CloudResult<bool> {
     learn_projects(app);
     for _ in 0..20 {
         let rows = cloud::pull(app, cloud::pulled_to(app), 500)?;
         if rows.is_empty() {
-            return Ok(());
+            return Ok(true);
         }
         {
             let db = app.db.lock().unwrap();
-            apply(app, &db, &rows)?;
-            tickets::hold_early(app, &db, &rows)?;
+            let ready = tickets::hold_early(&db, &rows)?;
+            apply(app, &db, &ready)?;
         }
         cloud::set_pulled_to(app, rows.last().and_then(|r| r.get("seq")).unwrap_or(&Value::Null));
         app.svc.sync.pulled.fetch_add(rows.len() as i64, Ordering::SeqCst);
         if rows.len() < 500 {
-            return Ok(());
+            return Ok(true);
         }
     }
-    Ok(())
+    Ok(false)
 }
 
 fn round_body(app: &App) -> CloudResult<bool> {
@@ -1051,12 +1052,12 @@ fn round_body(app: &App) -> CloudResult<bool> {
     }
     send_up(app, with_tickets)?;
     send_projects(app)?;
-    bring_down(app)?;
-    if with_tickets {
+    if bring_down(app)? {
         tickets::settle(app)?;
-        tickets::fetch_files(app)?;
     }
     deposits::take(app);
+    // Last: a file can take a minute, and nothing else should wait for it.
+    tickets::fetch_files(app)?;
     Ok(true)
 }
 
