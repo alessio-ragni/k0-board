@@ -462,7 +462,7 @@ probe/    the scripts the first measurements were made with
 mobile/       k0 on a phone, a tablet and in a browser, not announced yet: the core they share with the
               window (Rust) and the app (Flutter); docs/mobile/README.md
 docs/mockup/  k0 drawn on every device, kept as k0 is: `cargo test` fails when the two part ways
-site/     k0-board.com: the feature pages, and app/ — k0 Cloud on the web (board, Projects, Keys, admin, join)
+site/     k0-board.com: the feature pages, and app/ — k0 Cloud on the web (board, Projects, Requests, Keys, admin, join)
 supabase/ k0 Cloud's database: one `records` table of documents, written by the computers and,
           for projects (`space` rows), by the web page; the sync (server/src/services/sync.rs)
           moves rows both ways, and projects only ever come down. Stories left from outside wait
@@ -471,7 +471,10 @@ supabase/ k0 Cloud's database: one `records` table of documents, written by the 
           (docs/client-api.md) or, for a program, `k0_ticket_*` (docs/tickets-api.md), and
           server/src/services/tickets.rs applies the rules to them when they come down.
           `k0_ticket_now` says what a ticket is until then. Webhooks leave from here
-          (`pg_cron`, functions/webhook), never from a computer. rollback/ takes a migration back `space_members` and `space_invites` say who a project lets in
+          (`pg_cron`, functions/webhook), never from a computer. `space_members` and `space_invites` say who a project
+          lets in, `client_seen` what each of them has opened. rollback/ has, for the last migrations,
+          the script that takes one back: the newest comes off first (the page of the requests, then
+          the API), and tests/rollback.sh tries them in that order
 ```
 
 Two rules hold it together. **One conversation is never open in two places**: before resuming, it
