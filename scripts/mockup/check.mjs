@@ -90,7 +90,9 @@ for (const theme of ['light', 'dark']) {
   const paper = part(phone, `static const ${theme} = Paper(`, ');', 'mobile/app/lib/look.dart')
   for (const [k, v] of Object.entries(K0.paper[theme])) if (DART[k]) same(`k0 Mobile's ${theme} ${k}`, '#' + paper.match(new RegExp(`\\b${DART[k]}: Color\\(0xff(\\w{6})\\)`))?.[1], v)
 }
-for (const s of K0.steps) if (!talk.replace(/\s+/g, ' ').includes(`'${s.name}'`) || !talk.includes(s.about)) wrong.push(`k0 Mobile does not have the step ${s.name} as the mockup says it`)
+// The steps the mockup keeps to the Mac (`HERE`, docs/mockup/mobile.js) are not asked of the app.
+const kept = read('docs/mockup/mobile.js').match(/const HERE = K0\.steps\.filter\(x => x\.name !== '(\w+)'\)/)?.[1]
+for (const s of K0.steps) if (s.name === kept) { if (talk.includes(`'${s.name}'`)) wrong.push(`k0 Mobile has the step ${s.name}, which the mockup keeps to the Mac`) } else if (!talk.replace(/\s+/g, ' ').includes(`'${s.name}'`) || !talk.includes(s.about)) wrong.push(`k0 Mobile does not have the step ${s.name} as the mockup says it`)
 for (const w of ['Write to Claude', 'Or answer in your own words', 'pick one', 'pick as many as you like', 'Next question', 'Claude wants to use', 'Allow from now on', "Go, don't ask", 'Go, edits allowed', 'or write below what should change', 'Queued — goes after you answer', 'Your Mac is writing it down…', 'Keep the screen on']) {
   if (!app.includes(w)) wrong.push(`“${w}” is in the mockup, and k0 Mobile does not say it`)
   if (!drawn.includes(w)) wrong.push(`“${w}” is in k0 Mobile, and the mockup does not show it`)

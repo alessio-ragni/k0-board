@@ -77,6 +77,11 @@ void main() {
     await settle();
     expect(find.text('/k0-work'), findsOneWidget);
     await shot('05-slash');
+    await t.enterText(box, 'Ask @K2');
+    await settle();
+    await shot('05-at');
+    await tap(find.text('K2-Native-Board').last);
+    expect(t.widget<TextField>(box).controller!.text, 'Ask @K2-Native-Board ');
     await t.enterText(box, '/effort h');
     await tap(find.text('high'));
     await until(wide ? find.text('Effort: High') : find.text('Write to Claude'));

@@ -736,12 +736,30 @@ class _TalkViewState extends State<TalkView> {
     );
   }
 
+  /// Under an @, the other sessions: found by a few letters, in their order.
+  List<Map<String, dynamic>> _others(String typed) {
+    bool fits(String name) {
+      var at = 0;
+      for (final c in typed.toLowerCase().split('')) {
+        at = name.toLowerCase().indexOf(c, at) + 1;
+        if (at == 0) return false;
+      }
+      return true;
+    }
+
+    return [
+      for (final s in k0.live)
+        if (s.id != story.id && fits(s.name)) {'name': s.name, 'hint': s.repo, 'about': s.label, 'dot': s.stand.colour},
+    ];
+  }
+
   /// The list under a slash: the commands, or what one can be set to.
   Widget? _slash() {
-    if (!_box.text.contains('/') || !_focus.hasFocus) return null;
+    if (!_box.text.contains(RegExp('[/@]')) || !_focus.hasFocus) return null;
     final cursor = _box.selection.isValid ? _box.selection.extentOffset : _box.text.length;
     final said = session.core({'do': 'typing', 'text': _box.text, 'cursor': cursor});
-    final list = (said['list'] as List).cast<Map<String, dynamic>>();
+    final typed = said['session'] as String?;
+    final list = typed != null ? _others(typed) : (said['list'] as List).cast<Map<String, dynamic>>();
     if (list.isEmpty) return null;
     final p = Paper.of(context);
     return Container(
@@ -766,7 +784,7 @@ class _TalkViewState extends State<TalkView> {
                   return;
                 }
                 final from = said['from'] as int, to = said['to'] as int;
-                final put = '/${c['name']} ';
+                final put = '${typed != null ? '@' : '/'}${c['name']} ';
                 _box.value = TextEditingValue(
                   text: _box.text.replaceRange(from, to, put),
                   selection: TextSelection.collapsed(offset: from + put.length),
@@ -777,7 +795,15 @@ class _TalkViewState extends State<TalkView> {
                 child: Row(
                   children: [
                     SizedBox(width: 22, child: c['on'] == true ? const Icon(Icons.check, size: 16) : null),
-                    Text('${said['value'] == true ? '' : '/'}${c['name']}'),
+                    if (c['dot'] case final Color dot) ...[Dot(dot), const SizedBox(width: 8)],
+                    Flexible(
+                      flex: typed != null ? 2 : 0,
+                      child: Text(
+                        '${typed != null || said['value'] == true ? '' : '/'}${c['name']}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
