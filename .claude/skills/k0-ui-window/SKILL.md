@@ -101,6 +101,11 @@ There is no Done button anywhere: a page closes with its ×.
   from the first frame. They are the session's own: a pick stays with it across restarts and is
   never shown on, or given to, another session.
 
+- **A file** dropped anywhere on the session, or pasted, goes in the box at the cursor as a mark with its name, a
+  long one cut in the middle; what Claude gets is where it is, never a copy. A picture goes as a picture. While one is
+  held over the session, the box's edge turns the colour of the text. A question's own words take what is dropped on
+  them. Shown in the conversation it is its name, a link.
+
 - **The list under `/`** opens wherever in the message a `/` begins a word, and stands on that `/`,
   above its line. What is picked goes there and nothing else in the box moves; it is sent at once
   only when it is the whole message. What k0 does itself (`/login`, `/exit`) and `/model` are

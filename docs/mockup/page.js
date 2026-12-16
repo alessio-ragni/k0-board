@@ -11,8 +11,8 @@ const stateCss = Object.entries(K0.states).map(([k, v]) => `--${k}:${v.colour}`)
 document.head.insertAdjacentHTML('beforeend', `<style>:root{${stateCss};${css(K0.paper.light)};${css(K0.days, 'day-')}}:root[data-theme=dark]{${css(K0.paper.dark)}}${Object.keys(K0.states).map(k => `.st-${k}{--c:var(--${k})}.n-${k}{--c:var(--${k})}:root[data-theme=dark] .n-${k}{--c:hsl(from var(--${k}) h calc(s * .85) calc(l * .9))}`).join('')}.st-none,.n-none{--c:var(--off)}</style>`)
 
 // ── Where a feature is shown, on each device ───────────────────────────────
-const KEY = { ask:'K12', plan:'K14', permission:'K2', turn:'K4', working:'K16', stopped:'K16', list:'K17', queue:'K12', commands:'K4', mates:'K19', effort:'K4', steps:'K4', context:'K4', story:'K12', files:'K4', uat:'K19' }
-const ONLY_MAC = ['context', 'story', 'files', 'uat', 'board', 'labels', 'tickets', 'search']
+const KEY = { ask:'K12', plan:'K14', permission:'K2', turn:'K4', working:'K16', stopped:'K16', list:'K17', queue:'K12', commands:'K4', drop:'K4', mates:'K19', effort:'K4', steps:'K4', context:'K4', story:'K12', files:'K4', uat:'K19' }
+const ONLY_MAC = ['drop', 'context', 'story', 'files', 'uat', 'board', 'labels', 'tickets', 'search']
 function scene(d, x) {
   const n = nav[d], k = KEY[x]
   if (d !== 'mac' && ONLY_MAC.includes(x)) x = x === 'board' || x === 'labels' || x === 'tickets' ? 'stories' : 'waiting'
@@ -26,6 +26,7 @@ function scene(d, x) {
     if (x === 'queue') s.queue = 'Run the tests too.'; else if (x === 'ask') s.queue = null
     if (x === 'commands') put(d, k, 'draft', '/'); else if (/^\/[\w-]*\s?$/.test(draftOf(s, d))) put(d, k, 'draft', '')
     if (x === 'mates') put(d, k, 'draft', 'Ask @'); else if (/^Ask @[\w-]*$/.test(draftOf(s, d))) put(d, k, 'draft', '')
+    if (x === 'drop') put(d, k, 'draft', '[Agenda.pdf] '); else if (draftOf(s, d) === '[Agenda.pdf] ') put(d, k, 'draft', '')
     if (x === 'effort') big(d) ? n.menu = 'effort' : put(d, k, 'draft', '/effort ')
     if (x === 'steps') big(d) ? n.menu = 'steps' : n.sheet = k
     if (d === 'mac' && ['context', 'story', 'files'].includes(x)) { n.panel = true; n.tab = x }
@@ -194,6 +195,17 @@ document.addEventListener('input', ev => {
   else if (k === 'new') document.querySelectorAll('[data-cont]').forEach(e => e.disabled = !nav[d].form.text.trim())
   else if (x === 'words') document.querySelectorAll('[data-answer]').forEach(e => e.disabled = !answerable(get(k)))
   else if (x === 'draft') { nav[d].menu = null; if (d !== 'mac' && had !== ready(ev.target.value)) draw(); else { const p = $(`[data-pop="${d}"]`); if (p) p.innerHTML = popup(get(k), d) } }
+})
+// A file dragged in, on the Mac: let go anywhere on the session, its name goes in the box.
+const held = ev => { const at = ev.target.closest?.('.mac'), box = at?.querySelector('textarea[data-f$=":draft"]'); return ev.dataTransfer?.types.includes('Files') && box ? box : null }
+const letGo = () => document.querySelectorAll('.held').forEach(x => x.classList.remove('held'))
+document.addEventListener('dragover', ev => { const box = held(ev); letGo(); if (box) { ev.preventDefault(); box.classList.add('held') } })
+document.addEventListener('dragleave', letGo)
+document.addEventListener('drop', ev => {
+  const box = held(ev); letGo(); if (!box) return
+  ev.preventDefault()
+  box.setRangeText([...ev.dataTransfer.files].map(f => `[${f.name}] `).join(''), box.selectionStart, box.selectionEnd, 'end')
+  box.dispatchEvent(new Event('input', { bubbles:true })); box.focus()
 })
 document.addEventListener('keydown', ev => {
   const f = ev.target.dataset && ev.target.dataset.f

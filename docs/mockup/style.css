@@ -223,6 +223,7 @@ textarea{flex:1;min-width:0;width:100%;background:var(--background);border:1px s
 .mac .foot,.tablet .foot,.web:not(.thin) .foot{padding:10px 20px 13px}
 .foot .box{display:flex;gap:9px;align-items:flex-end;position:relative}
 .foot .box textarea{border:2px solid var(--c);min-height:52px;border-radius:8px}
+.foot .box textarea.held{border-color:var(--foreground)}
 .foot .row{display:flex;gap:8px;align-items:center;min-width:0}
 .phone .foot .row,.thin .foot .row{gap:6px}
 .phone .foot .row .btn,.thin .foot .row .btn{font-size:14px;min-height:40px;padding:0 10px}

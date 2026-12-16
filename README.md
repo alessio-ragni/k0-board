@@ -83,6 +83,10 @@ and settings are all tabs or panels inside it.
   has two buttons: **Verify** (⌘⇧V) and **Done** (⌘⇧D).
 - A `/` opens the list of commands and skills wherever in the message it is written, right where the
   `/` is; the one picked goes there and the rest of the message stays as it was.
+- **A file dragged from the Finder** can be let go anywhere on the session, whose box lights up meanwhile: its name
+  goes in the box as a mark, where the cursor is, and the writing goes on after it. Claude gets where the
+  file is, not a copy: moved before Claude reads it, it is not found. Several at once, a folder, and a file copied and
+  pasted with ⌘V do the same; a PNG, JPEG, GIF or WebP goes as a picture. In the message sent, the name opens the file.
 - At the bottom left, **Send** (⌘↵), then the **Mode** (a click, or ⌘M, goes between Plan and Don't ask, the two in use; ⌘⇧M goes
   through all four, coloured as Claude Code colours them), then, on a story, its **next step**: *Next: Plan* until it
   has a plan, *Next: Work* after, *Next: UAT* once a UAT is ready to be done. A click does it; the ▾ beside it lists every step in order with a
@@ -151,7 +155,7 @@ question has something: the ones left empty go as *not answered*. Once answered,
 - A message written while a question or a plan waits is held, in sight, with *Cancel*, and goes
   once the card has its answer; the card stays in sight over the box. Your messages sit on the
   right, Claude's on the left, folded to one line in the same letters as the rest; the 💬 at their
-  end opens and folds them. Pictures can be pasted in a question's own-words box too.
+  end opens and folds them. Pictures and files can be pasted in a question's own-words box, or dropped on it, too.
 - The **side panel** on the right opens and closes with the panel icon at the end of the coloured
   bar, or ⌘F; it starts closed and stays as you leave it, as wide as you drag its edge. It always
   opens on **Context**, which says three things. How full the conversation is, in tokens, red from

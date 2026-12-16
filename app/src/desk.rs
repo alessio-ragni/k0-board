@@ -55,7 +55,7 @@ pub const SHORTCUTS: [(&str, &str); 22] = [
     ("shift-d", "Done: close the story (k0 action)"),
     ("=", "Bigger text"),
     ("-", "Smaller text"),
-    ("v", "Paste — pictures too"),
+    ("v", "Paste — pictures and files too"),
     ("c", "Copy — bold, lists and links too"),
     ("z", "Undo"),
 ];

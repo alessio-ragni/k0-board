@@ -209,6 +209,10 @@ fn in_link_text(after: &str) -> bool {
 
 /// The file a piece of text names, if it is there: `server/index.js`, `server/index.js:12`.
 fn existing(text: &str, cwd: &Path) -> Option<PathBuf> {
+    // A file may have a `#` in its own name.
+    if text.contains('#') && Path::new(text).is_absolute() && Path::new(text).exists() {
+        return Some(text.into());
+    }
     let text = text.split('#').next().unwrap_or_default();
     let home = text.strip_prefix("~/").map(|rest| crate::launch::home().join(rest));
     let mut name = text;
@@ -263,7 +267,67 @@ pub fn linkify_named(
     out
 }
 
+/// A file put in a message: where it is, for Claude to open. [`linkify`] shows its name alone.
+pub fn file_mark(path: &Path) -> String {
+    format!("{FILE}{}]", path.display())
+}
+
+const FILE: &str = "[File: ";
+
+/// A line with each [`file_mark`] in it as the name of its file: `[Agenda.pdf]`.
+pub fn files_by_name(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut rest = line;
+    while let Some((range, path)) = marked_file(rest) {
+        let name = Path::new(path).file_name().map_or(path.into(), |n| n.to_string_lossy());
+        out.push_str(&format!("{}[{name}]", &rest[..range.start]));
+        rest = &rest[range.end..];
+    }
+    out + rest
+}
+
+/// The first [`file_mark`] of a line whose file is there: where it stands, and its path. A name
+/// may have a `]` of its own, so the mark ends at the first one that makes a file.
+fn marked_file(line: &str) -> Option<(std::ops::Range<usize>, &str)> {
+    line.match_indices(FILE).find_map(|(at, _)| {
+        let from = at + FILE.len();
+        let (end, _) = line[from..].match_indices(']').find(|(end, _)| {
+            let path = Path::new(&line[from..from + end]);
+            path.is_absolute() && path.exists()
+        })?;
+        Some((at..from + end + 1, &line[from..from + end]))
+    })
+}
+
 fn linkify_line(
+    line: &str,
+    cwd: &Path,
+    names: &dyn Fn(&str) -> Option<StoryRef>,
+    commands: &dyn Fn(&str) -> bool,
+    out: &mut String,
+) {
+    let mut rest = line;
+    while let Some((range, path)) = marked_file(rest) {
+        // `<` and `>` would close the link early: such a name stays as it is written.
+        if path.contains(['<', '>', '\\']) && !cfg!(windows) {
+            break;
+        }
+        linkify_rest(&rest[..range.start], cwd, names, commands, out);
+        let name = Path::new(path).file_name().map_or(path.into(), |n| n.to_string_lossy());
+        out.push('[');
+        for c in name.chars() {
+            if c.is_ascii_punctuation() && c != '.' && c != '-' {
+                out.push('\\');
+            }
+            out.push(c);
+        }
+        out.push_str(&format!("](<{path}>)"));
+        rest = &rest[range.end..];
+    }
+    linkify_rest(rest, cwd, names, commands, out);
+}
+
+fn linkify_rest(
     line: &str,
     cwd: &Path,
     names: &dyn Fn(&str) -> Option<StoryRef>,
@@ -731,5 +795,26 @@ mod tests {
         std::fs::create_dir_all(d.join("mysite.com")).unwrap();
         assert_eq!(linkify("`mysite.com` and mysite.com", &d), "[`mysite.com`](<mysite.com>) and [mysite.com](<mysite.com>)");
         assert_eq!(destination("mysite.com", &d), Destination::Reveal(d.join("mysite.com")));
+    }
+
+    #[test]
+    fn a_file_put_in_a_message_is_shown_by_its_name() {
+        let d = dir();
+        for (name, shown) in [
+            ("Agenda Nord (perché).pdf", "Agenda Nord \\(perché\\).pdf"),
+            ("a [1] b.pdf", "a \\[1\\] b.pdf"),
+            ("K42_n #3.pdf", "K42\\_n \\#3.pdf"),
+        ] {
+            let file = d.join(name);
+            std::fs::write(&file, "x").unwrap();
+            let path = file.display();
+            assert_eq!(linkify(&format!("Read {} and `x`", file_mark(&file)), &d), format!("Read [{shown}](<{path}>) and `x`"));
+            assert_eq!(destination(&path.to_string(), &d), Destination::Open(file.clone()));
+        }
+        let file = file_mark(&d.join("a [1] b.pdf"));
+        assert_eq!(files_by_name(&format!("{file} and {file}")), "[a [1] b.pdf] and [a [1] b.pdf]");
+        let gone = file_mark(&d.join("not there.pdf"));
+        assert_eq!(linkify(&gone, &d), gone);
+        assert_eq!(linkify("[File: x.pdf]", &d), "[File: x.pdf]");
     }
 }

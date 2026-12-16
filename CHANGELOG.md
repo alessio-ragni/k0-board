@@ -8,6 +8,10 @@ backwards.
 
 ### Added
 
+- **Drag a file into a session.** Let it go anywhere on the conversation: its name goes in the box, and you
+  carry on writing. Claude gets where the file is and opens it by itself. Several files together and folders work too, and
+  so does a file copied in the Finder and pasted with ⌘V. A picture goes in as a picture, as when you paste it. Dropped on
+  the words of your own on a question, it goes there. The file is not copied: leave it where it is until Claude has read it.
 - **A UAT that Claude does, under the story.** For big work, Claude writes what to try, step by step, and
   then tries it: it opens the browser, waits for you to sign in, plays two people when it takes two, and
   writes what it saw. It used to be a file you scrolled and went through by hand. Now it opens beside the
