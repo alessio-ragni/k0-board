@@ -63,6 +63,9 @@ backwards.
 
 ### Fixed
 
+- **A session remembers its effort and its model**: they went back to the defaults each time k0
+  restarted or the tab was opened again. They are kept for each session, and one session's pick is no
+  longer shown on another in the same folder.
 - **The size of the conversation is the real one from the start**: it said *of 200k* until a turn
   ended, then jumped to 1M.
 - **The files of a repository were missing from its page**: only changed documents and settings were

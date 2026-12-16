@@ -553,8 +553,8 @@ mod tests {
         let found = k0_board_view::logic::rank(&stories, &[], &[], false, "login", 50);
         let open = vec![("s1".to_string(), "K1-Fix-Login".to_string(), "/r".to_string(), Phase::Idle)];
         let past = vec![
-            Remembered { session_id: "p".into(), cwd: PathBuf::from("/x"), name: "login spike".into(), mode: "plan".into(), story: None },
-            Remembered { session_id: "q".into(), cwd: PathBuf::from("/x"), name: "login of K2".into(), mode: "plan".into(), story: Some(2) },
+            Remembered { session_id: "p".into(), cwd: PathBuf::from("/x"), name: "login spike".into(), mode: "plan".into(), story: None, model: None, effort: None },
+            Remembered { session_id: "q".into(), cwd: PathBuf::from("/x"), name: "login of K2".into(), mode: "plan".into(), story: Some(2), model: None, effort: None },
         ];
         let lines = entries("login", &open, found, &stories, &past);
         let kinds: Vec<String> = lines

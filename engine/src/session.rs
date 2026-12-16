@@ -46,6 +46,10 @@ pub struct Session {
     context_said: Option<Value>,
     /// A command that changes a setting was sent: what is in force is asked once it is done.
     settling: bool,
+    /// `/model <id>` written by hand, which Claude Code carries out or refuses: the model there was
+    /// before, and then the request whose answer says which one there is now.
+    model_before: Option<String>,
+    model_asked: Option<String>,
 }
 
 impl Session {
@@ -66,6 +70,8 @@ impl Session {
             open_asks: Vec::new(),
             context_said: None,
             settling: false,
+            model_before: None,
+            model_asked: None,
         }
     }
 
@@ -168,6 +174,11 @@ impl Session {
         }
         self.write(&wire::user_message(text, pictures));
         self.settling |= crate::commands::sets_something(text);
+        match crate::commands::value_of(text) {
+            Some(("model", _)) => self.model_before = Some(self.talk.model.clone()),
+            Some(("effort", "auto")) => self.launch.effort = None,
+            _ => {}
+        }
         self.tell(|| relay::done(&Op::Say { text: text.to_string(), pictures: pictures.to_vec() }));
         self.launch.resume = true;
         out.extend([self.talk.say(text, pictures.len()), Change::Around]);
@@ -226,9 +237,10 @@ impl Session {
     }
 
     /// What the model and the effort really are: the answer lands in `talk`.
-    fn ask_settings(&mut self) {
+    fn ask_settings(&mut self) -> String {
         let id = self.request_id();
         self.write(&wire::get_settings(&id));
+        id
     }
 
     /// How big the conversation may grow: the answer lands in `talk`.
@@ -301,11 +313,21 @@ impl Session {
                 if line["response"]["response"]["maxTokens"].is_u64() {
                     self.context_said = Some(line.clone());
                 }
+                // Another model than before: it was taken, and the next starts take it too.
+                if self.model_asked.is_some() && line["response"]["request_id"].as_str() == self.model_asked.as_deref() {
+                    self.model_asked = None;
+                    if self.model_before.take().is_some_and(|before| before != self.talk.model) {
+                        self.launch.model = Some(self.talk.model.clone());
+                    }
+                }
                 // `/autocompact 500k` and the like have been carried out: what is in force now?
                 // A turn that was going on may end first: that one is not the command's.
                 if line["type"] == "result" && self.settling {
                     self.settling = line["num_turns"].as_u64().unwrap_or(0) > 0;
-                    self.ask_settings();
+                    let asked = self.ask_settings();
+                    if !self.settling && self.model_before.is_some() {
+                        self.model_asked = Some(asked);
+                    }
                     self.ask_context();
                 }
                 // `/clear`: the same process, another conversation. The next start has to open

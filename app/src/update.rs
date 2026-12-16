@@ -310,10 +310,7 @@ fn tabs_file() -> PathBuf {
 
 /// The open tabs, written down before a restart.
 pub fn keep_tabs(tabs: &[Remembered]) -> std::io::Result<()> {
-    let rows: Vec<Value> = tabs
-        .iter()
-        .map(|r| json!({ "session_id": r.session_id, "cwd": r.cwd, "name": r.name, "mode": r.mode, "story": r.story }))
-        .collect();
+    let rows: Vec<Value> = tabs.iter().map(Remembered::written).collect();
     std::fs::create_dir_all(folder())?;
     std::fs::write(tabs_file(), Value::Array(rows).to_string())
 }
@@ -323,16 +320,9 @@ pub fn take_tabs() -> Vec<Remembered> {
     let file = tabs_file();
     let read = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok());
     let _ = std::fs::remove_file(&file);
-    let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
     read.iter()
         .flat_map(|v| v.as_array().into_iter().flatten())
-        .map(|v| Remembered {
-            session_id: text(&v["session_id"]),
-            cwd: PathBuf::from(text(&v["cwd"])),
-            name: text(&v["name"]),
-            mode: text(&v["mode"]),
-            story: v["story"].as_i64(),
-        })
+        .map(Remembered::read)
         .filter(|r| !r.session_id.is_empty())
         .collect()
 }
@@ -852,8 +842,8 @@ mod tests {
         // Only this test reads k0's folder in this binary.
         unsafe { std::env::set_var("K0_DESK_HOME", &home) };
         let tabs = vec![
-            Remembered { session_id: "s-1".into(), cwd: "/tmp/one".into(), name: "K1-One".into(), mode: "plan".into(), story: Some(1) },
-            Remembered { session_id: "s-2".into(), cwd: "/tmp/two".into(), name: "two".into(), mode: "acceptEdits".into(), story: None },
+            Remembered { session_id: "s-1".into(), cwd: "/tmp/one".into(), name: "K1-One".into(), mode: "plan".into(), story: Some(1), model: Some("opus".into()), effort: Some("xhigh".into()) },
+            Remembered { session_id: "s-2".into(), cwd: "/tmp/two".into(), name: "two".into(), mode: "acceptEdits".into(), story: None, model: None, effort: None },
         ];
         keep_tabs(&tabs).unwrap();
         assert!(home.join("updates/tabs.json").is_file());

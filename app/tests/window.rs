@@ -2184,6 +2184,70 @@ fn board_rig_starting(port: u16, home: &std::path::Path) -> Rig {
 
 /// A window connected to k0 (k0 Dev) beside the one that runs the session: one conversation, one
 /// Claude, whichever window is used — and read only while k0 is away.
+/// Picked in a session, the model and the effort are still there when it is opened again, and no
+/// other session in the folder has them.
+fn a_session_remembers_its_model_and_effort() {
+    let base = std::env::temp_dir().join(format!("k0-desk-picks-{}", std::process::id()));
+    let (claude, work) = (base.join("claude"), base.join("work"));
+    std::fs::create_dir_all(claude.join("projects/p")).unwrap();
+    std::fs::create_dir_all(&work).unwrap();
+    unsafe { std::env::set_var("CLAUDE_CONFIG_DIR", &claude) };
+    // What Claude Code leaves on disk, with the effort each answer was given on.
+    let on_disk = |id: &str, effort: &str| {
+        let lines = [
+            serde_json::json!({"type": "user", "uuid": "u1", "message": {"role": "user", "content": "hello"}}),
+            serde_json::json!({"type": "assistant", "uuid": "a1", "effort": effort, "message": {"role": "assistant", "content": [{"type": "text", "text": "hi"}]}}),
+        ];
+        std::fs::write(claude.join(format!("projects/p/{id}.jsonl")), lines.map(|l| l.to_string()).join("\n")).unwrap();
+    };
+    let again = |id: &str| {
+        Opening::gather(desk::Wanted { session_id: Some(id.into()), ..desk::Wanted::fresh(work.clone()) })
+    };
+
+    let first = opening(work.clone(), stand_in(), Conversation::new(Mode::Plan), false, "K42-Trial");
+    let id = first.launch.session_id.clone();
+    let mut r = desk_rig(vec![first]);
+    r.until("ready", |v| v.session().talk.phase == Phase::Idle && !v.session().talk.effort.is_empty());
+    r.turn("hello");
+    on_disk(&id, "medium");
+    r.click("effort");
+    r.click(("effort-option", 3usize));
+    r.click("model");
+    r.click(("model-option", 1usize));
+    r.until("haiku on xhigh", |v| v.session().talk.model == "claude-haiku-5-5" && v.session().talk.effort == "xhigh");
+    let end = Instant::now() + Duration::from_secs(10);
+    while k0_desk::memory::picks_for(&id) != (Some("haiku".into()), Some("xhigh".into())) {
+        assert!(Instant::now() < end, "never written down: {:?}", k0_desk::memory::picks_for(&id));
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    drop(r);
+
+    // Opened again: the same, in sight before Claude starts and in what Claude is started with.
+    let mut r = desk_rig(vec![again(&id)]);
+    let said = |v: &SessionView| (v.session().talk.model.clone(), v.session().talk.effort.clone());
+    assert_eq!(r.view.read_with(&r.cx, |v, _| said(v)), ("haiku".to_string(), "xhigh".to_string()));
+    r.shot("opened again, its own effort and model");
+    r.turn("and now?");
+    r.until("what Claude says it runs on", |v| said(v) == ("claude-haiku-5-5".into(), "xhigh".into()));
+    drop(r);
+
+    // Another session, new, in the same folder: Claude Code's defaults.
+    let other = opening(work.clone(), stand_in(), Conversation::new(Mode::Plan), false, "K43-Other");
+    let mut r = desk_rig(vec![other]);
+    assert_ne!(r.view.read_with(&r.cx, |v, _| said(v).1), "xhigh", "another session's pick is not shown here");
+    r.until("the defaults", |v| said(v) == ("claude-opus-5-5".into(), "medium".into()));
+    drop(r);
+
+    // One from before picks were written down: the effort of its last answer.
+    let old = uuid::Uuid::new_v4().to_string();
+    on_disk(&old, "high");
+    let opened = again(&old);
+    assert_eq!((opened.launch.model, opened.launch.effort.as_deref(), opened.past.effort.as_str()), (None, Some("high"), "high"));
+
+    unsafe { std::env::remove_var("CLAUDE_CONFIG_DIR") };
+    let _ = std::fs::remove_dir_all(base);
+}
+
 fn a_connected_window_is_the_same_conversation() {
     let base = std::env::temp_dir().join(format!("k0-desk-connected-{}", std::process::id()));
     let (claude, work) = (base.join("claude"), base.join("work"));
@@ -2350,6 +2414,7 @@ fn main() {
             ("the gallery", the_gallery),
             ("the board in the window", || the_board_in_the_window(false)),
             ("the embedded server", the_embedded_server),
+            ("a session remembers its model and effort", a_session_remembers_its_model_and_effort),
             ("a connected window is the same conversation", a_connected_window_is_the_same_conversation),
         ] {
             // `K0_DESK_ONLY=<words>`: only the tests whose name holds them.
