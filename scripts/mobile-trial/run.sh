@@ -8,6 +8,9 @@
 #                                                 with a picture of each in mobile/app/build/shots
 #   scripts/mobile-trial/run.sh stop              stops it and deletes what it made
 #
+# With K0_MOBILE_ALONE=0 its devices come in through Tailscale, as with the real one: then switch k0
+# Mobile off in its Settings before `stop`, or Tailscale keeps serving a port nobody is on.
+#
 # First: cargo build -p k0-desk -p k0-engine. An Android device reaches this Mac's ports after
 # `adb reverse tcp:4331 tcp:4331`, which `walk` does by itself.
 set -euo pipefail
@@ -33,7 +36,7 @@ start() {
   [ -d "$HOME/.cache/whisper-models" ] && ln -sfn "$HOME/.cache/whisper-models" "$trial/home/.cache/whisper-models"
   echo '{"terminal":"k0-desk","mobile":true}' > "$trial/k0/config.json"
   env HOME="$trial/home" K0_HOME="$trial/k0" K0_DESK_HOME="$trial/desk" CLAUDE_CONFIG_DIR="$trial/home/.claude" \
-    K0_PORT=4330 K0_CLOUD=off K0_UPDATE_OFF=1 K0_MOBILE_ALONE=1 K0_ROOT="$root" K0_DESK_CLAUDE="$target/debug/fake-claude" \
+    K0_PORT=4330 K0_CLOUD=off K0_UPDATE_OFF=1 K0_MOBILE_ALONE="${K0_MOBILE_ALONE:-1}" K0_ROOT="$root" K0_DESK_CLAUDE="$target/debug/fake-claude" \
     PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" \
     nohup "$target/debug/k0-desk" > "$trial/log" 2>&1 &
   echo $! > "$trial/pid"
@@ -58,5 +61,5 @@ case "${1:-}" in
       -d "$2" --dart-define=K0_ADDRESS=http://127.0.0.1:4331 --dart-define=K0_CODE="$(code)")
     ;;
   stop) stop ;;
-  *) sed -n '2,13p' "$0" >&2; exit 2 ;;
+  *) sed -n "2,16p" "$0" >&2; exit 2 ;;
 esac
