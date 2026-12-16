@@ -90,7 +90,8 @@ and settings are all tabs or panels inside it.
   `https://` too (`localhost:8084/admin`, `k0-board.com`). So can a story, in Claude's answers and in your
   messages: written as its key (`K1700`) or as its whole name, it is one link, shown by its whole
   name and a dot in the colour of its state (*K1700-Terminal-UI 🔵*); it opens that story's tab, or
-  starts a session on it. A key inside another story's name is part of that name. A command Claude
+  starts a session on it. The dot and the name are always the ones the board has now, in the messages
+  written days ago too, and a name written again right after the key is shown once. A key inside another story's name is part of that name. A command Claude
   writes (`/k0-verify K1702`, `/branch-commit-push`) is a link too, when the session knows it: a
   click puts it in the box with a space after it, ready for more words, ⌘-click sends it. A click on
   a session's tab puts the cursor in its box.
