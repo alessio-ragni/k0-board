@@ -117,21 +117,44 @@ language sql stable security definer set search_path = public as $$
     from x, (select coalesce((t.data->>'requested_at')::bigint, 0) as asked) r
 $$;
 
--- The addresses in a text: links_in in core/src/tickets.rs, which a computer runs on what a client wrote.
+-- The addresses in a text, once each: links_in in core/src/tickets.rs, which a computer runs on what a
+-- client wrote. supabase/tests/links.json is what both have to answer. A client writes the text and the
+-- list reads it again every time, so it costs no more than its length whatever is in it: one address is
+-- at most 2,000 characters, one text gives at most 50, and the end is looked at once, never letter by letter.
 create function public.k0_links_in(said text) returns setof text
 language plpgsql immutable set search_path = public as $$
 declare
   u text;
+  body text; -- without any of the signs at the end
+  tail text; -- those signs
+  pair text;
+  room integer;
+  keep integer;
+  host text;
+  found_so_far text[] := '{}';
 begin
-  for u in select m[1] from regexp_matches(coalesce(said, ''), '\m(https?://[^\s<>"''`«»“”]+)', 'gi') m loop
-    while u ~ '[.,;:!?*…]$'
-       or (right(u, 1) = ')' and length(replace(u, '(', '')) > length(replace(u, ')', '')))
-       or (right(u, 1) = ']' and length(replace(u, '[', '')) > length(replace(u, ']', '')))
-       or (right(u, 1) = '}' and length(replace(u, '{', '')) > length(replace(u, '}', ''))) loop
-      u := left(u, -1);
+  -- Spaces and letters are spelled out: what \s and \m mean depends on the language of the database.
+  for u in select m[1] from regexp_matches(coalesce(said, ''),
+      '(?:^|[^A-Za-z0-9_])([Hh][Tt][Tt][Pp][Ss]?://[^\t-\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000<>"''`«»“”]+)', 'g') m
+  loop
+    continue when length(u) > 2000;
+    body := rtrim(u, '.,;:!?*…)]}');
+    tail := substr(u, length(body) + 1);
+    keep := 0;
+    -- A bracket at the end stays while the address opened one for it, and so does all that is before it.
+    foreach pair in array array['()', '[]', '{}'] loop
+      room := least(length(replace(body, right(pair, 1), '')) - length(replace(body, left(pair, 1), '')),
+                    length(tail) - length(replace(tail, right(pair, 1), '')));
+      if room > 0 then
+        keep := greatest(keep, length(array_to_string((string_to_array(tail, right(pair, 1)))[1:room], ' ')) + 1);
+      end if;
     end loop;
-    if u ~* '^https?://[^/?#]' then
+    u := body || left(tail, keep);
+    host := split_part(split_part(substring(u from '^[^:]+://([^/?#]*)'), '@', -1), ':', 1);
+    if host <> '' and u <> all (found_so_far) then
+      found_so_far := found_so_far || u;
       return next u;
+      exit when cardinality(found_so_far) = 50;
     end if;
   end loop;
 end $$;

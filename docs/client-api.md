@@ -103,6 +103,7 @@ a page.
 | | |
 |---|---|
 | A request | 20,000 characters, 20 files |
+| The links found in a text | 50, of at most 2,000 characters each; the rest stay in the text |
 | A comment, or the reason for reopening | 10,000 characters |
 | One person | 10 requests an hour and 50 a day; 60 comments an hour; 120 closings and corrections an hour; 100 files a day. Whoever runs the project opens as many requests as they need |
 | A project | 1 GB of files, all its requests together |

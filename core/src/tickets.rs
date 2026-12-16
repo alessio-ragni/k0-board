@@ -92,32 +92,45 @@ pub fn derived_uid(text: &str) -> String {
     )
 }
 
+/// The most links one text gives, and the longest one can be: whoever is outside writes these texts.
+const LINKS_IN_A_TEXT: usize = 50;
+const LONGEST_LINK: usize = 2000;
+
 /// The web addresses in a text, once each, in the order they were written. The punctuation of the
-/// sentence around one is not part of it, nor is a bracket it did not open.
+/// sentence around one is not part of it, nor is a bracket it did not open. `k0_links_in` in the cloud
+/// (supabase/migrations) has to give the same answer: supabase/tests/links.json is tried on both.
 pub fn links_in(text: &str) -> Vec<String> {
-    static URL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?i)\bhttps?://[^\s<>"'`«»“”]+"#).unwrap());
+    static URL: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r#"(?:^|[^A-Za-z0-9_])([Hh][Tt][Tt][Pp][Ss]?://[^\t-\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000<>"'`«»“”]+)"#).unwrap()
+    });
     let mut out: Vec<String> = vec![];
-    for m in URL.find_iter(text) {
-        let mut u = m.as_str();
-        while let Some(c) = u.chars().last() {
-            let extra = match c {
-                '.' | ',' | ';' | ':' | '!' | '?' | '*' | '…' => true,
-                ')' => u.matches(')').count() > u.matches('(').count(),
-                ']' => u.matches(']').count() > u.matches('[').count(),
-                '}' => u.matches('}').count() > u.matches('{').count(),
-                _ => false,
-            };
-            if !extra {
+    for m in URL.captures_iter(text).filter_map(|c| c.get(1)) {
+        if m.as_str().chars().count() > LONGEST_LINK {
+            continue;
+        }
+        let u = without_the_sentence(m.as_str());
+        if !host_of(u).is_empty() && !out.iter().any(|x| x == u) {
+            out.push(u.to_string());
+            if out.len() == LINKS_IN_A_TEXT {
                 break;
             }
-            u = &u[..u.len() - c.len_utf8()];
-        }
-        let host = host_of(u);
-        if !host.is_empty() && !out.iter().any(|x| x == u) {
-            out.push(u.to_string());
         }
     }
     out
+}
+
+/// Takes the signs at the end off in one pass, counting the brackets once.
+fn without_the_sentence(url: &str) -> &str {
+    // How many of each are closed without having been opened.
+    let mut extra = [('(', ')'), ('[', ']'), ('{', '}')]
+        .map(|(open, close)| (close, url.matches(close).count() as i64 - url.matches(open).count() as i64));
+    url.trim_end_matches(|c: char| match extra.iter_mut().find(|(close, _)| *close == c) {
+        Some((_, n)) => {
+            *n -= 1;
+            *n >= 0
+        }
+        None => ".,;:!?*…".contains(c),
+    })
 }
 
 fn opens_on_the_web(url: &str) -> bool {
@@ -756,6 +769,24 @@ mod tests {
         assert_eq!(link_label("https://jam.dev/c/abc"), "Jam");
         assert_eq!(link_label("https://jam.dev.evil.com/c"), "Page", "a name that only begins like it");
         assert_eq!(link_label(&format!("https://jam.dev{}evil.com/c", '@')), "Page");
+    }
+
+    #[test]
+    fn the_cloud_finds_the_same_links() {
+        let examples: Vec<serde_json::Value> = serde_json::from_str(include_str!("../../supabase/tests/links.json")).unwrap();
+        assert!(examples.len() > 20);
+        for e in examples {
+            // Pieces, each a text or a text and how many times it is written.
+            let piece = |p: &serde_json::Value| match p.as_str() {
+                Some(s) => s.to_string(),
+                None => p[0].as_str().unwrap().repeat(p[1].as_u64().unwrap() as usize),
+            };
+            let join = |v: &serde_json::Value| v.as_array().unwrap().iter().map(piece).collect::<String>();
+            let links: Vec<String> = e["links"].as_array().unwrap().iter().map(|l| if l.is_array() { join(l) } else { piece(l) }).collect();
+            assert_eq!(links_in(&join(&e["said"])), links, "{}", e["what"]);
+        }
+        let many: String = (0..900).map(|n| format!("https://a.test/{n} ")).collect();
+        assert_eq!(links_in(&many).len(), 50);
     }
 
     #[test]

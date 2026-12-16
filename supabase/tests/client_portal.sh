@@ -159,6 +159,53 @@ is "the three times" "$(printf %s "$V" | node -e 'let t="";process.stdin.on("dat
 hasnt "no address anywhere" "$(call "$ANNA" k0_client_tickets "{$S}")$V" '@'
 hasnt "nothing of the inside" "$V" secret
 
+echo '-- hostile texts'
+# What a client writes is read again for every list, and under the lock of the board: however it is made,
+# it may not hold anybody up. A second is far more than any of these takes, and less than one of them took.
+ms() { node -p 'Date.now()'; }
+in_time() { if [ "$2" -lt 1000 ]; then echo "ok   $1 ($2 ms)"; else echo "FAIL $1: $2 ms"; BAD=1; fi; }
+# soon <what> <token> <function> <json>: it is done, and within a second
+soon() { FROM=$(ms); call "$2" "$3" "$4" >/dev/null; TOOK=$(($(ms) - FROM)); is "$1" "$(cat "$TMP/code")" 200; in_time "  in time" "$TOOK"; }
+again() { sql "delete from client_acts where account_id = '$(id anna)'"; }
+# The examples that links_in in core/src/tickets.rs is tried on.
+node -e 'const all=p=>typeof p==="string"?p:p[0].repeat(p[1]);const join=a=>a.map(all).join("")
+console.log(JSON.stringify(require("./supabase/tests/links.json").map(e=>({what:e.what,said:join(e.said),links:e.links.map(l=>typeof l==="string"?l:join(l))}))))' > "$TMP/links"
+is "the links are those the computer finds" "$(printf '%s\n' "\\set all \`cat '$TMP/links'\`" "select count(*) > 20, string_agg(e->>'what', ', ') filter (where e->'links' <> (select coalesce(jsonb_agg(x), '[]') from k0_links_in(e->>'said') x)) from jsonb_array_elements(:'all'::jsonb) e" | psql "$DB_URL" -v ON_ERROR_STOP=1 -qAt)" 't|'
+is "fifty from one text" "$(sql "select count(*) from k0_links_in((select string_agg('https://a.test/' || n, ' ') from generate_series(1, 900) n))")" 50
+# Twenty thousand characters of each, and their first ten thousand for a comment.
+node -e 'const [dir,space]=process.argv.slice(1),fs=require("fs"),a="https://a.test/",r=(s,n=20000)=>s.repeat(Math.ceil(n/s.length));
+Object.entries({closed:a+r(")"),dotted:a+r(".)"),opened:a+r("(",4500)+r(")"),nearly:r(a+r(")]}",1980)+" "),many:Array.from({length:999},(_,n)=>a+n).join(" "),same:r("https://a "),glued:r("https://"),names:"https://"+r("@:"),halves:r("http:/ "),blank:"x"+r("\f \v"),word:r("h"),wide:a+r("…😀")})
+.forEach(([k,t])=>{t=[...t].slice(0,19990).join("");
+fs.writeFileSync(`${dir}/ask-${k}`,JSON.stringify({space,request:crypto.randomUUID(),original:t}));
+fs.writeFileSync(`${dir}/said-${k}`,[...t].slice(0,9990).join(""))})' "$TMP" "$SPACE"
+HOSTILE=
+for F in "$TMP"/ask-*; do
+  K=${F##*-}; again; soon "a request: $K" "$ANNA" k0_client_ask "@$F"
+  H=$(field request < "$F"); HOSTILE="$HOSTILE $H"; open "$OWNER" "$H"; mac "$H" Online
+done
+H=${HOSTILE##* }; again
+said() { node -e 'const [space,ticket,f]=process.argv.slice(1);console.log(JSON.stringify({space,ticket,comment:crypto.randomUUID(),said:require("fs").readFileSync(f,"utf8")}))' "$SPACE" "$H" "$1" > "$TMP/say"; }
+for F in "$TMP"/said-*; do said "$F"; soon "a comment: ${F##*-}" "$ANNA" k0_client_comment "@$TMP/say"; done
+# As many as an hour allows, the rest of them written in one go.
+sql "insert into records (workspace_id, kind, uid, data) select c.workspace_id, c.kind, gen_random_uuid(), c.data from records c, generate_series(1, 4) where c.workspace_id = '$WS' and c.kind = 'ticket_comment' and c.data->>'ticket_id_uid' = '$H'"
+soon "the owner's list with all of them" "$OWNER" k0_client_tickets "{$S}"
+soon "and the client's" "$ANNA" k0_client_tickets "{$S}"
+soon "opening the one with sixty comments" "$OWNER" k0_client_seen "{$S,\"ticket\":\"$H\"}"
+push() { sql "insert into records (workspace_id, kind, uid, data) values ('$WS', '$1', gen_random_uuid(), '$2')"; }
+FROM=$(ms); push ticket_event "{\"ticket_id_uid\":\"$H\",\"kind\":\"status\",\"status\":\"Online\",\"by\":\"k0\",\"at\":1,\"settled_at\":1}"; in_time "a computer writes on it" $(($(ms) - FROM))
+N=0; again
+for X in $HOSTILE; do
+  N=$((N + 1)); [ "$N" -le 6 ] || break
+  node -e 'const [space,ticket,f]=process.argv.slice(1);console.log(JSON.stringify({space,ticket,why:require("fs").readFileSync(f,"utf8")}))' "$SPACE" "$X" "$TMP/said-closed" > "$TMP/why-$N"
+done
+for N in 1 2 3 4 5 6; do
+  curl -sS -o /dev/null -w '%{http_code}\n' -X POST "$API_URL/rest/v1/rpc/k0_client_reopen" -H "apikey: $ANON_KEY" -H "Authorization: Bearer $ANNA" -H 'content-type: application/json' -d "@$TMP/why-$N" > "$TMP/reopened-$N" &
+done
+FROM=$(ms); push story '{}'; in_time "and on the board while six are being reopened" $(($(ms) - FROM))
+wait
+is "all six are" "$(cat "$TMP"/reopened-* | sort | uniq -c | tr -s ' ')" ' 6 200'
+again
+
 echo '-- files and limits'
 is "a file is named for what it is" "$(sql "select string_agg(k0_file_name(n, t), ' ' order by o) from (values (1, 'a.PDF', 'application/pdf'), (2, 'photo.jpeg', 'image/jpeg'), (3, 'invoice.html', 'application/pdf'), (4, 'pdf', 'application/pdf'), (5, null, 'image/png'), (6, '../x' || chr(8238) || 'gnp.exe', 'image/png'), (7, 'a.html', 'text/html')) v (o, n, t)")" \
   'a.PDF photo.jpeg invoice.html.pdf pdf.pdf file.png ..xgnp.exe.png a.html.bin'

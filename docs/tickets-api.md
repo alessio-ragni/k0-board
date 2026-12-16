@@ -72,7 +72,7 @@ Validating, closing or correcting again what is already so changes nothing.
 | `requester`, `requester_email` | who asked. Given the email of somebody in the project, they find the request among their own |
 | `source`, `external_id` | `api`, `portal`, `claude` or `import`; your own id for it, if you gave one |
 | `requested_at` | in milliseconds, like every time here |
-| `links` | `[{url, label}]`. The addresses in what a client writes get here by themselves |
+| `links` | `[{url, label}]`. The addresses in what a client writes get here by themselves: the first 50 of each text, of at most 2,000 characters each |
 | `times` | `first_reply`, `taken_on` and `closed`, each `{at, after}`, `after` being how long it took, or null |
 | `comments` | in a list, how many, with the `last_comment`; in a single request, `[{voice, author, text, at}]` |
 | `attachments` | `[{id, name, mime, size, path, at}]`, only in a single request |
