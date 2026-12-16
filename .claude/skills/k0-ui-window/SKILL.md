@@ -94,8 +94,8 @@ There is no Done button anywhere: a page closes with its ×.
   actions that are always there — **Verify ⌘⇧V** and **Done ⌘⇧D** — and the side panel's icon.
 - **The composer**, left to right: **Send ⌘↵**, **Resume** (only on one that stopped halfway, which stays red
   until it is pressed or something is sent), **Mode ⌘M** (Plan ⇄ Don't ask; ⌘⇧M goes through all
-  four), on a story its **next step**, grey: *Next: Plan* until it has a plan, *Next: Work* after,
-  and, in the same button past a line, a ▾ that lists every step in order (Discuss ⌘⇧S, Plan ⌘⇧P, Work ⌘⇧W, Ultrawork ⌘⇧U) and a
+  four), on a story its **next step**, grey: *Next: Plan* until it has a plan, *Next: Work* after, *Next: UAT* while a UAT is ready to be done,
+  and, in the same button past a line, a ▾ that lists every step in order (Discuss ⌘⇧S, Plan ⌘⇧P, Work ⌘⇧W, Ultrawork ⌘⇧U, UAT ⌘⇧T) and a
   line on each. It stays whatever the story's state, until it is closed or put aside. No buttons
   for skills. Effort and Model on the right, filled in
   from the first frame. They are the session's own: a pick stays with it across restarts and is
@@ -126,6 +126,11 @@ There is no Done button anywhere: a page closes with its ×.
   measured on where Claude compacts, and the line under it changes that. A day of the week is green
   below 80% of a seventh, yellow from there to a seventh, red past it. It has to read well at its
   narrowest, 230 px.
+- **Beside the conversation** there is one thing at a time, half the width or the whole, with its name, *Full width* and
+  *Close* on top: a file, or the story's **UAT**. A file opened over the UAT gives it back when closed. The UAT opens at
+  the first step left and then where it was; what Claude writes in it never moves what is being read, a part that is over
+  closes, and the number of a step quotes it in the box as the number of a line does. It is the story's: it has a row in
+  **Story**, and no tab of its own.
 - **Going to a session** — its tab, ⌘1…⌘9, ⌘⌥← ⌘⌥→ — puts the cursor in its box.
 
 ## Links and commands in the text

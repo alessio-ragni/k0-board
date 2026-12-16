@@ -429,8 +429,8 @@ static SCHEMA: LazyLock<String> = LazyLock::new(|| {
   CREATE INDEX IF NOT EXISTS idx_ticket_link        ON ticket_link(ticket_id);
   CREATE INDEX IF NOT EXISTS idx_ticket_attachment  ON ticket_attachment(ticket_id);
   CREATE INDEX IF NOT EXISTS idx_ticket_event       ON ticket_event(ticket_id, at);
-"
-    )
+{}"
+    , crate::uat::SCHEMA)
 });
 
 /// The tables the cloud keeps a copy of.
@@ -884,7 +884,7 @@ impl Db {
         Ok(self.get("SELECT 1 FROM pref WHERE \"key\" = ?", &[text(&format!("schema.{name}"))])?.is_some())
     }
 
-    fn atomically(&self, f: impl FnOnce() -> Result<()>) -> Result<()> {
+    pub(crate) fn atomically(&self, f: impl FnOnce() -> Result<()>) -> Result<()> {
         self.exec("BEGIN IMMEDIATE")?;
         match f() {
             Ok(()) => self.exec("COMMIT"),

@@ -219,6 +219,9 @@ Then, in the repository the story belongs to and nowhere else:
 4. **The counter-check.** A subagent runs `/k0-verify` on the story: every standing decision gets
    `kept`, `violated` or `na` with its evidence, and the story goes to `Review`. Its answer, too, is
    fifteen lines at most. Do not set `Done`: `Done` is the user's button and nobody else's.
+5. **The UAT, if the story has one.** Set it to `ready` (`PATCH /api/backlog/story/<id>/uat`,
+   `{"state": "ready"}`) and name it in what you tell the user. It is never started from here:
+   `/k0-uat` is theirs to ask for.
 
 Log `[ultrawork] merged …` and `[ultrawork] closed · in Review` on the story, one line on the
 conductor, and tell the session it can stop there. Then back to §6: something may have just become

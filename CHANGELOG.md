@@ -8,6 +8,13 @@ backwards.
 
 ### Added
 
+- **A UAT that Claude does, under the story.** For big work, Claude writes what to try, step by step, and
+  then tries it: it opens the browser, waits for you to sign in, plays two people when it takes two, and
+  writes what it saw. It used to be a file you scrolled and went through by hand. Now it opens beside the
+  conversation as a list to tick, at the first step left; a part that is over closes, what Claude does
+  shows up by itself without moving what you are reading, and a click on a step's number quotes it in
+  the box. You are asked only for what it cannot do, and nothing is written before you accept the risks.
+  **UAT** is in the list beside Next, ⌘⇧T; it never starts by itself. On the Mac only, for now.
 - **Sessions talk to each other.** Type `@` and pick another session from the list, by a few letters of
   its name or its story's number: *ask @K42-Fix-Login which port it uses*. Claude asks it, the other
   one answers, and they go on until they are done, without you carrying messages. A session that sleeps is

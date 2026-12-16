@@ -228,6 +228,11 @@ A last Log entry saying the work is merged and what is in it. Then, to the user,
 3. offer to run the counter-check now. If he says yes, follow `/k0-verify` on this story before
    anything else. If he says no, leave it — but he has been told, and the story goes to the board
    knowing it.
+4. **when the story has a UAT** (`uat` in the story is not `null`): bring its words in line with what was
+   really built (§2 of `../k0-uat/SKILL.md`), set it to `ready` with
+   `PATCH /api/backlog/story/$STORY_ID/uat` and `{"state": "ready"}`, and say in one line that it is
+   there: *Next: UAT*, under the box, has Claude try the product by itself. Never start it. With no UAT,
+   suggest one only when the work turned out big enough to deserve it.
 
 Do not set the story to `Review` — `/k0-verify` does that when it starts a run. Do not set it to
 `Done` under any circumstances: `Done` is the button the user presses, and nothing else may press

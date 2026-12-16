@@ -1822,6 +1822,11 @@ impl BoardView {
                         .child(div().flex_none().text_size(l.t(11.5)).text_color(l.muted).child(c.by.to_uppercase()))
                 }))
             })
+            .when(!v.uat.is_empty(), |d| {
+                d.child(h3("UAT", l)).child(div().id("story-uat").test_support().text_size(l.t(15.)).child(v.uat.clone())).child(
+                    div().text_size(l.t(13.)).text_color(l.muted).child("It opens from the story's session: Story, in the side panel."),
+                )
+            })
             .when(!v.log.is_empty() || !v.sessions.is_empty(), |d| {
                 d.child(h3("LOG", l))
                     .children(v.log.iter().enumerate().map(|(i, (at, sid, text))| {

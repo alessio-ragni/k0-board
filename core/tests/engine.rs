@@ -1050,3 +1050,143 @@ fn a_status_given_at_birth_is_dated_today() {
     db.validate_quiet_tickets(now + 8 * DAY).unwrap();
     assert_eq!(stands(&db, t), "Validated");
 }
+
+// ── The UAT of a story (uat.rs) ──────────────────────────────────────────────
+
+fn a_uat() -> Value {
+    json!({"title": "The shop", "intro": "Two windows.", "risks": "It writes on the test shop.\nNobody else sees it.", "restore": "Empty the cart.", "parts": [
+        {"title": "Looking", "steps": [
+            {"action": "Open /shop", "expect": "Three things for sale", "actor": "A"},
+            {"action": "Open the first", "expect": "Its price", "actor": "A"}]},
+        {"title": "Buying", "about": "With the test card.", "steps": [
+            {"action": "Press Buy", "expect": "A receipt", "actor": "B", "touches": "test"}]}]})
+}
+
+fn step_at<'a>(u: &'a Value, label: &str) -> &'a Value {
+    u["parts"].as_array().unwrap().iter().flat_map(|p| p["steps"].as_array().unwrap()).find(|s| s["label"] == label).unwrap_or_else(|| panic!("no {label} in {u}"))
+}
+
+fn went(db: &Db, u: &Value, label: &str, f: Value) -> std::result::Result<Value, String> {
+    db.patch_uat_step(step_at(u, label)["id"].as_i64().unwrap(), &row(f)).unwrap()
+}
+
+#[test]
+fn a_uat_keeps_its_numbers_and_how_each_step_went() {
+    let (db, _d) = fresh("uat-numbers");
+    let sid = id(&story(&db, "/r", "Shop"));
+    assert!(db.uat(sid).unwrap().is_null() && db.uat_summary(sid).unwrap().is_null());
+    let u = db.set_uat(sid, &row(a_uat())).unwrap().unwrap();
+    assert_eq!((u["state"].as_str(), u["counts"]["total"].as_i64(), u["counts"]["next"].as_str()), (Some("draft"), Some(3), Some("1.1")));
+    assert_eq!(db.set_uat_state(sid, "ready").unwrap().unwrap()["state"], "ready");
+    went(&db, &u, "1.1", json!({"state": "pass", "by": "user"})).unwrap();
+
+    // Read, then written again with a step put before the others; meanwhile the second was ticked.
+    let mut again = db.uat(sid).unwrap();
+    went(&db, &u, "1.2", json!({"state": "fail", "note": "No price"})).unwrap();
+    again["parts"][0]["steps"].as_array_mut().unwrap().insert(0, json!({"action": "Sign in", "expect": "Your name"}));
+    let v = db.set_uat(sid, &row(again)).unwrap().unwrap();
+    assert_eq!(step_at(&v, "1.1")["action"], "Open /shop");
+    assert_eq!((step_at(&v, "1.1")["state"].as_str(), step_at(&v, "1.1")["by"].as_str()), (Some("pass"), Some("user")));
+    assert_eq!((step_at(&v, "1.2")["state"].as_str(), step_at(&v, "1.2")["note"].as_str()), (Some("fail"), Some("No price")), "what was sent is older");
+    assert_eq!((step_at(&v, "1.3")["action"].as_str(), step_at(&v, "1.3")["state"].as_str()), (Some("Sign in"), Some("todo")), "the new one goes last");
+    assert_eq!(v["state"], "running");
+
+    // Without ids, the same words are the same step; other words are to be tried again.
+    let mut plain = a_uat();
+    plain["parts"][0]["steps"][1]["expect"] = "Its price in euros".into();
+    let w = db.set_uat(sid, &row(plain)).unwrap().unwrap();
+    assert_eq!(step_at(&w, "1.1")["state"], "pass");
+    assert_eq!(w["parts"][0]["steps"][1]["state"], "todo");
+    assert_eq!(w["counts"]["total"], 3, "a step left out is gone");
+
+    let mut other = db.uat(sid).unwrap();
+    other["parts"][0]["steps"][0]["expect"] = "Four things".into();
+    let x = db.set_uat(sid, &row(other)).unwrap().unwrap();
+    assert_eq!((step_at(&x, "1.1")["state"].as_str(), step_at(&x, "1.1")["by"].as_str()), (Some("todo"), Some("")));
+}
+
+#[test]
+fn a_uat_is_over_when_nothing_is_left_to_try() {
+    let (db, _d) = fresh("uat-over");
+    let sid = id(&story(&db, "/r", "Shop"));
+    let u = db.set_uat(sid, &row(a_uat())).unwrap().unwrap();
+    went(&db, &u, "1.1", json!({"state": "doing"})).unwrap();
+    went(&db, &u, "1.2", json!({"state": "doing"})).unwrap();
+    let v = db.uat(sid).unwrap();
+    assert_eq!((v["counts"]["doing"].as_i64(), step_at(&v, "1.1")["state"].as_str()), (Some(1), Some("todo")), "one at a time");
+    went(&db, &u, "1.1", json!({"state": "pass"})).unwrap();
+    assert_eq!(db.uat(sid).unwrap()["parts"][0]["done"], false);
+    went(&db, &u, "1.2", json!({"state": "skip"})).unwrap();
+    assert_eq!(db.uat(sid).unwrap()["parts"][0]["done"], true);
+    went(&db, &u, "2.1", json!({"state": "blocked", "note": "Needs your phone"})).unwrap();
+    assert_eq!(db.uat_summary(sid).unwrap()["state"], "finished");
+    let again = went(&db, &u, "2.1", json!({"state": "todo"})).unwrap();
+    assert_eq!((again["note"].as_str(), again["at"].is_null()), (Some(""), true));
+    assert_eq!(db.uat_summary(sid).unwrap()["next"], "2.1");
+    assert!(went(&db, &u, "2.1", json!({"state": "maybe"})).unwrap_err().contains("\"maybe\""));
+    db.remove_uat(sid).unwrap();
+    assert!(db.uat(sid).unwrap().is_null());
+}
+
+#[test]
+fn nothing_is_written_before_the_risks_are_accepted() {
+    let (db, _d) = fresh("uat-risks");
+    let sid = id(&story(&db, "/r", "Shop"));
+    let mut silent = a_uat();
+    silent["risks"] = "".into();
+    assert!(db.set_uat(sid, &row(silent)).unwrap().unwrap_err().contains("say the `risks`"));
+    let u = db.set_uat(sid, &row(a_uat())).unwrap().unwrap();
+    assert!(went(&db, &u, "1.1", json!({"state": "doing"})).is_ok(), "looking needs no yes");
+    assert!(went(&db, &u, "2.1", json!({"state": "doing"})).unwrap_err().contains("accepted the risks"));
+    assert!(went(&db, &u, "2.1", json!({"state": "pass", "by": "user"})).is_ok(), "a person has read them");
+    went(&db, &u, "2.1", json!({"state": "todo"})).unwrap();
+    db.accept_uat(sid, Some(5)).unwrap();
+    assert!(went(&db, &u, "2.1", json!({"state": "doing"})).is_ok());
+
+    let same = db.uat(sid).unwrap();
+    assert_eq!(db.set_uat(sid, &row(same.clone())).unwrap().unwrap()["risks_accepted_at"], 5);
+    let mut real = same.clone();
+    real["parts"][1]["steps"][0]["touches"] = "real".into();
+    assert!(db.set_uat(sid, &row(real)).unwrap().unwrap()["risks_accepted_at"].is_null(), "one more step on the real thing");
+    db.accept_uat(sid, Some(6)).unwrap();
+    let mut other = db.uat(sid).unwrap();
+    other["risks"] = "It writes to everybody.".into();
+    assert!(db.set_uat(sid, &row(other)).unwrap().unwrap()["risks_accepted_at"].is_null(), "other risks");
+}
+
+#[test]
+fn a_uat_goes_into_the_file_of_its_story_and_comes_back() {
+    let (db, dir) = fresh("uat-mirror");
+    let repo = dir.join("repo");
+    std::fs::create_dir_all(repo.join(".git")).unwrap();
+    let r = repo.to_str().unwrap();
+    let sid = id(&story(&db, r, "Shop"));
+    let file = || {
+        assert_eq!(mirror::write_story(&db, true, sid), None);
+        let f = std::fs::read_dir(repo.join(".k0/stories")).unwrap().next().unwrap().unwrap().path();
+        std::fs::read_to_string(f).unwrap()
+    };
+    assert!(!file().contains("## UAT"), "no UAT, the file it had");
+    let u = db.set_uat(sid, &row(a_uat())).unwrap().unwrap();
+    db.accept_uat(sid, Some(1_797_000_000_000)).unwrap();
+    went(&db, &u, "1.1", json!({"state": "pass", "note": "Three:\nall there", "shot": "/private/home/1.png"})).unwrap();
+    went(&db, &u, "2.1", json!({"state": "blocked", "by": "user"})).unwrap();
+    let said = file();
+    assert!(said.contains("### 1. Looking\n\n- [x] 1.1 Open /shop\n  - expect: Three things for sale\n  - as: A\n  - by: claude\n  - note: Three:<br>all there\n"), "{said}");
+    assert!(!said.contains("1.png"), "a picture stays on the computer");
+    assert_eq!(file(), said, "written twice, the same file");
+
+    let there = Db::open(dir.join("other.db").to_str().unwrap()).unwrap();
+    let report = mirror::import_repo(&there, r);
+    assert_eq!(report["skipped"], json!([]), "{report}");
+    let back = id(&there.all("SELECT id FROM story", &[]).unwrap()[0]);
+    let (a, b) = (db.uat(sid).unwrap(), there.uat(back).unwrap());
+    for k in ["title", "intro", "risks", "restore", "state", "risks_accepted_at", "counts"] {
+        assert_eq!(a[k], b[k], "{k}");
+    }
+    for label in ["1.1", "1.2", "2.1"] {
+        for k in ["action", "expect", "actor", "touches", "state", "by", "note"] {
+            assert_eq!(step_at(&a, label)[k], step_at(&b, label)[k], "{label} {k}");
+        }
+    }
+}

@@ -627,6 +627,24 @@ pub struct StoryView {
     pub sessions: Vec<(Option<String>, i64, Option<i64>)>,
     /// What clients asked for that this story does.
     pub tickets: Vec<crate::tickets::Ticket>,
+    /// How its UAT is going, in words; empty when it has none.
+    pub uat: String,
+}
+
+/// "12 of 40 · 1 failed · 2 for you".
+pub fn uat_progress(counts: &Value) -> String {
+    if !counts.is_object() {
+        return String::new();
+    }
+    let n = |k: &str| num(&counts[k]);
+    let mut said = format!("{} of {}", n("passed") + n("skipped"), n("total"));
+    if n("failed") > 0 {
+        said.push_str(&format!(" · {} failed", n("failed")));
+    }
+    if n("blocked") > 0 {
+        said.push_str(&format!(" · {} for you", n("blocked")));
+    }
+    said
 }
 
 fn said(v: &Value) -> Said {
@@ -668,6 +686,7 @@ impl StoryView {
             session: session(&v["session"]).or_else(|| session(&s["session"])),
             epic: v["epic"].is_object().then(|| Epic::read(&v["epic"])),
             tickets: list(&v["tickets"], crate::tickets::Ticket::read),
+            uat: uat_progress(&v["uat"]),
             rounds: list(&v["rounds"], said),
             epic_rounds: list(&v["epic_rounds"], said),
             decisions: list(&v["decisions"], decision),
