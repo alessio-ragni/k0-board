@@ -117,6 +117,16 @@ fn main() {
                     done();
                     continue;
                 }
+                if let Some(name) = said.strip_prefix("/model ") {
+                    if name.starts_with("claude-") {
+                        model = name.to_string();
+                        text(&format!("Set model to {name}"));
+                    } else {
+                        text(&format!("Model '{name}' not found"));
+                    }
+                    done();
+                    continue;
+                }
                 match said.as_str() {
                     "question" => ask(
                         "q1",

@@ -15,6 +15,30 @@ pub struct Remembered {
     pub name: String,
     pub mode: String,
     pub story: Option<i64>,
+    /// The model and the effort this session runs on, when they are its own and not the defaults.
+    pub model: Option<String>,
+    pub effort: Option<String>,
+}
+
+impl Remembered {
+    pub fn read(v: &Value) -> Self {
+        let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
+        let pick = |v: &Value| v.as_str().filter(|s| !s.is_empty()).map(str::to_string);
+        Remembered {
+            session_id: text(&v["session_id"]),
+            cwd: PathBuf::from(text(&v["cwd"])),
+            name: text(&v["name"]),
+            mode: text(&v["mode"]),
+            story: v["story"].as_i64(),
+            model: pick(&v["model"]),
+            effort: pick(&v["effort"]),
+        }
+    }
+
+    pub fn written(&self) -> Value {
+        json!({ "session_id": self.session_id, "cwd": self.cwd, "name": self.name, "mode": self.mode,
+            "story": self.story, "model": self.model, "effort": self.effort })
+    }
 }
 
 const KEPT: usize = 200;
@@ -38,30 +62,38 @@ pub fn folder() -> PathBuf {
 
 /// The most recent first.
 pub fn all() -> Vec<Remembered> {
-    let read = std::fs::read(file()).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok());
-    let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
+    all_in(file())
+}
+
+/// The model and the effort picked in a session: what it is opened with again.
+pub fn picks_for(session_id: &str) -> (Option<String>, Option<String>) {
+    // k0 Dev runs no Claude: a pick made there is carried out, and written down, by k0.
+    let k0 = crate::dev().then(|| k0_engine::launch::home().join(".k0-desk/conversations.json"));
+    k0.into_iter()
+        .chain([file()])
+        .find_map(|f| all_in(f).into_iter().find(|r| r.session_id == session_id))
+        .map(|r| (r.model, r.effort))
+        .unwrap_or_default()
+}
+
+fn all_in(file: PathBuf) -> Vec<Remembered> {
+    let read = std::fs::read(file).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok());
     read.iter()
         .flat_map(|v| v.as_array().into_iter().flatten())
-        .map(|v| Remembered {
-            session_id: text(&v["session_id"]),
-            cwd: PathBuf::from(text(&v["cwd"])),
-            name: text(&v["name"]),
-            mode: text(&v["mode"]),
-            story: v["story"].as_i64(),
-        })
+        .map(Remembered::read)
         .filter(|r| !r.session_id.is_empty())
         .collect()
 }
 
 pub fn keep(one: Remembered) -> std::io::Result<()> {
+    // Every tab writes the same file, each from a thread of its own: one at a time, or a pick is lost.
+    static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let mut list = all();
     list.retain(|r| r.session_id != one.session_id);
     list.insert(0, one);
     list.truncate(KEPT);
-    let rows: Vec<Value> = list
-        .iter()
-        .map(|r| json!({ "session_id": r.session_id, "cwd": r.cwd, "name": r.name, "mode": r.mode, "story": r.story }))
-        .collect();
+    let rows: Vec<Value> = list.iter().map(Remembered::written).collect();
     let file = file();
     std::fs::create_dir_all(file.parent().expect("the file is in a folder"))?;
     // Written beside and moved over: a crash half way must not cost the list.
@@ -124,8 +156,8 @@ pub fn keep_commands(cwd: &std::path::Path, known: &[Command], models: &[(String
     std::fs::rename(fresh, file)
 }
 
-/// The model and the effort Claude last said it was using in a folder: shown on a session there
-/// before its Claude has started and said so itself.
+/// The model and the effort a session starts with in a folder when nobody picks any, as Claude
+/// last said: shown on a session there before its Claude has started and said so itself.
 pub fn settings_for(cwd: &std::path::Path) -> (String, String) {
     let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
     // This app's own memory first; k0 Dev, which runs no Claude, reads k0's.
@@ -201,4 +233,19 @@ fn keep_layout(key: &str, value: Value) -> std::io::Result<()> {
     let fresh = file.with_extension("new");
     std::fs::write(&fresh, Value::Object(all).to_string())?;
     std::fs::rename(fresh, file)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_session_keeps_its_model_and_effort() {
+        let old = json!({ "session_id": "s", "cwd": "/x", "name": "n", "mode": "plan", "story": 3 });
+        let mut one = Remembered::read(&old);
+        assert_eq!((one.model.clone(), one.effort.clone(), one.story), (None, None, Some(3)), "written before there were any");
+        one.model = Some("opus".into());
+        one.effort = Some("xhigh".into());
+        assert_eq!(Remembered::read(&one.written()), one);
+    }
 }

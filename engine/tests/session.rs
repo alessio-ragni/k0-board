@@ -265,6 +265,33 @@ fn effort_and_model_are_the_real_ones() {
     assert!(r.s.launch.args().windows(2).any(|w| w == ["--model", "sonnet"]));
 }
 
+/// What Claude Code answers itself ends up in the next start only if it was really carried out.
+#[test]
+fn a_model_written_by_hand_goes_with_the_next_start() {
+    let mut r = rig();
+    r.turn("/model nonsense");
+    r.turn("hello");
+    assert_eq!(r.s.launch.model, None, "refused: the next start must not ask for it");
+    r.turn("/model claude-opus-4-8");
+    r.until("taken", |s| s.launch.model.is_some());
+    assert_eq!(r.s.launch.model.as_deref(), Some("claude-opus-4-8"));
+    r.s.set_effort("xhigh");
+    r.turn("/effort auto");
+    assert_eq!(r.s.launch.effort, None);
+}
+
+#[test]
+fn the_effort_of_the_last_answer_is_read_from_the_past() {
+    let file = std::env::temp_dir().join(format!("k0-effort-{}.jsonl", std::process::id()));
+    let answer = |effort: &str, aside: bool| serde_json::json!({"type": "assistant", "isSidechain": aside, "effort": effort,
+        "message": {"role": "assistant", "content": [{"type": "text", "text": "ok"}]}}).to_string();
+    std::fs::write(&file, [answer("medium", false), answer("xhigh", false), answer("low", true)].join("\n")).unwrap();
+    let mut talk = k0_engine::conversation::Conversation::new(Mode::Plan);
+    k0_engine::history::load(&file, &mut talk).unwrap();
+    let _ = std::fs::remove_file(&file);
+    assert_eq!(talk.effort, "xhigh", "an agent's own effort is not the session's");
+}
+
 #[test]
 fn what_it_is_doing() {
     use k0_engine::conversation::Activity;

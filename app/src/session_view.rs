@@ -152,6 +152,8 @@ pub struct SessionView {
     commands_kept: usize,
     /// The model and effort last written down for this folder.
     settings_kept: (String, String),
+    /// This session's own model and effort, as last written down.
+    picks_kept: (Option<String>, Option<String>),
     /// The id the tab was opened with: k0 knows it by that one even after a `/clear`.
     opened_as: String,
     /// How many times Claude had said how full the week is, when last looked at.
@@ -246,7 +248,7 @@ impl SessionView {
             session.talk.models = models;
         }
         let commands_kept = session.talk.commands.len();
-        // Until Claude starts and says it: the model and effort last used here.
+        // Until Claude starts and says it: the model and effort a session starts with here.
         if session.talk.model.is_empty() || session.talk.effort.is_empty() {
             let (model, effort) = memory::settings_for(&session.launch.cwd);
             if session.talk.model.is_empty() {
@@ -256,6 +258,7 @@ impl SessionView {
                 session.talk.effort = effort;
             }
         }
+        let picks_kept = (session.launch.model.clone(), session.launch.effort.clone());
         let settings_kept = (session.talk.model.clone(), session.talk.effort.clone());
         desk::learn_commands(session.talk.commands.iter().map(|c| c.name.clone()), cx);
         if missing {
@@ -324,6 +327,7 @@ impl SessionView {
             looking_for_names: false,
             commands_kept,
             settings_kept,
+            picks_kept,
             opened_as: session.launch.session_id.clone(),
             limits_heard: 0,
             planned: None,
@@ -773,7 +777,11 @@ impl SessionView {
             std::thread::spawn(move || drop(memory::keep_commands(&cwd, &known, &models)));
         }
         let settings = (self.session.talk.model.clone(), self.session.talk.effort.clone());
-        if self.session.is_running() && settings != self.settings_kept && !settings.0.is_empty() {
+        self.keep_picks();
+        // What was picked in this session is its own, and says nothing of the others in the folder.
+        let launch = &self.session.launch;
+        let defaults = launch.model.is_none() && launch.effort.is_none();
+        if defaults && self.session.is_running() && settings != self.settings_kept && !settings.0.is_empty() {
             self.settings_kept = settings.clone();
             let cwd = self.cwd().clone();
             std::thread::spawn(move || drop(memory::keep_settings(&cwd, &settings.0, &settings.1)));
@@ -1006,6 +1014,9 @@ impl SessionView {
                             let file = history::transcript(&claude_home(), &id)?;
                             let mut talk = k0_engine::conversation::Conversation::new(Mode::Plan);
                             let (_, seen) = history::load_seen(&file, &mut talk).ok()?;
+                            let (model, effort) = memory::picks_for(&id);
+                            talk.model = model.unwrap_or_default();
+                            talk.effort = effort.unwrap_or(talk.effort);
                             Some((talk, seen))
                         })
                         .await;
@@ -1505,6 +1516,19 @@ impl SessionView {
             name: launch.name.clone(),
             mode: self.session.talk.mode.flag().to_string(),
             story: self.story,
+            model: launch.model.clone(),
+            effort: launch.effort.clone(),
+        }
+    }
+
+    /// A model or an effort just picked, written down for the next time this session is opened.
+    /// Before anything is said there is no conversation to come back to: the first message does it.
+    fn keep_picks(&mut self) {
+        let launch = &self.session.launch;
+        let picks = (launch.model.clone(), launch.effort.clone());
+        if launch.resume && !self.watching && picks != self.picks_kept {
+            self.picks_kept = picks;
+            self.keep();
         }
     }
 
@@ -1520,6 +1544,7 @@ impl SessionView {
         }
         let changes = self.session.set_effort(effort);
         self.show(changes, window, cx);
+        self.keep_picks();
     }
 
     pub fn set_model(&mut self, model: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -1529,6 +1554,7 @@ impl SessionView {
         }
         let changes = self.session.set_model(model);
         self.show(changes, window, cx);
+        self.keep_picks();
     }
 
     pub fn menu(&self) -> Option<Menu> {

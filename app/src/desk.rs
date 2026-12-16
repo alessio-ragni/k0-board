@@ -426,6 +426,12 @@ impl Opening {
         // A new conversation starts in the mode it was asked for; an old one in the one it was left in.
         let mode = if resume { past.mode } else { wanted.mode };
         past.mode = mode;
+        // The same for the model and the effort, which Claude Code forgets between one start and the
+        // next. One that was never picked, or was before k0 wrote it down: the last answer's effort.
+        let (model, effort) = if resume { crate::memory::picks_for(&session_id) } else { (None, None) };
+        let effort = effort.or_else(|| Some(past.effort.clone()).filter(|e| resume && !e.is_empty()));
+        past.model = model.clone().unwrap_or_default();
+        past.effort = effort.clone().unwrap_or_default();
         Opening {
             launch: Launch {
                 cwd: wanted.cwd,
@@ -433,8 +439,8 @@ impl Opening {
                 name: wanted.name,
                 resume,
                 mode,
-                model: None,
-                effort: None,
+                model,
+                effort,
                 closing: settings::read().0.closing_summary,
             },
             claude: find_claude(),

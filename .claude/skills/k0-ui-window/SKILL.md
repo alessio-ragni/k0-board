@@ -86,7 +86,8 @@ There is no Done button anywhere: a page closes with its ×.
   with a ▾ that lists every step in order (Discuss ⌘⇧S, Plan ⌘⇧P, Work ⌘⇧W, Ultrawork ⌘⇧U) and a
   line on each. It stays whatever the story's state, until it is closed or put aside. No buttons
   for skills. Effort and Model on the right, filled in
-  from the first frame.
+  from the first frame. They are the session's own: a pick stays with it across restarts and is
+  never shown on, or given to, another session.
 
 - **The list under `/`** opens wherever in the message a `/` begins a word, and stands on that `/`,
   above its line. What is picked goes there and nothing else in the box moves; it is sent at once

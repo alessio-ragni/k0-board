@@ -73,7 +73,9 @@ and settings are all tabs or panels inside it.
   be picked at any time. It stays there while the story is worked on, and goes only when the story
   is closed or put aside. Mode, the next step, Verify and Done are filled buttons, always in
   their colour (Verify and Done a shade darker than the bar);
-  at the bottom right *Effort: Medium* and *Model: Opus 5.5*. The three
+  at the bottom right *Effort: Medium* and *Model: Opus 5.5*, which belong to the session: picked
+  once, they are still there when it is opened again, after a restart or an update of k0 too, and no
+  other session changes. A new session starts on Claude Code's own defaults. The three
   buttons on the left are the same height. In Plan and in Don't ask no permission is asked, not even
   for the files Claude Code protects in every mode; only a question, a plan, or a command that would
   delete the home folder or the disk waits for you. The box you write in wears the state's colour too. A mode picked
