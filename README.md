@@ -33,6 +33,11 @@ and settings are all tabs or panels inside it.
   click opens the story beside, and its session from there. At the bottom, **Out**: what was
   postponed or discarded, with its reason. Nothing is edited there, and nothing is estimated. An
   epic's panel has a **Roadmap** button too.
+- **Tickets**, the fourth switch, is what clients asked for: a row for each request with its number,
+  when and who, whether it blocks them, its links, its state and the story that does the work. A
+  click opens everything on it: what they wrote, links, files, comments, history, and how long the
+  first reply, the start and the end took. It is only to read. The type pills, the module and the
+  repository filter it like the stories, and a story's panel lists its tickets. See *Tickets* below.
 - Stories and epics can be **Postponed** or **Discarded**, always with a reason. They leave the
   way of the work — *next*, Ultrawork and the epic's progress skip them — and sit under the
   **Out** filter, off until it is switched on.
@@ -263,10 +268,42 @@ The list of repositories comes from your computer: while k0 is signed in to k0 C
 the name and git address of every git repository it lists — never a path, never a file — and
 again whenever that list changes. The projects come back down the same way the board's rows do,
 within a few seconds, and `GET /api/spaces` lists them with each repository's folder on this
-computer. The board does not show them yet; telling a story's type and module apart, and the
-requests clients write, are built on them next.
+computer. Their modules are what a story's module
+is picked from.
 
 In the code a project is a *space*, because *project* already means one repository.
+
+## Tickets
+
+A ticket is a client's request, and it is not a story: it has a number of its own (**T12**, counted
+across the whole account), its own states, and it points at a story only when there is work to do.
+Several tickets can wait for one story.
+
+The states are the ones a client reads: *New, Needs info, In evaluation, Accepted, Blocked, In
+progress, In release, Online, Answered, Validated, Closed*. With a story behind it a ticket moves by
+itself, and never back:
+
+| The story is | The ticket becomes |
+|---|---|
+| Discussed, Planned | Accepted |
+| Working, Review | In progress |
+| Done | Online |
+| Postponed | Blocked (until the story is taken up again, then at least where it was) |
+| Discarded | Closed, unless the work was already online |
+| Backlog | nothing changes |
+
+Seven days Online or Answered without a word from the client, and it is Validated. A client who
+reopens one makes it New again.
+
+There is nothing to press: for now Claude answers tickets and moves them, through k0's API
+(`docs/contract.md` §4.7). The web addresses in what a client writes become the ticket's links by
+themselves; the text itself is never rewritten. Names, words and comments stay in k0's database and
+in k0 Cloud: a story's file in `.k0/` says only `tickets: [T12 Online]`.
+
+The page where clients write is not there yet. What it will leave in k0 Cloud this k0 already takes:
+the rows come down, the rules are applied here, and the files are kept in
+`~/.k0/cache/attachments/`. A k0 Cloud that does not know tickets yet is no trouble: they stay on
+this computer, numbered `T~1` until the cloud gives them their number, and the board syncs as always.
 
 ## Stories from outside, through k0 Cloud
 
@@ -310,9 +347,10 @@ To remove it: delete the app and `~/.k0-desk` (`%LOCALAPPDATA%\k0-desk` on Windo
 engine/   Claude Code without a screen: the messages, the process, the conversation, the history
 core/     k0's rules in Rust: stories, epics, decisions, arrows, settings, the .k0/ copy
           (a decision is a rule, out or theme; Postponed and Discarded need a reason; the roadmap
-          of a repository and where a story sits are read here)
+          of a repository and where a story sits are read here; tickets.rs has every rule of a
+          client's ticket)
 server/   k0's HTTP API on the loopback address, over core (docs/contract.md)
-board/    the board, drawn natively (Kanban, List, Roadmap); it tells the window what was asked
+board/    the board, drawn natively (Kanban, List, Roadmap, Tickets); it tells the window what was asked
           through BoardEvent
 mac/      the menu bar, notifications, Terminal helpers and k0 Dictate (docs/mac.md)
 app/      the window
@@ -333,7 +371,9 @@ site/     k0-board.com: the feature pages, and app/ — k0 Cloud on the web (boa
 supabase/ k0 Cloud's database: one `records` table of documents, written by the computers and,
           for projects (`space` rows), by the web page; the sync (server/src/services/sync.rs)
           moves rows both ways, and projects only ever come down. Stories left from outside wait
-          in `story_deposits` until server/src/services/deposits.rs writes them on the board
+          in `story_deposits` until server/src/services/deposits.rs writes them on the board.
+          Tickets are `records` too: a client only adds rows, and server/src/services/tickets.rs
+          applies the rules to them when they come down
 ```
 
 Two rules hold it together. **One conversation is never open in two places**: before resuming, it

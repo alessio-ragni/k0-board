@@ -238,6 +238,26 @@ done to the session wherever it was done (pictures as a count of `{}`), `{"k0":"
 `line`, then `{"k0":"phase","phase","mode"}`. With nobody listening `publish` reads one counter and
 returns.
 
+### 4.7 Tickets — `/api/tickets` (Rust only)
+
+What clients asked for (`core/src/tickets.rs`). `:T` is a key, `T12` or `T~3`; a number is enough.
+
+| Method, path | Body / query | Answer and effects |
+|---|---|---|
+| `GET /api/tickets?repo=&space=` | both optional | every ticket, the newest request first, each as **ticketHead** (§5) |
+| `GET /api/tickets/:T` | | 404 `Ticket not found`; **ticketView** |
+| `POST /api/tickets` | `original` (what the client wrote) or `title`; `story_key`, `project_path` or `space_uid`; `requester, requester_id, type, module, blocking` (boolean), `blocking_scope` (`everyone`, `requester`), `status, source` (`portal, api, claude, import`; `claude` when missing), `requested_at` | ticketView *(mirrors the story)*. A ticket made for a story starts where that story is. 400 with a sentence for anything missing, unknown or too long (`original` 50 000 characters, the rest 200) |
+| `PATCH /api/tickets/:T` | `status, title, type, module, blocking, blocking_scope, story_key` (null takes it off its story) | ticketView *(mirrors both stories)*. A status asked for here may go back. `original` and `requester` are refused: `What the client wrote, and who wrote it, is never changed: add a comment instead.` |
+| `POST /api/tickets/:T/comment` | `text, author?, voice?` (`ai`, the default, or `owner`) | ticketView. `client` is refused: the client's own comments come from k0 Cloud |
+
+Statuses: `New, Needs info, In evaluation, Accepted, Blocked, In progress, In release, Online,
+Answered, Validated, Closed`. What moves by itself only goes forward: the story entering Discussed or
+Planned gives Accepted, Working or Review In progress, Done Online, Postponed Blocked, Discarded
+Closed, Backlog nothing. Never out of Validated or Closed; from Online or Answered, neither Blocked
+nor Closed; out of Blocked, at least to the status it was blocked in. Seven days
+(`tickets::validate_after`) Online or Answered since the status or the client's last comment give
+Validated.
+
 ## 5. Shapes (A)
 
 - **States**: a story is `Backlog, Discussed, Planned, Working, Review, Done, Postponed,
@@ -263,7 +283,13 @@ returns.
 - **publicEpic**: `id, key, title, body, state, state_reason, lang, project_path, project_name,
   sort_hint, round {n, estimated_total}|null, decisions_total, decisions_open, progress {done,
   total}` (top-level stories only, put-aside ones not counted).
-- **storyView**: `story, epic, rounds [{n, estimated_total, question, answer, at}], decisions [{id,
+- **ticketHead** (Rust only): `id, key, title, status, source, requester, requested_at, type, module,
+  blocking (bool), blocking_scope, project_path, space_uid, story {id, key, title, state} | null, links
+  [{url, label}], comments (how many), last_comment {voice, author, text, at} | null, updated_at`.
+- **ticketView** (Rust only): ticketHead with `original`, `comments` as the list, `attachments [{name,
+  mime, size, at, local_path, trouble}]`, `events [{kind, status, by, at}]` and `times {first_reply,
+  taken_on, closed}`, each `{at, after (ms from the request)}` or null.
+- **storyView**: in Rust also `tickets [ticketHead]`; `story, epic, rounds [{n, estimated_total, question, answer, at}], decisions [{id,
   n, label, owner, text, source, kind, theme, later_key, later_state, superseded_by, at}] (effective: epic's first, labelled
   K7·D3), epic_rounds, checks (rows), runs [{run, at, kept, violated, na}] newest first,
   latest_run, violations [{decision_id, label, text, evidence}], blocks [{id,key,title,state}], plan,
@@ -331,6 +357,14 @@ The schema, triggers and migrations are `db.js`'s, reproduced statement by state
     as they came down from k0 Cloud. Not a synced table: no `uid` trigger, no outbox; a row is
     replaced only by a change at least as recent (`changed_at`), and deleted when the cloud says
     so.
+13. Rust only: `ticket`, `ticket_comment`, `ticket_link`, `ticket_attachment`, `ticket_event`, synced
+    like the nine. `ticket.story_id` is set to null when the story goes. `settled_at` is null on a
+    row a client wrote until this machine has applied the rules to it; `held_status` is what a
+    Blocked ticket was. `ticket_attachment.local_path, tried_at, trouble` never leave the machine.
+    Old k0 neither reads nor changes these tables.
+
+Ticket keys: `T<n>`, `T~<n>`, counted by `key_seq['~tickets']` and `['~provisional-tickets']`, or by
+k0 Cloud.
 
 Keys: `K<n>`, `K~<n>` for provisional (negative) numbers. Without the cloud the next key is
 `max(key_seq[''], highest key + 1)`, and `key_seq['']` moves past it; never reused.
@@ -348,8 +382,8 @@ when its mtime changes. Normalised: hours (≤0 → 0, else ≥1, junk → 12), 
 In `<repo>/.k0/` only when the backlog is on, the repo is a directory with a `.git`, and `.k0` is
 not a symbolic link: `README.md` (written once), `epics/K<n>-<slug>.md`, `stories/K<n>-<slug>.md`
 (slug: lowercase, non-alnum runs → `-`, trimmed, 40 chars). A story file is front matter (`key,
-order, epic, parent, state, color, type and module (only when set; Rust only), starred, keep_alive (only when on), depends_on [..], sessions
-[..], lang, created, updated, completed`, then hand-written keys), `# K<n> · <title>`, the
+order, epic, parent, state, color, type and module (only when set; Rust only), starred, keep_alive (only when on), depends_on [..], tickets [T12 Online, ..] (only when there are any; Rust only),
+sessions [..], lang, created, updated, completed`, then hand-written keys), `# K<n> · <title>`, the
 description, kept lead paragraphs, `## Why`, `## Prompt`, `## Discussion` (`### Round n of t`,
 `**Q**`, `**A**`), `## Decisions` (`- **D1** text *(from K7)* *(superseded by D3)*`; rules only), `## Out` (`- **D2**
 text *(later K12)*`), `## Themes` (`- **D3** costs — text`), `## Plan`,
@@ -382,8 +416,9 @@ nothing of it; the skills read it. The k0 app's `settings.json` has `handover_au
 | — power guard, every minute | `mode.guard()` | B |
 | — idle sweep, every minute (offset 30 s) | closes terminals idle past `closeIdleTerminalsAfterHours` | B |
 | — update check, hourly (asks npm at most daily) | | B |
+| — tickets, hourly (Rust only) | validates the ones no client has answered for seven days | |
 | Usage reader (`usage.start`) | reads transcripts into `usage_*` | B |
-| Cloud sync (`sync.start`, every 5 s) | outbox → Supabase, pull; in Rust also the repositories as `project` rows (read once a minute, sent when they change) and `space` rows brought down, and stories left from outside (`deposits.rs`, [cloud-api.md](cloud-api.md)) written in Backlog | B |
+| Cloud sync (`sync.start`, every 5 s) | outbox → Supabase, pull; in Rust also the repositories as `project` rows (read once a minute, sent when they change) and `space` rows brought down, and stories left from outside (`deposits.rs`, [cloud-api.md](cloud-api.md)) written in Backlog; and tickets (`tickets.rs`): their rows wait in the outbox until `k0_reserve_tickets` answers, then everything is read once more from the start, numbers are given, what clients wrote is settled and their files (25 MB at most) fetched | B |
 | Machine and dev-server sampling (3–4 s while watched) | process table, listeners | B |
 | Writer jobs | `claude -p` for ChangeLog and What's New | B |
 | Desk long-poll | holds `GET /api/desk/next` up to 25 s | **A** |
@@ -432,6 +467,9 @@ round.
   `types` or `modules` lists on the board. `diff.mjs` sets them aside before comparing. A `.k0/`
   story file carries `type:` and `module:` only when the story has them, so files of stories
   nobody labelled are unchanged.
+- **Tickets** (K1274) exist only here: five tables with their triggers and indexes, `/api/tickets`,
+  `tickets` in storyView and the `tickets:` line of a `.k0/` file, written only when a story has some.
+  `diff.mjs` sets them aside.
 - **The engine says it is Rust**: the `x-k0-engine: rust` header and `engine` in `/api/status`
   (§2). `diff.mjs` sets the field aside.
 - **Attach takes any slash command** (`/branch-commit-push`, `/k0-plan K42` → `k0-plan`): the k0

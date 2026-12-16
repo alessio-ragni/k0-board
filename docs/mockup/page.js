@@ -12,10 +12,10 @@ document.head.insertAdjacentHTML('beforeend', `<style>:root{${stateCss};${css(K0
 
 // ── Where a feature is shown, on each device ───────────────────────────────
 const KEY = { ask:'K12', plan:'K14', permission:'K2', turn:'K4', working:'K16', list:'K17', queue:'K12', commands:'K4', effort:'K4', steps:'K4', context:'K4', story:'K12', files:'K4' }
-const ONLY_MAC = ['context', 'story', 'files', 'board', 'labels', 'search']
+const ONLY_MAC = ['context', 'story', 'files', 'board', 'labels', 'tickets', 'search']
 function scene(d, x) {
   const n = nav[d], k = KEY[x]
-  if (d !== 'mac' && ONLY_MAC.includes(x)) x = x === 'board' || x === 'labels' ? 'stories' : 'waiting'
+  if (d !== 'mac' && ONLY_MAC.includes(x)) x = x === 'board' || x === 'labels' || x === 'tickets' ? 'stories' : 'waiting'
   Object.assign(n, { sheet:null, menu:null, voice:null, file:null }); if (d === 'mac') n.find = null
   if (k && !(d !== 'mac' && ONLY_MAC.includes(x))) {
     const now = get(k), first = seed().find(s => s.key === k), needs = ['ask', 'queue', 'plan', 'permission'].includes(x)
@@ -29,7 +29,7 @@ function scene(d, x) {
     if (d === 'mac' && ['context', 'story', 'files'].includes(x)) { n.panel = true; n.tab = x }
     return
   }
-  if (d === 'mac') { if (x === 'search') { n.find = ''; return } if (x === 'pair') return; go('mac', 'home'); if (x === 'labels') n.menu = 'module'; return }
+  if (d === 'mac') { if (x === 'search') { n.find = ''; return } if (x === 'pair') return; go('mac', 'home'); n.tickets = x === 'tickets'; n.ticket = n.tickets ? 'T12' : null; if (x === 'labels') n.menu = 'module'; return }
   if (x === 'pair') n.paired = false
   go(d, x === 'waiting' ? 'home' : x)
 }
@@ -39,7 +39,7 @@ function inFront(d) {
   const n = nav[d], s = get(n.k)
   if (d === 'mac' && n.find !== null) return 'search'
   if (n.v === 'new') return 'new'; if (n.v === 'pair') return 'reach'; if (n.v === 'stories') return 'board'
-  if (n.v === 'home' && !splits(d)) return d === 'mac' ? 'board' : 'waiting'
+  if (n.v === 'home' && !splits(d)) return d === 'mac' ? n.tickets ? 'tickets' : 'board' : 'waiting'
   return !s ? 'waiting' : s.ask ? { questions:'question', plan:'plan', permission:'permission' }[s.ask.type] : s.st === 'work' ? 'steps' : s.key === 'K17' ? 'line' : 'talk'
 }
 const current = d => { const l = SHOWN(d); return l.find(f => f.id === feature) || l.find(f => f.id === inFront(d)) || l[0] }
@@ -147,6 +147,7 @@ const ACT = {
   find:() => { nav.mac.find = '' }, unfind:() => { nav.mac.find = null }, hit:e => { nav.mac.find = null; open('mac', e.k) },
   filter:e => { const o = nav.mac.off; nav.mac.off = o.includes(e.x) ? o.filter(x => x !== e.x) : [...o, e.x] },
   type:e => { const o = nav.mac.types; nav.mac.types = o.includes(e.x) ? o.filter(x => x !== e.x) : [...o, e.x] }, module:e => { nav.mac.module = e.x ? e.x.slice(1) : null; nav.mac.menu = null },
+  tickets:e => { nav.mac.tickets = !!e.x; nav.mac.ticket = null }, ticket:e => { nav.mac.ticket = nav.mac.ticket === e.x ? null : e.x },
   panel:() => { nav.mac.panel = !nav.mac.panel }, ptab:e => { nav.mac.tab = e.x; nav.mac.menu = null }, only:() => { nav.mac.all = !nav.mac.all }, docs:() => { nav.mac.docs = !nav.mac.docs }, file:e => { nav.mac.file = e.x || null },
   fold:e => { const i = get(e.k).items[+e.x]; i.open = !i.open }, copy:(e, el) => { navigator.clipboard && navigator.clipboard.writeText(el.previousElementSibling.textContent).catch(() => {}); el.lastChild.textContent = ' Copied'; setTimeout(() => { if (el.isConnected) el.lastChild.textContent = ' Copy' }, 1200); return false },
   cmd:(e, el, ev) => { const s = get(e.k); if (ev.metaKey || ev.ctrlKey) return say(s, e.x); put(e.d, e.k, 'draft', e.x + ' '); toBox(e.d, e.k) },
@@ -169,7 +170,7 @@ const ACT = {
   'car-next':() => { hush(); car.play = false; advance(); return false }, sound:() => { sound = !sound; if (!sound && 'speechSynthesis' in window) speechSynthesis.cancel() },
 }
 
-const MOVES = ['open', 'link', 'home', 'stories', 'new', 'pair', 'find', 'unfind', 'hit', 'untab', 'step', 'create', 'paired', 'answer', 'plan', 'allow', 'send']
+const MOVES = ['open', 'link', 'home', 'stories', 'new', 'pair', 'find', 'unfind', 'hit', 'untab', 'tickets', 'step', 'create', 'paired', 'answer', 'plan', 'allow', 'send']
 document.addEventListener('click', ev => { const el = ev.target.closest('[data-a]'); if (!el || el.disabled) return; if (MOVES.includes(el.dataset.a)) feature = null; if (ACT[el.dataset.a]({ d:el.dataset.d, k:el.dataset.k, x:el.dataset.x }, el, ev) !== false) draw() })
 document.addEventListener('input', ev => {
   const f = ev.target.dataset.f; if (!f) return
@@ -186,7 +187,7 @@ document.addEventListener('keydown', ev => {
   const f = ev.target.dataset && ev.target.dataset.f
   if (f && ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) { const [d, k, x] = f.split(':'); if (x === 'draft') { ACT.send({d, k}); draw() } }
   if (ev.key === 'Enter' && ev.target.matches('.lines-of [data-a],a[data-a]')) { ev.preventDefault(); ev.target.click() }
-  if (ev.key === 'Escape') { for (const d in nav) nav[d].sheet = nav[d].voice = nav[d].menu = null; nav.mac.find = null; clearInterval(hearing); draw() }
+  if (ev.key === 'Escape') { for (const d in nav) nav[d].sheet = nav[d].voice = nav[d].menu = null; nav.mac.find = nav.mac.ticket = null; clearInterval(hearing); draw() }
 })
 setInterval(() => document.querySelectorAll('[data-since]').forEach(e => e.textContent = clock(+e.dataset.since)), 1000)
 addEventListener('resize', () => { fit(); tabs() })

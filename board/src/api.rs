@@ -155,6 +155,15 @@ impl Client {
         self.call("GET", &format!("/api/backlog/roadmap?repo={}", encode(repo)), None)
     }
 
+    pub fn tickets(&self, repo: &str) -> Reply {
+        let only = if repo.is_empty() { String::new() } else { format!("?repo={}", encode(repo)) };
+        self.call("GET", &format!("/api/tickets{only}"), None)
+    }
+
+    pub fn ticket(&self, key: &str) -> Reply {
+        self.call("GET", &format!("/api/tickets/{}", encode(key)), None)
+    }
+
     pub fn whereabouts(&self, id: i64) -> Reply {
         self.call("GET", &format!("/api/backlog/story/{id}/whereabouts"), None)
     }

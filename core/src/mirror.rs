@@ -12,8 +12,8 @@ use std::sync::LazyLock;
 const K0: &str = ".k0";
 const STORY_SECTIONS: [&str; 9] = ["Why", "Prompt", "Discussion", "Decisions", "Out", "Themes", "Plan", "Verification", "Log"];
 const EPIC_SECTIONS: [&str; 6] = ["Why", "Discussion", "Decisions", "Out", "Themes", "Stories"];
-const STORY_KEYS: [&str; 17] = [
-    "key", "order", "epic", "parent", "state", "reason", "color", "type", "module", "starred", "keep_alive", "depends_on", "sessions", "lang", "created",
+const STORY_KEYS: [&str; 18] = [
+    "key", "order", "epic", "parent", "state", "reason", "color", "type", "module", "starred", "keep_alive", "depends_on", "tickets", "sessions", "lang", "created",
     "updated", "completed",
 ];
 const EPIC_KEYS: [&str; 7] = ["key", "order", "state", "reason", "lang", "created", "updated"];
@@ -636,6 +636,15 @@ fn story_file(db: &Db, story: &Row) -> Out<PathBuf> {
         .collect();
     let deps: Vec<String> = db.dependencies_of(id).map_err(db_fail)?.iter().map(|d| val(d.get("key"))).collect();
 
+    // Their numbers and where they stand, and nothing else: what a client wrote, and who they are,
+    // never go into a file that git keeps.
+    let tickets: Vec<String> = db
+        .tickets_of_story(id)
+        .map_err(db_fail)?
+        .iter()
+        .map(|t| format!("{} {}", js::to_string(&t["key"]), js::to_string(&t["status"])))
+        .collect();
+
     let order = match story.get("sort_hint") {
         None | Some(Value::Null) => "0".to_string(),
         Some(v) => js::to_string(v),
@@ -662,6 +671,7 @@ fn story_file(db: &Db, story: &Row) -> Out<PathBuf> {
         ("starred".into(), Some(if js::t(story, "starred") { "true" } else { "false" }.into())),
         ("keep_alive".into(), if js::t(story, "keep_alive") { Some("true".into()) } else { None }),
         ("depends_on".into(), Some(format!("[{}]", deps.join(", ")))),
+        ("tickets".into(), Some(format!("[{}]", tickets.join(", "))).filter(|_| !tickets.is_empty())),
         ("sessions".into(), Some(format!("[{}]", sessions.join(", ")))),
         ("lang".into(), Some(lang)),
         ("created".into(), stamp(story.get("created_at"))),

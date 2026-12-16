@@ -18,13 +18,13 @@ use crate::App;
 use crate::services::cloud::{self, CloudError, CloudResult};
 use crate::services::deposits;
 use crate::services::run::Cmd;
+use crate::services::tickets;
 use k0_core::Db;
-use k0_core::db::{SYNCED, bind};
+use k0_core::db::{SYNCED, TICKET_TABLES, bind};
 use k0_core::js::{self, Row};
 use k0_core::mirror;
 use rusqlite::types::Value as SqlV;
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::Mutex;
@@ -42,18 +42,27 @@ fn refs(kind: &str) -> Option<&'static [(&'static str, &'static str)]> {
         "check_item" => &[("story_id", "story")],
         "dependency" => &[("story_id", "story"), ("depends_on", "story")],
         "story_log" => &[("story_id", "story")],
+        "ticket" => &[("story_id", "story")],
+        "ticket_comment" | "ticket_link" | "ticket_attachment" | "ticket_event" => &[("ticket_id", "ticket")],
         _ => return None,
     })
 }
 
 /// What stays on this machine: which terminal window, which folder, which commit, which process.
 fn local_only(kind: &str) -> &'static [&'static str] {
-    if kind == "session" { &["terminal_window_id", "work_path", "head_at_start", "pid", "proc_start"] } else { &[] }
+    match kind {
+        "session" => &["terminal_window_id", "work_path", "head_at_start", "pid", "proc_start"],
+        "ticket_attachment" => &["local_path", "tried_at", "trouble"],
+        _ => &[],
+    }
 }
 
 /// The order rows are written in on the way down, so what a row points at is usually there
 /// already. Sessions never come down: a session is a terminal on the machine that opened it.
-const APPLY_ORDER: [&str; 8] = ["epic", "story", "decision", "round", "check_item", "dependency", "story_log", "decision_check"];
+const APPLY_ORDER: [&str; 13] = [
+    "epic", "story", "decision", "round", "check_item", "dependency", "story_log", "decision_check",
+    "ticket", "ticket_comment", "ticket_link", "ticket_attachment", "ticket_event",
+];
 
 /// `MOVED`: the pref naming the account the board was moved to.
 const MOVED: &str = "cloud.moved";
@@ -164,20 +173,7 @@ fn remote_of(app: &App, dir: &str) -> String {
     js::trim(&out.quiet()).to_string()
 }
 
-/// `derivedUid(text)`: a uid that is the same on every machine for the same text.
-pub fn derived_uid(text: &str) -> String {
-    let h: String = Sha256::digest(text.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
-    let v = u8::from_str_radix(&h[16..17], 16).unwrap_or(0) % 4;
-    format!(
-        "{}-{}-5{}-{}{}-{}",
-        &h[0..8],
-        &h[8..12],
-        &h[13..16],
-        &"89ab"[v as usize..v as usize + 1],
-        &h[17..20],
-        &h[20..32]
-    )
-}
+pub use k0_core::tickets::derived_uid;
 
 /// `projectOf(projectPath)`: the cloud's name for a repository, by its `origin` (the same
 /// repository checked out in two places is one project), or by this machine and its path when it
@@ -210,6 +206,16 @@ fn synced(t: &str) -> Option<&'static str> {
 /// `outboxBatch(limit)`: the oldest changes not yet delivered.
 pub fn outbox_batch(db: &Db, limit: i64) -> k0_core::Result<Vec<Row>> {
     db.all("SELECT tbl, row_id, uid, op, at FROM outbox ORDER BY at, tbl, row_id LIMIT ?", &[SqlV::Integer(limit)])
+}
+
+/// The same without the tickets' lines, for a cloud that would refuse them and the rest of the
+/// batch along with them: they stay queued until it knows what they are.
+fn outbox_without_tickets(db: &Db, limit: i64) -> k0_core::Result<Vec<Row>> {
+    let held = TICKET_TABLES.map(|t| format!("'{t}'")).join(", ");
+    db.all(
+        &format!("SELECT tbl, row_id, uid, op, at FROM outbox WHERE tbl NOT IN ({held}) ORDER BY at, tbl, row_id LIMIT ?"),
+        &[SqlV::Integer(limit)],
+    )
 }
 
 /// `outboxDone(entries)`: delivered — only the line as it was read; a change since stays queued.
@@ -504,7 +510,9 @@ fn document_rows(db: &Db, entry: &Row) -> k0_core::Result<(Value, Option<String>
             }
         }
     }
-    let project = row.contains_key("project_path").then(|| js::str_or_empty(row.get("project_path")));
+    // A ticket may be about a project and no repository of it yet.
+    let project =
+        row.get("project_path").filter(|p| tbl != "ticket" || !p.is_null()).map(|p| js::str_or_empty(Some(p)));
     Ok((
         json!({"kind": tbl, "uid": js::or_null(&row, "uid"), "deleted": false, "data": data, "changed_at": js::or_null(entry, "at")}),
         project,
@@ -611,6 +619,16 @@ fn apply_board(app: &App, db: &Db, records: &[Value]) -> k0_core::Result<(usize,
                 _ => Row::new(),
             };
             for (k, v) in &data {
+                // Written by a page and not by a k0: what it leaves empty keeps the table's own default.
+                if v.is_null() && TICKET_TABLES.contains(&kind) {
+                    let emptied = match k.as_str() {
+                        "story_id_uid" => "story_id",
+                        "held_status" => "held_status",
+                        _ => continue,
+                    };
+                    row.insert(emptied.into(), Value::Null);
+                    continue;
+                }
                 let col = k.strip_suffix("_uid");
                 if let Some((c, to)) = col.and_then(|c| refs.iter().find(|(x, _)| *x == c)) {
                     let id = id_of_uid(db, to, v)?;
@@ -627,6 +645,7 @@ fn apply_board(app: &App, db: &Db, records: &[Value]) -> k0_core::Result<(usize,
             }
             let required = match kind {
                 "session" | "decision_check" | "check_item" | "story_log" | "dependency" => Some("story_id"),
+                k if k != "ticket" && TICKET_TABLES.contains(&k) => Some("ticket_id"),
                 _ => None,
             };
             if missing && required.map(|c| row.get(c).map(Value::is_null).unwrap_or(true)).unwrap_or(false) {
@@ -769,6 +788,7 @@ pub fn attach(app: &App) -> bool {
 
 /// `detach()`: signed out — keys are counted here again and nothing more is queued.
 pub fn detach(app: &App) {
+    tickets::forget(app);
     let db = app.db.lock().unwrap();
     db.use_cloud_keys(false);
     let _ = db.set_sync_recording(false, false);
@@ -791,11 +811,11 @@ fn give_real_keys(app: &App) -> CloudResult<()> {
 }
 
 /// `sendUp()`: the outbox, two hundred lines at a time, twenty batches a round at most.
-fn send_up(app: &App) -> CloudResult<()> {
+fn send_up(app: &App, with_tickets: bool) -> CloudResult<()> {
     for _ in 0..20 {
         let (batch, docs) = {
             let db = app.db.lock().unwrap();
-            let batch = outbox_batch(&db, 200)?;
+            let batch = if with_tickets { outbox_batch(&db, 200)? } else { outbox_without_tickets(&db, 200)? };
             let docs = batch.iter().map(|e| document_rows(&db, e)).collect::<k0_core::Result<Vec<_>>>()?;
             (batch, docs)
         };
@@ -964,6 +984,11 @@ pub fn learn_for_modules(app: &App) {
     });
 }
 
+/// The cloud's uid for a repository the sync has already learnt about; never runs `git`.
+pub fn known_uid(app: &App, project_path: &str) -> Option<String> {
+    app.svc.sync.project_ids.lock().unwrap().iter().find(|(p, _)| p == project_path).map(|(_, p)| p.uid.clone())
+}
+
 /// The modules a story in this repository may have: its project's, or none.
 pub fn modules_of(app: &App, db: &k0_core::db::Db, project_path: &str) -> Vec<String> {
     modules_by_repo(app, db).remove(project_path).unwrap_or_default()
@@ -987,7 +1012,11 @@ fn bring_down(app: &App) -> CloudResult<()> {
         if rows.is_empty() {
             return Ok(());
         }
-        apply(app, &app.db.lock().unwrap(), &rows)?;
+        {
+            let db = app.db.lock().unwrap();
+            apply(app, &db, &rows)?;
+            tickets::hold_early(app, &db, &rows)?;
+        }
         cloud::set_pulled_to(app, rows.last().and_then(|r| r.get("seq")).unwrap_or(&Value::Null));
         app.svc.sync.pulled.fetch_add(rows.len() as i64, Ordering::SeqCst);
         if rows.len() < 500 {
@@ -1015,10 +1044,18 @@ fn round_body(app: &App) -> CloudResult<bool> {
     if !attach(app) {
         return Ok(false);
     }
+    let with_tickets = tickets::open(app);
     give_real_keys(app)?;
-    send_up(app)?;
+    if with_tickets {
+        tickets::give_numbers(app)?;
+    }
+    send_up(app, with_tickets)?;
     send_projects(app)?;
     bring_down(app)?;
+    if with_tickets {
+        tickets::settle(app)?;
+        tickets::fetch_files(app)?;
+    }
     deposits::take(app);
     Ok(true)
 }

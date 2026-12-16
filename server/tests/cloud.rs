@@ -29,6 +29,9 @@ struct Sb {
     done: Vec<String>,
     /// The cloud stops answering `k0_deposit_done`, as if k0 had been closed just before it.
     deaf: bool,
+    /// The tickets' counter, `None` for a cloud older than tickets: it refuses their rows too.
+    next_ticket: Option<i64>,
+    files: Vec<(String, Vec<u8>)>,
 }
 
 impl Sb {
@@ -125,6 +128,28 @@ fn answer(sb: &Mutex<Sb>, r: &HttpReq) -> Option<Result<HttpResp, String>> {
             s.done.push(body["deposit"].as_str().unwrap().to_string());
             reply(204, None)
         }
+        (_, "/rest/v1/rpc/k0_next_ticket") if s.next_ticket.is_some() => {
+            let n = s.next_ticket.unwrap();
+            s.next_ticket = Some(n + 1);
+            reply(200, Some(json!(n)))
+        }
+        (_, "/rest/v1/rpc/k0_reserve_tickets") if s.next_ticket.is_some() => {
+            let n = s.next_ticket.unwrap().max(body["upto"].as_i64().unwrap() + 1);
+            s.next_ticket = Some(n);
+            reply(200, Some(json!(n)))
+        }
+        ("GET", p) if p.starts_with("/storage/v1/object/authenticated/ticket-attachments/") => {
+            let name = p.rsplit_once("ticket-attachments/").unwrap().1;
+            match s.files.iter().find(|(k, _)| k == name) {
+                Some((_, bytes)) => Some(Ok(HttpResp { status: 200, headers: vec![], body: bytes.clone() })),
+                None => reply(404, Some(json!({"message": "Object not found"}))),
+            }
+        }
+        ("POST", "/rest/v1/records")
+            if s.next_ticket.is_none() && body.as_array().unwrap().iter().any(|r| r["kind"].as_str().unwrap().starts_with("ticket")) =>
+        {
+            reply(400, Some(json!({"message": "violates check constraint \"records_kind_check\""})))
+        }
         ("POST", "/rest/v1/records") => {
             for r in body.as_array().unwrap() {
                 s.seq += 1;
@@ -181,6 +206,8 @@ fn world(name: &str) -> World {
         deposits: None,
         done: vec![],
         deaf: false,
+        next_ticket: None,
+        files: vec![],
     }));
     let s2 = sb.clone();
     fake.on_http(move |r| answer(&s2, r));
@@ -763,4 +790,146 @@ fn every_clone_of_a_repository_has_its_modules() {
     let mut paths: Vec<&str> = spaces[0]["repos"][0]["paths"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
     paths.sort();
     assert_eq!(paths, vec![w.repo.as_str(), clone.as_str()], "both folders are named, for whoever looks one up");
+}
+
+// ── Tickets ──────────────────────────────────────────────────────────────────
+
+fn uid(n: u32) -> String {
+    format!("{n:08x}-0000-4000-8000-000000000000")
+}
+
+impl World {
+    fn call(&self, method: &str, url: &str, body: Option<Value>) -> (u16, Value) {
+        k0_server::testing::call(&self.app, method, url, body)
+    }
+    /// A row as the client's page writes it.
+    fn from_client(&self, kind: &str, n: u32, data: Value) {
+        let mut sb = self.sb.lock().unwrap();
+        sb.seq += 1;
+        let doc = json!({"kind": kind, "uid": uid(n), "data": data, "deleted": false, "changed_at": 1, "machine": "portal", "seq": sb.seq});
+        sb.set(format!("{kind}:{}", uid(n)), doc);
+    }
+    fn round(&self) {
+        let s = sync::round(&self.app);
+        assert_eq!(s["sync_error"], Value::Null, "{s}");
+    }
+    fn file_of(&self, t: &str) -> Value {
+        self.call("GET", &format!("/api/tickets/{t}"), None).1["attachments"][0].clone()
+    }
+}
+
+#[test]
+fn a_cloud_older_than_tickets_still_takes_the_board() {
+    let w = world("tickets-old-cloud");
+    w.sign_in();
+    w.round();
+    let s = w.story("One", None);
+    let (code, t) = w.call("POST", "/api/tickets", Some(json!({"story_key": "K~1", "project_path": w.repo, "original": "Non va"})));
+    assert_eq!(code, 400, "a provisional story is not one to name: {t}");
+    w.round();
+    let k = key(&w.get(id(&s)));
+    let (code, t) = w.call("POST", "/api/tickets", Some(json!({"story_key": k, "original": "Non va"})));
+    assert_eq!((code, t["key"].as_str()), (200, Some("T~1")), "{t}");
+    w.app.db.lock().unwrap().set_state_str(id(&s), "Done").unwrap();
+    w.round();
+    let up = w.sb.lock().unwrap().record(&format!("story:{}", js::s(&w.get(id(&s)), "uid").unwrap())).cloned().unwrap();
+    assert_eq!(up["data"]["state"], "Done", "the story went up without its ticket");
+    assert!(w.outbox() > 0, "and the ticket waits");
+
+    // The cloud learns about tickets; a minute later k0 finds out.
+    w.sb.lock().unwrap().next_ticket = Some(7);
+    k0_server::services::tickets::forget(&w.app);
+    w.round();
+    assert_eq!(w.outbox(), 0);
+    let (_, list) = w.call("GET", "/api/tickets", None);
+    assert_eq!((list[0]["key"].as_str(), list[0]["status"].as_str()), (Some("T7"), Some("Online")));
+    let sb = w.sb.lock().unwrap();
+    let row = sb.records.iter().find(|(k, _)| k.starts_with("ticket:")).unwrap().1.clone();
+    assert_eq!((row["data"]["key_num"].as_i64(), row["data"]["status"].as_str()), (Some(7), Some("Online")));
+    assert!(row["data"]["story_id_uid"].is_string());
+}
+
+#[test]
+fn numbers_counted_here_give_way_to_the_accounts() {
+    for (there, want) in [(1, "T1"), (30, "T30")] {
+        let w = world("tickets-numbers");
+        let (_, t) = w.call("POST", "/api/tickets", Some(json!({"project_path": w.repo, "title": "Before signing in"})));
+        assert_eq!(t["key"], "T1", "{t}");
+        w.sb.lock().unwrap().next_ticket = Some(there);
+        w.sign_in();
+        w.round();
+        assert_eq!(w.call("GET", "/api/tickets", None).1[0]["key"], want);
+        let (_, t) = w.call("POST", "/api/tickets", Some(json!({"project_path": w.repo, "title": "After"})));
+        assert_eq!(t["key"], format!("T{}", there + 1));
+    }
+}
+
+#[test]
+fn what_a_client_does_on_the_web_reaches_the_ticket() {
+    let w = world("tickets-client");
+    w.sb.lock().unwrap().next_ticket = Some(5);
+    // The comment comes first: the ticket was written again after it.
+    w.from_client("ticket_comment", 2, json!({"ticket_id_uid": uid(1), "voice": "client", "author": "Giulia", "text": "Anche qui https://example.com/b", "at": 2000}));
+    w.sign_in();
+    // A k0 that did not keep tickets had already read past it.
+    cloud::set_pulled_to(&w.app, &json!(1));
+    w.from_client("ticket", 1, json!({"key_num": 4, "original": "La mappa non si apre\nhttps://jam.dev/c/a", "requester": "Giulia", "requested_at": 1000, "type": null, "title": null}));
+    w.round();
+    let (code, t) = w.call("GET", "/api/tickets/T4", None);
+    assert_eq!(code, 200, "{t}");
+    assert_eq!((t["status"].as_str(), t["title"].as_str(), t["requester"].as_str()), (Some("New"), Some("La mappa non si apre"), Some("Giulia")));
+    let urls: Vec<&str> = t["links"].as_array().unwrap().iter().map(|l| l["url"].as_str().unwrap()).collect();
+    assert_eq!(urls, ["https://jam.dev/c/a", "https://example.com/b"]);
+    assert_eq!(t["comments"].as_array().unwrap().len(), 1);
+
+    let (code, t) = w.call("PATCH", "/api/tickets/T4", Some(json!({"status": "Online"})));
+    assert_eq!((code, t["status"].as_str()), (200, Some("Online")));
+    w.round();
+    w.from_client("ticket_event", 3, json!({"ticket_id_uid": uid(1), "kind": "validated", "by": "client", "at": 5000}));
+    w.round();
+    assert_eq!(w.call("GET", "/api/tickets/T4", None).1["status"], "Validated");
+    w.from_client("ticket_event", 4, json!({"ticket_id_uid": uid(1), "kind": "reopened", "by": "client", "at": 6000}));
+    w.round();
+    w.round();
+    assert_eq!(w.call("GET", "/api/tickets/T4", None).1["status"], "New", "reopened, the AI looks at it first");
+    assert_eq!(w.outbox(), 0);
+    let row = w.sb.lock().unwrap().record(&format!("ticket:{}", uid(1))).cloned().unwrap();
+    assert_eq!(row["data"]["status"], "New", "and the client sees it");
+}
+
+#[test]
+fn a_clients_files_come_down_to_this_machine() {
+    let w = world("tickets-files");
+    w.sb.lock().unwrap().next_ticket = Some(5);
+    w.sign_in();
+    w.from_client("ticket", 1, json!({"key_num": 4, "original": "Guarda", "requested_at": 1000}));
+    let file = |n: u32, name: &str, path: &str, size: i64| {
+        w.from_client("ticket_attachment", n, json!({"ticket_id_uid": uid(1), "name": name, "mime": "image/png", "size": size, "storage_path": path, "at": 1000}));
+    };
+    file(2, "../../../fuori.png", "ws1/a b.png", 3);
+    w.sb.lock().unwrap().files.push(("ws1/a%20b.png".into(), b"png".to_vec()));
+    w.round();
+    let a = w.file_of("T4");
+    let path = std::path::PathBuf::from(a["local_path"].as_str().unwrap_or_else(|| panic!("{a}")));
+    assert_eq!(path, w.app.cfg.k0_home.join("cache/attachments").join(uid(1)).join(format!("{}.png", uid(2))));
+    assert_eq!(std::fs::read(&path).unwrap(), b"png");
+    w.round();
+    let up = w.sb.lock().unwrap().record(&format!("ticket_attachment:{}", uid(2))).cloned().unwrap();
+    assert_eq!((w.outbox(), up["machine"].as_str()), (0, Some("portal")), "where it is here is nobody else's business");
+
+    // One that is not there says so, and does not stop the rest of the board.
+    w.app.db.lock().unwrap().run("DELETE FROM ticket_attachment", &[]).unwrap();
+    for (path, name) in [("ws1/gone.png", "HTTP 404"), ("../../auth/v1/user", "not where")] {
+        file(3, "x.png", path, 3);
+        w.app.db.lock().unwrap().run("DELETE FROM ticket_attachment", &[]).unwrap();
+        w.app.db.lock().unwrap().run("DELETE FROM outbox", &[]).unwrap();
+        w.round();
+        let a = w.file_of("T4");
+        assert!(a["trouble"].as_str().unwrap_or("").contains(name) && a["local_path"].is_null(), "{a}");
+    }
+    w.app.db.lock().unwrap().run("DELETE FROM ticket_attachment", &[]).unwrap();
+    w.app.db.lock().unwrap().run("DELETE FROM outbox", &[]).unwrap();
+    file(4, "big.mov", "ws1/big.mov", 900_000_000);
+    w.round();
+    assert!(w.file_of("T4")["trouble"].as_str().unwrap().contains("25 MB"));
 }

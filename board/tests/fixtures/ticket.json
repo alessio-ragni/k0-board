@@ -1,0 +1,108 @@
+{
+ "id": 12,
+ "key": "T12",
+ "title": "The map does not open on the phone",
+ "status": "In progress",
+ "source": "portal",
+ "requester": "Giulia",
+ "requested_at": 1796947200000,
+ "type": "Bug",
+ "module": "Map",
+ "blocking": true,
+ "blocking_scope": "everyone",
+ "project_path": "/Users/someone/code/k0-desk",
+ "space_uid": null,
+ "story": {
+  "id": 1,
+  "key": "K12",
+  "title": "x",
+  "state": "Working"
+ },
+ "links": [
+  {
+   "url": "https://jam.dev/c/abc",
+   "label": "Jam"
+  },
+  {
+   "url": "https://example.com/map?zone=4",
+   "label": "Page"
+  }
+ ],
+ "comments": [
+  {
+   "voice": "ai",
+   "author": "",
+   "text": "We found it: the map asks for too many houses at once. We are on it.",
+   "at": 1797033600000
+  },
+  {
+   "voice": "client",
+   "author": "Giulia",
+   "text": "Thank you. It happens on the tablet too.",
+   "at": 1797048000000
+  }
+ ],
+ "last_comment": {
+  "voice": "ai",
+  "author": "",
+  "text": "We found it: the map asks for too many houses at once. We are on it.",
+  "at": 1797033600000
+ },
+ "updated_at": 1797120000000,
+ "original": "The map does not open on the phone.\n\nIt stays white and then **closes**. I recorded it: https://jam.dev/c/abc\nThe page is https://example.com/map?zone=4",
+ "attachments": [
+  {
+   "name": "screen of the phone.png",
+   "mime": "image/png",
+   "size": 1,
+   "at": 1,
+   "local_path": "/x",
+   "trouble": null
+  },
+  {
+   "name": "recording.mov",
+   "mime": "video/quicktime",
+   "size": 1,
+   "at": 1,
+   "local_path": null,
+   "trouble": "This file is over 25 MB: it stays in k0 Cloud."
+  }
+ ],
+ "events": [
+  {
+   "kind": "status",
+   "status": "New",
+   "by": "client",
+   "at": 1796947200000
+  },
+  {
+   "kind": "status",
+   "status": "In evaluation",
+   "by": "ai",
+   "at": 1796950800000
+  },
+  {
+   "kind": "status",
+   "status": "Accepted",
+   "by": "k0",
+   "at": 1797033600000
+  },
+  {
+   "kind": "status",
+   "status": "In progress",
+   "by": "k0",
+   "at": 1797037200000
+  }
+ ],
+ "times": {
+  "first_reply": {
+   "at": 1,
+   "after": 3600000
+  },
+  "taken_on": {
+   "at": 1,
+   "after": 90000000
+  },
+  "closed": null
+ }
+}

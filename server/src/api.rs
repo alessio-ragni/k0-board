@@ -480,6 +480,9 @@ fn route(app: &App, req: &Req) -> Res {
     if resource == Some("spaces") && id_raw.is_none() && get {
         return send(200, services::sync::spaces(app).map_err(e)?);
     }
+    if resource == Some("tickets") {
+        return services::tickets::api(app, req, &seg);
+    }
     if resource == Some("changelog") && ((id_raw.is_none() && get) || (id_raw == Some("write") && (post || get))) {
         return services::changelog::api(app, req, id_raw);
     }
