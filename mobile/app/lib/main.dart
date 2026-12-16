@@ -1,170 +1,157 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'core.dart';
+import 'door.dart';
+import 'home.dart';
+import 'look.dart';
+import 'model.dart';
 import 'net.dart';
-import 'session.dart';
-
-// The first trial: one live session on an iPhone, a tablet and in a browser, with what it takes to
-// read it and answer it, and nothing drawn yet as the mockup has it.
+import 'talk.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await loadCore();
-  final mac = Mac();
-  await mac.remember();
-  runApp(MaterialApp(theme: ThemeData(fontFamily: 'Inter'), home: Trial(mac: mac)));
+  runApp(App(K0(Mac())));
 }
 
-class Trial extends StatefulWidget {
-  const Trial({super.key, required this.mac});
-  final Mac mac;
+/// Phone, tablet and browser: one interface. Narrow it is the phone's, with the strip on top; from
+/// here up the list stays on the left.
+const roomForTwo = 900.0;
+
+class App extends StatefulWidget {
+  const App(this.k0, {super.key, this.locked = true});
+  final K0 k0;
+
+  /// The tests have no face to show.
+  final bool locked;
   @override
-  State<Trial> createState() => _TrialState();
+  State<App> createState() => _AppState();
 }
 
-class _TrialState extends State<Trial> {
-  final address = TextEditingController(), code = TextEditingController(), words = TextEditingController();
-  List<Map<String, dynamic>> stories = [];
-  Session? session;
-  String trouble = '';
-  bool paired = false;
+class _AppState extends State<App> with WidgetsBindingObserver {
+  late final Lock lock = Lock(k0);
+  K0 get k0 => widget.k0;
 
   @override
   void initState() {
     super.initState();
-    address.text = widget.mac.address;
-    if (widget.mac.known) unawaited(home());
-  }
-
-  Future<void> tried(Future<void> Function() what) async {
-    try {
-      await what();
-      trouble = '';
-    } on Exception catch (e) {
-      trouble = '$e';
-      if (e is Refused && e.code == 401) paired = false;
+    WidgetsBinding.instance.addObserver(this);
+    if (widget.locked) {
+      unawaited(lock.start());
+    } else {
+      lock.locked = false;
     }
-    if (mounted) setState(() {});
-  }
-
-  Future<void> home() => tried(() async {
-        final said = await widget.mac.ask('GET', '/api/home');
-        paired = true;
-        stories = (said['stories'] as List).cast<Map<String, dynamic>>().where((s) => s['session'] != null).toList();
-      });
-
-  Future<void> pair() async {
-    final kind = kIsWeb ? 'web' : defaultTargetPlatform == TargetPlatform.iOS ? 'iphone' : 'android';
-    await tried(() => widget.mac.pair(address.text.trim(), code.text, 'Trial $kind', kind));
-    if (trouble.isEmpty) await home();
+    unawaited(k0.start());
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(
-          title: Text(session == null ? 'k0 trial' : '${session!.id.substring(0, 8)} · ${session!.around['state'] ?? '…'}'),
-          actions: [
-            TextButton(
-              onPressed: () {
-                session?.dispose();
-                setState(() => session = null);
-                unawaited(home());
-              },
-              child: const Text('k0'),
-            ),
-          ],
-        ),
-        body: SafeArea(
-          child: Column(children: [
-            if (trouble.isNotEmpty) Padding(padding: const EdgeInsets.all(12), child: Text(trouble)),
-            Expanded(child: !paired ? door() : session == null ? list() : talk(session!)),
-          ]),
-        ),
-      );
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    switch (state) {
+      case AppLifecycleState.resumed:
+        if (widget.locked) lock.back();
+        k0.resume();
+      case AppLifecycleState.paused || AppLifecycleState.hidden:
+        lock.left();
+        k0.pause();
+      default:
+        break;
+    }
+  }
 
-  Widget door() => ListView(padding: const EdgeInsets.all(20), children: [
-        if (!kIsWeb) TextField(controller: address, decoration: const InputDecoration(labelText: 'Address')),
-        TextField(controller: code, decoration: const InputDecoration(labelText: 'Code')),
-        const SizedBox(height: 16),
-        FilledButton(onPressed: pair, child: const Text('Connect')),
-      ]);
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    lock.dispose();
+    super.dispose();
+  }
 
-  Widget list() => ListView(children: [
-        for (final s in stories)
-          ListTile(
-            title: Text('${s['key']} ${s['title']} · ${s['stand']}'),
-            subtitle: Text('${s['wants']}'),
-            onTap: () => setState(() => session = Session(widget.mac, s['session'] as String)),
-          ),
-      ]);
-
-  Widget talk(Session s) => ListenableBuilder(
-        listenable: s,
-        builder: (context, _) => Column(children: [
-          if (!s.linked) const LinearProgressIndicator(),
-          Expanded(
-            child: ListView.builder(
-              reverse: true,
-              padding: const EdgeInsets.all(16),
-              itemCount: s.items.length,
-              itemBuilder: (context, n) => item(s, s.items[s.items.length - 1 - n]),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.all(12),
-            child: Row(children: [
-              Expanded(child: TextField(controller: words, minLines: 1, maxLines: 5)),
-              const SizedBox(width: 8),
-              FilledButton(
-                onPressed: () => tried(() async {
-                  await s.send({'op': 'say', 'text': words.text});
-                  words.clear();
-                }),
-                child: const Text('Send'),
-              ),
-            ]),
-          ),
-        ]),
-      );
-
-  Widget item(Session s, Map<String, dynamic> i) {
-    final Widget what = switch (i['kind']) {
-      'you' => Align(alignment: Alignment.centerRight, child: SelectableText('${i['text']}')),
-      'tool' => Text('${i['state'] == 'running' ? '…' : '·'} ${i['name']} ${i['about']}'),
-      'ask' when i['answered'] != null => Text('✓ ${i['answered']}'),
-      'ask' when i['ask'] == 'questions' => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          for (final q in (i['questions'] as List).cast<Map<String, dynamic>>()) ...[
-            Text('${q['text']}', style: const TextStyle(fontWeight: FontWeight.w600)),
-            for (final c in (q['choices'] as List).cast<Map<String, dynamic>>())
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: FilledButton.tonal(
-                  onPressed: () => tried(() => s.send({
-                        'op': 'answer',
-                        'id': i['id'],
-                        'answers': [
-                          [q['text'], c['label']]
-                        ],
-                      })),
-                  child: Text('${c['label']}'),
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    title: 'k0',
+    debugShowCheckedModeBanner: false,
+    theme: theme(Brightness.light),
+    darkTheme: theme(Brightness.dark),
+    home: ListenableBuilder(
+      listenable: Listenable.merge([k0, lock]),
+      builder: (context, _) {
+        final p = Paper.of(context);
+        return Listener(
+          onPointerDown: (_) => lock.touched(),
+          child: Scaffold(
+            backgroundColor: p.titleBar,
+            // Over the screen's top edge the bar's colour, under its bottom the paper.
+            body: SafeArea(
+              bottom: false,
+              child: ColoredBox(
+                color: p.background,
+                child: SafeArea(
+                  top: false,
+                  child: lock.locked
+                      ? Locked(lock)
+                      : switch (k0.paired) {
+                          null => const Center(child: CircularProgressIndicator()),
+                          false => Pairing(k0),
+                          true => LayoutBuilder(
+                            builder: (context, box) => box.maxWidth >= roomForTwo ? _wide(p) : _narrow(),
+                          ),
+                        },
                 ),
               ),
-          ],
-        ]),
-      'ask' => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          SelectableText('${i['plan'] ?? i['detail']}'),
-          FilledButton(
-            onPressed: () => tried(() => s.send(i['ask'] == 'plan'
-                ? {'op': 'approve_plan', 'id': i['id'], 'then': 'default'}
-                : {'op': 'approve', 'id': i['id'], 'remember': false})),
-            child: const Text('Go'),
+            ),
           ),
-        ]),
-      _ => SelectableText('${i['text']}'),
-    };
-    return Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: what);
+        );
+      },
+    ),
+  );
+
+  Widget _talk(Story s, {required bool wide}) => TalkView(
+    k0,
+    s,
+    k0.session(s.session!),
+    key: ValueKey('${s.session}-${identityHashCode(k0.session(s.session!))}'),
+    wide: wide,
+  );
+
+  Widget _narrow() {
+    if (k0.place == Place.door) return Connection(k0, lock);
+    final story = k0.place == Place.session ? k0.story : null;
+    return Column(
+      children: [
+        Strip(k0),
+        Expanded(
+          child: k0.place == Place.fresh
+              ? Fresh(k0)
+              : story != null
+              ? _talk(story, wide: false)
+              : Home(k0, wide: false),
+        ),
+      ],
+    );
+  }
+
+  Widget _wide(Paper p) {
+    final story = k0.story ?? k0.live.firstOrNull;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          width: 350,
+          decoration: BoxDecoration(
+            border: Border(right: BorderSide(color: p.border)),
+          ),
+          child: Home(k0, wide: true),
+        ),
+        Expanded(
+          child: switch (k0.place) {
+            Place.door => Connection(k0, lock),
+            Place.fresh => Fresh(k0),
+            _ when story != null => _talk(story, wide: true),
+            _ => Center(child: Text('No session is open. Start one from Stories.', style: quiet(context, 16))),
+          },
+        ),
+      ],
+    );
   }
 }

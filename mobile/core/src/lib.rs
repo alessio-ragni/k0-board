@@ -12,7 +12,7 @@
 use std::collections::HashSet;
 
 use k0_engine::commands::{self, Typing};
-use k0_engine::conversation::{Ask, AskKind, Change, Conversation, Item, Phase, ToolState};
+use k0_engine::conversation::{Ask, AskKind, Change, Conversation, Item, Phase, RESUME, ToolState};
 use k0_engine::wire::{EFFORTS, Mode};
 use k0_engine::{history, links, relay};
 use serde_json::{Value, json};
@@ -124,6 +124,7 @@ impl Talk {
             "efforts": EFFORTS,
             "cwd": t.cwd,
             "open": t.open_ask(),
+            "resume": RESUME,
         })
     }
 
@@ -149,12 +150,15 @@ impl Talk {
         let cursor = ask["cursor"].as_u64().map_or(text.len(), |at| from_utf16(text, at as usize));
         let Some(typed) = commands::typing(text, cursor) else { return json!({"list": []}) };
         let line = |name: &str, about: &str, hint: &str, on: bool| json!({"name": name, "about": about, "hint": hint, "on": on});
+        let typed_range = typed.range.clone();
         let list: Vec<Value> = match &typed.what {
             Typing::Command(name) => {
                 commands::matching(&self.talk.commands, name).iter().map(|c| line(&c.name, &c.description, &c.hint, false)).collect()
             }
-            // The sessions after an `@`: the app does not list them yet. A name written whole works.
-            Typing::Session(_) => Vec::new(),
+            // Which sessions there are is for the app to say: here there is only this one.
+            Typing::Session(typed) => {
+                return json!({"list": [], "session": typed, "from": to_utf16(text, typed_range.start), "to": to_utf16(text, typed_range.end)});
+            }
             Typing::Value { command: "model", typed } => self
                 .talk
                 .models
@@ -358,6 +362,8 @@ mod tests {
         // The emoji is two units for the app and four bytes here.
         let said = talk.call(&json!({"do": "typing", "text": "😀 /pl", "cursor": 6}));
         assert_eq!((&said["from"], &said["to"]), (&json!(3), &json!(6)));
+        let said = talk.call(&json!({"do": "typing", "text": "ask @K1", "cursor": 7}));
+        assert_eq!((&said["session"], &said["from"], &said["to"]), (&json!("K1"), &json!(4), &json!(7)));
         let said = talk.call(&json!({"do": "typing", "text": "/effort h", "cursor": 9}));
         assert_eq!(said["list"][0]["name"], "high");
     }

@@ -26,12 +26,13 @@ and answers them, by voice or by typing.
 
 The whole experience is a spoken conversation.
 
-- When the app opens, it says how many sessions are waiting and asks where to start. The driver can
-  answer aloud or press a large button: *New story* or *Who waits*.
-- The user can choose to have the greeting followed by a grid of four large buttons instead. Each one
-  opens the voice control screen, and the rest is spoken.
-- The driver names a session. The app says in one or two sentences what it needs, and the driver
-  answers aloud: a choice, "go", or a short instruction.
+- The first screen has four large buttons: *New story*, *To approve*, *To answer* and *Finished*. *Talk*
+  and *Continuous* are in the corners. Each one leads to the voice control screen.
+- With *Continuous* on, the app speaks by itself for the whole drive. It says which session needs the
+  developer and what it asks, listens to the answer, and goes on to the next. When nobody needs an
+  answer it is silent, and other audio comes back.
+- The app says in one or two sentences what a session needs, and the driver answers aloud: the number
+  of a choice, "go", or a short instruction.
 - The driver can also dictate a new task, which the app reads back before creating it.
 - Approving a plan or allowing a command always needs a spoken or tapped "yes" to that question.
   An unclear phrase is never taken as a yes.
@@ -45,10 +46,10 @@ every flow can be completed without touching iPhone.
 ## Templates used
 
 - **Voice control**, while the app is speaking or listening, with at most two action buttons
-  (*New story* and *Who waits*, *Yes* and *No*, or *Stop*).
-- **Grid**, four buttons to begin from: a new task, who is waiting, the last session, who is at work.
-- **List**, for the sessions that are waiting: a name, its state and how long it has waited. It
-  works with 12 items or fewer.
+  (*Yes* and *No*, *Show choices* and *Later*, or *Stop*), and *Home* and *Continuous* in the bar.
+- **Grid**, four buttons to begin from: a new task, what to approve, what to answer, who has finished.
+- **List**, for the sessions of a group (a name, its state and how long it has waited) and for the
+  short choices of a question. It works with 12 items or fewer.
 - **Alert**, when the developer's computer cannot be reached.
 
 The hierarchy is never deeper than three templates, the root included.
@@ -76,9 +77,9 @@ Checked against the CarPlay Developer Guide of 13 October 2026
 
 | What the guide asks | In the mockup |
 |---|---|
-| Voice is the primary way to use it from the moment it opens | In both versions, opening k0 starts with k0 speaking |
-| Hold the audio session only while voice is in use | The *Stop* button and the end of an exchange go back to the first screen |
-| No text or images in reply to a request | What is said appears beside the car on the page, never on the car's screen |
+| Voice is the primary way to use it from the moment it opens | *Talk* and *Continuous* are on the first screen, and every button leads to the voice screen. k0 is silent until one is pressed: decided for an app installed by hand, to be looked at again before the App Store |
+| Hold the audio session only while voice is in use | *Stop*, the end of an exchange and the quiet of *Continuous* go back to the first screen, with no audio held |
+| No text or images in reply to a request | What is said appears beside the car on the page, never on the car's screen. The choices of a question are short labels to press |
 | Voice control screen shown while voice is active, two action buttons at most | The speaking, listening and *Yes* / *No* screens |
 | A grid has eight buttons at most | Four |
 | Three templates deep at most | Grid, list, voice |

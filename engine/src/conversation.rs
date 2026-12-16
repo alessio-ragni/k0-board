@@ -8,6 +8,11 @@ use serde_json::{Map, Value, json};
 use crate::between::{self, Read};
 use crate::wire::{self, Mode};
 
+/// What Resume sends: the conversation is whole, but the last step may be half done.
+pub const RESUME: &str = "You were interrupted halfway: Claude Code was closed from outside. Before repeating anything, \
+check what the last step left half done. Ask again any question that got no answer, and start again any agent or \
+command that was running in the background and is still needed. Then carry on from where you were.";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Phase {
     /// No process: never started, or parked.

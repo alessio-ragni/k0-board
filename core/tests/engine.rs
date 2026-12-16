@@ -1119,6 +1119,9 @@ fn a_uat_is_over_when_nothing_is_left_to_try() {
     went(&db, &u, "1.2", json!({"state": "skip"})).unwrap();
     assert_eq!(db.uat(sid).unwrap()["parts"][0]["done"], true);
     went(&db, &u, "2.1", json!({"state": "blocked", "note": "Needs your phone"})).unwrap();
+    let waits = db.uat_summary(sid).unwrap();
+    assert_eq!((waits["state"].as_str(), waits["next"].as_str()), (Some("waiting"), Some("2.1")), "a step for a person is not over");
+    went(&db, &u, "2.1", json!({"state": "pass", "by": "user"})).unwrap();
     assert_eq!(db.uat_summary(sid).unwrap()["state"], "finished");
     let again = went(&db, &u, "2.1", json!({"state": "todo"})).unwrap();
     assert_eq!((again["note"].as_str(), again["at"].is_null()), (Some(""), true));

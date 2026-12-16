@@ -347,9 +347,6 @@ fn answer(app: &App, asked: &Asked) -> Res {
         ("POST", ["session", id, "send"]) => tell(app, id, &asked.json()?),
         ("POST", ["story"]) => new_story(app, &asked.json()?),
         ("POST", ["story", id, "start"]) => start_story(app, id, &asked.json()?),
-        ("POST", ["story", id, "done"]) => {
-            through(app, "POST", &format!("/api/backlog/story/{}/finish", number(id)?), json!({"when": "idle", "by": asked.device.name}))
-        }
         ("POST", ["voice"]) => voice::begin(app, &asked.device.id),
         ("POST", ["voice", id]) => voice::more(app, &asked.device.id, id, &asked.body),
         ("POST", ["voice", id, "end"]) => voice::end(app, &asked.device.id, id),
@@ -424,12 +421,19 @@ fn home(app: &App, since: Option<&str>) -> Res {
                 .then(|| watcher::find_transcript(app, text("session_id"), &[js::s(s, "work_path"), js::s(s, "project_path")]))
                 .flatten();
             let wants = transcript.map(|f| app.svc.mobile.wants.of(&f, text("status"))).unwrap_or_default();
+            let stands = match stand(alive, text("status")) {
+                _ if alive && app.desk.stopped(text("session_id")) => "stopped",
+                // The board has one word for a question and a permission; the colours are two.
+                "ask" if wants.approval => "approve",
+                other => other,
+            };
             json!({
                 "id": js::i(s, "id"), "key": text("key"), "title": text("title"), "name": names::session_name(s),
                 "repo": project_name(text("project_path")), "repo_path": text("project_path"),
-                "state": text("state"), "stand": stand(alive, text("status")), "since": js::or_null(s, "status_since"),
+                "state": text("state"), "stand": stands,
+                "planned": js::t(s, "plan"), "since": js::or_null(s, "status_since"),
                 "session": alive.then(|| text("session_id")), "here": reachable(app, s),
-                "wants": wants, "about": backlog::tldr(text("body")),
+                "wants": wants.said, "about": backlog::tldr(text("body")),
                 "type": js::or_null(s, "type"), "module": js::or_null(s, "module"),
                 "git": git::story_git(app, s), "next": next, "closing": js::t(s, "close_asked_at"),
             })

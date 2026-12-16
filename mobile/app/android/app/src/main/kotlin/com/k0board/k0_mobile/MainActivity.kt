@@ -1,5 +1,6 @@
 package com.k0board.k0_mobile
 
-import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterFragmentActivity
 
-class MainActivity : FlutterActivity()
+// The face and the finger are asked in a dialog that only a FragmentActivity can show.
+class MainActivity : FlutterFragmentActivity()

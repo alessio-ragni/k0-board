@@ -32,8 +32,12 @@ Claude runs there: it connects to k0 on the Mac.
 
 - The first screen is **who waits**, each with one line on what it wants. That line is not on the
   Mac's board, on purpose.
+- **Your face or your finger** opens the app, and again after five minutes it was not touched. *Keep
+  the screen on* stops both, for as long as the app is in sight. Never in a browser.
 - **Wherever one can write, one can speak.** With the box empty the big button is the microphone;
-  with text in it, Send. What is said lands in the box and is read before it goes.
+  with text in it, Send. What is said is written down by the Mac, not by the phone: the
+  words come when one has finished, never while speaking, and there is always a way to write instead.
+  They land in the box and are read before they go.
 - The three answers to a plan, and Answer, stay over the box, within reach of the thumb. What a
   finger presses is at least 44 points high.
 - Verify and Done are in the list beside Next on the phone, in the bar where there is room.
@@ -42,19 +46,35 @@ Claude runs there: it connects to k0 on the Mac.
 
 ## The car
 
-- **Two versions**, chosen on the phone: *Voice* opens talking, with New story and Who waits always
-  there; *Buttons* greets, then leaves four big buttons. **Never a screen with nothing to press.**
-- k0 says who waits and what it wants. It does not read the conversation out.
+- **One version, pressed or spoken.** The first screen has New story, To approve, To answer and
+  Finished (your turn and in review, never the closed ones), with Talk in the left corner and
+  Continuous in the right one. Nobody at work is shown. **Never a screen with nothing to press.**
+- **k0 says nothing until something is pressed**, unless Continuous is on.
+- **Continuous** is for a whole drive. k0 speaks by itself, only for who is blocked: a plan, a
+  permission, a question, one that stopped halfway. The longest wait comes first. It never
+  interrupts: the session in hand is finished before the next. With nobody left it is quiet, the
+  microphone off and the music back, until somebody stops. No warning sounds, ever.
+- k0 always begins with which session it is and in which repository, then what it wants. It does not
+  read the conversation out.
+- The choices of a question are read by number, with "or tell me something else" at the end. Show
+  choices opens them to be pressed, and k0 is silent while they are up.
+- A new story is guided: what, in which repository, of what type, then read back for a yes.
+- **It has to flow.** Numbers, "go", yes and no are understood in code, and the summary is ready before
+  it is asked for.
 - **A plan, a permission or the closing of a story needs a clear yes to that very question.**
   Anything else is a no. This is decided in code, never by a model. If the question changes in the
   meantime, the yes no longer counts.
 - Answers and "go" are sent at once, and k0 repeats what it sent.
-- Apple's own rules: the voice screen is up while k0 speaks or listens, with two buttons at most; a
-  grid has eight, a list twelve; three screens deep; never the text of an answer; never "pick up
-  your phone"; the audio is held only while it is used (`docs/mobile/carplay-request.md`).
+- Apple's own rules: the voice screen is up while k0 speaks or listens, with a title, two buttons at
+  most and the corners; a grid is round buttons in rows of four, eight at most; a list scrolls and
+  has twelve lines; three screens deep; never the text of an answer; never "pick up your phone"; the
+  audio is held only while it is used (`docs/mobile/carplay-request.md`).
 
 ## Checklist
 
 - [ ] Is it in the mockup first, on every device, or with the reason why not?
+- [ ] Is the rule in code in one place — `mobile/core` for what a session is, `mobile/app/lib` for how it
+      is drawn — and never written a second time for one device?
+- [ ] Does `scripts/mobile-trial/run.sh walk <device>` pass, on a phone and on a tablet?
 - [ ] Do `node scripts/mockup/check.mjs` and `node scripts/mockup/walk.mjs` pass?
 - [ ] Would somebody who knows k0 on the Mac find it without being told?

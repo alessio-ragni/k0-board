@@ -24,6 +24,12 @@
 	<string>????</string>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<key>NSCameraUsageDescription</key>
+	<string>To read the square your Mac shows, once, when you connect this device.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>To open k0, where your sessions can be answered.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>What you say goes to your own Mac, which writes it down. Nobody else hears it.</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>

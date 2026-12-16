@@ -19,8 +19,8 @@ root="$PWD" app="$PWD/mobile/app"
 target="${CARGO_TARGET_DIR:-$root/target}"
 case "$target" in /*) ;; *) target="$root/$target" ;; esac
 
-core() { cargo build --release -p k0-mobile-core --lib --target "$1"; }
-made() { echo "$target/$1/release/$2"; }
+core() { cargo build --profile mobile -p k0-mobile-core --lib --target "$1"; }
+made() { echo "$target/$1/mobile/$2"; }
 
 core_ios() { # <rust target> <folder>
   IPHONEOS_DEPLOYMENT_TARGET=15.0 core "$1"

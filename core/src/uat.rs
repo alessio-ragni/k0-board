@@ -13,7 +13,7 @@ use rusqlite::types::Value as SqlV;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 
-/// Where a step stands. `blocked` is one Claude could not do: it needs a person.
+/// Where a step stands. `blocked` is one for a person: written so, or found so by Claude on the way.
 pub const STEP_STATES: [&str; 6] = ["todo", "doing", "pass", "fail", "blocked", "skip"];
 /// What a step writes on: nothing, what was made for the trial, or the real thing.
 pub const TOUCHES: [&str; 3] = ["nothing", "test", "real"];
@@ -87,11 +87,11 @@ fn settled(step: &Row) -> bool {
 }
 
 /// The state of the whole: what was written (`draft`, `ready`) until somebody starts it, then
-/// `running`, then `finished` when no step is left to try.
+/// `running`; with no step left to try it is `waiting` while some are for a person, or `finished`.
 fn state_of(written: &str, steps: &[Row]) -> &'static str {
     let left = |s: &Row| matches!(st(s, "state"), "todo" | "doing");
     if !steps.is_empty() && !steps.iter().any(left) {
-        "finished"
+        if steps.iter().any(|s| st(s, "state") == "blocked") { "waiting" } else { "finished" }
     } else if steps.iter().any(|s| st(s, "state") != "todo") {
         "running"
     } else if written == "ready" {
@@ -108,7 +108,7 @@ fn refusal(body: &Row) -> Option<String> {
     };
     if let Some(s) = body.get("state").filter(|v| !v.is_null()) {
         // What comes back from a GET may be sent again as it is.
-        if !matches!(s.as_str(), Some("draft" | "ready" | "running" | "finished")) {
+        if !matches!(s.as_str(), Some("draft" | "ready" | "running" | "waiting" | "finished")) {
             return Some("A UAT is written as draft or ready.".into());
         }
     }
@@ -350,7 +350,7 @@ impl Db {
     /// Written to the end and waiting for somebody (`ready`), or still being written (`draft`).
     pub fn set_uat_state(&self, story: i64, state: &str) -> Asked<Value> {
         if !matches!(state, "draft" | "ready") {
-            return Ok(Err("A UAT is written as draft or ready; running and finished come from its steps.".into()));
+            return Ok(Err("A UAT is written as draft or ready; the rest comes from its steps.".into()));
         }
         self.run("UPDATE uat SET state = ?, updated_at = ? WHERE story_id = ?", &[text(state), int(js::now()), int(story)])?;
         Ok(Ok(self.uat(story)?))
@@ -427,7 +427,8 @@ fn step_view(s: &Row) -> Value {
 
 fn counts(written: &str, steps: &[Row]) -> Value {
     let many = |state: &str| steps.iter().filter(|s| st(s, "state") == state).count();
-    let next = steps.iter().find(|s| matches!(st(s, "state"), "todo" | "doing"));
+    // With nothing left to try, what comes next is what waits for a person.
+    let next = steps.iter().find(|s| matches!(st(s, "state"), "todo" | "doing")).or_else(|| steps.iter().find(|s| st(s, "state") == "blocked"));
     json!({
         "state": state_of(written, steps), "total": steps.len(),
         "passed": many("pass"), "failed": many("fail"), "blocked": many("blocked"), "skipped": many("skip"),

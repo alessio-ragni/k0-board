@@ -24,14 +24,16 @@ curl -sS --max-time 30 "http://127.0.0.1:$PORT/api/backlog/story/$STORY_ID/uat" 
 ```
 
 `$SCRATCH` is the session's scratch directory. With a key, that story; with none, the one this session
-is on. `curl` cannot connect → k0 is not running: say so and **stop**. `No such endpoint` → this k0 is
+is on. `$STORY_ID` is its `id` in the board's listing, **a number, never the key**: fetch the listing first,
+then the other two. `curl` cannot connect → k0 is not running: say so and **stop**. `No such endpoint` with the right `id` → this k0 is
 older than UATs: say it has to be updated and **stop**; never fall back on a file.
 
 - `{"none": true}` → write it (§2), then carry on with §3.
 - `draft` → finish writing it, then §3.
 - `ready` or `running` → §3, from the first step that is `todo` or `doing`. What is `pass` is not
   tried again, whoever ticked it.
-- `finished` → say how it went in two lines. Offer to try again what is `fail` or `blocked`.
+- `waiting` → only steps for the user are left: list them, each with where to go and what to look at.
+- `finished` → say how it went in two lines. Offer to try again what is a `fail`.
 - **A file was given** → bring it under the story (§2, *From a file*) and stop there: run it only if asked.
 
 Put the run on tasks, one per part, if `TaskCreate` is among your tools.
@@ -64,6 +66,14 @@ curl -sS --max-time 30 -X POST "http://127.0.0.1:$PORT/api/backlog/story/$STORY_
   for anything else that writes, sends, pays, or changes something for other people.
 - **Prefer test data, always.** Find or make people and things for the trial, call them by name in
   `intro`, and say in `restore` how they go away. A `real` step is there only when there is no other way.
+- **A step only a person can do** — a judgement, their phone, a sound — is written as theirs from the start:
+  `"state": "blocked"` with a `note` saying what to look at and what to answer. The window calls it *For you*.
+  Keep them few: if a screen can tell, it is yours.
+- Signing in is `nothing`.
+- An `expect` that is your reading of a loose word (*at once*, *easy*) and not a decision is worth a question
+  before the run, or it ends as a `fail` nobody can judge.
+- Putting things back goes in `restore`, not in a step, unless the button that does it is part of what is tried.
+- Looking at somebody else's site (a download page, a sign-in page) is `nothing`, as long as nothing is sent.
 - `risks` says in plain words what is written, what is sent and to whom, what others may notice, and
   what cannot be undone. With nothing but `nothing` steps it stays empty.
 - Parts follow what a person does, not the code. Five to ten minutes each. The start of one does not
@@ -93,20 +103,29 @@ Leave the file where it is and say that the story's UAT is now the one that coun
    ```
 
    Only ever on a yes from the user to these risks: a plan approved or "go on" said about something
-   else is not one. k0 refuses (`409`) to let you do a step that writes before it. Without a yes, do
-   the steps that touch `nothing` and leave the others.
+   else is not one. k0 refuses (`409`) to let you do a step that writes before it. Ask before the
+   first step and wait for the answer; on a no, do the steps that touch `nothing` and leave the others.
 3. **The browser**, through Chrome DevTools MCP, **visible**, so that it can be followed. Where the
    user's own instructions say how a browser is driven (a profile, a command that opens it), they
-   decide. Never their personal browser. No browser tools at all → say so in one line, do what can be
+   decide. Never their personal browser. One that is already running without a window, and shared with
+   other sessions, is used as it is: say in one line that this time only the list can be followed, and how
+   to see the browser too. A browser that is there and does not answer is not stopped, nor taken from
+   somebody else: say what it said, and what would free it. No browser tools at all → say so in one line, do what can be
    done without (a command, an API, the simulator), and mark the rest `blocked`.
    Other sessions may be in the same browser: open pages of your own, and touch and close only those.
 4. **One person, one context.** The first uses the browser as it is, where they may be signed in
-   already; every other one gets pages with an `isolatedContext` named after them. Two people at once
+   already — unless the UAT is about somebody who was never there, who needs an `isolatedContext` too;
+   every other one gets pages with an `isolatedContext` named after them. Two people at once
    are two pages you go back and forth between: that is yours to do, not the user's.
 5. **Signing in.** Open the page first and look: often they already are. A test account the project
-   keeps in its `.env` is yours to use: read it at the moment of typing, never print it. Otherwise
-   bring that page to the front, say who has to sign in and where, and **stop and wait**. Go on from
-   the same step when they say it is done. Never ask for a password or a code in the chat.
+   keeps in its `.env` is yours to use: read it at the moment of typing, never print it. A
+   password met anywhere else — in the code, in a note — is not yours to use. Otherwise
+   bring that page to the front, say who has to sign in and where, and **stop and wait**. The step that
+   needs it is `blocked` meanwhile, with who has to sign in as its note; put it back to `doing` when they
+   say it is done, and go on from there.
+   **Know before the first step whether somebody will have to sign in**: nobody can in a browser without a
+   window. When it is so, ask with the risks, once, for a browser they can see, by the command their
+   instructions give; restarting one that other sessions are using is for them to decide. Never ask for a password or a code in the chat.
 
 ## 4. Step by step
 
@@ -134,9 +153,14 @@ happens, never a handful at the end.
   because a test covers it.
 - `note` is one sentence in the user's language: what was on the screen; for a `fail`, what came
   instead; for a `blocked`, exactly what is needed. No passwords, codes, or details of real people.
-- `shot` is a picture saved in the folder the UAT calls `pictures` (`mkdir -p` it), named after the
-  step. Take one whenever the proof is something to look at, and for every `fail`. Not of a page with a
+- `shot` is a picture in the folder named by `pictures` in what `/uat` answers (`mkdir -p` it), called
+  after the step, `1.4.png`. Where the browser may only write somewhere else, save it there and move it. Take one whenever the proof is something to look at, and for every `fail`. Not of a page with a
   password or a code on it.
+- **Something that works but is not right** — a title cut off, a button hard to find — is still a `pass`:
+  say it in the note, and again at the end.
+- **A phone** is the page made as narrow as one (`emulate`, 390 × 844), not the window dragged small. A
+  page with smooth scrolling is still moving when the next command runs: wait until it has stopped before
+  you look, and make sure that you really got to where the step says.
 - **A `real` step waits for its own yes**, risks accepted or not: say what it is about to touch and ask.
   The same when a step marked `test` turns out to be in front of something that is not test data: stop
   before the gesture, and correct its `touches`.
@@ -154,10 +178,11 @@ happens, never a handful at the end.
 
 When nothing more can be done alone:
 
-1. put things back as `restore` says, unless the user still has steps to do on them, and say which;
+1. put things back as `restore` says, unless the user still has steps to do on them, and say which. Before
+   anything that deletes more than one thing, look that all of it is the trial's own;
 2. close the pages you opened and what you started;
 3. tell the user, shortly: how many steps went well; **each `fail`**, with its number and what happened;
-   then **one list of what needs them**, each with its number, where to go and what to look at. The
+   what works but is not right, a line each; then **one list of what needs them**, each with its number, where to go and what to look at. The
    window shows the rest: do not repeat it;
 4. append two lines to the story's Log (`POST …/story/$STORY_ID/log`, `{"text": "…"}`).
 
