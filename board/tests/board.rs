@@ -75,6 +75,11 @@ fn stand_in() -> (u16, Arc<Mutex<Fake>>) {
                     ("GET", p) if p.starts_with("/api/backlog/epic/") => serde_json::from_str(EPIC).unwrap(),
                     ("GET", "/api/backlog") => json!({ "stories": [{ "id": 1, "decisions_total": 5, "decisions_open": 4, "checks_total": 4, "checks_passed": 2, "violations_open": 1 }] }),
                     ("POST", "/api/story") => json!({ "id": 99, "key": "K99", "title": body["title"], "project_path": body["project_path"] }),
+                    // A change answers with the story it changed, as k0 does.
+                    ("PATCH", p) if p.strip_prefix("/api/story/").is_some_and(|id| id.parse::<i64>().is_ok()) => {
+                        f.asked.push((method.clone(), path.clone(), body.clone()));
+                        json!({ "id": p["/api/story/".len()..].parse::<i64>().unwrap(), "title": body["title"], "project_path": body["project_path"] })
+                    }
                     _ => {
                         f.asked.push((method.clone(), path.clone(), body.clone()));
                         json!({ "ok": true, "id": 99, "key": "K9", "done": [], "skipped": [], "closed": [] })
