@@ -415,7 +415,8 @@ static SCHEMA: LazyLock<String> = LazyLock::new(|| {
     settled_at INTEGER
   );
   -- Rows that came down from the cloud before what they point at, as they came: they wait here, on
-  -- disk, until everything has come down (tickets.rs in the server).
+  -- disk, until that arrives (tickets.rs in the server). A ticket is written all the same, without
+  -- its story: its row here is the link that waits.
   CREATE TABLE IF NOT EXISTS ticket_early (
     kind   TEXT NOT NULL,
     uid    TEXT NOT NULL,

@@ -267,6 +267,14 @@ pub(crate) fn transaction(db: &Db, f: impl FnOnce() -> k0_core::Result<()>) -> k
     }
 }
 
+/// Writes what the cloud already knows, in one transaction: nothing of it is queued to go up.
+pub(crate) fn quietly(db: &Db, f: impl FnOnce() -> k0_core::Result<()>) -> k0_core::Result<()> {
+    db.conn().execute_batch("UPDATE sync_flag SET applying = 1")?;
+    let out = transaction(db, f);
+    db.conn().execute_batch("UPDATE sync_flag SET applying = 0")?;
+    out
+}
+
 /// `applyRemote` with its `put` and `drop`: rows that came from the cloud, written in one
 /// transaction with `sync_flag.applying` on so the triggers do not send them straight back.
 /// Columns this machine does not have are left out.
@@ -325,10 +333,7 @@ fn apply_remote(db: &Db, f: impl FnOnce(&Remote) -> k0_core::Result<()>) -> k0_c
         columns.push((t, names.iter().filter_map(|r| js::s(r, "name").map(String::from)).collect()));
     }
     let remote = Remote { db, columns };
-    db.conn().execute_batch("UPDATE sync_flag SET applying = 1")?;
-    let out = transaction(db, || f(&remote));
-    db.conn().execute_batch("UPDATE sync_flag SET applying = 0")?;
-    out
+    quietly(db, || f(&remote))
 }
 
 /// One row of `renumberAll`'s plan.
@@ -503,7 +508,11 @@ fn document_rows(db: &Db, entry: &Row) -> k0_core::Result<(Value, Option<String>
         }
         match refs.iter().find(|(c, _)| c == k) {
             Some((_, to)) => {
-                data.insert(format!("{k}_uid"), uid_of(db, to, v)?);
+                let there = match (tbl, v) {
+                    ("ticket", Value::Null) => tickets::waiting_story(db, &js::or_null(&row, "uid"))?,
+                    _ => uid_of(db, to, v)?,
+                };
+                data.insert(format!("{k}_uid"), there);
             }
             None => {
                 data.insert(k.clone(), v.clone());

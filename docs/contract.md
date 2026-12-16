@@ -361,6 +361,9 @@ The schema, triggers and migrations are `db.js`'s, reproduced statement by state
     like the nine. `ticket.story_id` is set to null when the story goes. `settled_at` is null on a
     row a client wrote until this machine has applied the rules to it; `held_status` is what a
     Blocked ticket was. `ticket_attachment.local_path, tried_at, trouble` never leave the machine.
+    `ticket_early (kind, uid, seq, record, PRIMARY KEY (kind, uid))` is this machine's own, with no
+    trigger and no outbox: rows that came down before the one they point at, as they came. For a
+    ticket, which is written all the same, it is the link to its story that waits.
     Old k0 neither reads nor changes these tables.
 
 Ticket keys: `T<n>`, `T~<n>`, counted by `key_seq['~tickets']` and `['~provisional-tickets']`, or by
@@ -416,9 +419,9 @@ nothing of it; the skills read it. The k0 app's `settings.json` has `handover_au
 | — power guard, every minute | `mode.guard()` | B |
 | — idle sweep, every minute (offset 30 s) | closes terminals idle past `closeIdleTerminalsAfterHours` | B |
 | — update check, hourly (asks npm at most daily) | | B |
-| — tickets, hourly (Rust only) | validates the ones no client has answered for seven days; with k0 Cloud, only within two minutes of a round that brought everything down | |
+| — tickets, hourly (Rust only) | validates the ones no client has answered for seven days; with k0 Cloud, only within two minutes of a round that brought everything down. A machine whose tickets were ever numbered by k0 Cloud (pref `cloud.tickets`) and that is signed out validates none until it signs in again: a client may have answered there | |
 | Usage reader (`usage.start`) | reads transcripts into `usage_*` | B |
-| Cloud sync (`sync.start`, every 5 s) | outbox → Supabase, pull; in Rust also the repositories as `project` rows (read once a minute, sent when they change) and `space` rows brought down, and stories left from outside (`deposits.rs`, [cloud-api.md](cloud-api.md)) written in Backlog; and tickets (`tickets.rs`): their rows wait in the outbox until `k0_reserve_tickets` answers, then everything is read once more from the start and numbers are given. Rows that come before their ticket, and tickets before their story, wait in `ticket_early` until a round has brought everything down; then they are written and what clients wrote is settled. Their files (25 MB at most) come last | B |
+| Cloud sync (`sync.start`, every 5 s) | outbox → Supabase, pull; in Rust also the repositories as `project` rows (read once a minute, sent when they change) and `space` rows brought down, and stories left from outside (`deposits.rs`, [cloud-api.md](cloud-api.md)) written in Backlog; and tickets (`tickets.rs`): their rows wait in the outbox until `k0_reserve_tickets` answers, then everything is read once more from the start and numbers are given; a ticket the cloud already has keeps the number it has there. Rows that come before their ticket wait in `ticket_early`, for as many rounds as it takes. A ticket that comes before its story is written without it, and until the story comes its `story_id_uid` goes up as the cloud had it, never null, unless `story_key` is changed here. When a round has brought everything down, what can be tied is tied and what clients wrote is settled. Their files (25 MB at most) come last | B |
 | Machine and dev-server sampling (3–4 s while watched) | process table, listeners | B |
 | Writer jobs | `claude -p` for ChangeLog and What's New | B |
 | Desk long-poll | holds `GET /api/desk/next` up to 25 s | **A** |

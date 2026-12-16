@@ -267,7 +267,10 @@ fn meet(app: &App) -> CloudResult<()> {
     if next <= 1 {
         cloud::reserve_tickets(app, highest)?;
     } else {
-        app.db.lock().unwrap().unnumber_tickets()?;
+        // Not those the cloud has: they can be here before their counter ever answered, and their
+        // number is the one the client reads.
+        let there = cloud::ticket_numbers(app)?;
+        app.db.lock().unwrap().unnumber_tickets(&there)?;
     }
     cloud::set_pulled_to(app, &json!(0));
     app.db.lock().unwrap().set_pref(ACCOUNT, &who)?;
@@ -279,7 +282,9 @@ pub fn forget(app: &App) {
     app.svc.tickets.open.store(false, Ordering::SeqCst);
     app.svc.tickets.asked.store(0, Ordering::SeqCst);
     app.svc.tickets.heard.store(0, Ordering::SeqCst);
-    let _ = app.db.lock().unwrap().run("DELETE FROM ticket_early", &[]);
+    // These come down again at the next sign-in. The tickets' links stay: signing in sends the
+    // whole board up first.
+    let _ = app.db.lock().unwrap().run("DELETE FROM ticket_early WHERE kind <> 'ticket'", &[]);
 }
 
 /// As if this k0 had just started: what it keeps only in memory is gone.
@@ -303,68 +308,103 @@ pub fn give_numbers(app: &App) -> CloudResult<()> {
     Ok(())
 }
 
-/// Sets aside the rows that came down before what they point at — a comment before its ticket, a
-/// ticket before its story — and answers the others. What they point at may be further on, since a
-/// row that changed is sent again after the ones that did not; a ticket written without its story
-/// would say so to the cloud at the next change. A newer copy of a row takes the place of one that
-/// waits.
+/// Keeps in `ticket_early` what came down before what it points at, and answers the rows to write
+/// now. A comment, a link, a file or an event needs its ticket: the whole row waits. A ticket does
+/// not need its story to be seen: it is written without it, and what waits is the link, which still
+/// goes up with the ticket meanwhile ([`waiting_story`]). A newer copy of a row takes the place of
+/// one that waits. What never comes is waited for and nothing else.
 pub fn hold_early(db: &Db, records: &[Value]) -> k0_core::Result<Vec<Value>> {
     let gone = |r: &Value| js::opt_truthy(r.get("deleted"));
-    let coming = |kind: &str| -> HashSet<String> {
-        records.iter().filter(|r| r["kind"] == kind && !gone(r)).map(|r| js::str_or_empty(r.get("uid"))).collect()
-    };
-    let there = |table: &str, coming: &HashSet<String>, uid: &Value| -> k0_core::Result<bool> {
-        Ok(!js::truthy(uid) || coming.contains(&js::to_string(uid)) || sync::id_of_uid(db, table, uid)?.is_some())
-    };
-    let (stories, mut tickets) = (coming("story"), coming("ticket"));
-    let mut early: HashSet<usize> = HashSet::new();
-    // The tickets first: what belongs to one that waits, waits with it.
-    for own in [true, false] {
-        for (i, r) in records.iter().enumerate() {
-            let kind = r["kind"].as_str().unwrap_or("");
-            if !TICKET_TABLES.contains(&kind) || (kind == "ticket") != own {
-                continue;
-            }
-            let uid = js::str_or_empty(r.get("uid"));
-            db.run("DELETE FROM ticket_early WHERE kind = ? AND uid = ?", &[SqlV::Text(kind.into()), SqlV::Text(uid.clone())])?;
-            let ready = gone(r)
-                || if own {
-                    there("story", &stories, &r["data"]["story_id_uid"])?
-                } else {
-                    there("ticket", &tickets, &r["data"]["ticket_id_uid"])?
-                };
-            if !ready {
+    let coming: HashSet<String> =
+        records.iter().filter(|r| r["kind"] == "ticket" && !gone(r)).map(|r| js::str_or_empty(r.get("uid"))).collect();
+    let mut now = vec![];
+    for r in records {
+        let kind = r["kind"].as_str().unwrap_or("");
+        if !TICKET_TABLES.contains(&kind) {
+            now.push(r.clone());
+            continue;
+        }
+        let uid = js::str_or_empty(r.get("uid"));
+        let own = kind == "ticket";
+        db.run("DELETE FROM ticket_early WHERE kind = ? AND uid = ?", &[SqlV::Text(kind.into()), SqlV::Text(uid.clone())])?;
+        if gone(r) {
+            if own {
                 db.run(
-                    "INSERT INTO ticket_early (kind, uid, seq, record) VALUES (?, ?, ?, ?)",
-                    &[
-                        SqlV::Text(kind.into()),
-                        SqlV::Text(uid.clone()),
-                        SqlV::Integer(r["seq"].as_i64().unwrap_or(0)),
-                        SqlV::Text(r.to_string()),
-                    ],
+                    "DELETE FROM ticket_early WHERE kind <> 'ticket' AND json_extract(record, '$.data.ticket_id_uid') = ?",
+                    &[SqlV::Text(uid)],
                 )?;
-                early.insert(i);
-                if own {
-                    tickets.remove(&uid);
-                }
             }
+            now.push(r.clone());
+            continue;
+        }
+        let to = &r["data"][if own { "story_id_uid" } else { "ticket_id_uid" }];
+        let here = !js::truthy(to)
+            || (!own && coming.contains(&js::to_string(to)))
+            || sync::id_of_uid(db, if own { "story" } else { "ticket" }, to)?.is_some();
+        if !here {
+            db.run(
+                "INSERT INTO ticket_early (kind, uid, seq, record) VALUES (?, ?, ?, ?)",
+                &[
+                    SqlV::Text(kind.into()),
+                    SqlV::Text(uid),
+                    SqlV::Integer(r["seq"].as_i64().unwrap_or(0)),
+                    SqlV::Text(r.to_string()),
+                ],
+            )?;
+        }
+        if here || own {
+            now.push(r.clone());
         }
     }
-    Ok(records.iter().enumerate().filter(|(i, _)| !early.contains(i)).map(|(_, r)| r.clone()).collect())
+    Ok(now)
 }
 
-/// After everything has come down, and only then: the rows set aside are written — what they point
-/// at is here, or is nowhere — and the rules are applied to what the client did.
+/// The story the cloud says a ticket is on, when that story is not here yet. The ticket goes up
+/// with it: saying "no story" would take the link away from everybody.
+pub fn waiting_story(db: &Db, ticket: &Value) -> k0_core::Result<Value> {
+    let row = db.get(
+        "SELECT json_extract(record, '$.data.story_id_uid') AS story FROM ticket_early WHERE kind = 'ticket' AND uid = ?",
+        &[SqlV::Text(js::str_or_empty(Some(ticket)))],
+    )?;
+    Ok(row.map(|r| js::or_null(&r, "story")).unwrap_or(Value::Null))
+}
+
+/// After everything has come down, and only then: what waited for a row that is here now is
+/// written, the rest goes on waiting, and the rules are applied to what the client did.
 pub fn settle(app: &App) -> CloudResult<()> {
     let db = app.db.lock().unwrap();
-    let early: Vec<Value> = db
-        .all("SELECT record FROM ticket_early ORDER BY seq", &[])?
+    // The cloud knows these links already: they are not sent back. A ticket put on another story
+    // meanwhile stays there.
+    sync::quietly(&db, || {
+        db.run(
+            "UPDATE ticket SET story_id = w.story_id
+             FROM (SELECT e.uid, s.id AS story_id FROM ticket_early e
+                   JOIN story s ON s.uid = json_extract(e.record, '$.data.story_id_uid') WHERE e.kind = 'ticket') AS w
+             WHERE ticket.uid = w.uid AND ticket.story_id IS NULL",
+            &[],
+        )?;
+        db.run(
+            "DELETE FROM ticket_early WHERE kind = 'ticket' AND uid IN (SELECT uid FROM ticket WHERE story_id IS NOT NULL)",
+            &[],
+        )?;
+        Ok(())
+    })?;
+    let ready: Vec<Value> = db
+        .all(
+            "SELECT record FROM ticket_early WHERE kind <> 'ticket'
+             AND json_extract(record, '$.data.ticket_id_uid') IN (SELECT uid FROM ticket) ORDER BY seq",
+            &[],
+        )?
         .iter()
         .filter_map(|r| serde_json::from_str(js::s(r, "record")?).ok())
         .collect();
-    if !early.is_empty() {
-        sync::apply(app, &db, &early)?;
-        db.run("DELETE FROM ticket_early", &[])?;
+    if !ready.is_empty() {
+        sync::apply(app, &db, &ready)?;
+        db.run(
+            "DELETE FROM ticket_early WHERE kind <> 'ticket'
+             AND json_extract(record, '$.data.ticket_id_uid') IN (SELECT uid FROM ticket)",
+            &[],
+        )?;
     }
     let mut stories = vec![];
     sync::transaction(&db, || {

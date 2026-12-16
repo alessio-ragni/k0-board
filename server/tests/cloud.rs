@@ -168,12 +168,15 @@ fn answer(sb: &Mutex<Sb>, r: &HttpReq) -> Option<Result<HttpResp, String>> {
         }
         ("GET", "/rest/v1/records") => {
             let since: i64 = param("seq")[3..].parse().unwrap();
-            let not_me = param("machine")[4..].to_string();
+            // Either of them may be left out, as with the real one.
+            let not_me = param("machine").strip_prefix("neq.").map(String::from);
+            let kind = param("kind").strip_prefix("eq.").map(String::from);
             let mut rows: Vec<Value> = s
                 .records
                 .iter()
                 .map(|(_, v)| v.clone())
-                .filter(|v| v["seq"].as_i64().unwrap() > since && v["machine"] != not_me.as_str())
+                .filter(|v| v["seq"].as_i64().unwrap() > since)
+                .filter(|v| not_me.as_ref().is_none_or(|m| v["machine"] != m.as_str()) && kind.as_ref().is_none_or(|k| v["kind"] == k.as_str()))
                 .collect();
             rows.sort_by_key(|v| v["seq"].as_i64().unwrap());
             if s.page > 0 {
@@ -821,6 +824,18 @@ impl World {
         let doc = json!({"kind": kind, "uid": uid(n), "data": data, "deleted": false, "changed_at": 1, "machine": "portal", "seq": sb.seq});
         sb.set(format!("{kind}:{}", uid(n)), doc);
     }
+    /// The same row, taken away.
+    fn gone(&self, kind: &str, n: u32) {
+        self.from_client(kind, n, json!({}));
+        self.sb.lock().unwrap().records.iter_mut().find(|(k, _)| *k == format!("{kind}:{}", uid(n))).unwrap().1["deleted"] = json!(true);
+    }
+    /// The story the cloud says a ticket is on.
+    fn link_up(&self, n: u32) -> Value {
+        self.sb.lock().unwrap().record(&format!("ticket:{}", uid(n))).unwrap()["data"]["story_id_uid"].clone()
+    }
+    fn early(&self) -> usize {
+        self.app.db.lock().unwrap().all("SELECT uid FROM ticket_early", &[]).unwrap().len()
+    }
     fn round(&self) {
         let s = sync::round(&self.app);
         assert_eq!(s["sync_error"], Value::Null, "{s}");
@@ -1016,6 +1031,136 @@ fn what_waits_for_its_ticket_waits_past_the_round() {
     w.round();
     let t = w.call("GET", "/api/tickets/T4", None).1;
     assert_eq!(t["comments"].as_array().map(Vec::len), Some(1), "{t}");
+}
+
+#[test]
+fn a_ticket_whose_story_comes_rounds_later_keeps_its_link() {
+    let w = world("tickets-story-later");
+    w.sb.lock().unwrap().next_ticket = Some(5);
+    w.sign_in();
+    // Settled already: only what is changed here goes up.
+    w.from_client("ticket", 1, json!({"key_num": 4, "original": "x", "title": "x", "requested_at": 1000, "story_id_uid": uid(900), "settled_at": 5}));
+    w.from_client("ticket_comment", 2, json!({"ticket_id_uid": uid(1), "voice": "client", "text": "y", "at": 2000}));
+    w.round();
+    let t = w.call("GET", "/api/tickets/T4", None).1;
+    assert_eq!((t["title"].as_str(), t["comments"].as_array().map(Vec::len)), (Some("x"), Some(1)), "seen meanwhile: {t}");
+    assert!(t["story"].is_null(), "{t}");
+
+    w.call("PATCH", "/api/tickets/T4", Some(json!({"title": "Changed here"})));
+    w.round();
+    let up = w.sb.lock().unwrap().record(&format!("ticket:{}", uid(1))).cloned().unwrap();
+    assert_eq!((up["data"]["title"].as_str(), &up["data"]["story_id_uid"]), (Some("Changed here"), &json!(uid(900))));
+
+    // Signing in again sends the whole board up before anything comes down.
+    w.call("POST", "/api/cloud/logout", None);
+    w.sign_in();
+    w.round();
+    assert_eq!(w.link_up(1), uid(900));
+
+    crowd(&w, 900, 1);
+    w.round();
+    let t = w.call("GET", "/api/tickets/T4", None).1;
+    assert_eq!((t["story"]["key"].as_str(), t["title"].as_str()), (Some("K1900"), Some("Changed here")), "{t}");
+    assert_eq!((w.early(), w.outbox()), (0, 0), "nothing waits, and the cloud knew already");
+    w.call("PATCH", "/api/tickets/T4", Some(json!({"title": "Again"})));
+    w.round();
+    assert_eq!(w.link_up(1), uid(900));
+}
+
+#[test]
+fn what_comes_rounds_before_its_ticket_is_kept_for_it() {
+    let w = world("tickets-parts-first");
+    w.sb.lock().unwrap().next_ticket = Some(5);
+    w.sign_in();
+    w.from_client("ticket_comment", 2, json!({"ticket_id_uid": uid(1), "voice": "client", "text": "prima", "at": 2000}));
+    w.from_client("ticket_attachment", 3, json!({"ticket_id_uid": uid(1), "name": "a.png", "size": 1, "storage_path": "ws1/a.png", "at": 2000}));
+    w.from_client("ticket_event", 4, json!({"ticket_id_uid": uid(1), "kind": "validated", "by": "client", "at": 5000}));
+    w.round();
+    w.round();
+    assert_eq!((w.early(), w.outbox()), (3, 0));
+    w.from_client("ticket", 1, json!({"key_num": 4, "original": "x", "requested_at": 1000, "status": "Online"}));
+    w.round();
+    let t = w.call("GET", "/api/tickets/T4", None).1;
+    let many = |k: &str| t[k].as_array().map(Vec::len);
+    assert_eq!((many("comments"), many("attachments"), t["status"].as_str()), (Some(1), Some(1), Some("Validated")), "{t}");
+    assert_eq!(w.early(), 0);
+}
+
+#[test]
+fn what_waits_for_something_that_never_comes_does_no_harm() {
+    let w = world("tickets-never");
+    w.sb.lock().unwrap().next_ticket = Some(5);
+    w.sign_in();
+    for n in [1, 2] {
+        w.from_client("ticket", n, json!({"key_num": n, "original": "x", "requested_at": 1000, "story_id_uid": uid(900)}));
+    }
+    w.from_client("ticket_comment", 3, json!({"ticket_id_uid": uid(8), "voice": "client", "text": "y", "at": 2000}));
+    w.round();
+    w.gone("story", 900);
+    w.gone("ticket", 8);
+    w.round();
+    w.call("PATCH", "/api/tickets/T1", Some(json!({"status": "Accepted"})));
+    w.round();
+    assert_eq!(w.call("GET", "/api/tickets/T1", None).1["status"], "Accepted");
+    assert_eq!(w.link_up(1), uid(900), "not for this machine to undo");
+    assert_eq!(w.early(), 2, "the comment went with its ticket; the two links stay");
+
+    // Taken off its story on purpose, or put on another: that is said, and lasts.
+    let s = w.story("Here", None);
+    w.round();
+    let k = key(&w.get(id(&s)));
+    w.call("PATCH", "/api/tickets/T1", Some(json!({"story_key": null})));
+    w.call("PATCH", "/api/tickets/T2", Some(json!({"story_key": k})));
+    w.round();
+    assert_eq!(w.link_up(1), Value::Null);
+    let other = w.link_up(2);
+    assert!(other.is_string() && other != uid(900), "{other}");
+    crowd(&w, 900, 1);
+    w.round();
+    assert!(w.call("GET", "/api/tickets/T1", None).1["story"].is_null());
+    assert_eq!(w.call("GET", "/api/tickets/T2", None).1["story"]["key"], k);
+}
+
+#[test]
+fn a_number_the_cloud_gave_is_never_given_again() {
+    let w = world("tickets-counter-late");
+    w.call("POST", "/api/tickets", Some(json!({"project_path": w.repo, "title": "Made here"})));
+    w.from_client("ticket", 1, json!({"key_num": 4, "original": "From the client", "requested_at": 1000}));
+    w.sign_in();
+    // The counter does not answer, the rows come down all the same.
+    w.round();
+    assert_eq!(w.call("GET", "/api/tickets/T4", None).0, 200);
+    w.sb.lock().unwrap().next_ticket = Some(5);
+    k0_server::services::tickets::woke(&w.app);
+    w.round();
+    w.round();
+    let title = |t: &str| w.call("GET", &format!("/api/tickets/{t}"), None).1["title"].clone();
+    assert_eq!((title("T4"), title("T5")), (json!("From the client"), json!("Made here")));
+    let sb = w.sb.lock().unwrap();
+    assert_eq!(sb.record(&format!("ticket:{}", uid(1))).unwrap()["data"]["key_num"], 4);
+    assert_eq!(sb.next_ticket, Some(6), "one number was asked for");
+}
+
+#[test]
+fn signed_out_nothing_is_validated_until_signed_in_again() {
+    let w = world("tickets-signed-out");
+    w.sb.lock().unwrap().next_ticket = Some(5);
+    w.sign_in();
+    w.from_client("ticket", 1, json!({"key_num": 4, "original": "x", "requested_at": 1000}));
+    w.round();
+    w.call("PATCH", "/api/tickets/T4", Some(json!({"status": "Online"})));
+    w.round();
+    w.app.db.lock().unwrap().run("UPDATE ticket_event SET at = at - 8 * 86400000", &[]).unwrap();
+    let tick = || {
+        w.app.pace.last_run.lock().unwrap().remove("tickets");
+        k0_server::tick::tick_locked(&w.app, &w.app.db.lock().unwrap());
+        w.call("GET", "/api/tickets/T4", None).1["status"].clone()
+    };
+    w.call("POST", "/api/cloud/logout", None);
+    assert_eq!(tick(), "Online");
+    w.sign_in();
+    w.round();
+    assert_eq!(tick(), "Validated");
 }
 
 #[test]

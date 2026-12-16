@@ -22,6 +22,7 @@ use base64::Engine;
 use k0_core::js::{self, Row};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -536,6 +537,36 @@ pub fn reserve_tickets(app: &App, upto: i64) -> CloudResult<i64> {
     let opts = Opts { body: Some(json!({"ws": workspace(app), "upto": upto})), ..Default::default() };
     let n = authed(app, "POST", "/rest/v1/rpc/k0_reserve_tickets", opts)?;
     n.as_i64().ok_or_else(|| CloudError::new("k0 Cloud did not say the next ticket number."))
+}
+
+/// The number of every ticket the cloud has, by uid, whichever machine sent it.
+pub fn ticket_numbers(app: &App) -> CloudResult<HashMap<String, i64>> {
+    const PAGE: usize = 500;
+    let mut out = HashMap::new();
+    let mut since = 0;
+    loop {
+        let q = form_encode(&[
+            ("select", "uid,data,seq"),
+            ("workspace_id", &format!("eq.{}", js::to_string(&workspace(app)))),
+            ("kind", "eq.ticket"),
+            ("seq", &format!("gt.{since}")),
+            ("order", "seq.asc"),
+            ("limit", &PAGE.to_string()),
+        ]);
+        let Value::Array(rows) = authed(app, "GET", &format!("/rest/v1/records?{q}"), Opts::default())? else {
+            return Err(CloudError::new("k0 Cloud did not say which tickets it has."));
+        };
+        for r in &rows {
+            if let Some(n) = r["data"]["key_num"].as_i64().filter(|n| *n > 0) {
+                out.insert(js::str_or_empty(r.get("uid")), n);
+            }
+        }
+        // The cloud may answer fewer than it was asked for: only an empty page is the end.
+        match rows.last().and_then(|r| r["seq"].as_i64()) {
+            Some(n) if n > since => since = n,
+            _ => return Ok(out),
+        }
+    }
 }
 
 /// A file a client attached, as it is stored: `path` is where the cloud keeps it.

@@ -14,7 +14,7 @@ use regex::Regex;
 use rusqlite::types::Value as SqlV;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
 /// The states of a ticket, as a client reads them.
@@ -310,10 +310,15 @@ impl Db {
     }
 
     /// Numbers counted on this machine, given back: an account that already has tickets may have
-    /// handed out the same ones.
-    pub fn unnumber_tickets(&self) -> Result<()> {
-        for r in self.all("SELECT id FROM ticket WHERE key_num > 0 ORDER BY created_at, id", &[])? {
-            let n = self.ticket_number(None, true)?;
+    /// handed out the same ones. Those `there`, by uid, are in the account already: theirs is the
+    /// number it has for them.
+    pub fn unnumber_tickets(&self, there: &HashMap<String, i64>) -> Result<()> {
+        for r in self.all("SELECT id, uid, key_num FROM ticket WHERE key_num > 0 ORDER BY created_at, id", &[])? {
+            let n = match js::s(&r, "uid").and_then(|u| there.get(u)) {
+                Some(n) if js::i(&r, "key_num") == Some(*n) => continue,
+                Some(n) => *n,
+                None => self.ticket_number(None, true)?,
+            };
             self.run("UPDATE ticket SET key_num = ? WHERE id = ?", &[int(n), int(js::i(&r, "id").unwrap_or(0))])?;
         }
         Ok(())
@@ -468,6 +473,10 @@ impl Db {
             }
         }
         self.run("UPDATE ticket SET updated_at = ? WHERE id = ?", &[int(js::now()), int(id)])?;
+        if story_id.is_some() {
+            // Said on purpose: the story the cloud had for it is no longer waited for.
+            self.run("DELETE FROM ticket_early WHERE kind = 'ticket' AND uid = ?", &[text(&self.ticket_uid(id)?)])?;
+        }
         if let Some(s) = story_id.filter(|s| *s != js::i(&now, "story_id")) {
             self.link_ticket(id, s)?;
         }
