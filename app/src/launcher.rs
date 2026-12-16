@@ -566,7 +566,7 @@ impl Render for Launcher {
                 d.child(div().flex().flex_wrap().gap_2().px_6().pb_3().children(repositories.into_iter().enumerate().map(|(ix, (path, label))| {
                     let picked = self.repo.as_ref() == Some(&path);
                     let button = Button::new(("search-repo", ix)).label(label).small();
-                    let button = if picked { button.primary() } else { button.secondary() };
+                    let button = if picked { button.primary() } else { button };
                     button.on_click(cx.listener(move |this, _, window, cx| this.pick_repo(path.clone(), window, cx)))
                 })))
             })
