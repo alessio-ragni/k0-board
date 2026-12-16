@@ -2720,7 +2720,14 @@ fn main() {
             ("bringing everything here", bringing_everything_here),
             ("no claude here", no_claude_here),
             ("the gallery", the_gallery),
-            ("the board in the window", || the_board_in_the_window(false)),
+            ("the board in the window", || {
+                the_board_in_the_window(false);
+                // The same tour in the dark, for the pictures. Here and not at the end: once a test
+                // has started `link`, a story's session is asked of k0 instead of opened.
+                if std::env::var_os("K0_DESK_SHOTS").is_some() {
+                    the_board_in_the_window(true);
+                }
+            }),
             ("the embedded server", the_embedded_server),
             ("a session remembers its model and effort", a_session_remembers_its_model_and_effort),
             ("a connected window is the same conversation", a_connected_window_is_the_same_conversation),
@@ -2735,11 +2742,6 @@ fn main() {
             unsafe { std::env::set_var("K0_PORT", "1") };
         }
         println!("window: {ran} passed");
-        if std::env::var_os("K0_DESK_SHOTS").is_some() && std::env::var("K0_DESK_ONLY").ok().is_none_or(|o| "the board in the window".contains(o.as_str())) {
-            // The same tour in the dark, for the pictures.
-            the_board_in_the_window(true);
-            println!("ok: the board in the window, dark");
-        }
     }
     let _ = std::fs::remove_dir_all(home);
 }
