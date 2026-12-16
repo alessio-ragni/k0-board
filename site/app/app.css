@@ -282,6 +282,7 @@ main.projects .lead { color: var(--muted); margin: 8px 0 16px; }
 .connect { display: flex; flex-direction: column; gap: 10px; }
 .connect > p { margin: 0; }
 .connect .newkey { margin: 0; }
+.connect > .meta { color: var(--muted); font-size: .88rem; }
 .connect .made { border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
 .connect .made p { margin: 0 0 8px; }
 .connect .made .actions { margin-top: 10px; }

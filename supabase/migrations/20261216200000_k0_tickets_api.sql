@@ -433,12 +433,18 @@ begin
 end $$;
 
 -- Whether the key in the header of this request may touch the file at a path. It only looks: Storage
--- asks while it reads, where nothing can be written.
+-- asks while it reads, where nothing can be written. And only to read a file or to send one: Storage
+-- would also make a link that opens it for years to whoever has it, and Revoke could not reach that.
 create or replace function public.k0_key_may_file(path text, send boolean) returns boolean
 language plpgsql stable security definer set search_path = public as $$
 declare
   secret text := coalesce(nullif(current_setting('request.headers', true), '')::jsonb ->> 'x-k0-key', '');
 begin
+  if not coalesce(regexp_replace(current_setting('storage.operation', true), '^storage\.', '') = any (case when send
+        then array['object.upload']
+        else array['object.get_authenticated', 'object.get_authenticated_info', 'object.head_authenticated_info'] end), false) then
+    return false;
+  end if;
   if secret = '' or path !~ '^[0-9a-f-]{36}/[0-9a-f-]{36}/[0-9a-f-]{36}$' then
     return false;
   end if;
@@ -512,7 +518,7 @@ create table public.ticket_webhooks (
   secret_id    uuid not null,
   created_at   timestamptz not null default now(),
   off_at       timestamptz,
-  -- The last answer, in words for the page. What an address answers is never kept, only its number.
+  -- The last answer, in words for the page. What an address answers never gets here, only its number.
   last_at      timestamptz,
   last_ok      boolean,
   last_said    text
@@ -550,6 +556,7 @@ create or replace function public.k0_webhook_url_ok(url text) returns boolean
 language sql immutable as $$
   select length(url) <= 500
     and url ~* '^https://([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9](:[0-9]{1,5})?([/?][^[:space:]]*)?$'
+    and coalesce(substring(url from '^https://[^/?:]+:([0-9]+)')::integer, 443) between 1 and 65535
     and substring(lower(url) from '^https://([^/:?]+)') !~ '(^|\.)(localhost|local|internal|intranet|lan|home|corp|private|arpa)$'
 $$;
 
@@ -579,8 +586,32 @@ language sql stable security definer set search_path = public as $$
       else '{}'::jsonb end
 $$;
 
+-- What carries them out: supabase/functions/webhook, which follows no redirect and answers with a
+-- number. A function of its own, so that a test can put another address here.
+create or replace function public.k0_webhook_door() returns text
+language sql immutable as $$ select 'https://pegjzrbsogextluajmjm.supabase.co/functions/v1/webhook'::text $$;
+
+-- How one attempt went. Anything that is not a 2xx is tried again, further and further apart, ten
+-- times in a day; then that one is let go.
+create or replace function public.k0_webhook_went(delivery uuid, fine boolean, said text) returns void
+language plpgsql security definer set search_path = public as $$
+declare
+  waits integer[] := array[1, 5, 15, 30, 60, 120, 240, 480, 480];
+  d webhook_deliveries;
+begin
+  update webhook_deliveries x set request_id = null,
+    done_at = case when fine then now() end,
+    -- A test is tried once: somebody is looking.
+    gave_up_at = case when not fine and (x.feed_id is null or x.tries > array_length(waits, 1)) then now() end,
+    due_at = case when fine or x.tries > array_length(waits, 1) then x.due_at else now() + make_interval(mins => waits[greatest(x.tries, 1)]) end
+   where x.id = delivery returning * into d;
+  update ticket_webhooks w set last_at = d.sent_at, last_ok = fine, last_said = said
+   where w.id = d.webhook_id and (w.last_at is null or w.last_at <= d.sent_at);
+end $$;
+
 -- Sends one, signed. `x-k0-signature` is the HMAC-SHA256 of "<x-k0-timestamp>.<body>" with the
--- webhook's secret; `x-k0-delivery` stays the same when it is tried again.
+-- webhook's secret; `x-k0-delivery` stays the same when it is tried again. It never fails: one that
+-- cannot be sent is one more attempt that went wrong, and whoever called goes on.
 create or replace function public.k0_webhook_send(d public.webhook_deliveries) returns void
 language plpgsql security definer set search_path = public, extensions, vault as $$
 declare
@@ -588,10 +619,12 @@ declare
   f ticket_feed;
   body jsonb;
   secret text;
+  pass text;
   stamp text := floor(extract(epoch from clock_timestamp()))::bigint::text;
 begin
   select * into w from ticket_webhooks x where x.id = d.webhook_id;
   select s.decrypted_secret into secret from vault.decrypted_secrets s where s.id = w.secret_id;
+  select s.decrypted_secret into pass from vault.decrypted_secrets s where s.name = 'k0_hook_secret' limit 1;
   if d.feed_id is null then
     body := jsonb_build_object('id', null, 'type', 'test', 'at', k0_ms(), 'ticket', null, 'project', jsonb_build_object('id', w.space_uid,
       'name', (select s.data->>'name' from records s where s.workspace_id = w.workspace_id and s.kind = 'space' and s.uid = w.space_uid)));
@@ -603,82 +636,109 @@ begin
       return;
     end if;
   end if;
+  if secret is null or pass is null then
+    raise exception 'a secret is missing';
+  end if;
   update webhook_deliveries x set tries = x.tries + 1, sent_at = now(), request_id = net.http_post(
-    url := w.url, body := body, timeout_milliseconds := 10000,
-    headers := jsonb_build_object('content-type', 'application/json', 'user-agent', 'k0-webhooks', 'x-k0-event', body->>'type',
+    url := k0_webhook_door(), timeout_milliseconds := 10000,
+    headers := jsonb_build_object('content-type', 'application/json', 'x-k0-hook', pass),
+    body := jsonb_build_object('url', w.url, 'body', body::text, 'headers', jsonb_build_object(
+      'content-type', 'application/json', 'user-agent', 'k0-webhooks', 'x-k0-event', body->>'type',
       'x-k0-delivery', d.id, 'x-k0-timestamp', stamp,
-      'x-k0-signature', 'v1=' || encode(hmac(stamp || '.' || body::text, secret, 'sha256'), 'hex')))
+      'x-k0-signature', 'v1=' || encode(hmac(stamp || '.' || body::text, secret, 'sha256'), 'hex'))))
    where x.id = d.id;
+exception when others then
+  raise warning 'k0_webhook_send: %', sqlerrm;
+  update webhook_deliveries x set tries = x.tries + 1, sent_at = now() where x.id = d.id;
+  perform k0_webhook_went(d.id, false, 'Could not be sent.');
 end $$;
 
--- Reads what the addresses answered. Anything that is not a 2xx is tried again, further and further
--- apart, ten times in a day; then that one is let go.
+-- Reads what the addresses answered, as the function that called them says it.
 create or replace function public.k0_webhook_answers() returns void
 language plpgsql security definer set search_path = public as $$
 declare
-  waits integer[] := array[1, 5, 15, 30, 60, 120, 240, 480, 480];
   a record;
-  said text;
-  fine boolean;
+  heard jsonb;
+  code integer;
 begin
   for a in
-    select d.id, d.webhook_id, d.tries, d.sent_at, d.feed_id, r.id as answered, r.status_code, r.timed_out
+    select d.id, r.status_code, r.content
       from webhook_deliveries d left join net._http_response r on r.id = d.request_id
      where d.request_id is not null and d.done_at is null and d.gave_up_at is null
        and (r.id is not null or d.sent_at < now() - interval '2 minutes')
      order by d.sent_at
        for update of d skip locked
   loop
-    fine := coalesce(a.status_code between 200 and 299, false);
-    said := case when a.status_code is not null then 'Answered ' || a.status_code || '.'
-                 when a.answered is null or a.timed_out then 'No answer in 10 seconds.'
-                 else 'Could not be reached.' end;
-    update webhook_deliveries d set request_id = null,
-      done_at = case when fine then now() end,
-      -- A test is tried once: somebody is looking.
-      gave_up_at = case when not fine and (a.feed_id is null or a.tries > array_length(waits, 1)) then now() end,
-      due_at = case when fine or a.tries > array_length(waits, 1) then d.due_at else now() + make_interval(mins => waits[a.tries]) end
-     where d.id = a.id;
-    update ticket_webhooks w set last_at = a.sent_at, last_ok = fine, last_said = said
-     where w.id = a.webhook_id and (w.last_at is null or w.last_at <= a.sent_at);
+    heard := case when a.status_code = 200 and a.content like '{%}' then a.content::jsonb end;
+    code := (heard->>'status')::integer;
+    perform k0_webhook_went(a.id, coalesce(code between 200 and 299, false), case
+      when code between 300 and 399 then 'Answered ' || code || ': redirects are not followed.'
+      when code is not null then 'Answered ' || code || '.'
+      when heard->>'problem' = 'timeout' then 'No answer in 5 seconds.'
+      when heard->>'problem' is not null then 'Could not be reached.'
+      else 'Could not be sent.' end);
   end loop;
 end $$;
 
--- Every minute: the answers, whatever is due, and what is too old to keep.
+-- Every minute: the answers, whatever is due, and what is too old to keep. An address whose last
+-- message failed gets one a minute, to see whether it is back, and the others wait for it: the way out
+-- is shared, with k0's own emails too, and one address that hangs must not hold it up.
 create or replace function public.k0_webhook_round() returns void
 language plpgsql security definer set search_path = public as $$
 declare
+  w ticket_webhooks;
   d webhook_deliveries;
 begin
+  if not pg_try_advisory_xact_lock(hashtextextended('k0-webhook-round', 0)) then
+    return;
+  end if;
   perform k0_webhook_answers();
-  for d in
-    select x.* from webhook_deliveries x
-     where x.done_at is null and x.gave_up_at is null and x.request_id is null and x.due_at <= now()
-     order by x.due_at limit 200 for update skip locked
+  update webhook_deliveries x set gave_up_at = now()
+   where x.done_at is null and x.gave_up_at is null and x.request_id is null and x.made_at < now() - interval '1 day';
+  for w in
+    select x.* from ticket_webhooks x where exists (select 1 from webhook_deliveries y where y.webhook_id = x.id
+       and y.done_at is null and y.gave_up_at is null and y.request_id is null and y.due_at <= now())
   loop
-    perform k0_webhook_send(d);
+    for d in
+      select y.* from webhook_deliveries y where y.webhook_id = w.id
+         and y.done_at is null and y.gave_up_at is null and y.request_id is null and y.due_at <= now()
+       order by y.due_at, y.feed_id limit case when w.last_ok is false then 1 else 50 end
+    loop
+      perform k0_webhook_send(d);
+    end loop;
   end loop;
   delete from webhook_deliveries x where x.made_at < now() - interval '7 days';
   delete from ticket_feed f where f.at < now() - interval '90 days';
   delete from api_files f where f.at < now() - interval '7 days';
+  -- pg_cron writes a line for every minute and never takes one away.
+  delete from cron.job_run_details r using cron.job j
+   where j.jobid = r.jobid and j.jobname = 'k0-webhooks' and r.start_time < now() - interval '1 day';
 end $$;
 
 -- ── Noticing ─────────────────────────────────────────────────────────────────
 
--- One more line, and the webhooks that want it.
+-- One more line, and the webhooks that want it. The line stands whatever happens to them: each is on
+-- its own, and one that goes wrong, or is being removed right now, touches neither it nor the others.
 create or replace function public.k0_ticket_happened(ws uuid, space uuid, ticket uuid, type text, part uuid, detail jsonb) returns void
 language plpgsql security definer set search_path = public as $$
 declare
   n bigint;
   d webhook_deliveries;
-  w uuid;
+  w ticket_webhooks;
 begin
   insert into ticket_feed (workspace_id, space_uid, ticket, type, part, detail)
   values (ws, space, k0_ticket_happened.ticket, k0_ticket_happened.type, k0_ticket_happened.part, k0_ticket_happened.detail)
   returning id into n;
-  for w in select x.id from ticket_webhooks x where x.space_uid = space and x.off_at is null and k0_ticket_happened.type = any (x.events) loop
-    insert into webhook_deliveries (webhook_id, feed_id) values (w, n) returning * into d;
-    perform k0_webhook_send(d);
+  for w in select x.* from ticket_webhooks x where x.space_uid = space and x.off_at is null and k0_ticket_happened.type = any (x.events) loop
+    begin
+      insert into webhook_deliveries (webhook_id, feed_id) values (w.id, n) returning * into d;
+      -- At once, unless it is in trouble or has a lot on its way already: then the next round.
+      if w.last_ok is not false and (select count(*) from webhook_deliveries y where y.webhook_id = w.id and y.request_id is not null) < 20 then
+        perform k0_webhook_send(d);
+      end if;
+    exception when others then
+      raise warning 'k0_ticket_happened: %', sqlerrm;
+    end;
   end loop;
 end $$;
 
@@ -809,6 +869,8 @@ declare
 begin
   update ticket_webhooks x set
     off_at = case when is_on is null then x.off_at when is_on then null else coalesce(x.off_at, now()) end,
+    last_at = case when is_on then null else x.last_at end, last_ok = case when is_on then null else x.last_ok end,
+    last_said = case when is_on then null else x.last_said end,
     events = case when k0_set_webhook.events is null then x.events else k0_webhook_events(k0_set_webhook.events) end
    where x.id = w.id;
   if not is_on then
@@ -877,7 +939,7 @@ declare
     'k0_ticket_validate', 'k0_ticket_close', 'k0_ticket_upload_path', 'k0_ticket_attach', 'k0_ticket_events', 'k0_key_may_file'];
   for_the_owner text[] := array['k0_new_ticket_key', 'k0_new_webhook', 'k0_set_webhook', 'k0_remove_webhook', 'k0_test_webhook', 'k0_webhooks'];
   inside text[] := array['k0_ticket_caller', 'k0_ticket_named', 'k0_ticket_seen_by_api', 'k0_project_types', 'k0_ticket_words_refused',
-    'k0_ticket_say', 'k0_ticket_look', 'k0_webhook_gone', 'k0_webhook_url_ok', 'k0_feed_view', 'k0_webhook_send', 'k0_webhook_answers',
+    'k0_ticket_say', 'k0_ticket_look', 'k0_webhook_gone', 'k0_webhook_url_ok', 'k0_webhook_door', 'k0_webhook_went', 'k0_feed_view', 'k0_webhook_send', 'k0_webhook_answers',
     'k0_webhook_round', 'k0_ticket_happened', 'k0_ticket_watch', 'k0_webhook_events', 'k0_own_webhook'];
   name text;
 begin

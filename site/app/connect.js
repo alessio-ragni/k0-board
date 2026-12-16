@@ -100,7 +100,7 @@ function keyRow(p, k) {
 
 const howItWent = h => [
   !h.on ? 'Off' : !h.last_at ? 'Nothing sent yet' : h.last_said + ' ' + when(h.last_at),
-  h.waiting ? (h.waiting === 1 ? '1 to try again' : h.waiting + ' to try again') : null,
+  h.waiting ? h.waiting + ' waiting to go' : null,
   h.gave_up ? h.gave_up + ' given up in the last 7 days' : null
 ].filter(Boolean).join(' · ')
 
@@ -148,6 +148,8 @@ function content(p) {
     el('p', { class: 'lead' }, 'For programs of yours. A key opens, reads, comments and corrects the requests of this ' +
       'project, and sees who asked: keep it on a server, never in a web page. ',
       el('a', { href: MANUAL }, 'How to use it')),
+    mine.length ? null : el('p', { class: 'meta' }, 'Before the first key, update k0 on every computer that has this board: an older one ' +
+      'would undo what a program corrects or closes.'),
     s.said && s.said.error ? el('p', { class: 'error' }, s.said.error) : null,
     s.said && s.said.ok ? el('p', { class: 'ok' }, s.said.ok) : null,
     s.made ? madeCard(p, s) : null,

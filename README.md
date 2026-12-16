@@ -441,8 +441,8 @@ supabase/ k0 Cloud's database: one `records` table of documents, written by the 
           Tickets are `records` too: a client only adds rows, through the `k0_client_*` functions
           (docs/client-api.md) or, for a program, `k0_ticket_*` (docs/tickets-api.md), and
           server/src/services/tickets.rs applies the rules to them when they come down.
-          `k0_ticket_now` says what a ticket is until then. Webhooks leave from here (`pg_net`,
-          `pg_cron`), never from a computer. `space_members` and `space_invites` say who a project lets in
+          `k0_ticket_now` says what a ticket is until then. Webhooks leave from here
+          (`pg_cron`, functions/webhook), never from a computer. rollback/ takes a migration back `space_members` and `space_invites` say who a project lets in
 ```
 
 Two rules hold it together. **One conversation is never open in two places**: before resuming, it

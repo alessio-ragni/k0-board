@@ -13,9 +13,14 @@ their own page and [their own doors](client-api.md). To leave a *story* on your 
 Make one at **k0-board.com/app/projects.html**, in *API & webhooks* of the project. It is shown once.
 
 - It belongs to **one project** and reaches **every request in it**, with the name and the email of who
-  asked. Keep it on a server, never in a web page. **Revoke** stops it at once.
+  asked. Keep it on a server, never in a web page. **Revoke** stops it at once, files included: a key
+  cannot make a link to a file that others open without it.
 - It never shows what is inside: no story or K number, no plan, log or decision, no repository.
 - Its name is what the history of a request says when the program changes something.
+
+**Update k0 on every computer that has the board before you make the first key.** A k0 from before this
+reads a correction or a closing, does not know what it is, and passes over it: the request then goes
+back to how it was, for you and for the client.
 
 ## Calling
 
@@ -118,7 +123,8 @@ the next time: nothing is passed over. To begin from now and not from the beginn
 ### Webhooks
 
 In *API & webhooks*, give an address and choose what it hears about; a project has at most ten. Every
-event is sent as a `POST` the moment it happens, in the form above, with:
+event is sent as a `POST` the moment it happens, or within a minute when there are many at once, in
+the form above, with:
 
 | Header | |
 |---|---|
@@ -127,13 +133,15 @@ event is sent as a `POST` the moment it happens, in the form above, with:
 | `x-k0-delivery` | the same when it is sent again: keep it to throw away what you already have |
 | `x-k0-event` | the `type`, or `test` for **Send test**, whose `ticket` is null |
 
-Answer with a `2xx` within 10 seconds. Anything else is tried again after 1, 5, 15, 30 and 60 minutes,
-then after 2, 4, 8 and 8 hours; after that this one event is let go, and only the Projects page says
-so. Events can arrive out of order: `id` grows with time. An event that was let go is still in the
+Answer with a `2xx` within 5 seconds, and do the work after. Anything else is tried again after 1, 5,
+15, 30 and 60 minutes, then after 2, 4, 8 and 8 hours; a day after it happened the event is let go, and
+only the Projects page says so. While an address fails it gets one message a minute, to see whether it
+is back, and the others wait for it: they arrive together when it is. A redirect is not followed: it
+counts as a failure. Events can arrive out of order: `id` grows with time. An event that was let go is still in the
 stream.
 
 The address has to be `https`, with a name that anybody on the internet can find: never a number,
-never a name of an internal network. What it answers is not kept, only the number of the answer.
+never a name of an internal network. Of what it answers, only the number is kept.
 
 ## An example
 
@@ -218,10 +226,27 @@ The body is `{"message": "…"}`, a sentence that says what to put right.
 computer with the board reads them (`settle_tickets` in `core/src/tickets.rs`), and until then
 `k0_ticket_now` counts them in. The stream (`ticket_feed`) is written by a trigger on `records` that
 compares what a client would see with how it looked the last time, so a computer that sends the same
-row again makes no event. It holds references and no words. Webhooks leave the cloud through `pg_net`,
-signed with a secret kept in Supabase Vault, and `pg_cron` reads the answers every minute; k0 on your
-computer talks to none of those addresses. A name that points at a private address would pass the check
-on the address: the answer is not kept, so nothing can be read that way.
+row again makes no event. It holds references and no words. The line is written whatever happens to the
+webhooks.
 
-To try it: `sh supabase/tests/tickets_api.sh` and `sh supabase/tests/ticket_now.sh`, against a Supabase on your own
+The database writes and signs what a webhook sends, with a secret kept in Supabase Vault, and hands it
+to the function `supabase/functions/webhook`, which carries it out, follows no redirect and brings back
+the number of the answer and nothing else. `pg_cron` reads those numbers every minute and sends what is
+due; k0 on your computer talks to none of those addresses.
+
+Two limits to know. A name that points at a private address passes the check on the address: it would
+be looked for from where the functions run, not from the database, and all that could come back is a
+number. And the way out of the database (`pg_net`) is shared with the emails k0 Cloud sends: an address
+that hangs can hold it for 5 seconds, which is why one in trouble gets a single message at a time.
+
+### Putting it online, and taking it back
+
+The function first, then the migrations, in order: `supabase functions deploy webhook` (it uses the
+secret `K0_HOOK_SECRET`, as `notify` does), then `20261216180000`, `20261216190000` and `20261216200000`. Then try that a
+key reads a file: it is allowed by the name Storage gives to that operation, and a Storage that called it
+something else would refuse, never let too much through.
+
+To take it back: `supabase/rollback/20261216200000_k0_tickets_api.sql`, which says what is lost and what stays.
+
+To try it: `sh supabase/tests/tickets_api.sh`, `ticket_now.sh` and `rollback.sh` in the same folder, against a Supabase on your own
 computer; the top of each file says what it needs.

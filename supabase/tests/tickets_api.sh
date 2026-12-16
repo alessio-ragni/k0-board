@@ -13,10 +13,11 @@ cd "$(dirname "$0")/../.."
 [ -n "${API_URL:-}" ] || eval "$(supabase status -o env 2>/dev/null | grep -E '^(API_URL|DB_URL|ANON_KEY|JWT_SECRET)=')"
 case "$API_URL" in http://127.0.0.1:*|http://localhost:*) ;; *) echo "not a local Supabase: $API_URL" >&2; exit 1 ;; esac
 
-TMP=$(mktemp -d); BAD=0; EAR=
+TMP=$(mktemp -d); BAD=0; EAR=; CARRIER=
 sql() { psql "$DB_URL" -v ON_ERROR_STOP=1 -qAt -c "$1"; }
 clean() { sql "delete from auth.users where email like '%@api.test'"; }
-trap '[ -z "$EAR" ] || kill "$EAR" 2>/dev/null; clean; rm -rf "$TMP"' EXIT
+DOOR=$(sql "select k0_webhook_door()"); door() { sql "create or replace function k0_webhook_door() returns text language sql immutable as 'select ''$1''::text'"; }
+trap 'for P in $EAR $CARRIER; do kill "$P" 2>/dev/null || true; wait "$P" 2>/dev/null || true; done; door "$DOOR"; clean; rm -rf "$TMP"' EXIT
 is() { [ $# = 3 ] || { echo "FAIL $1: $# words"; BAD=1; return; }; if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: expected <$3>, got <$2>"; BAD=1; fi; }
 has() { case "$2" in *"$3"*) echo "ok   $1" ;; *) echo "FAIL $1: no <$3> in <$2>"; BAD=1 ;; esac; }
 hasnt() { case "$2" in *"$3"*) echo "FAIL $1: <$3> is in <$2>"; BAD=1 ;; *) echo "ok   $1" ;; esac; }
@@ -149,6 +150,9 @@ is "the file goes up" "$(send "$KEY" "$AT")" 200
 is "and is on the request" "$(ask "$KEY" k0_ticket_attach "{\"ticket\":\"T1\",\"file\":\"$F\",\"name\":\"map.png\"}" | js '[v.attachments.length,v.attachments[0].name,v.attachments[0].mime,v.attachments[0].size].join("|")')" '1|map.png|image/png|8'
 is "the key reads it" "$(get "$KEY" "$AT") $(cmp "$TMP/got" "$TMP/a.png" && echo same)" '200 same'
 is "another key does not, nor nobody" "$(get "$KEY2" "$AT")$(get '' "$AT")" 400400
+made() { curl -sS -o /dev/null -w '%{http_code}' -X POST "$API_URL/storage/v1/object/$1" -H "apikey: $ANON_KEY" -H "x-k0-key: $KEY" -H 'content-type: application/json' -d "$2"; }
+is "no link that outlives the key, to read or to send" "$(made "sign/ticket-attachments/$AT" '{"expiresIn":315360000}') $(made "upload/sign/ticket-attachments/$WS/$T/$(F=$(uid); ask "$KEY" k0_ticket_upload_path "{\"ticket\":\"T1\",\"file\":\"$F\"}" >/dev/null; echo "$F")" '{}')" '400 400'
+hasnt "nor many at once" "$(curl -sS -X POST "$API_URL/storage/v1/object/sign/ticket-attachments" -H "apikey: $ANON_KEY" -H "x-k0-key: $KEY" -H 'content-type: application/json' -d "{\"expiresIn\":999,\"paths\":[\"$AT\"]}")" 'token='
 G=$(uid); sql "insert into storage.objects (bucket_id, name, owner_id) values ('ticket-attachments', '$WS/$T/$G', '$(id anna)')"
 no "a file of somebody else is not attached" 404 'not arrived' "$KEY" k0_ticket_attach "{\"ticket\":\"T1\",\"file\":\"$G\"}"
 sql "insert into api_files (file, ticket, api_key_id) select gen_random_uuid(), '$T', id from api_keys, generate_series(1, 99) where name = 'Robot'"
@@ -186,7 +190,7 @@ rest
 
 echo '-- webhooks'
 noone "somebody else cannot add one" 404 'no such project' "$OUT" k0_new_webhook "{\"space\":\"$SPACE\",\"url\":\"https://example.com/x\"}"
-for U in http://example.com https://localhost/x https://127.0.0.1/x https://10.0.0.1 'https://[::1]/x' https://2130706433/x https://0x7f.1/x https://nas.local/x https://db.internal https://intranet/x 'https://user@example.com/x' 'https://example.com@10.0.0.1/x' 'https://exa mple.com' ftp://example.com; do
+for U in http://example.com https://localhost/x https://127.0.0.1/x https://10.0.0.1 'https://[::1]/x' https://2130706433/x https://0x7f.1/x https://nas.local/x https://example.com:0/x https://example.com:65536/x https://example.com:99999/x https://db.internal https://intranet/x 'https://user@example.com/x' 'https://example.com@10.0.0.1/x' 'https://exa mple.com' ftp://example.com; do
   noone "not $U" 400 'on the internet' "$OWNER" k0_new_webhook "{\"space\":\"$SPACE\",\"url\":\"$U\"}"
 done
 noone "an event that does not exist" 400 'listens to' "$OWNER" k0_new_webhook "{\"space\":\"$SPACE\",\"url\":\"https://example.com/x\",\"events\":[\"ticket.gone\"]}"
@@ -198,6 +202,22 @@ is "nor is it in the open" "$(sql "select count(*) from vault.secrets s where s:
 noone "somebody else does not see it" 403 'not a member' "$OUT" k0_webhooks "{\"ws\":\"$WS\"}"
 for F_ in k0_test_webhook k0_remove_webhook k0_set_webhook; do noone "nor touch it: $F_" 404 'no such webhook' "$OUT" $F_ "{\"webhook\":\"$HOOK\"}"; done
 
+# The function that carries them (supabase/functions/webhook), run by node with the two things of Deno
+# it uses, and the database told that it is there.
+sql "select vault.create_secret('x', 'k0_hook_secret') where not exists (select 1 from vault.secrets where name = 'k0_hook_secret')" >/dev/null
+PASS=$(sql "select decrypted_secret from vault.decrypted_secrets where name = 'k0_hook_secret'")
+K0_HOOK_SECRET=$PASS node --input-type=module -e '
+import { createServer } from "node:http"; import { pathToFileURL } from "node:url"; import fs from "node:fs"
+const [, dir] = process.argv
+globalThis.Deno = { env: { get: k => process.env[k] }, serve: answer => createServer(async (q, s) => {
+  const parts = []; for await (const p of q) parts.push(p)
+  const r = await answer(new Request("http://x/", { method: q.method, headers: q.headers, body: q.method === "POST" ? Buffer.concat(parts) : undefined }))
+  s.writeHead(r.status).end(await r.text()) }).listen(0, "0.0.0.0", function () { fs.writeFileSync(dir + "/carrier", String(this.address().port)) }) }
+await import(pathToFileURL("supabase/functions/webhook/index.js"))' "$TMP" & CARRIER=$!
+while [ ! -s "$TMP/carrier" ]; do sleep 0.1; done
+door "http://host.docker.internal:$(cat "$TMP/carrier")/"
+is "nobody else can have it carry something" "$(curl -sS -o /dev/null -w '%{http_code}' -X POST "http://127.0.0.1:$(cat "$TMP/carrier")/" -H 'x-k0-hook: no' -d '{"url":"http://127.0.0.1:1/","body":""}')" 401
+
 # An address on this computer, put there behind the door's back: it checks every signature, and
 # answers what $TMP/answer says.
 echo 200 > "$TMP/answer"; : > "$TMP/heard"
@@ -207,9 +227,10 @@ http.createServer((q, s) => { let b = ""; q.setEncoding("utf8"); q.on("data", d 
   const good = q.headers["x-k0-signature"] === "v1=" + c.createHmac("sha256", secret).update(q.headers["x-k0-timestamp"] + "." + b).digest("hex")
   const v = JSON.parse(b), said = Number(fs.readFileSync(dir + "/answer", "utf8"))
   fs.appendFileSync(dir + "/heard", [good ? "signed" : "FORGED", q.headers["x-k0-event"], v.type, v.ticket?.key ?? "-", v.comment?.text ?? "-", q.headers["x-k0-delivery"], said].join("|") + "\n")
-  s.writeHead(said).end("secret answer") }) }).listen(0, "0.0.0.0", function () { fs.writeFileSync(dir + "/port", String(this.address().port)) })' "$TMP" "$SECRET" & EAR=$!
+  if (said === 0) return
+  s.writeHead(said, said === 307 ? { location: "http://127.0.0.1:" + s.socket.localPort + "/inside" } : {}).end("secret answer") }) }).listen(0, "0.0.0.0", function () { fs.writeFileSync(dir + "/port", String(this.address().port)) })' "$TMP" "$SECRET" & EAR=$!
 while [ ! -s "$TMP/port" ]; do sleep 0.1; done
-sql "update ticket_webhooks set url = 'http://host.docker.internal:$(cat "$TMP/port")/k0' where id = '$HOOK'"
+sql "update ticket_webhooks set url = 'http://127.0.0.1:$(cat "$TMP/port")/k0' where id = '$HOOK'"
 heard() { i=0; while [ "$(grep -c . "$TMP/heard")" -lt "$1" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done; grep -c . "$TMP/heard" || true; }
 about() { i=0; while [ $i -lt 50 ]; do X=$(call "$OWNER" k0_webhooks "{\"ws\":\"$WS\"}" | js "const w=v.find(w=>w.id==='$HOOK'); [w.last_ok,w.last_said,w.waiting,w.gave_up].join('|')"); [ "$X" != "$1" ] || break; sleep 0.1; i=$((i + 1)); done; echo "$X"; }
 call "$OWNER" k0_test_webhook "{\"webhook\":\"$HOOK\"}" >/dev/null
@@ -237,11 +258,40 @@ while [ $i -lt 12 ] && [ "$(sql "select count(*) from webhook_deliveries where w
 done
 is "ten times in a day, then it is let go" "$(sql "select tries from webhook_deliveries where webhook_id = '$HOOK' and gave_up_at is not null") $((SPENT > 1380 && SPENT <= 1440))" '10 1'
 is "and the page says so" "$(about 'false|Answered 500.|0|1')" 'false|Answered 500.|0|1'
-hasnt "what it answered is not kept with it" "$(sql "select w::text from ticket_webhooks w")" 'secret answer'
+hasnt "what it answered is kept nowhere" "$(sql "select w::text from ticket_webhooks w; select r::text from net._http_response r")" 'secret answer'
+
+# In trouble, it gets one a minute and the rest wait; back again, they all arrive.
+round() { sql "update webhook_deliveries set due_at = now() where webhook_id = '$HOOK' and done_at is null and gave_up_at is null and request_id is null; select k0_webhook_round()" >/dev/null; }
+WAS=$(grep -c . "$TMP/heard"); for X in 1 2 3; do ask "$KEY" k0_ticket_comment "{\"ticket\":\"T1\",\"text\":\"late $X\"}" >/dev/null; done; sleep 1
+is "while it fails nothing more is thrown at it" "$(heard "$WAS")" "$WAS"
+echo 200 > "$TMP/answer"; round
+is "only one, to see" "$(heard $((WAS + 1))) $(about 'true|Answered 200.|2|1')" "$((WAS + 1)) true|Answered 200.|2|1"
+round
+is "it is back: the others arrive too" "$(heard $((WAS + 3))) $(tail -3 "$TMP/heard" | cut -d'|' -f5 | sort | tr '\n' ' ')" "$((WAS + 3)) late 1 late 2 late 3 "
+about 'true|Answered 200.|0|1' >/dev/null
+
+echo 307 > "$TMP/answer"; ask "$KEY" k0_ticket_comment '{"ticket":"T1","text":"moved"}' >/dev/null
+is "a redirect is not followed" "$(about 'false|Answered 307: redirects are not followed.|1|1') $(($(heard $((WAS + 4))) - WAS))" 'false|Answered 307: redirects are not followed.|1|1 4'
+call "$OWNER" k0_set_webhook "{\"webhook\":\"$HOOK\",\"is_on\":false}" >/dev/null; call "$OWNER" k0_set_webhook "{\"webhook\":\"$HOOK\",\"is_on\":true}" >/dev/null
+echo 0 > "$TMP/answer"; ask "$KEY" k0_ticket_comment '{"ticket":"T1","text":"hangs"}' >/dev/null; sleep 5
+is "five seconds is all it gets" "$(about 'false|No answer in 5 seconds.|1|1')" 'false|No answer in 5 seconds.|1|1'
+call "$OWNER" k0_set_webhook "{\"webhook\":\"$HOOK\",\"is_on\":false}" >/dev/null; call "$OWNER" k0_set_webhook "{\"webhook\":\"$HOOK\",\"is_on\":true}" >/dev/null
+
+# Whatever goes wrong with who listens, the stream has the event.
+feed() { sql "select count(*) from ticket_feed where space_uid = '$SPACE'"; }
+door 'not an address'; WAS=$(feed); ask "$KEY" k0_ticket_comment '{"ticket":"T1","text":"no way out"}' >/dev/null
+is "no way out: the stream has it, and it will be tried again" "$(($(feed) - WAS)) $(about 'false|Could not be sent.|1|1')" '1 false|Could not be sent.|1|1'
+door "http://host.docker.internal:$(cat "$TMP/carrier")/"
+GONE=$(call "$OWNER" k0_new_webhook "{\"space\":\"$SPACE\",\"url\":\"https://example.com/gone\"}" | field id)
+WAS=$(feed); psql "$DB_URL" -qAt -c "begin" -c "delete from ticket_webhooks where id = '$GONE'" -c "select pg_sleep(2)" -c "commit" >/dev/null & L_=$!; sleep 0.5
+is "one removed just then" "$(ask "$KEY" k0_ticket_comment '{"ticket":"T1","text":"meanwhile"}' >/dev/null; cat "$TMP/code") $(($(feed) - WAS))" '200 1'; wait $L_
+sql "delete from webhook_deliveries where webhook_id = '$HOOK'"; call "$OWNER" k0_set_webhook "{\"webhook\":\"$HOOK\",\"is_on\":true}" >/dev/null
 
 kill "$EAR"; wait "$EAR" 2>/dev/null || true; EAR=
 ask "$KEY" k0_ticket_comment '{"ticket":"T1","text":"nobody there"}' >/dev/null
-is "nobody there" "$(about 'false|Could not be reached.|1|1')" 'false|Could not be reached.|1|1'
+is "nobody there" "$(about 'false|Could not be reached.|1|0')" 'false|Could not be reached.|1|0'
+sql "update webhook_deliveries set made_at = now() - interval '25 hours' where webhook_id = '$HOOK' and done_at is null; select k0_webhook_round()" >/dev/null
+is "after a day it is let go" "$(about 'false|Could not be reached.|0|1')" 'false|Could not be reached.|0|1'
 call "$OWNER" k0_set_webhook "{\"webhook\":\"$HOOK\",\"is_on\":false}" >/dev/null
 ask "$KEY" k0_ticket_comment '{"ticket":"T1","text":"off"}' >/dev/null
 is "turned off, nothing waits for it" "$(call "$OWNER" k0_webhooks "{\"ws\":\"$WS\"}" | js 'v[0].on + "|" + v[0].waiting')" 'false|0'
@@ -251,6 +301,8 @@ i=1; while [ $i -lt 10 ]; do i=$((i + 1)); call "$OWNER" k0_new_webhook "{\"spac
 noone "ten for a project" 400 'at most 10' "$OWNER" k0_new_webhook "{\"space\":\"$SPACE\",\"url\":\"https://example.com/11\"}"
 call "$OWNER" k0_remove_webhook "{\"webhook\":\"$HOOK\"}" >/dev/null
 is "removed, its secret goes too" "$(sql "select count(*) from vault.secrets where name = 'k0_webhook_$HOOK'")" 0
+sql "insert into cron.job_run_details (jobid, runid, start_time) select jobid, 900000001, now() - interval '25 hours' from cron.job where jobname = 'k0-webhooks' union all select jobid, 900000002, now() from cron.job where jobname = 'k0-webhooks'; select k0_webhook_round()" >/dev/null
+is "what the round leaves behind goes after a day" "$(sql "with g as (delete from cron.job_run_details where runid > 900000000 returning runid) select string_agg(runid::text, ' ') from g")" 900000002
 is "the round is in the calendar" "$(sql "select schedule from cron.job where jobname = 'k0-webhooks'")" '* * * * *'
 
 echo '-- limits'
