@@ -412,7 +412,10 @@ static SCHEMA: LazyLock<String> = LazyLock::new(|| {
     status     TEXT NOT NULL DEFAULT '',
     by         TEXT NOT NULL DEFAULT 'k0',
     at         INTEGER NOT NULL,
-    settled_at INTEGER
+    settled_at INTEGER,
+    -- The name of whoever did it, and for a correction its fields, as a JSON text.
+    who        TEXT NOT NULL DEFAULT '',
+    data       TEXT NOT NULL DEFAULT ''
   );
   -- Rows that came down from the cloud before what they point at, as they came: they wait here, on
   -- disk, until that arrives (tickets.rs in the server). A ticket is written all the same, without
@@ -824,6 +827,7 @@ impl Db {
   CREATE INDEX IF NOT EXISTS idx_round_epic     ON round(epic_id, n);
 ",
         )?;
+        self.add_columns("ticket_event", &[("who", "TEXT NOT NULL DEFAULT ''"), ("data", "TEXT NOT NULL DEFAULT ''")])?;
         self.split_sessions_out()?;
         self.exec("PRAGMA foreign_keys = ON")?;
         self.prepare_sync()?;

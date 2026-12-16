@@ -8,14 +8,16 @@ can anything else signed in as that person.
 
 Every call is a `POST` with a JSON body to `https://pegjzrbsogextluajmjm.supabase.co/rest/v1/rpc/…`,
 with `apikey` (k0 Cloud's public key) and `Authorization: Bearer <the person's access token>`.
-`site/app/cloud.js` has `api()`, which does it.
+`site/app/cloud.js` has `api()`, which does it. A program of the owner's has a key and doors of its own:
+[tickets-api.md](tickets-api.md).
 
 ## The rule
 
 **A client only adds rows; the computer that has the board decides.** A request, a comment, "it
 works", "it does not" are new rows of `records`. The Mac reads them (`settle_tickets` in
 `core/src/tickets.rs`), changes the ticket and marks each one read with `settled_at`. With the Mac
-off nothing is lost, and what a client reads already counts the rows that nobody has read yet.
+off nothing is lost, and what a client reads already counts the rows that nobody has read yet: that is
+`k0_ticket_now`, in `20261216190000_k0_ticket_now.sql`, with the same rules as `settle_tickets`.
 
 **What a client reads is named field by field** (`k0_client_head`, `k0_client_view`). A new field of a
 ticket stays hidden until somebody writes it there. The story behind it, its repository, its plan,
