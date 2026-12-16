@@ -74,7 +74,7 @@ the same.
   if you got it wrong.
 - **`module`** — only when `REPO` is in a project that has modules: look it up once with
   `curl -sS --max-time 30 "http://127.0.0.1:$PORT/api/spaces"` and find the project whose `repos`
-  have a `path` equal to `REPO`. Pick the one module, by its `name` and its `hint`, that the story
+  have `REPO` among their `paths`. Pick the one module, by its `name` and its `hint`, that the story
   is about; leave the field out when none fits or the repository is in no project. Never write a
   module that is not in that list — the server refuses it.
 

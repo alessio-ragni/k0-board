@@ -97,7 +97,7 @@ guess made in another repository costs twice.
 - **`lang`**: the user's language (`it`, `en`…).
 - **`type`** — one of `Bug`, `Feature`, `Change`, `Question`, `Chore` — always, and **`module`**
   when `TARGET` is in a project that has modules (`GET /api/spaces`, the project whose `repos` have
-  a `path` equal to `TARGET`). Chosen by you, as `/k0-story` says under *Write it*: never asked, and
+  `TARGET` among their `paths`). Chosen by you, as `/k0-story` says under *Write it*: never asked, and
   never a module that is not in that list.
 - **`body`**: opens with `TLDR: ` and one sentence saying what has to happen. Then:
 

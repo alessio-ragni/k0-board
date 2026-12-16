@@ -84,7 +84,7 @@ and `state_since`. `publicStory`, `publicEpic`, `storyView` etc. are the shapes 
 | `GET /api/board?since=<stamp>` | A (git, servers, machine, mode, update, platform are B hooks) | `{...settled, stamp, ...living}`; when `since` equals the sha1 (base64url) of `JSON.stringify(settled)`: `{same: true, stamp, ...living}` |
 | `GET /api/status` | A | `{urgent, waiting: [{id,title,project,status,window}], mode}` |
 | `GET /api/projects` | A | `listProjects()`: `[{name, path, last_used, known}]` |
-| `GET /api/spaces` | Rust only | the projects brought down from k0 Cloud: `[{uid, name, repos: [{uid, name, path}], modules: [{name, hint}]}]`; `name` and `path` are `null` for a repository this machine does not have |
+| `GET /api/spaces` | Rust only | the projects brought down from k0 Cloud: `[{uid, name, repos: [{uid, name, path, paths}], modules: [{name, hint}]}]`; `paths` are all the folders a repository is in here (clones with the same origin are one repository), `path` the first; `name` and `path` are `null`, and `paths` empty, for a repository this machine does not have |
 
 `settled` = `{columns, stories, projects, closeIdleAfterHours, platform, update, backlog, epics, types}`:
 

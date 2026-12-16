@@ -1443,6 +1443,16 @@ impl BoardView {
         cx.notify();
     }
 
+    /// The module the editor stands on, in the repository it stands on: one picked for another
+    /// repository does not count here. The story's own stays in its own repository, even when the
+    /// project has dropped it.
+    pub(crate) fn editor_module(&self, ed: &Editor) -> String {
+        let Some(path) = &ed.project else { return String::new() };
+        let own = ed.story.as_ref().is_some_and(|s| s.project_path == *path && s.module == ed.module);
+        let listed = self.board.as_ref().is_some_and(|b| b.settled.modules_for(path).contains(&ed.module));
+        if own || listed { ed.module.clone() } else { String::new() }
+    }
+
     /// Saves the story; `then` is Quick Start or Discuss, which go once it is written.
     pub(crate) fn save(&mut self, then: Option<&'static str>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(Side::Editor(ed)) = self.side.clone() else { return };
@@ -1474,8 +1484,9 @@ impl BoardView {
         if backlog && ed.kind != ed.story.as_ref().map(|s| s.kind.clone()).unwrap_or_default() {
             labels.insert("type".into(), json!(ed.kind));
         }
-        if backlog && ed.module != ed.story.as_ref().map(|s| s.module.clone()).unwrap_or_default() {
-            labels.insert("module".into(), json!(ed.module));
+        let module = self.editor_module(&ed);
+        if backlog && module != ed.story.as_ref().map(|s| s.module.clone()).unwrap_or_default() {
+            labels.insert("module".into(), json!(module));
         }
         let proj = project.clone();
         self.send(

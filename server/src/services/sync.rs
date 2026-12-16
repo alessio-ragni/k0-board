@@ -890,7 +890,8 @@ pub fn local_repositories(app: &App) -> Vec<(String, String)> {
 }
 
 /// `GET /api/spaces`: the projects as they came down, each repository with the folder it is in
-/// on this machine, or `path: null` when this machine does not have it.
+/// on this machine, or `path: null` when this machine does not have it. `paths` are all its
+/// folders, for a repository cloned more than once; `path` is the first.
 pub fn spaces(app: &App) -> k0_core::Result<Value> {
     let here = repositories(app);
     let paths: Vec<(String, String)> =
@@ -908,8 +909,8 @@ pub fn spaces(app: &App) -> k0_core::Result<Value> {
                 .map(|u| {
                     let uid = js::str_or_empty(Some(u));
                     let known = here.iter().find(|p| p.uid == uid);
-                    let path = paths.iter().find(|(id, _)| *id == uid).map(|(_, p)| Value::String(p.clone()));
-                    json!({"uid": uid, "name": known.map(|p| p.name.clone()), "path": path.unwrap_or(Value::Null)})
+                    let folders: Vec<&String> = paths.iter().filter(|(id, _)| *id == uid).map(|(_, p)| p).collect();
+                    json!({"uid": uid, "name": known.map(|p| p.name.clone()), "path": folders.first(), "paths": folders})
                 })
                 .collect();
             r.insert("repos".into(), Value::Array(repos));
@@ -941,7 +942,8 @@ pub fn modules_by_repo(app: &App, db: &k0_core::db::Db) -> std::collections::Has
             .unwrap_or_default();
         for u in space.get("repos").and_then(Value::as_array).cloned().unwrap_or_default() {
             let uid = js::str_or_empty(Some(&u));
-            if let Some((_, path)) = paths.iter().find(|(id, _)| *id == uid) {
+            // Every clone of it: two folders with the same origin are one repository to the cloud.
+            for (_, path) in paths.iter().filter(|(id, _)| *id == uid) {
                 out.insert(path.clone(), names.clone());
             }
         }

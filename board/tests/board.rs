@@ -603,6 +603,27 @@ fn types_and_modules(dark: bool) {
     );
 }
 
+/// A module picked for one repository does not follow a new story into another that lacks it.
+fn a_module_stays_in_its_repository() {
+    let mut r = rig(false);
+    r.fake.lock().unwrap().board["columns"][0]["modules"] = json!(["Search", "Map"]);
+    r.with(|v, _, cx| v.redraw(cx));
+    r.until("modules", |v| v.board().is_some_and(|b| !b.settled.columns[0].modules.is_empty()));
+    let projects = r.fake.lock().unwrap().board["projects"].clone();
+    let row = |name: &str| projects.as_array().unwrap().iter().position(|p| p["name"] == name).unwrap();
+    r.click(SharedString::from(format!("add-{R}k0-desk")));
+    r.on(|w, cx| w.input("Feed-Is-Broken", cx));
+    r.click(("editor-type", 0usize));
+    r.click(("editor-module", 1usize));
+    r.click("editor-repo");
+    r.click(("editor-repo-row", row("site")));
+    assert!(r.has(("editor-type", 0usize)) && !r.has(("editor-module", 0usize)), "site has no modules to offer");
+    r.asked();
+    r.click("editor-discuss");
+    let sent: Vec<Value> = r.asked().into_iter().filter(|(m, p, _)| m == "PATCH" && p == "/api/backlog/story/99").map(|(_, _, b)| b).collect();
+    assert_eq!(sent, vec![json!({ "type": "Bug" })], "the type is kept, the other repository's module is not sent");
+}
+
 fn the_bar_the_globe_and_new_things() {
     let mut r = rig(false);
     // The globe of a server that is up: one click stops it, after waiting to see if a second comes.
@@ -725,6 +746,7 @@ fn main() {
         ("the bar, the globe and new things", Box::new(the_bar_the_globe_and_new_things)),
         ("the editor, dark", Box::new(|| the_editor(true))),
         ("types and modules", Box::new(|| types_and_modules(false))),
+        ("a module stays in its repository", Box::new(a_module_stays_in_its_repository)),
         ("a long name is never cut", Box::new(a_long_name_is_never_cut)),
         ("forty repositories and the text size", Box::new(|| forty_repositories_and_the_text_size(false))),
         ("forty repositories, dark", Box::new(|| forty_repositories_and_the_text_size(true))),

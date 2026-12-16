@@ -7,7 +7,7 @@
 
 use k0_core::db::{NewEpic, NewStory};
 use k0_core::js::{self, Row};
-use k0_server::services::run::{Call, Fake, HttpReq, HttpResp};
+use k0_server::services::run::{Call, Fake, HttpReq, HttpResp, Output};
 use k0_server::services::{cloud, sync};
 use k0_server::{App, Config};
 use serde_json::{Value, json};
@@ -563,8 +563,8 @@ fn projects_are_made_on_the_portal_and_come_down() {
     let p = &list[0];
     assert_eq!((p["uid"].clone(), p["name"].clone()), (json!(uid), json!("Anna")));
     assert_eq!(p["modules"], modules, "with its modules as the portal wrote them");
-    assert_eq!(p["repos"][0], json!({"uid": mine.uid, "name": "repo", "path": w.repo}), "a repository here has its folder");
-    assert_eq!(p["repos"][1], json!({"uid": "elsewhere-uid", "name": null, "path": null}), "one this machine lacks has none");
+    assert_eq!(p["repos"][0], json!({"uid": mine.uid, "name": "repo", "path": w.repo, "paths": [w.repo]}), "a repository here has its folder");
+    assert_eq!(p["repos"][1], json!({"uid": "elsewhere-uid", "name": null, "path": null, "paths": []}), "one this machine lacks has none");
     assert_eq!(w.outbox(), 0, "a project is never sent back up");
     assert!(w.sb.lock().unwrap().record(&format!("space:{uid}")).unwrap()["machine"] == "", "nor rewritten by this machine");
 
@@ -733,4 +733,34 @@ fn the_modules_are_there_when_k0_starts_offline() {
     let (code, after) =
         k0_server::testing::call(&again, "PATCH", &format!("/api/backlog/story/{id}"), Some(json!({"module": "Map"})));
     assert_eq!((code, after["module"].clone()), (200, json!("Map")), "a good module is taken offline too");
+}
+
+#[test]
+fn every_clone_of_a_repository_has_its_modules() {
+    let w = world("labels-clones");
+    let clone = w.dir.join("home/repo-2");
+    std::fs::create_dir_all(clone.join(".git")).unwrap();
+    let clone = clone.to_string_lossy().into_owned();
+    w.fake.on_run(|c| c.line().contains("remote get-url origin").then(|| Output::success("git@github.com:acme/app.git\n")));
+    w.sign_in();
+    sync::round(&w.app);
+    let (one, two) = (sync::project_of(&w.app, &w.repo), sync::project_of(&w.app, &clone));
+    assert_eq!(one.uid, two.uid, "two folders, one repository");
+    let uid = "77777777-7777-4777-8777-777777777777";
+    portal_writes(&w, uid, json!({"name": "Client", "repos": [one.uid], "modules": [{"name": "Map", "hint": ""}]}), false, 100);
+    sync::round(&w.app);
+
+    for folder in [&w.repo, &clone] {
+        let body = json!({"project_path": folder, "title": "Map-Is-Blank", "module": "Map"});
+        let (code, made) = k0_server::testing::call(&w.app, "POST", "/api/backlog/story", Some(body));
+        assert_eq!((code, made["module"].clone()), (200, json!("Map")), "{folder}: {made}");
+    }
+    let (_, board) = k0_server::testing::call(&w.app, "GET", "/api/board", None);
+    for c in board["columns"].as_array().unwrap() {
+        assert_eq!(c["modules"], json!(["Map"]), "{}", c["path"]);
+    }
+    let (_, spaces) = k0_server::testing::call(&w.app, "GET", "/api/spaces", None);
+    let mut paths: Vec<&str> = spaces[0]["repos"][0]["paths"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+    paths.sort();
+    assert_eq!(paths, vec![w.repo.as_str(), clone.as_str()], "both folders are named, for whoever looks one up");
 }

@@ -1240,8 +1240,9 @@ impl BoardView {
             self.board.as_ref().zip(ed.project.as_ref()).map(|(b, p)| b.settled.modules_for(p)).unwrap_or_default();
         // A module the project dropped is still offered, so the story's own is never hidden.
         let mut modules = modules;
-        if !ed.module.is_empty() && !modules.contains(&ed.module) {
-            modules.push(ed.module.clone());
+        let module = self.editor_module(&ed);
+        if !module.is_empty() && !modules.contains(&module) {
+            modules.push(module.clone());
         }
         let st_delete = story.clone();
         let session_alive = story.as_ref().is_some_and(|s| s.session_alive);
@@ -1402,7 +1403,7 @@ impl BoardView {
                 .when(!modules.is_empty(), |d| {
                     d.child(label("Module")).child(div().flex().flex_wrap().gap(px(6.)).children(modules.iter().enumerate().map(|(i, m)| {
                         let m = m.clone();
-                        let on = ed.module == m;
+                        let on = module == m;
                         chip("editor-module", i, m.clone(), on).on_click(cx.listener(move |this, _, _, cx| {
                             if let Some(Side::Editor(ed)) = &mut this.side {
                                 ed.module = if ed.module == m { String::new() } else { m.clone() };
