@@ -18,7 +18,6 @@ use gpui_kit::*;
 use k0_board_view::BoardView;
 use k0_board_view::logic::{Found, Row};
 use k0_board_view::model::Story;
-use k0_engine::conversation::Phase;
 use k0_engine::launch::open_elsewhere;
 
 use crate::desk::{self, Wanted};
@@ -28,7 +27,7 @@ use crate::memory::{self, Remembered};
 #[derive(Clone)]
 pub enum Entry {
     /// A session with a tab: its id, its name, its folder, where it stands.
-    Open(String, String, String, Phase),
+    Open(String, String, String, look::Stand),
     /// What the board's finder found.
     Found(Row),
     Conversation(Remembered),
@@ -139,22 +138,24 @@ pub fn bring_story(story: i64, cx: &mut App, then: impl FnOnce(Option<String>, &
 }
 
 /// Where a story's session stands, as the dot of its line.
-fn phase_of(s: &Story) -> Phase {
+fn stand_of(s: &Story) -> look::Stand {
+    use look::Stand;
     if !s.alive() {
-        return Phase::Off;
+        return Stand::Off;
     }
     match s.status.as_str() {
-        "ASK" | "PLANNED" => Phase::Waiting,
-        "IDLE" => Phase::Idle,
-        "WORKING" | "PLANNING" => Phase::Working,
-        _ => Phase::Off,
+        "ASK" => Stand::Answer,
+        "PLANNED" => Stand::Approval,
+        "IDLE" => Stand::Idle,
+        "WORKING" | "PLANNING" => Stand::Working,
+        _ => Stand::Off,
     }
 }
 
 /// Every line of the search, best first: open tabs, the board's finder, past conversations.
 pub fn entries(
     query: &str,
-    open: &[(String, String, String, Phase)],
+    open: &[(String, String, String, look::Stand)],
     found: Vec<Row>,
     stories: &[Story],
     conversations: &[Remembered],
@@ -168,7 +169,7 @@ pub fn entries(
     let tabs = open
         .iter()
         .filter(|(_, name, cwd, _)| matches(format!("{name} {cwd}")))
-        .map(|(id, name, cwd, phase)| Entry::Open(id.clone(), name.clone(), cwd.clone(), *phase));
+        .map(|(id, name, cwd, stand)| Entry::Open(id.clone(), name.clone(), cwd.clone(), *stand));
     // A story whose session has a tab is that tab already.
     let found = found.into_iter().filter(|r| match r.found {
         Found::Story(id) => !stories.iter().any(|s| s.id == id && s.session_id.as_ref().is_some_and(|sid| here.contains(&sid))),
@@ -234,12 +235,12 @@ impl Launcher {
 
     pub fn entries(&self, cx: &App) -> Vec<Entry> {
         let query = self.query.read(cx).value().to_string();
-        let open: Vec<(String, String, String, Phase)> = desk::windows(cx)
+        let open: Vec<(String, String, String, look::Stand)> = desk::windows(cx)
             .iter()
             .map(|(_, v)| {
                 let v = v.read(cx);
                 let s = v.session();
-                (s.launch.session_id.clone(), v.title(), s.launch.cwd.display().to_string(), s.talk.phase)
+                (s.launch.session_id.clone(), v.title(), s.launch.cwd.display().to_string(), look::Stand::of(&s.talk))
             })
             .collect();
         let found = self.board.upgrade().map(|b| b.read(cx).rank(&query, 50)).unwrap_or_default();
@@ -320,9 +321,9 @@ impl Launcher {
         let plain = |s: String| s.into_any_element();
         let button = |id: &'static str, label: &str| Button::new((id, ix)).label(label.to_string()).small();
         match entry {
-            Entry::Open(id, name, cwd, phase) => line
-                .child(dot(phase))
-                .child(text(plain(name), format!("{cwd} · {} · open in a tab", look::state_name(phase))))
+            Entry::Open(id, name, cwd, stand) => line
+                .child(dot(stand))
+                .child(text(plain(name), format!("{cwd} · {} · open in a tab", look::state_name(stand))))
                 .child(button("show", "Show").primary().on_click(cx.listener(move |_, _, _, cx| {
                     desk::show_session(&id, cx);
                     cx.emit(LauncherEvent::Dismiss);
@@ -330,7 +331,7 @@ impl Launcher {
                 .into_any_element(),
             Entry::Conversation(one) => {
                 let wanted = Wanted::remembered(&one);
-                line.child(dot(Phase::Off))
+                line.child(dot(look::Stand::Off))
                     .child(text(plain(one.name), format!("{} · a past conversation", one.cwd.display())))
                     .child(button("open", "Open").on_click(cx.listener(move |_, _, _, cx| {
                         desk::open(wanted.clone(), cx);
@@ -366,10 +367,10 @@ impl Launcher {
                     }
                     Found::Story(id) => {
                         let Some(s) = stories.iter().find(|s| s.id == *id).cloned() else { return line.into_any_element() };
-                        let phase = phase_of(&s);
+                        let stand = stand_of(&s);
                         let mut below = format!("{} · {}", s.project_name, s.state);
                         if s.alive() {
-                            below.push_str(&format!(" · {}", look::state_name(phase)));
+                            below.push_str(&format!(" · {}", look::state_name(stand)));
                         }
                         if row.notes {
                             let snippet = k0_board_view::logic::snippet(&s.description, query, 80);
@@ -387,7 +388,7 @@ impl Launcher {
                             act("Start", "terminal", "found-go")
                         };
                         line.when(s.done(), |d| d.opacity(0.6))
-                            .child(dot(phase))
+                            .child(dot(stand))
                             .child(div().flex_none().w(px(52.)).text_sm().font_weight(FontWeight::BOLD).child(s.key.clone()))
                             .child(text(marked(&s.title, &row.at), below))
                             .child(act("On the board", "open", "found-open").ghost())
@@ -428,8 +429,8 @@ fn tag(text: &str, bg: Hsla, fg: Hsla) -> Div {
         .child(text.to_string())
 }
 
-fn dot(phase: Phase) -> Div {
-    div().size(px(10.)).flex_none().rounded_full().bg(look::state(phase))
+fn dot(stand: impl Into<look::Stand>) -> Div {
+    div().size(px(10.)).flex_none().rounded_full().bg(look::state(stand))
 }
 
 impl Render for Launcher {
@@ -551,7 +552,7 @@ mod tests {
     fn one_search_over_tabs_board_and_the_past() {
         let stories = vec![story(1, "K1", "Fix Login", Some("s1")), story(2, "K2", "Login Page", None)];
         let found = k0_board_view::logic::rank(&stories, &[], &[], false, "login", 50);
-        let open = vec![("s1".to_string(), "K1-Fix-Login".to_string(), "/r".to_string(), Phase::Idle)];
+        let open = vec![("s1".to_string(), "K1-Fix-Login".to_string(), "/r".to_string(), look::Stand::Idle)];
         let past = vec![
             Remembered { session_id: "p".into(), cwd: PathBuf::from("/x"), name: "login spike".into(), mode: "plan".into(), story: None, model: None, effort: None },
             Remembered { session_id: "q".into(), cwd: PathBuf::from("/x"), name: "login of K2".into(), mode: "plan".into(), story: Some(2), model: None, effort: None },
@@ -573,8 +574,10 @@ mod tests {
     fn the_dot_of_a_story() {
         let mut s = story(1, "K1", "A", Some("s"));
         s.status = "ASK".into();
-        assert_eq!(phase_of(&s), Phase::Waiting);
+        assert_eq!(stand_of(&s), look::Stand::Answer);
+        s.status = "PLANNED".into();
+        assert_eq!(stand_of(&s), look::Stand::Approval);
         s.session_alive = false;
-        assert_eq!(phase_of(&s), Phase::Off);
+        assert_eq!(stand_of(&s), look::Stand::Off);
     }
 }

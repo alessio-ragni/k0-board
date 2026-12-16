@@ -36,8 +36,8 @@ and settings are all tabs or panels inside it.
 - Stories and epics can be **Postponed** or **Discarded**, always with a reason. They leave the
   way of the work — *next*, Ultrawork and the epic's progress skip them — and sit under the
   **Out** filter, off until it is switched on.
-- **⌘1…⌘9 are the sessions**, in the order shown, by colour: red first (waiting for you: a
-  question, a plan, a permission — in the order they started waiting), then yellow (your turn),
+- **⌘1…⌘9 are the sessions**, in the order shown, by colour: red first (a question for you),
+  then orange (a plan or a permission to approve) — both in the order they started waiting —, then yellow (your turn),
   then blue (Claude at work), then white (asleep); within a colour, the order their tabs were
   opened. A tab moves only when its colour changes, never when you go from one to another. Every session has a tab, as wide as its
   name; when they do not all fit, the mouse wheel over them scrolls them sideways, and going to one
@@ -117,7 +117,7 @@ and settings are all tabs or panels inside it.
   `k0.db.before-dash-titles`).
 - Of Claude's steps (*✓ Bash …*) only the last line stays in the conversation; a run of several
   opens into its steps, a step alone opens into what it gave back. Questions, plans and permissions are cards with
-  buttons, edged in the red of *Needs an answer*; answering one moves on to the next by itself,
+  buttons, edged in the colour of what they ask: red for a question, orange for a plan or a permission; answering one moves on to the next by itself,
   and words of your own typed beside a choice go along with it. **Answer** works as soon as one
 question has something: the ones left empty go as *not answered*. Once answered, a card of questions
   keeps only its answers, one per line. Long questions wrap. Pictures can be pasted.

@@ -176,8 +176,8 @@ pub fn card(ix: usize, ask: &Ask, draft: Option<&Draft>, cwd: &Path, cx: &mut Co
         .p_4()
         .rounded_lg()
         .border_1()
-        .border_color(if open { look::state(k0_engine::conversation::Phase::Waiting) } else { cx.theme().border })
-        // Written on: the same red as "Needs an answer", only stronger.
+        .border_color(if open { look::state(look::Stand::asked(&ask.kind)) } else { cx.theme().border })
+        // Written on: the same red as "Needs answer", only stronger.
         .when(open && outlined(ask, draft, cx), |d| d.border_2())
         .bg(cx.theme().background);
     card = match &ask.kind {
@@ -410,6 +410,7 @@ fn question_block(
             div().child(
                 Button::new(SharedString::from(format!("next-{ix}-{q}")))
                     .label("Next question")
+                    .primary()
                     .on_click(cx.listener(move |this, _, window, cx| this.go_to_question(&id, q + 1, window, cx))),
             ),
         );

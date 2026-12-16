@@ -48,10 +48,6 @@ const K0 = {
   // Where the mockup is ahead of k0 on purpose: decided, drawn here, still to be done there. The
   // check lets these through, and fails once k0 has caught up, so that the line is taken away.
   ahead: [
-    { id:'approval-colour', what:'Plans and permissions are orange in the tab and the bar too', why:'The board already shows them in orange. The session’s tab and bar turn red, as for a question.' },
-    { id:'filled-buttons',  what:'A button is always filled', why:'<i>Next question</i> was white with an outline, like the choices above it. White with an outline is only for what you pick or write in.' },
-    { id:'needs-answer',    what:'“Needs answer” everywhere', why:'The board says “Needs answer”, the session “Needs an answer”.' },
-    { id:'dark-board',      what:'One dark theme', why:'In dark the board is brown and the sessions are navy. Here they are both navy.' },
   ],
 }
 const keyOf = k => '⌘' + k.replace('shift-', '⇧').replace('alt-', '⌥').replace('enter', '↵').toUpperCase()

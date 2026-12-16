@@ -997,6 +997,29 @@ fn the_tabs_are_tabs() {
     assert!(now.iter().any(|(_, l)| *l == TabLook::Front(Some(k0_desk::look::state(Phase::Working)))), "{now:?}");
     r.shot("tabs, a working session in front");
     r.until("done", |v| v.session().talk.phase == Phase::Idle);
+    // What it waits for has a colour of its own, as on the board: red for a question, orange for a
+    // plan or a permission.
+    use k0_desk::look::{Stand, state, state_name};
+    assert_eq!((state_name(Stand::Answer), state_name(Stand::Approval)), ("Needs answer", "Needs approval"));
+    assert_ne!(state(Stand::Answer), state(Stand::Approval));
+    for (asks, stand) in [("question", Stand::Answer), ("plan", Stand::Approval), ("permission", Stand::Approval)] {
+        if asks == "permission" {
+            // In Plan and in Don't ask nothing stops for a permission.
+            r.on(|w, cx| view.update(cx, |v, cx| v.obey(k0_engine::relay::Op::Mode(Mode::Ask), w, cx))).unwrap();
+            r.until("asking each time", |v| v.session().talk.mode == Mode::Ask);
+        }
+        r.on(|w, cx| view.update(cx, |v, cx| v.say(asks, &[], w, cx)));
+        r.until(asks, |v| v.session().talk.phase == Phase::Waiting);
+        let now = looks(&mut r);
+        assert!(now.iter().any(|(_, l)| *l == TabLook::Front(Some(state(stand)))), "{asks}: {now:?}");
+        if asks == "plan" {
+            r.shot("tabs, a plan to approve in front");
+        }
+        let Item::Ask(ask) = &r.items()[last_ask(&r.items())] else { unreachable!() };
+        let no = k0_engine::relay::Op::Reject { id: ask.request_id.clone(), why: "not now".into() };
+        r.on(|w, cx| view.update(cx, |v, cx| v.obey(no, w, cx))).unwrap();
+        r.until("turned down", |v| v.session().talk.phase == Phase::Idle);
+    }
     // The board in front: the neutral tab, none of the others filled.
     r.press("cmd-0");
     let board = looks(&mut r);

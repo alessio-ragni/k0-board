@@ -1,15 +1,15 @@
 # The CarPlay request to Apple
 
 An app shows up in CarPlay, even in the simulator and on one's own car, only once Apple has added
-the CarPlay entitlement to the developer account. This is what to send, ready to paste.
+the CarPlay entitlement to the developer account.
 
 - **Where:** https://developer.apple.com/contact/carplay/, signed in with the paid developer
-  account. Only the account holder can see the form, so its fields may be worded or split
-  differently from the ones below.
+  account. For this type of app the form asks for nothing but the type and the agreement (seen on
+  16 December 2026): the text below is for when Apple asks, and for App Review.
 - **App type to choose:** voice-based conversational app
   (`com.apple.developer.carplay-voice-based-conversation`, iOS 26.4 or later).
 - **When:** after the mockup is approved, so that what is described here is what gets built.
-- Organization, contacts and the terms are for the account holder to fill in.
+- The *CarPlay Entitlement Addendum* on that page is a legal agreement: the account holder accepts it.
 
 ## App name
 

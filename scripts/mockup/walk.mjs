@@ -62,7 +62,8 @@ try {
     await F('new'); await click('.mic.xl'); await sleep(4200); await click('[data-a=voice-ok]'); await click('[data-a=create][data-x=Plan]'); ok(d + ': story', await st('K20') === 'work')
     await F('waiting'); await shot(d)
   }
-  await V('phone'); await F('next'); ok('phone: verify and done in the list', /Verify[\s\S]*Done/.test(await text('.sheet'))); await click('.sheet [data-a=close]'); await F('commands'); await shot('phone-slash')
+  await V('phone'); ok('phone: the first tab says k0, as on the Mac', await ev(`document.querySelector('.phone .strip .board').innerHTML`) === 'k0')
+  await F('next'); ok('phone: verify and done in the list', /Verify[\s\S]*Done/.test(await text('.sheet'))); await click('.sheet [data-a=close]'); await F('commands'); await shot('phone-slash')
   await V('web'); await click('[data-a=web-wide][data-x=""]'); await F('plan'); await shot('web-narrow')
   // ── asleep
   await click('[data-a=reset]'); await click('[data-a=awake][data-x=""]'); for (const d of ['phone', 'tablet', 'web']) { await V(d); await F('plan'); ok(d + ' asleep', /isn’t answering/.test(await text('.device')) && !await ev(`!!document.querySelector('.device [data-a=plan]')`)) } await V('mac'); ok('the Mac always reaches itself', !/isn’t answering/.test(await text('.mac')))

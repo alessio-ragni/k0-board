@@ -2,7 +2,7 @@
 
 use gpui_kit::component::{Theme, ThemeMode};
 use gpui_kit::*;
-use k0_engine::conversation::Phase;
+use k0_engine::conversation::{AskKind, Conversation, Phase};
 
 use crate::settings::ThemeChoice;
 
@@ -42,6 +42,13 @@ pub fn paint(cx: &mut App) {
             c.popover_foreground = rgb(0xd6dbe5).into();
             c.title_bar = rgb(0x11151e).into();
             c.title_bar_border = rgb(0x232a38).into();
+            // Grey on navy: the library's own is nearly black, and a button would be lost on it.
+            c.secondary = rgb(0x323c50).into();
+            c.secondary_hover = rgb(0x3b465d).into();
+            c.secondary_active = rgb(0x435069).into();
+            t.tokens.secondary = c.secondary.into();
+            t.tokens.secondary_hover = c.secondary_hover.into();
+            t.tokens.secondary_active = c.secondary_active.into();
         } else {
             c.background = rgb(0xfffdf7).into();
             c.foreground = rgb(0x2b2b2b).into();
@@ -58,6 +65,12 @@ pub fn paint(cx: &mut App) {
         // under it (wavy for a story), and its colour only under the pointer.
         c.link = c.foreground;
         c.link_hover = if dark { rgb(0x9cc0f5) } else { rgb(0x1d4ed8) }.into();
+        // A button is always filled, grey when it is not the black one: white with an outline is
+        // only for what is picked or written in.
+        let (fill, over, down) = (c.secondary, c.secondary_hover, c.secondary_active);
+        t.tokens.button = fill.into();
+        t.tokens.button_hover = over.into();
+        t.tokens.button_active = down.into();
     });
     // Everything drawn again in the new size and face, the board included.
     cx.refresh_windows();
@@ -78,13 +91,54 @@ pub fn note_edge(cx: &App) -> Hsla {
     if cx.global::<Theme>().mode == ThemeMode::Dark { rgb(0xe8c547).into() } else { rgb(0xe0b300).into() }
 }
 
-pub fn state(phase: Phase) -> Hsla {
-    match phase {
-        Phase::Off => rgb(0xe2dfd6),
-        Phase::Starting => rgb(0xc9dbfb),
-        Phase::Idle => rgb(0xfde68a),
-        Phase::Working => rgb(0xa9c9f5),
-        Phase::Waiting => rgb(0xfbb4b4),
+/// Where a session stands, as a person sees it: its phase and, when it waits, what for. A question
+/// is red, a plan or a permission orange, as on the board.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stand {
+    Off,
+    Starting,
+    Idle,
+    Working,
+    Answer,
+    Approval,
+}
+
+impl Stand {
+    pub fn of(talk: &Conversation) -> Stand {
+        match talk.open_ask().map(|ix| &talk.items[ix]) {
+            Some(k0_engine::conversation::Item::Ask(ask)) if talk.phase == Phase::Waiting => Stand::asked(&ask.kind),
+            _ => talk.phase.into(),
+        }
+    }
+
+    pub fn asked(kind: &AskKind) -> Stand {
+        match kind {
+            AskKind::Questions(_) => Stand::Answer,
+            AskKind::Plan(_) | AskKind::Permission { .. } => Stand::Approval,
+        }
+    }
+}
+
+impl From<Phase> for Stand {
+    fn from(phase: Phase) -> Stand {
+        match phase {
+            Phase::Off => Stand::Off,
+            Phase::Starting => Stand::Starting,
+            Phase::Idle => Stand::Idle,
+            Phase::Working => Stand::Working,
+            Phase::Waiting => Stand::Answer,
+        }
+    }
+}
+
+pub fn state(stand: impl Into<Stand>) -> Hsla {
+    match stand.into() {
+        Stand::Off => rgb(0xe2dfd6),
+        Stand::Starting => rgb(0xc9dbfb),
+        Stand::Idle => rgb(0xfde68a),
+        Stand::Working => rgb(0xa9c9f5),
+        Stand::Answer => rgb(0xfbb4b4),
+        Stand::Approval => rgb(0xfdd0a2),
     }
     .into()
 }
@@ -140,12 +194,13 @@ pub fn switch(id: &'static str, label: &'static str, on: bool) -> gpui_kit::base
         .child(label)
 }
 
-pub fn state_name(phase: Phase) -> &'static str {
-    match phase {
-        Phase::Off => "Asleep",
-        Phase::Starting => "Waking up",
-        Phase::Idle => "Your turn",
-        Phase::Working => "Working",
-        Phase::Waiting => "Needs an answer",
+pub fn state_name(stand: impl Into<Stand>) -> &'static str {
+    match stand.into() {
+        Stand::Off => "Asleep",
+        Stand::Starting => "Waking up",
+        Stand::Idle => "Your turn",
+        Stand::Working => "Working",
+        Stand::Answer => "Needs answer",
+        Stand::Approval => "Needs approval",
     }
 }

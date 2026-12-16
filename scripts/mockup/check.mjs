@@ -29,7 +29,7 @@ const waits = (id, done, what) => {
 }
 
 // ── States ─────────────────────────────────────────────────────────────────
-const BOARD = { ask:'ASK', approve:'PLANNED', turn:'IDLE', work:'WORKING', planning:'PLANNING' }, PHASE = { ask:'Waiting', turn:'Idle', work:'Working', off:'Off' }
+const BOARD = { ask:'ASK', approve:'PLANNED', turn:'IDLE', work:'WORKING', planning:'PLANNING' }, PHASE = { ask:'Answer', approve:'Approval', turn:'Idle', work:'Working', off:'Off' }
 const status = part(boardLook, 'pub fn status', '\n    }', 'board/src/look.rs'), label = part(logic, 'pub fn label', '\n}', 'board/src/logic.rs')
 const state = part(look, 'pub fn state(', '\n}', 'app/src/look.rs'), stateName = part(look, 'pub fn state_name', '\n}', 'app/src/look.rs')
 for (const [k, s] of Object.entries(BOARD)) {
@@ -37,8 +37,8 @@ for (const [k, s] of Object.entries(BOARD)) {
   same(`the board's name for ${s}`, label.match(new RegExp(`"${s}" => "([^"]+)"`))?.[1], K0.states[k].name)
 }
 for (const [k, p] of Object.entries(PHASE)) {
-  same(`a session's colour when ${p}`, '#' + state.match(new RegExp(`Phase::${p} => rgb\\(0x(\\w{6})\\)`))?.[1], K0.states[k].colour)
-  const name = stateName.match(new RegExp(`Phase::${p} => "([^"]+)"`))?.[1]
+  same(`a session's colour when ${p}`, '#' + state.match(new RegExp(`Stand::${p} => rgb\\(0x(\\w{6})\\)`))?.[1], K0.states[k].colour)
+  const name = stateName.match(new RegExp(`Stand::${p} => "([^"]+)"`))?.[1]
   if (k === 'ask') waits('needs-answer', name === K0.states.ask.name, 'one name for the red state')
   else if (k !== 'off') same(`a session's name when ${p}`, name, K0.states[k].name)
 }

@@ -34,7 +34,7 @@ development version.
 - **Pages** come next: Settings, then the page open (What's New, Changelog, Usage, Files). A page
   is a **white tab with ×**. It stays open while other tabs are in front, until its × is pressed;
   closing it brings back the tab that was in front before.
-- **Sessions** follow, in the order of their colour (red, yellow, blue, white) and of opening
+- **Sessions** follow, in the order of their colour (red a question, orange a plan or a permission, yellow, blue, white) and of opening
   within one; each tab carries its state's dot, its whole name, and ⌘1…⌘9.
 - **Every tab is as wide as its name**, which is cut only when it is wider than the whole strip.
 - **Every tab has the same shape**: rounded on top, the same height. The one in front is
@@ -149,7 +149,7 @@ table (`SHORTCUTS` in `app/src/desk.rs`).
 1. Nothing opens on top of the window: a new screen is a page, with a tab and a ×.
 2. No Done, Close or Back buttons inside pages: the tab's × is the one way out.
 3. Nothing pushes the update off the title bar; tabs give way first.
-4. Buttons look the same everywhere: filled for what acts on the session (Send, Mode, Verify,
+4. A button is always filled, never white with an outline: that is for what is picked or written in. Filled for what acts on the session (Send, Mode, Verify,
    Done), grey for the next step.
 5. A new key follows the scheme above and goes into `SHORTCUTS`; a new menu item goes into
    `set_menus`.

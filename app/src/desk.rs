@@ -89,21 +89,23 @@ pub fn shown_key(key: &str) -> String {
 
 /// Where a tab goes by its colour: red (waiting for the person), then yellow (their turn), then
 /// blue (Claude at work), then white (asleep).
-pub fn rank(phase: Phase) -> u8 {
-    match phase {
-        Phase::Waiting => 0,
-        Phase::Idle => 1,
-        Phase::Working | Phase::Starting => 2,
-        Phase::Off => 3,
+pub fn rank(stand: look::Stand) -> u8 {
+    use look::Stand;
+    match stand {
+        Stand::Answer => 0,
+        Stand::Approval => 1,
+        Stand::Idle => 2,
+        Stand::Working | Stand::Starting => 3,
+        Stand::Off => 4,
     }
 }
 
-/// The tabs in the order they are shown: by colour (see [`rank`]); the red ones in the order they
+/// The tabs in the order they are shown: by colour (see [`rank`]); the red and the orange ones in the order they
 /// started waiting, every other colour in the order its tabs were opened. A tab moves only when
 /// its colour changes. `all` is in opening order: (key, rank, waiting since).
 pub fn order<K: Copy>(all: &[(K, u8, u64)]) -> Vec<K> {
     let mut sorted: Vec<(usize, &(K, u8, u64))> = all.iter().enumerate().collect();
-    sorted.sort_by_key(|(opened, (_, rank, since))| (*rank, if *rank == 0 { *since } else { 0 }, *opened));
+    sorted.sort_by_key(|(opened, (_, rank, since))| (*rank, if *rank <= 1 { *since } else { 0 }, *opened));
     sorted.into_iter().map(|(_, (k, _, _))| *k).collect()
 }
 
@@ -764,8 +766,8 @@ impl TabLook {
     }
 }
 
-pub fn tab_look(active: bool, phase: Option<Phase>) -> TabLook {
-    if active { TabLook::Front(phase.map(look::state)) } else { TabLook::Plain }
+pub fn tab_look(active: bool, stand: Option<look::Stand>) -> TabLook {
+    if active { TabLook::Front(stand.map(look::state)) } else { TabLook::Plain }
 }
 
 pub struct DeskView {
@@ -963,8 +965,8 @@ impl DeskView {
             .sessions
             .iter()
             .map(|s| {
-                let phase = s.read(cx).session().talk.phase;
-                (s.entity_id(), rank(phase), self.waiting_since.get(&s.entity_id()).copied().unwrap_or(u64::MAX))
+                let stand = look::Stand::of(&s.read(cx).session().talk);
+                (s.entity_id(), rank(stand), self.waiting_since.get(&s.entity_id()).copied().unwrap_or(u64::MAX))
             })
             .collect();
         order(&facts).into_iter().filter_map(|id| self.sessions.iter().find(|s| s.entity_id() == id).cloned()).collect()
@@ -1327,18 +1329,18 @@ impl DeskView {
         for (ix, view) in tabs.iter().enumerate() {
             let id = view.entity_id();
             let session = view.read(cx);
-            let phase = session.session().talk.phase;
+            let stand = look::Stand::of(&session.session().talk);
             let name = session.title();
             let active = self.page == Page::Session(id);
             let inked = active;
             bar = bar.child(
-                tab_in(("tab", ix + 1).into(), tab_look(active, Some(phase)), cx)
+                tab_in(("tab", ix + 1).into(), tab_look(active, Some(stand)), cx)
                     .aria_label(name.clone())
                     .flex_none()
                     // Cut only when the name alone is wider than the whole strip.
                     .max_w_full()
                     // The dot says a tab's state; the one in front is all that colour already.
-                    .when(!active, |d| d.child(div().size(px(9.)).flex_none().rounded_full().bg(look::state(phase))))
+                    .when(!active, |d| d.child(div().size(px(9.)).flex_none().rounded_full().bg(look::state(stand))))
                     .child(div().min_w_0().truncate().child(name))
                     .when(ix < TABS, |d| {
                         d.child(div().flex_none().text_xs().text_color(if inked { look::ink().opacity(0.6) } else { muted }).child(key(&(ix + 1).to_string())))
@@ -1438,7 +1440,7 @@ impl DeskView {
         let mut out = vec![("Board".to_string(), tab_look(self.page == Page::Board, None))];
         for view in self.tabs(cx) {
             let v = view.read(cx);
-            out.push((v.title(), tab_look(self.page == Page::Session(view.entity_id()), Some(v.session().talk.phase))));
+            out.push((v.title(), tab_look(self.page == Page::Session(view.entity_id()), Some(look::Stand::of(&v.session().talk)))));
         }
         out
     }
@@ -1815,12 +1817,12 @@ mod tests {
     use super::*;
 
     #[::core::prelude::v1::test]
-    fn red_then_yellow_then_blue_then_white() {
-        // a, b, c, d, e opened in that order. c asked first, then a; b is your turn; d works; e sleeps.
-        let all = [('a', 0, 7), ('b', 1, 0), ('c', 0, 3), ('d', 2, 0), ('e', 3, 0)];
-        assert_eq!(order(&all), ['c', 'a', 'b', 'd', 'e']);
+    fn red_then_orange_then_yellow_then_blue_then_white() {
+        // Opened in this order. c asked first, then a; p's plan came before q's; b is your turn; d works; e sleeps.
+        let all = [('a', 0, 7), ('q', 1, 5), ('b', 2, 0), ('c', 0, 3), ('p', 1, 1), ('d', 3, 0), ('e', 4, 0)];
+        assert_eq!(order(&all), ['c', 'a', 'p', 'q', 'b', 'd', 'e']);
         // Within a colour, the order they were opened: blue d before blue f, opened later.
-        let all = [('d', 2, 0), ('b', 3, 0), ('f', 2, 0)];
+        let all = [('d', 3, 0), ('b', 4, 0), ('f', 3, 0)];
         assert_eq!(order(&all), ['d', 'f', 'b']);
         assert_eq!(order(&[('a', 3, 0), ('b', 3, 0)]), ['a', 'b'], "one colour, nothing moves");
     }
