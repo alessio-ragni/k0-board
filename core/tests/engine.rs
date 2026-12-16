@@ -758,7 +758,7 @@ fn a_handover_is_seen_from_both_sides() {
     let (db, _d) = fresh("handovers");
     let told = |title: &str, from: &str| {
         let body = format!("TLDR: {title}, please.\n\n## Handover\n- From: {from}\n- Why: it waits · K1 · on it\n\n## What is needed\n1. It");
-        db.create_story(NewStory { title: title.into(), project_path: "/tmp/b".into(), body: Some(body), ..Default::default() }).unwrap()
+        db.create_story(NewStory { title: title.into(), project_path: "/tmp/b".into(), body: Some(body.into()), ..Default::default() }).unwrap()
     };
     let sender = story(&db, "/tmp/a", "sender"); // K1
     let done = told("first", "a · K1 · session K1-Sender"); // K2

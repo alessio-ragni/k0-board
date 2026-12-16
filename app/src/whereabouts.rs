@@ -63,7 +63,7 @@ fn story_row(id: (&'static str, usize), v: &Value, here: &str, cx: &App) -> impl
                 .child(div().min_w_0().truncate().child(text(&v["title"]))),
         )
         .when(!state.is_empty(), |d| d.child(div().text_sm().text_color(cx.theme().muted_foreground).child(state)))
-        .when(!about.is_empty(), |d| d.child(div().mt_1().text_sm().line_clamp(2).child(about)))
+        .when(!about.is_empty(), |d| d.child(div().mt_1().text_sm().line_clamp(2).text_ellipsis().child(about)))
         .on_click(move |_, _, cx| desk::open_story_beside(open.clone(), story, cx))
 }
 
