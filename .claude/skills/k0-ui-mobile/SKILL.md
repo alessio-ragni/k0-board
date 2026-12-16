@@ -19,7 +19,8 @@ Claude runs there: it connects to k0 on the Mac.
 - **The first tab is `k0`**, written, never an icon: the tab that holds everything, as on the Mac.
   On the phone it is followed by the sessions, with their keys alone. With the list in sight on the
   left (tablet, wide window) there is no strip.
-- **States, colours and their order** are the Mac's: red a question, orange a plan or a permission,
+- **States, colours and their order** are the Mac's: a strong red for one that
+  stopped halfway (with Resume over the box), red a question, orange a plan or a permission,
   yellow your turn, blue at work, white asleep. So are Mode, Next and its list, Stop, the cards and
   their words.
 - **A button is always filled**: black for what goes on, grey for the rest. White with an outline is

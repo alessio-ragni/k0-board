@@ -857,8 +857,8 @@ mod tests {
         // Only this test reads k0's folder in this binary.
         unsafe { std::env::set_var("K0_DESK_HOME", &home) };
         let tabs = vec![
-            Remembered { session_id: "s-1".into(), cwd: "/tmp/one".into(), name: "K1-One".into(), mode: "plan".into(), story: Some(1), model: Some("opus".into()), effort: Some("xhigh".into()) },
-            Remembered { session_id: "s-2".into(), cwd: "/tmp/two".into(), name: "two".into(), mode: "acceptEdits".into(), story: None, model: None, effort: None },
+            Remembered { session_id: "s-1".into(), cwd: "/tmp/one".into(), name: "K1-One".into(), mode: "plan".into(), story: Some(1), model: Some("opus".into()), effort: Some("xhigh".into()), stopped: true },
+            Remembered { session_id: "s-2".into(), cwd: "/tmp/two".into(), name: "two".into(), mode: "acceptEdits".into(), story: None, model: None, effort: None, stopped: false },
         ];
         keep_tabs(&tabs).unwrap();
         assert!(home.join("updates/tabs.json").is_file());

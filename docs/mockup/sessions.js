@@ -75,13 +75,15 @@ const inUse = (s, c, v) => c === '/model' ? s.model.toLowerCase().startsWith(v) 
 function setValue(s, c, v) { if (c === '/model') s.model = VALUES[c].find(x => x[0] === v)[1]; else if (c === '/effort') s.effort = v; else s.compacts = v }
 
 // ── Reading them ───────────────────────────────────────────────────────────
-const ORDER = ['ask', 'approve', 'turn', 'work', 'off']
+const ORDER = ['stopped', 'ask', 'approve', 'turn', 'work', 'off']
 const get = k => S.find(s => s.key === k)
 const name = s => `${s.key}-${s.title}`
 const spoken = s => s.title.replace(/-/g, ' ')
 const live = () => S.filter(s => s.st !== 'none').sort((a, b) => ORDER.indexOf(a.st) - ORDER.indexOf(b.st))
-const waiting = () => live().filter(s => ['ask', 'approve', 'turn'].includes(s.st))
+const waiting = () => live().filter(s => ['stopped', 'ask', 'approve', 'turn'].includes(s.st))
 const onBoard = s => s.st === 'none' ? 'off' : s.st === 'work' && s.mode === 'plan' ? 'planning' : s.st
+// The Mac's board does not know that a session stopped halfway: its note is as it was left.
+const onMacBoard = s => s.st === 'stopped' ? 'turn' : onBoard(s)
 const stateOf = s => s.st === 'none' ? s.board : s.st === 'off' ? 'Asleep' : K0.states[s.st].name
 const wantsOf = s => s.st === 'work' ? s.doing : s.st === 'off' ? 'Wakes when you write to it' : s.st === 'none' ? s.tldr : s.wants
 const nextOf = s => s.planned ? 'Work' : 'Plan'
@@ -93,6 +95,9 @@ const timers = {}
 function later(s, ms, then) { clearTimeout(timers[s.key]); timers[s.key] = setTimeout(() => { then(); draw() }, ms) }
 function works(s, doing, ms, then) { s.st = 'work'; s.since = Date.now(); s.doing = doing; s.ago = 'now'; s.wants = ''; s.used = (s.used || 0) + 6; later(s, ms, then) }
 function turn(s, html, wants) { s.st = 'turn'; s.items.push({cl:html}); s.wants = wants; s.ago = 'now' }
+// Claude Code closed from outside in the middle of the work, and the way back to it.
+function fall(s) { clearTimeout(timers[s.key]); s.items.forEach(i => { i.live = false }); s.items.push({bad:'Claude Code stopped. Something outside k0 closed it. Press Resume, or write, to pick the conversation up.'}); s.st = 'stopped'; s.wants = 'It was closed halfway. Say go on, and it picks the work up.'; s.ago = 'now' }
+const resume = s => say(s, 'You were interrupted halfway. Check what the last step left half done, then carry on from where you were.')
 function closeAsk(s, lines) { s.items.push({done:lines}); s.ask = null; if (s.queue) { s.items.push({you:s.queue}); s.queue = null } }
 function shut(s) { S = S.filter(x => x !== s); for (const d in nav) if (nav[d].k === s.key) { nav[d].v = 'home'; nav[d].k = splits(d) ? (live()[0] || {}).key : null } }
 

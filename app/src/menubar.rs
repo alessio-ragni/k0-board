@@ -4,7 +4,7 @@
 //! Every two seconds it looks at the board (`/api/board?since=`, which answers short when
 //! nothing settled changed), redraws the icon and its menu, and posts a notification for each
 //! story that has just moved into Needs answer or Needs approval, unless that story's tab is the
-//! one in front.
+//! one in front. The sessions that stopped halfway it asks the window itself: the board does not know.
 
 use std::time::Duration;
 
@@ -12,7 +12,7 @@ use futures_channel::mpsc;
 use futures_util::StreamExt as _;
 use gpui_kit::*;
 use k0_mac::notifications::Notifications;
-use k0_mac::notify::Rules;
+use k0_mac::notify::{Rules, stopped};
 use k0_mac::status_item::StatusItem;
 use k0_mac::{Action, NotificationsSwitch, Snapshot};
 use objc2::MainThreadMarker;
@@ -99,6 +99,7 @@ impl MenuBar {
         }
         self.draw(cx);
         self.notify(cx);
+        self.notify_stops(cx);
     }
 
     fn switch(&self, cx: &App) -> NotificationsSwitch {
@@ -112,6 +113,25 @@ impl MenuBar {
         }
         let snapshot = self.snapshot.as_ref().filter(|_| self.read);
         self.tray.draw(&k0_mac::tray::model(snapshot, self.switch(cx)));
+    }
+
+    /// The sessions that stopped halfway since the last look, in one notification however many.
+    fn notify_stops(&mut self, cx: &mut App) {
+        let mut fell = Vec::new();
+        if let Some((window, view)) = desk::desk(cx) {
+            let active = cx.active_window() == Some(window);
+            let current = view.read(cx).current().map(|c| c.entity_id());
+            for s in view.read(cx).sessions().to_vec() {
+                let seen = active && current == Some(s.entity_id());
+                if s.update(cx, |s, _| s.take_stop()) && !seen {
+                    let s = s.read(cx);
+                    fell.push((s.story(), s.title()));
+                }
+            }
+        }
+        if let (Some(notes), Some(notice), true) = (&self.notes, stopped(&fell), settings::get(cx).notifications) {
+            notes.post(&notice);
+        }
     }
 
     fn notify(&mut self, cx: &App) {

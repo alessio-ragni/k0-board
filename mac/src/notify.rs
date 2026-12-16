@@ -38,8 +38,27 @@ pub fn identifier(story: i64, status: Live) -> String {
 pub fn story_of(identifier: &str) -> Option<i64> {
     let rest = identifier.strip_prefix("k0-")?;
     let (id, status) = rest.split_once('-')?;
-    Live::parse(status)?;
+    if status != STOPPED {
+        Live::parse(status)?;
+    }
     id.parse().ok()
+}
+
+const STOPPED: &str = "STOPPED";
+
+/// One notification for the sessions that have just stopped halfway, each with its story, if it has
+/// one, and its name. The click goes to the first that has a story.
+pub fn stopped(fell: &[(Option<i64>, String)]) -> Option<Notice> {
+    let (_, first) = fell.first()?;
+    let story = fell.iter().find_map(|(story, _)| *story);
+    let names: Vec<&str> = fell.iter().take(3).map(|(_, name)| name.as_str()).collect();
+    let body = match fell.len() {
+        1 => format!("{first} · Stopped"),
+        n if n <= 3 => format!("{n} sessions stopped: {}", names.join(", ")),
+        n => format!("{n} sessions stopped: {} and {} more", names.join(", "), n - 3),
+    };
+    let identifier = story.map_or("k0-stopped".to_owned(), |id| format!("k0-{id}-{STOPPED}"));
+    Some(Notice { story: story.unwrap_or_default(), title: "k0".to_owned(), body, identifier })
 }
 
 /// The memory between two looks at the board.
@@ -184,6 +203,19 @@ mod tests {
         assert_eq!(ids(&n), [2]);
         // Seen while looking: not notified later either.
         assert!(r.pass(&snap(&[(1, Live::Ask), (2, Live::Ask)]), true, |_| false).is_empty());
+    }
+
+    #[test]
+    fn however_many_stop_one_notification() {
+        assert_eq!(stopped(&[]), None);
+        let one = stopped(&[(Some(7), "K7-One".into())]).unwrap();
+        assert_eq!((one.body.as_str(), story_of(&one.identifier)), ("K7-One · Stopped", Some(7)));
+        let all: Vec<_> = (0..5).map(|n| ((n > 0).then_some(n), format!("S{n}"))).collect();
+        let many = stopped(&all).unwrap();
+        assert_eq!(many.body, "5 sessions stopped: S0, S1, S2 and 2 more");
+        assert_eq!(story_of(&many.identifier), Some(1), "the first with a story");
+        let loose = stopped(&[(None, "folder".into())]).unwrap();
+        assert_eq!(story_of(&loose.identifier), None);
     }
 
     #[test]

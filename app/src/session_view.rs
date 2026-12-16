@@ -141,6 +141,9 @@ pub struct SessionView {
     /// When the window last changed state, for k0.
     since: i64,
     last_phase: Phase,
+    /// Whether it had stopped halfway when last looked at, and whether the Mac was told.
+    last_stopped: bool,
+    stop_told: bool,
     /// The line picked in the list of a `/`.
     chosen: usize,
     /// What was in the box when Esc put the list away: it stays away until the text changes.
@@ -326,6 +329,8 @@ impl SessionView {
                 .map_or(parking::AFTER, Duration::from_secs),
             since: now_ms(),
             last_phase: Phase::Off,
+            last_stopped: session.talk.stopped,
+            stop_told: session.talk.stopped,
             chosen: 0,
             put_away: None,
             typed_at: None,
@@ -754,6 +759,11 @@ impl SessionView {
     }
 
     fn after_news(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.session.talk.stopped != self.last_stopped {
+            self.last_stopped = self.session.talk.stopped;
+            self.stop_told = false;
+            cx.emit(SessionEvent::Changed);
+        }
         if self.session.talk.phase != self.last_phase {
             self.last_phase = self.session.talk.phase;
             self.since = now_ms();
@@ -1518,6 +1528,16 @@ impl SessionView {
         self.keep();
     }
 
+    /// Goes back to a session that stopped halfway, where it was.
+    pub fn resume(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.say(RESUME, &[], window, cx);
+    }
+
+    /// Whether it has just stopped halfway: true once for every time it does.
+    pub fn take_stop(&mut self) -> bool {
+        self.session.talk.stopped && !std::mem::replace(&mut self.stop_told, true)
+    }
+
     /// What this tab is, written down: enough to open it again on the same conversation.
     pub fn remembered(&self) -> Remembered {
         let launch = &self.session.launch;
@@ -1529,6 +1549,7 @@ impl SessionView {
             story: self.story,
             model: launch.model.clone(),
             effort: launch.effort.clone(),
+            stopped: self.session.talk.stopped,
         }
     }
 
@@ -3158,6 +3179,16 @@ impl SessionView {
                             .primary()
                             .on_click(cx.listener(|this, _, window, cx| this.send(window, cx))),
                     )
+                    .when(stand == look::Stand::Stopped, |d| {
+                        d.child(
+                            Button::new("resume")
+                                .label("Resume")
+                                .small()
+                                .primary()
+                                .tooltip("Claude picks the work up where it stopped")
+                                .on_click(cx.listener(|this, _, window, cx| this.resume(window, cx))),
+                        )
+                    })
                     .when(matches!(phase, Phase::Working | Phase::Waiting), |d| {
                         d.child(
                             Button::new("stop")
@@ -3422,6 +3453,11 @@ pub fn thousands(n: u64) -> String {
         n.to_string()
     }
 }
+
+/// What Resume sends: the conversation is whole, but the last step may be half done.
+pub const RESUME: &str = "You were interrupted halfway: Claude Code was closed from outside. Before repeating anything, \
+check what the last step left half done. Ask again any question that got no answer, and start again any agent or \
+command that was running in the background and is still needed. Then carry on from where you were.";
 
 const VERIFY: &str = "/k0-verify";
 

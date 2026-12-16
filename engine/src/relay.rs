@@ -116,13 +116,13 @@ pub fn done(op: &Op) -> Value {
 }
 
 /// Where Claude stands, for an app that has just connected.
-pub fn phase(phase: crate::conversation::Phase, mode: Mode) -> Value {
-    json!({"k0": "phase", "phase": format!("{phase:?}"), "mode": mode.flag()})
+pub fn phase(talk: &Conversation) -> Value {
+    json!({"k0": "phase", "phase": format!("{:?}", talk.phase), "mode": talk.mode.flag(), "stopped": talk.stopped})
 }
 
-/// Claude Code ended.
-pub fn closed(code: Option<i32>, complaint: &str) -> Value {
-    json!({"k0": "closed", "code": code, "complaint": complaint})
+/// Claude Code ended. `expected` when k0 itself let it go.
+pub fn closed(code: Option<i32>, complaint: &str, expected: bool) -> Value {
+    json!({"k0": "closed", "code": code, "complaint": complaint, "expected": expected})
 }
 
 /// What a listener does with an event: puts it into its own copy of the conversation.
@@ -141,11 +141,12 @@ pub fn mirror(talk: &mut Conversation, event: &Value) -> Vec<Change> {
             if let Some(mode) = event["mode"].as_str().and_then(Mode::parse) {
                 talk.mode = mode;
             }
+            talk.stopped = event["stopped"] == true;
             vec![Change::Around]
         }
         "closed" => {
             let code = event["code"].as_i64().map(|c| c as i32);
-            talk.closed(code, event["complaint"].as_str().unwrap_or_default(), false)
+            talk.closed(code, event["complaint"].as_str().unwrap_or_default(), event["expected"] == true)
         }
         "op" => {
             let n = event["op"]["pictures"].as_array().map_or(0, Vec::len);
@@ -214,8 +215,15 @@ mod tests {
         assert!(matches!(talk.items.last(), Some(crate::conversation::Item::You { text, .. }) if text == "hello"));
         mirror(&mut talk, &done(&Op::Mode(Mode::Ask)));
         assert_eq!(talk.mode, Mode::Ask);
-        mirror(&mut talk, &closed(Some(0), ""));
+        mirror(&mut talk, &closed(Some(0), "", true));
         assert_eq!(talk.phase, crate::conversation::Phase::Off);
+        assert!(!talk.stopped, "put to sleep by k0");
+        mirror(&mut talk, &said);
+        mirror(&mut talk, &closed(Some(143), "", false));
+        assert!(talk.stopped, "killed at work");
+        let mut late = Conversation::new(Mode::Plan);
+        mirror(&mut late, &phase(&talk));
+        assert!(late.stopped, "and one that connects later is told");
     }
 
     #[test]

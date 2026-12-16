@@ -81,7 +81,7 @@ impl Claude {
             }
             let code = loop {
                 match ended.lock().unwrap().try_wait() {
-                    Ok(Some(status)) => break status.code(),
+                    Ok(Some(status)) => break exit_code(status),
                     Ok(None) => {}
                     Err(_) => break None,
                 }
@@ -121,6 +121,18 @@ impl Claude {
             let _ = child.lock().unwrap().kill();
         });
     }
+}
+
+/// How it ended. Killed by a signal it has no code of its own: 128 and the signal's number, as a
+/// shell says it, so that a kill from outside can be told from an end without a reason.
+fn exit_code(status: std::process::ExitStatus) -> Option<i32> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt as _;
+        status.code().or(status.signal().map(|s| 128 + s))
+    }
+    #[cfg(not(unix))]
+    status.code()
 }
 
 impl Drop for Claude {

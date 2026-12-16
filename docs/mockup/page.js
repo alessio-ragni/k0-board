@@ -11,7 +11,7 @@ const stateCss = Object.entries(K0.states).map(([k, v]) => `--${k}:${v.colour}`)
 document.head.insertAdjacentHTML('beforeend', `<style>:root{${stateCss};${css(K0.paper.light)};${css(K0.days, 'day-')}}:root[data-theme=dark]{${css(K0.paper.dark)}}${Object.keys(K0.states).map(k => `.st-${k}{--c:var(--${k})}.n-${k}{--c:var(--${k})}:root[data-theme=dark] .n-${k}{--c:hsl(from var(--${k}) h calc(s * .85) calc(l * .9))}`).join('')}.st-none,.n-none{--c:var(--off)}</style>`)
 
 // ── Where a feature is shown, on each device ───────────────────────────────
-const KEY = { ask:'K12', plan:'K14', permission:'K2', turn:'K4', working:'K16', list:'K17', queue:'K12', commands:'K4', effort:'K4', steps:'K4', context:'K4', story:'K12', files:'K4' }
+const KEY = { ask:'K12', plan:'K14', permission:'K2', turn:'K4', working:'K16', stopped:'K16', list:'K17', queue:'K12', commands:'K4', effort:'K4', steps:'K4', context:'K4', story:'K12', files:'K4' }
 const ONLY_MAC = ['context', 'story', 'files', 'board', 'labels', 'search']
 function scene(d, x) {
   const n = nav[d], k = KEY[x]
@@ -19,9 +19,10 @@ function scene(d, x) {
   Object.assign(n, { sheet:null, menu:null, voice:null, file:null }); if (d === 'mac') n.find = null
   if (k && !(d !== 'mac' && ONLY_MAC.includes(x))) {
     const now = get(k), first = seed().find(s => s.key === k), needs = ['ask', 'queue', 'plan', 'permission'].includes(x)
-    if (!now || needs && !now.ask || x === 'working' && now.st !== 'work') { clearTimeout(timers[k]); S = S.filter(s => s.key !== k).concat(first) }
+    if (!now || needs && !now.ask || ['working', 'stopped'].includes(x) && now.st !== 'work') { clearTimeout(timers[k]); S = S.filter(s => s.key !== k).concat(first) }
     const s = get(k); delete seen[`${d}-${k}`]
     if (x !== 'waiting' && x !== 'stories') go(d, splits(d) ? 'home' : 'session', k)
+    if (x === 'stopped') fall(s)
     if (x === 'queue') s.queue = 'Run the tests too.'; else if (x === 'ask') s.queue = null
     if (x === 'commands') put(d, k, 'draft', '/'); else if (/^\/[\w-]*\s?$/.test(draftOf(s, d))) put(d, k, 'draft', '')
     if (x === 'effort') big(d) ? n.menu = 'effort' : put(d, k, 'draft', '/effort ')
@@ -40,7 +41,7 @@ function inFront(d) {
   if (d === 'mac' && n.find !== null) return 'search'
   if (n.v === 'new') return 'new'; if (n.v === 'pair') return 'reach'; if (n.v === 'stories') return 'board'
   if (n.v === 'home' && !splits(d)) return d === 'mac' ? 'board' : 'waiting'
-  return !s ? 'waiting' : s.ask ? { questions:'question', plan:'plan', permission:'permission' }[s.ask.type] : s.st === 'work' ? 'steps' : s.key === 'K17' ? 'line' : 'talk'
+  return !s ? 'waiting' : s.ask ? { questions:'question', plan:'plan', permission:'permission' }[s.ask.type] : s.st === 'stopped' ? 'stopped' : s.st === 'work' ? 'steps' : s.key === 'K17' ? 'line' : 'talk'
 }
 const current = d => { const l = SHOWN(d); return l.find(f => f.id === feature) || l.find(f => f.id === inFront(d)) || l[0] }
 
@@ -155,7 +156,7 @@ const ACT = {
   send:e => { const s = get(e.k), t = value(e.d, e.k, 'draft'); if (t.trim()) { put(e.d, e.k, 'draft', ''); say(s, t) } },
   quote:e => { const was = value(e.d, e.k, 'draft').trimEnd(); put(e.d, e.k, 'draft', (was ? was + '\n\n' : '') + e.x + '\n\n'); toBox(e.d, e.k) },
   'pick-cmd':e => { const s = get(e.k), [c, v] = e.x.split(' '), t = draftOf(s, e.d); nav[e.d].menu = null; if (v) { setValue(s, c, v); if (t.startsWith(c)) put(e.d, e.k, 'draft', ''); return } put(e.d, e.k, 'draft', t.replace(/\/[\w-]*$/, '') + c + ' '); toBox(e.d, e.k) },
-  unqueue:e => { const s = get(e.k); put(e.d, e.k, 'draft', s.queue); s.queue = null }, stop:e => stop(get(e.k)), mode:e => { const s = get(e.k); s.mode = s.mode === 'plan' ? 'free' : 'plan' },
+  unqueue:e => { const s = get(e.k); put(e.d, e.k, 'draft', s.queue); s.queue = null }, stop:e => stop(get(e.k)), resume:e => resume(get(e.k)), mode:e => { const s = get(e.k); s.mode = s.mode === 'plan' ? 'free' : 'plan' },
   menu:e => { if (e.x === 'steps' && !big(e.d)) return void (nav[e.d].sheet = e.k); nav[e.d].menu = nav[e.d].menu === e.x ? null : e.x }, close:e => { nav[e.d].sheet = null }, stay:() => false, step:e => doStep(e.d, e.k, e.x),
   mic:e => { listen(e.d, e.k, e.x); return false }, 'voice-no':e => { nav[e.d].voice = null; clearInterval(hearing) },
   'voice-ok':e => { const v = nav[e.d].voice; clearInterval(hearing); nav[e.d].voice = null; if (!v.text) return; const was = value(e.d, v.k, v.x); put(e.d, v.k, v.x, was ? was + (/\s$/.test(was) ? '' : ' ') + v.text : v.text); if (v.k === 'new') return compose(e.d); if (v.x === 'draft') go(e.d, splits(e.d) ? nav[e.d].v === 'stories' ? 'stories' : 'home' : 'session', v.k) },

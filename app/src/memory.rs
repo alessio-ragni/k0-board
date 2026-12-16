@@ -18,6 +18,8 @@ pub struct Remembered {
     /// The model and the effort this session runs on, when they are its own and not the defaults.
     pub model: Option<String>,
     pub effort: Option<String>,
+    /// Its Claude had gone away halfway, and nobody had gone back to it.
+    pub stopped: bool,
 }
 
 impl Remembered {
@@ -32,12 +34,13 @@ impl Remembered {
             story: v["story"].as_i64(),
             model: pick(&v["model"]),
             effort: pick(&v["effort"]),
+            stopped: v["stopped"] == true,
         }
     }
 
     pub fn written(&self) -> Value {
         json!({ "session_id": self.session_id, "cwd": self.cwd, "name": self.name, "mode": self.mode,
-            "story": self.story, "model": self.model, "effort": self.effort })
+            "story": self.story, "model": self.model, "effort": self.effort, "stopped": self.stopped })
     }
 }
 
