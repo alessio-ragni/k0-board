@@ -312,7 +312,7 @@ impl BoardView {
         for (col, stories) in &shown {
             row = row.child(self.column(col, stories, lane.is_some(), split.alive.contains(&col.path), card_w, l, &b, cx));
         }
-        if lane.is_none() && only.is_empty() {
+        if lane.is_none() {
             let old: Vec<&Column> = columns.iter().filter(|(c, _)| !open.contains(&c.path)).map(|(c, _)| c).collect();
             if !old.is_empty() {
                 row = row.child(self.old_column(old, &split.alive, card_w, l, cx));
@@ -326,14 +326,14 @@ impl BoardView {
         }
         let empty = shown.is_empty().then(|| {
             let away = pool.iter().filter(|s| s.parent_story_id.is_none()).count();
-            match (&lane, only.is_empty()) {
-                (Some(e), _) if away > 0 => {
+            match &lane {
+                Some(e) if away > 0 => {
                     let many = if away == 1 { "1 story, hidden".to_string() } else { format!("{away} stories, all hidden") };
                     format!("{} has {many} by the filters.", e.key)
                 }
-                (Some(e), _) => format!("Nothing in {} yet.", e.key),
-                (None, false) => format!("Nothing in {} — or the filters have put it all away.", self.name_of(&only)),
-                (None, true) => "The dashboard is empty. Add your first story.".into(),
+                Some(e) => format!("Nothing in {} yet.", e.key),
+                None if away > 0 => "Nothing here: the filters have put it all away.".into(),
+                None => "The dashboard is empty. Add your first story.".into(),
             }
         });
         (row.into_any_element(), empty)

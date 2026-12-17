@@ -128,6 +128,7 @@ pub(crate) struct Geo {
     pub content: Option<Bounds<Pixels>>,
     pub zoom_box: Option<Bounds<Pixels>>,
     pub root: Option<Bounds<Pixels>>,
+    pub bar: Option<Bounds<Pixels>>,
     /// The buttons with a menu, wherever they have been put: their menus open under them.
     pub buttons: HashMap<Menu, Bounds<Pixels>>,
     /// The zoom the content was laid out at.

@@ -651,7 +651,14 @@ fn types_and_modules(dark: bool) {
     r.click("type-filter-Bug");
     r.click("type-filter-none");
     r.click("type-filter");
-    assert!(!r.has("type-menu") && r.has(note(5)) && r.has(note(6)));
+    assert!(!r.has("type-menu"), "its own button shuts it");
+    r.click("type-filter");
+    r.click("state-filter");
+    assert!(r.has("state-menu") && !r.has("type-menu"), "one click from a menu to another");
+    r.click("state-menu-scrim");
+    assert!(!r.has("state-menu"), "a click elsewhere shuts it");
+    assert!(r.has(note(5)), "the bugs are back");
+    assert!(r.has(note(6)), "and those with no type");
 
     r.click("module-filter");
     assert!(r.has("module-menu"));

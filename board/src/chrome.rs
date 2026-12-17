@@ -299,7 +299,11 @@ impl BoardView {
             .whitespace_nowrap()
             .cursor_pointer()
             .hover(|d| d.border_color(l.muted))
-            .on_click(cx.listener(move |this, _, window, cx| this.toggle_menu(menu, window, cx)))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                // Or the bar, under it, would shut what this opens.
+                cx.stop_propagation();
+                this.toggle_menu(menu, window, cx)
+            }))
     }
 
     /// One menu at a time: the one open goes when another comes.
@@ -345,6 +349,13 @@ impl BoardView {
         let reason = self.board.as_ref().map(|b| b.reason.clone()).unwrap_or_default();
         div()
             .id("top-bar").test_support()
+            .relative()
+            .child(crate::kanban::record(self.geo.clone(), |g, b| g.bar = Some(b)))
+            .on_click(cx.listener(|this, _, _, cx| {
+                if this.menu.take().is_some() {
+                    cx.notify();
+                }
+            }))
             .flex_none()
             .flex()
             .items_center()
@@ -370,6 +381,7 @@ impl BoardView {
                             }))
                             .tooltip(tip(if backlog { "New story or epic" } else { "New story" }))
                             .on_click(cx.listener(move |this, _, window, cx| {
+                                cx.stop_propagation();
                                 if this.backlog() {
                                     this.toggle_menu(Menu::New, window, cx);
                                 } else {
@@ -615,12 +627,17 @@ impl BoardView {
         div().bg(l.paper).border_1().border_color(l.line).rounded(px(11.)).shadow_lg().p(px(5.))
     }
 
-    /// What is behind an open menu: a click on it shuts the menu.
-    fn behind(&self, id: &'static str, cx: &mut Context<Self>) -> ObservedElement<Stateful<Div>> {
-        div().id(id).test_support().absolute().inset_0().on_click(cx.listener(|this, _, _, cx| {
-            this.menu = None;
-            cx.notify();
-        }))
+    /// What is behind an open menu: a click on it shuts the menu and reaches nothing else. The bar
+    /// stays out of it, so that one click goes from a menu to another.
+    fn behind(&self, id: &'static str, cx: &mut Context<Self>) -> Div {
+        let geo = self.geo.borrow();
+        let top = geo.bar.zip(geo.root).map_or(px(0.), |(bar, root)| bar.bottom() - root.top());
+        div().absolute().inset_0().child(div().id(id).test_support().absolute().top(top).left_0().right_0().bottom_0().occlude().on_click(cx.listener(
+            |this, _, _, cx| {
+                this.menu = None;
+                cx.notify();
+            },
+        )))
     }
 
     /// A line of a menu where more than one can be on: it stays open, to switch as many as one likes.
