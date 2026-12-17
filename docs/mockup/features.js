@@ -19,7 +19,7 @@ const FEATURES = [
   { id:'stars', name:'Tabs with a star', scene:'stars',
     mac:'Every tab has a star on its left, full and dark under the pointer. A click puts the tab beside k0, after those that have one, and there it stays whatever its colour becomes and however the others scroll. Only these have ⌘1 to ⌘9. Another click sends it back among the others.',
     phone:'No: the strip is narrow, and who waits for you has to come first.', tablet:'No: the list on the left is in the order of who waits for you.', web:'No: as on the tablet and the phone.', car:'No: a session is called by its name.',
-    shots:['tabs, two starred', 'tabs, a starred one in front', 'tabs, many starred'] },
+    shots:['tabs, a star under the pointer', 'tabs, two starred', 'tabs, a starred one in front', 'tabs, many starred'] },
   { id:'bar', name:'The bar of a session', scene:'working',
     mac:'Its state, for how long Claude has been at it, the repository and the branch, Verify, Done and the side panel.',
     phone:'The session’s name, its state, the repository and the branch. Verify and Done are in the list beside Next.', tablet:'As on the Mac, with the name, and no side panel.', web:'As on the tablet, or as on the phone.', car:'The name and the repository, and nothing else. In the lists, the state and for how long too.',

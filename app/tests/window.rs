@@ -1538,6 +1538,11 @@ fn the_tabs_with_a_star() {
     });
     assert_eq!(tab_titles(&mut r), names);
     let before = page(&mut r);
+    r.on(|w, cx| {
+        w.render_frame(cx);
+        w.hover(("tab-star", 2usize), cx);
+    });
+    r.shot("tabs, a star under the pointer");
     // The star of the third, then of the second: beside the board, the first given first.
     r.click(("tab-star", 3usize));
     assert_eq!(tab_titles(&mut r), ["K3-Third", "K1-First", "K2-Second", "K4-Fourth"]);
