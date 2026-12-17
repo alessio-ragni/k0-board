@@ -772,6 +772,9 @@ fn backlog_api(app: &App, db: &Db, req: &Req, seg: &[&str]) -> Res {
     let has_id = !id.is_nan() && id != 0.0;
     let m = req.method.as_str();
     let (get, post, patch, delete) = (m == "GET", m == "POST", m == "PATCH", m == "DELETE");
+    if let (Some("brief" | "finish"), Some(session), None, true) = (kind, second, third, post) {
+        return skill_opened(app, db, kind == Some("finish"), session, &req.raw_body.clone()?);
+    }
     let body_v = if post || patch { req.body()? } else { Value::Object(Map::new()) };
     let on = app.backlog_on();
 
@@ -865,29 +868,7 @@ fn backlog_api(app: &App, db: &Db, req: &Req, seg: &[&str]) -> Res {
             Some(id) => db.get_story(id).map_err(e)?,
             None => None,
         };
-        let key = req.param("key").filter(|k| !k.is_empty()).map(Value::from);
-        let Some(key) = key else {
-            return match own {
-                Some(s) => send(200, backlog::brief(db, js::i(&s, "id").unwrap_or(0)).map_err(e)?),
-                None => send(404, json!({"error": "This session is not on any story of the board: name one, with `key`.", "nothing": true})),
-            };
-        };
-        // The same number is in one repository only, as a rule; when it is not, this session's wins.
-        let Some(n) = backlog::key_number(Some(&key)) else {
-            return send(404, json!({"error": format!("\"{}\" is not the key of a story", js::to_string(&key)), "nothing": true}));
-        };
-        let mut found: Vec<Row> = db.list_stories().map_err(e)?.into_iter().filter(|s| js::i(s, "key_num") == Some(n as i64)).collect();
-        let here = req.param("repo").map(str::to_string).or(own.as_ref().and_then(|s| js::s(s, "project_path").map(str::to_string)));
-        if found.len() > 1 {
-            if let Some(i) = found.iter().position(|s| js::s(s, "project_path") == here.as_deref()) {
-                found = vec![found.swap_remove(i)];
-            }
-        }
-        return match found.as_slice() {
-            [one] => send(200, backlog::brief(db, js::i(one, "id").unwrap_or(0)).map_err(e)?),
-            [] => send(404, json!({"error": format!("There is no {} on the board", js::to_string(&key)), "nothing": true})),
-            many => send(409, json!({"error": "More than one repository has that key: send `repo` too.", "repos": many.iter().map(|s| js::or_null(s, "project_path")).collect::<Vec<_>>()})),
-        };
+        return brief_of(db, own, req.param("key").filter(|k| !k.is_empty()), req.param("repo"));
     }
 
     if kind == Some("next") && get {
@@ -1399,6 +1380,82 @@ fn patch_backlog_story(app: &App, db: &Db, story: Row, body: Row) -> Res {
     wrote(answer, note)
 }
 
+/// The story named, or the session's own; an error the caller can answer with when it is neither.
+/// The same number is in one repository only, as a rule; when it is not, this session's wins.
+fn named_story(db: &Db, own: Option<Row>, key: Option<&str>, repo: Option<&str>) -> Result<Result<Row, (u16, Value)>, String> {
+    let Some(key) = key else {
+        return Ok(own.ok_or_else(|| (404, json!({"error": "This session is not on any story of the board: name one, with `key`.", "nothing": true}))));
+    };
+    let Some(n) = backlog::key_number(Some(&Value::from(key))) else {
+        return Ok(Err((404, json!({"error": format!("\"{key}\" is not the key of a story"), "nothing": true}))));
+    };
+    let mut found: Vec<Row> = db.list_stories().map_err(e)?.into_iter().filter(|s| js::i(s, "key_num") == Some(n as i64)).collect();
+    let here = repo.map(str::to_string).or(own.as_ref().and_then(|s| js::s(s, "project_path").map(str::to_string)));
+    if found.len() > 1 {
+        if let Some(i) = found.iter().position(|s| js::s(s, "project_path") == here.as_deref()) {
+            found = vec![found.swap_remove(i)];
+        }
+    }
+    Ok(match found.len() {
+        1 => Ok(found.remove(0)),
+        0 => Err((404, json!({"error": format!("There is no {key} on the board"), "nothing": true}))),
+        _ => Err((409, json!({"error": "More than one repository has that key: send `repo` too.", "repos": found.iter().map(|s| js::or_null(s, "project_path")).collect::<Vec<_>>()}))),
+    })
+}
+
+fn brief_of(db: &Db, own: Option<Row>, key: Option<&str>, repo: Option<&str>) -> Res {
+    match named_story(db, own, key, repo)? {
+        Ok(s) => send(200, backlog::brief(db, js::i(&s, "id").unwrap_or(0)).map_err(e)?),
+        Err((code, why)) => send(code, why),
+    }
+}
+
+/// What was written after a command, as `/k0-done` understands it: a story, "now", and whether
+/// there was anything else.
+fn said_after(words: &str) -> (Option<String>, bool, bool) {
+    let (mut key, mut now, mut more) = (None, false, false);
+    for word in words.split_whitespace() {
+        let bare = word.trim_matches(|c: char| !c.is_ascii_alphanumeric());
+        if bare.is_empty() && word.is_ascii() {
+            continue;
+        }
+        let number = bare.strip_prefix(['K', 'k']).filter(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+        match number {
+            Some(n) if key.is_none() => key = Some(format!("K{n}")),
+            _ if matches!(bare.to_lowercase().as_str(), "now" | "subito") => now = true,
+            _ => more = true,
+        }
+    }
+    (key, now, more)
+}
+
+/// `POST /api/backlog/brief/:session` and `/api/backlog/finish/:session`: what a skill asks while
+/// Claude Code is still opening it, so the answer is in its text and Claude has no round to make.
+/// The session is in the address and what the person wrote after the command is the body, as it
+/// is: the command in the skill has nothing in it that Claude Code would have to ask about.
+fn skill_opened(app: &App, db: &Db, close: bool, session: &str, words: &str) -> Res {
+    let own = match db.story_of_session(session).map_err(e)? {
+        Some(id) => db.get_story(id).map_err(e)?.filter(|s| !close || js::s(s, "session_id") == Some(session)),
+        None => None,
+    };
+    let (key, now, more) = said_after(words);
+    if !close {
+        return brief_of(db, own, key.as_deref(), None);
+    }
+    let story = match named_story(db, own, key.as_deref(), None)? {
+        Ok(s) => s,
+        Err((code, why)) => return send(code, why),
+    };
+    // Words it does not know may be a condition: it only looks, and Claude reads them.
+    let dry = match (more, now) {
+        (true, _) => json!(true),
+        (_, true) => json!("unless-refused"),
+        _ => json!("unless-ready"),
+    };
+    let body = json!({"by": "/k0-done", "dry": dry}).as_object().cloned().unwrap_or_default();
+    finish_request(app, db, story, &body, Some(session))
+}
+
 /// `finishRequest(res, story, body, asker)`.
 fn finish_request(app: &App, db: &Db, story: Row, body: &Row, asker: Option<&str>) -> Res {
     let id = js::i(&story, "id").unwrap_or(0);
@@ -1420,7 +1477,13 @@ fn finish_request(app: &App, db: &Db, story: Row, body: &Row, asker: Option<&str
     // One round of Claude instead of two; a k0 that does not know the word takes it as a plain dry.
     let handed = js::s(&story, "body").is_some_and(|b| b.contains("## Handover"));
     let parked = matches!(js::s(&story, "state"), Some("Postponed" | "Discarded"));
-    let ready = body.get("dry").and_then(Value::as_str) == Some("unless-ready") && check == "fresh" && may["ok"] != false && !handed && !parked;
+    // `"unless-refused"` is the same for who said "now": a counter-check that is missing does not hold it.
+    let held = match body.get("dry").and_then(Value::as_str) {
+        Some("unless-ready") => check != "fresh",
+        Some("unless-refused") => false,
+        _ => true,
+    };
+    let ready = !held && may["ok"] != false && !handed && !parked;
     if body.get("dry").map(js::truthy).unwrap_or(false) && !ready {
         let mut m = obj(json!({"dry": true, "ok": may["ok"], "id": id, "state": js::or_null(&story, "state"), "handover": handed, "uat": db.uat_summary(id).map_err(e)?}));
         if !may["why"].is_null() {

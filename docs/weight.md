@@ -1,19 +1,20 @@
 # What k0 itself weighs
 
 Somebody who uses Claude Code and starts using k0 asks one thing: does it eat into my week? This is
-how k0 answers, and what it found the first time.
+how k0 answers, what it found the first time, and what it did about it.
 
 ## What is counted
 
-Read off the transcripts Claude Code keeps, over the last seven days, by
-`server/src/services/weight.rs`. Every token weighs what it costs: one read from the cache a tenth of
+Read off the transcripts Claude Code keeps, day by day, by `server/src/services/weight.rs`; the headline
+is the last seven days. Every token weighs what it costs: one read from the cache a tenth of
 a fresh one, one written five times as much, a smaller model less. Three things are k0's own:
 
 | | |
 |---|---|
 | **Always there** | the names and descriptions of the `k0-*` skills and the closing rule, read again with every answer |
 | **Opened** | the text of a `k0-*` skill once it runs, what is written to the board and what it answers, read again until the conversation is summarised |
-| **Rounds** | an answer whose only doing was to talk to the board, counted whole |
+| **Rounds** | an answer whose only doing was to talk to the board, counted whole, by what it was for: opening a skill, reading, writing decisions and plans, the Log, the worktree, closing |
+| **The small model** | what the model that writes the Log says it used (`~/.k0/weight-log.jsonl`), in the same line as the rounds for the Log |
 
 Nothing is counted twice. Work on k0's own repository is left out: that is making k0, not using it.
 
@@ -23,7 +24,17 @@ Nothing is counted twice. Work on k0's own repository is left out: that is makin
   a line in a transcript. "k0 lowers what you use" is not something this can show, and k0 does not say it.
 - The steps k0 is asked for, such as `/k0-verify`, do work of their own (reading the code, running the
   tests). Only their talk with the board is here.
-- It is an estimate: 3.7 characters to a token, and the closing rule is counted on every conversation.
+- Rounds and the small model are what Claude Code wrote down, token by token. *Always there* and *opened* are
+  worked out: the length of the text is known and its tokens are not. How many characters make a token is
+  taken from the same conversations, where only k0 had added to them (3.7 until they have said it twenty
+  times), and the closing rule is counted on every conversation.
+- The What's New and ChangeLog summaries, written when somebody presses the button, are not in it.
+
+## The days
+
+Transcripts are thrown away after about a month, so each day is kept, with the version of k0 that was
+running, in `~/.k0/weight-days.json`. k0 looks once an hour at today and yesterday, and at the last thirty
+days the first time.
 
 ## The first time: 17 December 2026
 
@@ -52,9 +63,30 @@ How much that takes off shows only after some days of use; worked out on the sam
 between 3 and 3.5%. The rest is in the rounds, and goes only by having k0 do by itself what Claude is now
 asked to do.
 
+Then (K1786):
+
+- **A skill opens with the story in it.** Claude Code runs a command while it opens a skill and puts the
+  answer in its text: no round. The command has to be plain, or Claude Code stops to ask about it and the skill does not
+  open: no `$$`, no `${K0_PORT:-…}`. So the session is in the address
+  (`POST /api/backlog/brief/<session>`), what the person wrote goes in on standard input, and the skill
+  says in `allowed-tools` that this one command is allowed. It ends well even with k0 off; the skill then asks as it used to.
+- **`/k0-done` closes while it opens**, the same way (`POST /api/backlog/finish/<session>`).
+- **The Log is written by the smallest model**, outside the conversation (`services/logbook.rs`): about a
+  thousand tokens a step in a first trial, where a round reads the whole conversation again, 268,000 tokens in the middle case.
+- The worktree is asked for beside the list of steps, and not in a round of its own.
+
+Worked out, this should leave between 1.5 and 2%. Closing and the worktree still go through Claude, by choice.
+
+**To be measured**, seven days after the update that brings it:
+
+| | Share of the week |
+|---|---|
+| 17 December 2026, before | 4.6% |
+| seven days after | |
+
 ## Measuring it
 
-- The **Usage** page, once a day.
+- The **Usage** page, every hour.
 - At once: `cargo run --release -p k0-server --example weight`. It only reads.
 
 ## Pictures of a UAT

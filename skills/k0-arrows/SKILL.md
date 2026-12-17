@@ -1,6 +1,7 @@
 ---
 name: k0-arrows
 description: Shows the arrows between a k0 story and others, in any repository — what it waits on, what waits on it, how each stands — and draws, removes or turns one round. Use for "/k0-arrows", "what is this linked to", "link this to K58", "K42 waits on K37", "remove the arrow", "a cosa è collegata", "collega questa a K58", "inverti la freccia". Not for order (/k0-order).
+allowed-tools: Bash(curl -sS --max-time 10 -X POST http://127.0.0.1:4319/api/backlog/brief/*)
 ---
 
 # /k0-arrows [key] [what to draw, remove or turn]
@@ -11,6 +12,15 @@ cross repositories — a key names one story on the whole board, whichever repos
 under — and that is most of the reason they exist.
 
 ## 1. Find the story
+
+The story this session is on, as k0 gave it while this skill was opening:
+
+```!
+curl -sS --max-time 10 -X POST http://127.0.0.1:4319/api/backlog/brief/${CLAUDE_SESSION_ID} || true
+```
+
+With no key, or with one of its own, that is the story: its `id` is there, so go to §2 and make no call
+here. Only for another story, or when there is none up there, read the board:
 
 ```bash
 PORT="${K0_PORT:-4319}"
@@ -28,14 +38,13 @@ quietly sends half. `$SCRATCH` is the session's scratch directory; nothing is wr
   *Restart*) and **stop**.
 - `{"enabled": false}` → say in one line that the backlog is switched off and **stop**.
 
-With a key, take that story; with none, the one whose `session` is alive here. If two could be
-meant, ask once, showing both. The story you start from has to be in this listing — it is the
-other end of an arrow that may be anywhere.
+With a key, take that story; if two could be meant, ask once, showing both. The story you start from
+has to be in this listing — it is the other end of an arrow that may be anywhere.
 
 ## 2. Read the chain
 
 ```bash
-curl -sS --max-time 30 "http://127.0.0.1:$PORT/api/backlog/story/$STORY_ID/linked" -o "$SCRATCH/k0-linked.json"
+curl -sS --max-time 30 "http://127.0.0.1:${K0_PORT:-4319}/api/backlog/story/$STORY_ID/linked" -o "$SCRATCH/k0-linked.json"
 ```
 
 `$STORY_ID` is the `id` from step 1, not the key. The answer is the **whole chain** the story

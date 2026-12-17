@@ -9,7 +9,7 @@
 //! git marks, the power guard, the idle sweep and the update check are phase B.
 
 use crate::App;
-use crate::services::{git, idle, launcher, mode, names, tickets, update, watcher};
+use crate::services::{git, idle, launcher, logbook, mode, names, tickets, update, watcher};
 use k0_core::finish::{self, Live};
 use k0_core::js::{self, Row};
 use k0_core::{Db, backlog, mirror};
@@ -142,6 +142,7 @@ pub fn tick_locked(app: &App, db: &Db) -> HashMap<String, Live> {
         let (status, alive) = derive_status(app, &story, &live);
         let session_id = js::s(&story, "session_id").unwrap_or("").to_string();
         if alive {
+            logbook::follow(app, &story);
             if let Some(proc_) = live.get(&session_id) {
                 if let Some(pid) = proc_.pid {
                     if Some(pid) != js::i(&story, "session_pid")

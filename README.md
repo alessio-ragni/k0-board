@@ -76,7 +76,8 @@ and settings are all tabs or panels inside it.
   the size of the text everywhere (the board's zoom stays on pinch and its buttons). Claude can
   change them too: ask it for "a dark theme" or "a bigger font" (the `k0-settings` skill).
 - **Changelog, Usage and What's New**, from the k0 menu (What's New also from the dot in the board's bar), open as a tab of their own: what
-  you have been doing, what your sessions consumed, what changed in k0. The mark beside a
+  you have been doing, what your sessions consumed, what changed in k0. Usage also says what k0
+  itself adds to that, day by day, beside the 1% it wants to stay under (`docs/weight.md`). The mark beside a
   repository's name — a dot for changes, an arrow for commits not pushed, a tick — opens all its
   files, the changed ones first, with a search and *Only modified*; a file opens beside the list.
 - **A file** opens inside the window, half the width beside the conversation or the whole of it.
@@ -467,6 +468,8 @@ core/     k0's rules in Rust: stories, epics, decisions, arrows, settings, the .
           of a repository and where a story sits are read here; tickets.rs has every rule of a
           client's ticket)
 server/   k0's HTTP API on the loopback address, over core (docs/contract.md)
+          (services/logbook.rs writes the Log of a story with the smallest model when a step is over;
+          services/weight.rs keeps what k0 itself uses, day by day)
 board/    the board, drawn natively (Board, List, Roadmap, Tickets); it tells the window what was asked
           through BoardEvent
 mac/      the menu bar, notifications, Terminal helpers and k0 Dictate (docs/mac.md)

@@ -1,6 +1,7 @@
 ---
 name: k0-plan
 description: Plans one k0 story in plan mode, its decisions written in as constraints, discussing first what nobody has, and stores the approved plan. Use for "/k0-plan", "plan this story", "pianifica questa storia", "prepara il piano". Writes no code — that is /k0-work.
+allowed-tools: Bash(curl -sS --max-time 10 --data-binary @- http://127.0.0.1:4319/api/backlog/*)
 ---
 
 # /k0-plan [key]
@@ -14,17 +15,31 @@ attached to.
 
 ## 1. Find the story, and read it
 
+What was written after the command: $ARGUMENTS
+
+The story, as k0 gave it while this skill was opening:
+
+```!
+curl -sS --max-time 10 --data-binary @- http://127.0.0.1:4319/api/backlog/brief/${CLAUDE_SESSION_ID} <<'K0_WORDS'
+$ARGUMENTS
+K0_WORDS
+true
+```
+
+**That is the story, already read: make no call for it.** It is the one named after the command or, with
+none named, the one this session is on. Everything is in it: the body, the plan, the decisions still
+standing (`label`, `text`), the rounds, what it `waits_on`, the checks, the last lines of the Log, the
+UAT, the `session`. What is empty is left out: no `plan` means it has none. `$STORY_ID` below is its
+`id`, a number. Do not fetch the list of every story, and do not ask the user for what is here.
+`$SCRATCH` below is the session's scratch directory: nothing is written outside it.
+
+Only when no story is up there, or it is not the one the user means, ask for it (`key=K42` for one
+named, empty for this session's own, which k0 finds from `$$`):
+
 ```bash
 curl -sS --max-time 30 --get --data-urlencode "pid=$$" --data-urlencode "key=" \
   "http://127.0.0.1:${K0_PORT:-4319}/api/backlog/brief"
 ```
-
-`key=K42` for the story named; empty for the one this session is on, which k0 finds from `$$`. One
-call and everything is in it: the body, the plan, the decisions still standing (`label`, `text`), the
-rounds, what it `waits_on`, the checks, the last lines of the Log, the UAT, the `session`. What is
-empty is left out: no `plan` means it has none. `$STORY_ID` below is its `id`, a number. Read it
-once; do not fetch the list of every story, and do not ask the user for what is here. `$SCRATCH`
-below is the session's scratch directory: nothing is written outside it.
 
 - `curl` cannot connect → k0 is not running. Say so (`k0-board start`, or the tray icon →
   *Restart*) and **stop**.
