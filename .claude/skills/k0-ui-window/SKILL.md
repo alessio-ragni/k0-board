@@ -37,6 +37,8 @@ development version.
   the tab); one without shows nothing, so that the names have the room. Only these have ⌘1…⌘9. They stay
   in sight while the others scroll, take at most 60% of the bar and then scroll among themselves. The
   star lasts across a restart, until the tab is closed. Tabs are never dragged.
+- **A double click on a session's tab** changes its name in the tab itself: the key stays outside the box. Enter or a
+  click elsewhere keeps it, Esc does not; what k0 refuses stays there with why.
 - **Pages** come after them: Settings, then the page open (What's New, Changelog, Usage, Files). A page
   is a **white tab with ×**. It stays open while other tabs are in front, until its × is pressed;
   closing it brings back the tab that was in front before.
@@ -183,7 +185,8 @@ There is no Done button anywhere: a page closes with its ×.
 - **Beside the conversation** there is one thing at a time, half the width or the whole, with its name, *Full width* and
   *Close* on top: a file, or the story's **UAT**. A file opened over the UAT gives it back when closed. The UAT opens at
   the first step left and then where it was; what Claude writes in it never moves what is being read, a part that is over
-  closes, a picture is small under its step, **▶ Play** shows them one after the other in the same place (space, ← →, Esc), and the number of a step quotes it in the box as the number of a line does. It is the story's: it has a row in
+  closes, a picture is small under its step, **Pictures** shows them whole in the same place, turned by hand and by nothing else (`< 1/12 >`, ← →, Esc), with a red
+  number and a thin line on what to look at, three at most, and its words below, and the number of a step quotes it in the box as the number of a line does. It is the story's: it has a row in
   **Story**, and no tab of its own.
 - **Going to a session** — its tab, ⌘1…⌘9 for one with a star, ⌘⌥← ⌘⌥→ — puts the cursor in its box.
 

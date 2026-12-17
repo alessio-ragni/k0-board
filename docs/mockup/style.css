@@ -491,8 +491,11 @@ textarea{flex:1;min-width:0;width:100%;background:var(--background);border:1px s
 .unum{color:var(--muted-foreground);padding:0 4px;border-radius:5px}.unum:hover{background:var(--accent)}
 .unote{border-left:2px solid var(--border);padding-left:8px;margin-top:4px}
 .btn.tiny{padding:1px 7px;font-size:13px}
-.ushot{display:block;margin-top:5px;padding:0}.pic{display:grid;gap:5px;align-content:center;width:150px;height:84px;padding:0 14px;border:1px solid var(--border);border-radius:6px;background:var(--muted)}
-.pic i{height:7px;border-radius:4px;background:var(--border)}.pic i:nth-child(2){width:70%}.pic i:nth-child(3){width:45%;background:var(--day-under)}
-.show .along{display:flex;gap:4px;padding:10px 20px 0}.show .along i{flex:1;height:4px;border-radius:4px;background:var(--border)}.show .along .under{background:var(--day-under)}.show .along .over{background:var(--day-over)}
-.show .big{flex:1;display:grid;place-items:center}.show .big .pic{width:min(420px,86%);height:236px;gap:14px;padding:0 40px}.show .big .pic i{height:14px}
-.show .told{display:grid;gap:4px;padding:0 20px 18px}.show .told .pass{color:var(--day-under)}.show .told .fail{color:var(--day-over)}
+.naming{display:flex;align-items:center;height:40px;padding:0 10px;font-size:14px;font-weight:600}.naming input{width:15ch;margin-left:1px;padding:1px 6px;border:0;border-radius:4px;background:var(--background);color:var(--foreground);font:inherit}
+.ushot{display:block;margin-top:5px;padding:0}.pic{position:relative;display:grid;gap:5px;align-content:center;width:150px;height:84px;padding:0 14px;border:1px solid var(--border);border-radius:6px;background:var(--muted)}
+.pic i{height:7px;border-radius:4px;background:var(--border)}.pic i:nth-child(2){width:70%}.pic i:nth-child(3){width:45%}
+.pic em{position:absolute;font-style:normal}.pic .zone{border:2px solid var(--day-over);border-radius:6px}.pic em b,.num{display:grid;place-items:center;border-radius:50%;background:var(--day-over);color:#fff;font-size:12px;font-weight:700}
+.pic em b{position:absolute;left:-12px;top:-12px;width:20px;height:20px;border:1.5px solid #fff}.pic .dot b{left:-7px;top:-7px;width:14px;height:14px;font-size:9px}.num{width:20px;height:20px;flex:none}
+.show .count{min-width:5ch;text-align:center;font-weight:550}
+.show .big{flex:1;display:grid;place-items:center}.show .big .pic{width:min(420px,86%);height:200px;gap:14px;padding:0 40px}.show .big .pic i{height:14px}
+.show .told{display:grid;gap:8px;padding:0 20px 20px}.show .say{display:flex;align-items:center;gap:8px;font-weight:550}.show .told .pass{color:var(--day-under)}.show .told .fail{color:var(--day-over)}

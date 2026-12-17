@@ -17,17 +17,18 @@
 //!   "steps": [ { "label": "1.1", "do": [ { "click": "weekend-out" }, { "press": "cmd-1" }, { "write": "hello" },
 //!                                        { "wait": "week" }, { "settings": { "weekends": false } } ],
 //!                "see": [ { "id": "weekend-out", "says": "without it" } ], "not": [ "week-day-9" ],
-//!                "shot": "week", "note": "The other count is in force." } ] }
+//!                "look": [ { "id": "weekend-out", "says": "The count in force" } ], "note": "The other count is in force." } ] }
 //! ```
 //!
 //! An id is written as it is in the source; one with a number is `["week-day", 3]`. A click goes in the
 //! middle of it, or where `at` says from its corner (`"at": [60, 10]`): a link in a line of text. `says` is looked
-//! for in what a screen reader would be told. `shot` is the element to cut the picture around, or
-//! `true` for the whole window. With `uat`, each step is written down on that story's UAT: its
+//! for in what a screen reader would be told. `look` is what to look at in the picture, three things at
+//! most, each with a few words: the picture is cut close round them, and k0 draws a red number on each.
+//! `shot` cuts it round something else: an element, or `true` for the whole window. With `uat`, each step is written down on that story's UAT: its
 //! state, its note and its picture (`uat_port` when it is on another k0 than the one tried). One line for each step comes out, and the exit code is how many
 //! went wrong.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -41,8 +42,24 @@ use serde_json::{Value, json};
 const PATIENCE: Duration = Duration::from_secs(15);
 /// The room left round an element in its picture, in points.
 const ROOM: f32 = 26.;
+/// The same when the picture is cut round what to look at.
+const CLOSE: f32 = 16.;
+/// The smallest picture, in points.
+const LEAST: (f32, f32) = (260., 120.);
+/// No more things to look at than this in one picture.
+const MARKS: usize = 3;
 /// No picture is wider than this.
 const WIDEST: u32 = 1400;
+
+/// As little as holds everything to look at, with a little room, and never so little that nobody
+/// could say where in the window it is.
+fn close_to(zones: &[Bounds<Pixels>]) -> Option<Bounds<Pixels>> {
+    let all = zones.iter().copied().reduce(|a, b| a.union(&b))?.dilate(px(CLOSE));
+    let wanted = size(all.size.width.max(px(LEAST.0)), all.size.height.max(px(LEAST.1)));
+    // What is added goes on both sides; at an edge of the window, on the side there is.
+    let from = all.center() - point(wanted.width / 2., wanted.height / 2.);
+    Some(Bounds::new(point(from.x.max(px(0.)), from.y.max(px(0.))), wanted))
+}
 
 struct Trial {
     cx: HeadlessAppContext,
@@ -171,8 +188,19 @@ impl Trial {
         }
     }
 
-    fn picture(&mut self, of: &Value, file: &PathBuf) -> Result<(), String> {
-        let around = if of == &Value::Bool(true) { None } else { Some(self.find(of).ok_or(format!("{of} is not there to be photographed"))?.bounds()) };
+    /// The picture of a step, and beside it what to look at in it. It is cut round `of` — the whole
+    /// window with `true` — or, with nothing said, as close as it can be round the things to look at.
+    fn picture(&mut self, of: &Value, look: &[Value], file: &Path) -> Result<(), String> {
+        let mut zones = Vec::new();
+        for l in look {
+            let there = self.find(&l["id"]).ok_or(format!("{} is not there to be looked at", l["id"]))?;
+            zones.push((there.bounds(), l["says"].as_str().unwrap_or_default().to_string()));
+        }
+        let around = match of {
+            Value::Bool(true) => None,
+            Value::Null => close_to(&zones.iter().map(|z| z.0).collect::<Vec<_>>()),
+            of => Some(self.find(of).ok_or(format!("{of} is not there to be photographed"))?.bounds().dilate(px(ROOM))),
+        };
         // What moves or comes in slowly has settled by then.
         for _ in 0..6 {
             self.on(|w, cx| w.render_frame(cx));
@@ -180,22 +208,35 @@ impl Trial {
         }
         let whole = self.cx.capture_screenshot(self.window).map_err(|e| e.to_string())?;
         let scale = self.on(|w, _| w.scale_factor());
-        let cut = match around {
-            None => whole,
+        let edge = |v: Pixels, most: u32| ((f32::from(v) * scale).max(0.) as u32).min(most);
+        let (x, y, cut) = match around {
+            None => (0, 0, whole),
             Some(b) => {
-                let edge = |v: f32, most: u32| ((v * scale).max(0.) as u32).min(most);
-                let (x, y) = (edge(f32::from(b.left()) - ROOM, whole.width() - 1), edge(f32::from(b.top()) - ROOM, whole.height() - 1));
-                let (r, d) = (edge(f32::from(b.right()) + ROOM, whole.width()), edge(f32::from(b.bottom()) + ROOM, whole.height()));
-                image::imageops::crop_imm(&whole, x, y, (r - x).max(1), (d - y).max(1)).to_image()
+                let (x, y) = (edge(b.left(), whole.width() - 1), edge(b.top(), whole.height() - 1));
+                let (r, d) = (edge(b.right(), whole.width()), edge(b.bottom(), whole.height()));
+                (x, y, image::imageops::crop_imm(&whole, x, y, (r - x).max(1), (d - y).max(1)).to_image())
             }
         };
-        let cut = if cut.width() > WIDEST {
-            let tall = (cut.height() as u64 * WIDEST as u64 / cut.width() as u64) as u32;
-            image::imageops::resize(&cut, WIDEST, tall.max(1), image::imageops::FilterType::Triangle)
+        let shrunk = (WIDEST as f32 / cut.width() as f32).min(1.);
+        let mut marks = Vec::new();
+        for (zone, says) in zones {
+            let at = |v: Pixels, from: u32| (f32::from(v) * scale - from as f32) * shrunk;
+            let (left, top, right, low) = (at(zone.left(), x), at(zone.top(), y), at(zone.right(), x), at(zone.bottom(), y));
+            if left < 0. || top < 0. || right > cut.width() as f32 * shrunk + 1. || low > cut.height() as f32 * shrunk + 1. {
+                return Err(format!("“{says}” is outside the picture: cut it wider, or say nothing of where to cut"));
+            }
+            marks.push(json!({ "x": left, "y": top, "w": right - left, "h": low - top, "says": says }));
+        }
+        let cut = if shrunk < 1. {
+            image::imageops::resize(&cut, WIDEST, ((cut.height() as f32 * shrunk) as u32).max(1), image::imageops::FilterType::Triangle)
         } else {
             cut
         };
-        cut.save(file).map_err(|e| e.to_string())
+        cut.save(file).map_err(|e| e.to_string())?;
+        if !marks.is_empty() {
+            std::fs::write(file.with_extension("json"), json!({ "look": marks }).to_string()).map_err(|e| e.to_string())?;
+        }
+        Ok(())
     }
 
     fn step(&mut self, step: &Value) -> Result<(), String> {
@@ -308,20 +349,27 @@ fn main() {
         let label = step["label"].as_str().unwrap_or("?");
         let went = trial.step(step);
         // A step that went wrong is photographed whole: what is there instead is what matters.
+        let look = step["look"].as_array().cloned().filter(|_| went.is_ok()).unwrap_or_default();
+        assert!(look.len() <= MARKS, "{label}: more than {MARKS} things to look at");
         let of = if went.is_ok() { step["shot"].clone() } else { Value::Bool(true) };
         let mut shot = None;
-        if !of.is_null() && of != Value::Bool(false) {
+        if of != Value::Bool(false) && !(of.is_null() && look.is_empty()) {
             // A name of its own at every run: a window that has the old one open shows the new one.
             let name = format!("{label}-{stamp}.png");
             for old in std::fs::read_dir(&out).into_iter().flatten().flatten() {
                 let old_name = old.file_name().to_string_lossy().into_owned();
                 if old_name == format!("{label}.png") || old_name.strip_prefix(&format!("{label}-")).is_some_and(|r| r.trim_end_matches(".png").bytes().all(|b| b.is_ascii_digit())) {
                     let _ = std::fs::remove_file(old.path());
+                    let _ = std::fs::remove_file(old.path().with_extension("json"));
                 }
             }
-            match trial.picture(&of, &out.join(&name)) {
+            match trial.picture(&of, &look, &out.join(&name)) {
                 Ok(()) => shot = Some(name),
-                Err(why) => println!("{label}  no picture: {why}"),
+                // A step whose picture cannot be taken as it was asked has not been shown.
+                Err(why) => {
+                    println!("{label}  no picture: {why}");
+                    wrong += 1;
+                }
             }
         }
         let note = match &went {
@@ -340,7 +388,7 @@ fn main() {
             }
         }
     }
-    println!("{} pictures in {}", std::fs::read_dir(&out).map_or(0, |d| d.count()), out.display());
+    println!("{} pictures in {}", std::fs::read_dir(&out).map_or(0, |d| d.flatten().filter(|f| f.path().extension().is_some_and(|e| e == "png")).count()), out.display());
     let _ = std::fs::remove_dir_all(home);
     std::process::exit(wrong);
 }

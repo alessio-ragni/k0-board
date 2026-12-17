@@ -51,7 +51,9 @@ and settings are all tabs or panels inside it.
   then orange (a plan or a permission to approve) — in the order they stopped or started waiting —, then yellow (your turn),
   then blue (Claude at work), then white (a session on no story, asleep); one asleep on a story keeps the colour of its note, after those
   awake of the same colour; within a colour, the order their tabs were
-  opened. A tab moves only when its colour changes, never when you go from one to another. Every session has a tab, as wide as its
+  opened. A tab moves only when its colour changes, never when you go from one to another. **A double click
+  on a session's tab changes its name**, in the tab itself: the key (`K1724-`) stays, Enter or a click elsewhere keeps the
+  new name, Esc does not. It is the story's title, so it changes on the board and wherever it is named; Claude at work is not interrupted. Every session has a tab, as wide as its
   name; when they do not all fit, the mouse wheel over them scrolls them sideways, and going to one
   brings it into sight. The board's tab on the left and the update on the right stay where they are. Settings is a page like the others — a white tab with its ×, after the board's and those with a star — opened
   with ⌘, or **k0 → Settings…**; its first section is the version and **Check for Updates** (or
@@ -116,8 +118,9 @@ and settings are all tabs or panels inside it.
   step by step (1.1, 1.2…), what has to be seen, who does it, and the risks. It opens beside the conversation, half
   the width, at the first step left, from **Next**, or from **Story** in the side panel. **Claude does it**: it opens
   a browser you can follow, stops for you to sign in, plays two people at once when it takes two, and writes after
-  each step what it saw, with a picture cut round what the step is about. **▶ Play** shows the pictures one after
-  the other, with the step and how it went (space stops, ← → turn the page, Esc goes back); they are in
+  each step what it saw, with a picture cut round what the step is about. **Pictures** shows them one at a
+  time, `< 1/12 >`: they change only when you turn them (the two arrows, or ← → on the keyboard; Esc goes back). What to
+  look at has a red number on it, three at most, and its words below, with the step and how it went. They are in
   `~/.k0/cache/uat/<story>`, never in the repository, and go 30 days after the story is closed. After work that
   changes something you can see Claude offers the UAT, and never starts it. What it cannot do is marked *For you*. Until you press **Accept the risks**
   (or say yes) k0 refuses to let it do a step that writes. You can tick steps yourself; **Doesn't work** marks one

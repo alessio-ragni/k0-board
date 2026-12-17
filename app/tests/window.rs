@@ -1167,35 +1167,47 @@ fn the_uat_beside_the_conversation() {
     wait_for(&mut r, "one for you", |r| now(r)["counts"]["blocked"] == 1);
     assert_eq!(scrolled(&mut r), there, "where one reads does not move");
 
-    // Two pictures: small under their steps, and played one after the other.
-    assert!(!shown(&mut r, "uat-play"), "nothing to play yet");
+    // Two pictures: small under their steps, and turned by hand, with what to look at in them.
+    assert!(!shown(&mut r, "uat-pictures"), "nothing to look at yet");
     let folder = PathBuf::from(now(&mut r)["pictures"].as_str().unwrap());
     std::fs::create_dir_all(&folder).unwrap();
     for (n, shade) in [(0, 90u8), (1, 160)] {
         image::RgbaImage::from_pixel(600, 320, image::Rgba([shade, 140, 200, 255])).save(folder.join(format!("2.{}.png", n + 1))).unwrap();
+        let look = json!({ "look": [{ "x": 60, "y": 60, "w": 200, "h": 40, "says": "The price" }, { "x": 60, "y": 200, "w": 120, "h": 40, "says": "The button" }] });
+        if n == 0 {
+            std::fs::write(folder.join("2.1.json"), look.to_string()).unwrap();
+        }
         ask("PATCH", &format!("/api/backlog/uat/step/{}", step(1, n)), json!({ "state": "pass", "note": "There.", "shot": format!("2.{}.png", n + 1) }));
     }
-    wait_for(&mut r, "the pictures", |r| shown(r, "uat-play"));
+    wait_for(&mut r, "the pictures", |r| shown(r, "uat-pictures"));
     assert_eq!(now(&mut r)["counts"]["pictures"], 2);
-    let playing = |r: &mut Rig| {
+    let looking = |r: &mut Rig| {
         let uat = r.view.read_with(&r.cx, |v, _| v.uat().cloned()).unwrap();
-        uat.read_with(&r.cx, |u, _| u.playing())
+        uat.read_with(&r.cx, |u, _| u.looking())
     };
-    r.click("uat-play");
-    assert_eq!(playing(&mut r), Some((1, 2, true)));
-    r.shot("the pictures of a uat, played");
-    r.press("space");
-    assert_eq!(playing(&mut r), Some((1, 2, false)), "stopped");
-    r.press("right");
-    assert_eq!(playing(&mut r), Some((2, 2, false)));
-    r.press("left");
-    r.press("space");
-    for _ in 0..100 {
+    r.click("uat-pictures");
+    assert_eq!(looking(&mut r), Some((1, 2)));
+    let at = |r: &mut Rig, id: &'static str| r.on(|w, cx| {
+        w.render_frame(cx);
+        w.find(id).bounds().origin.x
+    });
+    assert!(at(&mut r, "show-back") < at(&mut r, "show-at") && at(&mut r, "show-at") < at(&mut r, "show-next"), "< 1/2 >");
+    assert!(shown(&mut r, ("show-mark", 0usize)) && shown(&mut r, ("show-mark", 1usize)), "what to look at, in words");
+    r.shot("the pictures of a uat, and where to look");
+    for _ in 0..200 {
         r.settle();
     }
-    assert_eq!(playing(&mut r), Some((2, 2, false)), "the page turns by itself, and the last one stays");
+    assert_eq!(looking(&mut r), Some((1, 2)), "nothing turns by itself");
+    let next_at = at(&mut r, "show-next");
+    r.click("show-next");
+    assert_eq!((looking(&mut r), at(&mut r, "show-next")), (Some((2, 2)), next_at), "and the arrow stays under the pointer");
+    assert!(!shown(&mut r, ("show-mark", 0usize)), "no marks written, none drawn");
+    r.press("right");
+    assert_eq!(looking(&mut r), Some((2, 2)), "the last one is the last one");
+    r.press("left");
+    assert_eq!(looking(&mut r), Some((1, 2)));
     r.press("escape");
-    assert_eq!(playing(&mut r), None, "back to the steps");
+    assert_eq!(looking(&mut r), None, "back to the steps");
 
     // Closed and opened: where it was.
     r.click("uat-close");
@@ -2414,6 +2426,88 @@ fn tabs_and_keys() {
         std::thread::sleep(Duration::from_millis(20));
     }
     assert_eq!(r.cx.update(|cx| cx.windows().len()), 1);
+}
+
+/// A double click on a tab changes its name, and only its name.
+fn a_tab_is_renamed() {
+    use serde_json::{Value, json};
+    let base = std::env::temp_dir().join(format!("k0-desk-rename-{}", std::process::id()));
+    let repo = base.join("home/shop");
+    std::fs::create_dir_all(repo.join(".git")).unwrap();
+    let server = k0_server::start_with(k0_server::Config::scratch(&base), k0_server::services::run::Fake::new()).unwrap();
+    unsafe { std::env::set_var("K0_PORT", server.port().to_string()) };
+    let client = k0_board_view::api::Client { port: server.port() };
+    let story = client.call("POST", "/api/backlog/story", Some(&json!({ "project_path": repo, "title": "Shop" }))).unwrap_or_else(|e| panic!("{}", e.said));
+    let (id, key) = (story["id"].as_i64().unwrap(), story["key"].as_str().unwrap().to_string());
+    let title = |client: &k0_board_view::api::Client| -> Value {
+        client.call("GET", &format!("/api/backlog/story/{id}"), None).unwrap_or_else(|e| panic!("{}", e.said))["story"]["title"].clone()
+    };
+    let mut of_story = opening(repo.clone(), stand_in(), Conversation::new(Mode::Plan), true, &format!("{key}-Shop"));
+    (of_story.story, of_story.attached) = (Some(id), true);
+    let alone = opening(repo, stand_in(), Conversation::new(Mode::Plan), true, "Just looking");
+    let mut r = desk_rig(vec![of_story, alone]);
+    let d = desk_of(&mut r);
+    let boxed = |r: &mut Rig| r.cx.update(|cx| d.read(cx).renaming(cx));
+    let twice = |r: &mut Rig, name: &str| {
+        let view = session_named(r, name);
+        r.on(|w, cx| d.update(cx, |d, cx| d.go_to(view.entity_id(), w, cx)));
+        let ix = tab_titles(r).iter().position(|t| t == name).unwrap() + 1;
+        r.on(|w, cx| {
+            w.render_frame(cx);
+            w.click_with_options(("tab", ix), gpui_kit::test::ClickOptions::new().with_count(2), cx);
+        });
+    };
+
+    // The key stays out of the box; what is written takes its place, dashes and capitals by themselves.
+    let was = format!("{key}-Shop");
+    twice(&mut r, &was);
+    assert_eq!(boxed(&mut r), Some((format!("{key}-"), "Shop".into(), None)));
+    r.shot("a tab being renamed");
+    r.write("new shop front");
+    assert_eq!(boxed(&mut r).unwrap().1, "New-Shop-Front", "all of it was selected");
+    r.press("escape");
+    assert_eq!((boxed(&mut r), tab_titles(&mut r).contains(&was)), (None, true), "Esc leaves it as it was");
+
+    twice(&mut r, &was);
+    r.write("new shop front");
+    r.press("enter");
+    let now = format!("{key}-New-Shop-Front");
+    wait_for(&mut r, "the new name", |r| tab_titles(r).contains(&now));
+    assert_eq!((boxed(&mut r), title(&client)), (None, json!("New-Shop-Front")), "and on the board");
+
+    // A click somewhere else keeps it too; nothing written changes nothing.
+    twice(&mut r, &now);
+    r.write("window");
+    let away = r.on(|w, cx| {
+        w.render_frame(cx);
+        w.find("session-body").bounds().center()
+    });
+    r.on(|w, cx| w.click_at("session-body", away - w.find("session-body").bounds().origin, cx));
+    let last = format!("{key}-Window");
+    wait_for(&mut r, "kept by a click away", |r| tab_titles(r).contains(&last));
+    twice(&mut r, &last);
+    r.press("backspace");
+    r.press("enter");
+    assert_eq!((boxed(&mut r), title(&client)), (None, json!("Window")));
+
+    // With no story there is no key, and the name is written as one likes.
+    twice(&mut r, "Just looking");
+    assert_eq!(boxed(&mut r), Some((String::new(), "Just looking".into(), None)));
+    r.write("Looking again");
+    r.press("enter");
+    assert!(tab_titles(&mut r).contains(&"Looking again".to_string()));
+
+    // k0 away: the words stay, with why.
+    unsafe { std::env::set_var("K0_PORT", "1") };
+    twice(&mut r, &last);
+    r.write("lost");
+    r.press("enter");
+    wait_for(&mut r, "why not", |r| shown(r, "tab-name-trouble"));
+    assert_eq!(boxed(&mut r).unwrap().1, "Lost");
+    r.press("escape");
+    assert!(tab_titles(&mut r).contains(&last));
+    server.shutdown();
+    let _ = std::fs::remove_dir_all(base);
 }
 
 fn the_header_and_its_buttons() {
@@ -3650,6 +3744,7 @@ fn main() {
         for (name, test) in [
             ("writing and sending", writing_and_sending as fn()),
             ("tabs and keys", tabs_and_keys),
+            ("a tab is renamed", a_tab_is_renamed),
             ("the header and its buttons", the_header_and_its_buttons),
             ("a session stopped halfway", a_session_stopped_halfway),
             ("alive while working", alive_while_working),
