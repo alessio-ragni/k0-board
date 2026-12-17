@@ -136,8 +136,11 @@ pub fn paint_dots(cx: &mut App) {
 }
 
 fn in_colour(mut names: HashMap<String, k0_engine::links::StoryRef>, cx: &App) -> HashMap<String, k0_engine::links::StoryRef> {
-    for story in names.values_mut() {
-        (story.colour, story.ring) = look::written_dot(story.status, cx);
+    for (key, story) in names.iter_mut() {
+        (story.colour, story.ring) = match story.status {
+            k0_board_view::logic::EPIC => (look::hex(look::epic(key, cx)), false),
+            status => look::written_dot(status, cx),
+        };
     }
     names
 }
@@ -323,7 +326,8 @@ pub fn bind(cx: &mut App) {
     cx.on_action(|_: &EveryMode, cx| on_session(cx, |s, w, cx| s.every_mode(w, cx)));
 }
 
-/// A story's key clicked in a conversation (`K1700`): its tab, or a session started on it.
+/// A story's key clicked in a conversation (`K1700`): its tab, or a session started on it. An epic's:
+/// its panel, on the board.
 pub fn open_story_key(key: String, cx: &mut App) {
     on_desk(cx, move |d, window, cx| {
         d.go_to_story(&key, window, cx);

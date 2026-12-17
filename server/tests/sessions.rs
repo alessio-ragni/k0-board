@@ -662,11 +662,11 @@ fn an_imported_session_keeps_to_the_title_rule() {
     let s = k0_server::testing::scratch("import-titles");
     let repo = s.repo("shop");
     let item = |id: &str, title: &str| serde_json::json!({"session_id": id, "project_path": repo, "title": title});
-    let body = serde_json::json!({"items": [item("s-short", "reply to the vendor"), item("s-long", "reply to the vendor about the invoice")]});
+    let body = serde_json::json!({"items": [item("s-short", "reply to the vendor"), item("s-long", "reply to the vendor about the invoice today")]});
     let (code, v) = s.call("POST", "/api/sessions/import", Some(body));
     assert_eq!(code, 200, "{v}");
     assert_eq!(v["created"], 1, "{v}");
     assert_eq!(v["stories"][0]["title"], "Reply-To-The-Vendor");
     assert_eq!(v["skipped"][0]["session_id"], "s-long");
-    assert!(v["skipped"][0]["why"].as_str().unwrap().contains("at most 4 words"), "refused with the reason, never cut: {v}");
+    assert!(v["skipped"][0]["why"].as_str().unwrap().contains("at most 6 words"), "refused with the reason, never cut: {v}");
 }

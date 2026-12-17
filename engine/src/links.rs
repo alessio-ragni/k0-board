@@ -23,7 +23,8 @@ pub struct StoryRef {
     pub name: String,
     pub state: String,
     pub id: i64,
-    /// What its note's colour says: `ASK`, `IDLE`, `WORKING`, `POSTPONED`…
+    /// What its note's colour says: `ASK`, `IDLE`, `WORKING`, `POSTPONED`… `EPIC` for an epic, whose
+    /// colour is its own and whose `id` is 0.
     pub status: &'static str,
     /// That colour as it is drawn now, `0xrrggbb`, and whether only the edge of the dot is.
     pub colour: u32,
@@ -66,6 +67,11 @@ pub fn dots_for_others(markdown: &str) -> String {
             .map(|(_, status)| status);
         out.push_str(&rest[..at]);
         out.push_str(match status {
+            // An epic's colour says which one it is, and no emoji would: its name goes out alone.
+            Some("EPIC") => {
+                out.truncate(out.trim_end().len());
+                ""
+            }
             Some(status) => emoji(status),
             None => &rest[at..at + DOT.len()],
         });
@@ -707,6 +713,7 @@ mod tests {
         ] {
             assert!(dots_for_others(&said(status, false)).starts_with(&format!("See [K1-Fix-It {mark}](")), "{status}");
         }
+        assert_eq!(dots_for_others(&said("EPIC", false)), "See [K1-Fix-It](<k0:story/K1?EPIC#1c1c1c>).");
         assert_eq!(dots_for_others("● a point ○ of mine"), "● a point ○ of mine");
         assert_eq!(destination("k0:story/K1700?IDLE#fde68a", &d), Destination::Story("K1700".into()));
     }

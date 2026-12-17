@@ -586,8 +586,8 @@ fn whereabouts_k0() -> (u16, Arc<std::sync::atomic::AtomicUsize>) {
                     "after": [{ "id": 44, "key": "K44", "title": "Window", "state": "Planned", "project_path": "/tmp/k0-road" },
                               { "id": 50, "key": "K50", "title": "Checkout", "state": "Working", "project_path": "/tmp/shop", "repo_name": "shop" }],
                     "handovers": {
-                        "from": { "id": 50, "key": "K50", "title": "Checkout", "state": "Working", "project_path": "/tmp/shop", "repo_name": "shop", "tldr": "A customer pays without leaving the page." },
-                        "to": [{ "id": 51, "key": "K51", "title": "Rate-Limits-Migration", "state": "Backlog", "project_path": "/tmp/shop-api", "repo_name": "shop-api", "tldr": "Apply the migration that keeps one address from asking a thousand times a minute, already written and tried without saving." }]
+                        "from": { "id": 50, "key": "K50", "title": "Checkout", "state": "Working", "project_path": "/tmp/shop", "repo_name": "shop" },
+                        "to": [{ "id": 51, "key": "K51", "title": "Rate-Limits-Migration", "state": "Backlog", "project_path": "/tmp/shop-api", "repo_name": "shop-api" }]
                     },
                     "out": [{ "label": "K3·D5", "text": "No web view inside the app.", "later_key": "K47" }]
                 })
@@ -654,6 +654,10 @@ fn where_it_sits() {
     // Who handed it over and what it handed over, said once: not again among what comes after.
     assert!(shown(&mut r, ("where-handed-by", 0usize)) && shown(&mut r, ("where-handed-to", 0usize)));
     assert!(!shown(&mut r, ("where-after", 1usize)), "K50 is at the top already");
+    // The epic is named as a story is; what the board does not have has nowhere to go.
+    let epic = r.on(|w, _| w.find(("where-epic", 0usize)).label().map(|l| l.to_string()));
+    assert_eq!(epic.as_deref(), Some("K3-Rust-Port, 1 of 4 done"));
+    assert!(!shown(&mut r, ("where-later", 0usize)));
     r.shot("where it sits");
     r.click("panel-files");
     assert!(r.on(|w, cx| {
@@ -676,7 +680,7 @@ fn a_handover_is_a_click_away() {
     };
     let mut r = desk_rig(vec![on(5, "K17-Menubar-Modes"), on(6, "K18-Search-Everything")]);
     let end = |id: i64, key: &str, title: &str, state: &str| {
-        serde_json::json!({ "id": id, "key": key, "title": title, "state": state, "project_path": "/tmp/elsewhere", "repo_name": "elsewhere", "tldr": "What it is about." })
+        serde_json::json!({ "id": id, "key": key, "title": title, "state": state, "project_path": "/tmp/elsewhere", "repo_name": "elsewhere" })
     };
     let sits = |from: serde_json::Value, to: serde_json::Value| {
         serde_json::json!({ "story": { "project_path": "/tmp/here" }, "epic": null, "before": [], "after": [], "out": [], "handovers": { "from": from, "to": to } })
@@ -815,6 +819,58 @@ fn one_colour_for_a_story() {
     let said = r.cx.update(|cx| k0_desk::session_view::linkified(&keys, &std::env::temp_dir(), cx));
     assert!(said.contains("[K17-Menubar-Modes ●](<k0:story/K17?IDLE#"), "{said}");
     r.cx.update(|cx| k0_desk::settings::change(cx, |s| s.theme = k0_desk::settings::ThemeChoice::Light));
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// An epic is named as a story is, in Story and in a message, with the colour it has on the board; a
+/// click opens its panel there, and ⌘⌥← comes back.
+fn an_epic_is_named_like_a_story() {
+    use k0_desk::look;
+    let root = std::env::temp_dir().join(format!("k0-desk-epic-{}", std::process::id()));
+    let k0 = old_k0(&root);
+    unsafe { std::env::set_var("K0_PORT", k0.port.to_string()) };
+    let mut board: serde_json::Value = serde_json::from_str(BOARD_FIXTURE).unwrap();
+    (board["epics"][0]["key"], board["epics"][0]["title"]) = ("K90".into(), "Sellers-Live-And-Their-Script".into());
+    {
+        let mut pages = k0.pages.lock().unwrap();
+        pages.insert("board".into(), board);
+        pages.insert(
+            "backlog/story/5/whereabouts".into(),
+            serde_json::json!({ "story": { "project_path": "/tmp/here" }, "before": [], "after": [],
+                "epic": { "id": 1, "key": "K90", "title": "Sellers-Live-And-Their-Script", "progress": { "done": 3, "total": 15 } },
+                "out": [{ "label": "K90·D1", "text": "Not on the phone.", "later_key": "K8" }] }),
+        );
+    }
+    let mut past = Conversation::new(Mode::Ask);
+    past.items.push(Item::Claude { live: false, text: "It is part of K90, after K8.".into() });
+    past.phase = Phase::Idle;
+    let mut o = opening(std::env::temp_dir(), stand_in(), past, true, "K17-Menubar-Modes");
+    o.story = Some(5);
+    let mut r = desk_rig(vec![o]);
+    let d = desk_of(&mut r);
+    wait_for(&mut r, "the epic's name", |r| r.cx.update(|cx| desk::story_name("K90", cx).is_some()));
+    let session = Page::Session(r.view.entity_id());
+    r.on(|_, cx| d.update(cx, |d, cx| d.show(session, cx)));
+    for dark in [true, false] {
+        r.cx.update(|cx| {
+            k0_desk::settings::change(cx, |s| s.theme = if dark { k0_desk::settings::ThemeChoice::Dark } else { k0_desk::settings::ThemeChoice::Light });
+            look::apply(cx);
+            let named = desk::story_name("K90", cx).unwrap();
+            assert_eq!((named.name.as_str(), named.status, named.id), ("K90-Sellers-Live-And-Their-Script", "EPIC", 0));
+            assert_eq!(named.colour, look::hex(look::epic("K90", cx)), "its colour on the board, dark: {dark}");
+        });
+    }
+    assert!(drawn(&mut r, 0).contains("[K90-Sellers-Live-And-Their-Script ●](<k0:story/K90?EPIC#"), "{}", drawn(&mut r, 0));
+    show_files(&mut r);
+    r.click("panel-story");
+    wait_for(&mut r, "the epic", |r| shown(r, ("where-epic", 0usize)));
+    assert!(shown(&mut r, ("where-later", 0usize)), "what was left for later is a story to go to");
+    r.shot("an epic named like a story");
+    r.click(("where-epic", 0usize));
+    assert_eq!(page(&mut r), Page::Board);
+    wait_for(&mut r, "its panel", |r| shown(r, "panel-close"));
+    r.press("cmd-alt-left");
+    assert_eq!(page(&mut r), session, "and back");
     let _ = std::fs::remove_dir_all(root);
 }
 
@@ -3569,6 +3625,7 @@ fn main() {
             ("where it sits", where_it_sits),
             ("a handover is a click away", a_handover_is_a_click_away),
             ("one colour for a story", one_colour_for_a_story),
+            ("an epic is named like a story", an_epic_is_named_like_a_story),
             ("back and forward", back_and_forward),
             ("context and the next step", context_and_the_next_step),
             ("the uat beside the conversation", the_uat_beside_the_conversation),

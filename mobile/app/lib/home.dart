@@ -415,7 +415,7 @@ class _FreshState extends State<Fresh> {
     super.dispose();
   }
 
-  /// Four words at most, as every title of k0: the first ones that say something.
+  /// Six words at most, as every title of k0: the first ones that say something.
   static String titleOf(String text) {
     const empty = {
       'the',
@@ -470,8 +470,8 @@ class _FreshState extends State<Fresh> {
       'sulla',
     };
     final words = RegExp(r'[\p{L}\p{N}]+', unicode: true).allMatches(text).map((m) => m[0]!).toList();
-    final full = words.where((w) => !empty.contains(w.toLowerCase())).take(4).toList();
-    return (full.isEmpty ? words.take(4) : full).map((w) => w[0].toUpperCase() + w.substring(1)).join(' ');
+    final full = words.where((w) => !empty.contains(w.toLowerCase())).take(6).toList();
+    return (full.isEmpty ? words.take(6) : full).map((w) => w[0].toUpperCase() + w.substring(1)).join(' ');
   }
 
   void _on() {

@@ -100,7 +100,7 @@ pub fn gb(bytes: f64) -> String {
 }
 
 /// A title is a handful of words: at most this many.
-pub const TITLE_WORDS: usize = 4;
+pub const TITLE_WORDS: usize = 6;
 
 /// The title rule: every word takes a capital and keeps the rest as written; spaces become dashes.
 pub fn title_case(raw: &str) -> String {
@@ -173,6 +173,9 @@ pub fn bulleted(text: &str) -> String {
         .collect::<Vec<_>>()
         .join("\n")
 }
+
+/// What a name's `status` says when it is an epic's: its dot has the epic's own colour.
+pub const EPIC: &str = "EPIC";
 
 /// An epic's hue, worked out from its key by the golden angle: nothing stores a colour.
 pub fn epic_hue(key: &str) -> f32 {
@@ -967,9 +970,9 @@ mod tests {
         assert_eq!(title_case("perché sì"), "Perche-Si");
         assert_eq!(title_case("fix "), "Fix-");
         assert_eq!(title_case(&"a".repeat(80)).len(), 80, "a long word is never cut");
-        assert_eq!(title_case("one two three four"), "One-Two-Three-Four", "four words");
-        assert_eq!(title_case("one two three four "), "One-Two-Three-Four", "the fifth does not start");
-        assert_eq!(title_case("one two three four five"), "One-Two-Three-Four");
+        assert_eq!(title_case("one two three four five six"), "One-Two-Three-Four-Five-Six", "six words");
+        assert_eq!(title_case("one two three four five six "), "One-Two-Three-Four-Five-Six", "the seventh does not start");
+        assert_eq!(title_case("one two three four five six seven"), "One-Two-Three-Four-Five-Six");
         assert_eq!(title_case("one two thr"), "One-Two-Thr", "the word being typed goes on");
     }
 

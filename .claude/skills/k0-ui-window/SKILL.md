@@ -83,7 +83,9 @@ in a message, in Story, in ⌘K and under an `@`, the pill in List, in Roadmap a
   `Story::shown`. Nothing else chooses a colour for a story.
 - **Where there is a dot the state is not written too**, not even under the pointer, which shows the
   whole name. In Story the dot comes first and the name is a link as in a message, wavy line and all,
-  never a button with a fill. Postponed and
+  never a button with a fill. **An epic is named the same way**, there, in a message and in ⌘K, its dot in
+  the colour it has on the board (`look::epic`), which says which one it is and not how it stands; a click
+  opens its panel. Postponed and
   discarded are never written beside their colour.
 - **Asleep, a session keeps the colour of its note**, and its bar says *Asleep*. White is only for a
   session on no story.
@@ -173,7 +175,7 @@ There is no Done button anywhere: a page closes with its ×.
   without, the one in force filled; without, a weekend nobody worked in is grey. It has to read well at its
   narrowest, 230 px.
 - **Story says a handover first**, on both stories: *HANDED OVER BY*, *HANDED OVER TO*, the open ones
-  first, with the repository, the state and two lines at most of what it is about. What is there is not
+  first, with the repository and nothing else. What is there is not
   said again under *BEFORE IT* and *AFTER IT*, where a story of another repository carries its name too.
 - **Beside the conversation** there is one thing at a time, half the width or the whole, with its name, *Full width* and
   *Close* on top: a file, or the story's **UAT**. A file opened over the UAT gives it back when closed. The UAT opens at

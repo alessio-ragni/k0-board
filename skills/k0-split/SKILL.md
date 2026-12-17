@@ -65,8 +65,8 @@ that already apply to it — so the first thing a task does is not re-explain th
 4. **Propose the tasks.** Two to five. More than five and you are not splitting the story, you
    are rewriting the epic — say that instead and stop. For each one:
 
-   - a title of 2 to 4 short words in his language, with capitals and joined by dashes
-     (`Export-Retries`), 40 characters at most, no accents — the shape of every other note on
+   - a title of 2 to 6 short words in his language, with capitals and joined by dashes
+     (`Export-Retries`), 60 characters at most, no accents — the shape of every other note on
      the board;
    - one line saying what it finishes — a piece that can reach `Done` on its own;
    - **the decisions it inherits, by label**: `D1, D4, D7`. A superseded decision is never

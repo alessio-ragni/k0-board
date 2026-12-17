@@ -57,39 +57,72 @@ fn story_link(name: String, group: SharedString, cx: &App) -> Div {
         .child(name)
 }
 
-/// One story named in the panel: first its dot, in the colour of its note, which is what counts most,
-/// then its name as a link, its repository when it is not `here` and, for a handover, what it is
-/// about. Cut short, the whole name is under the pointer. Opened with a click.
-fn story_row(id: (&'static str, usize), v: &Value, here: &str, cx: &App) -> impl IntoElement + use<> {
-    let muted = cx.theme().muted_foreground;
-    let key = text(&v["key"]);
-    let title = text(&v["title"]);
-    let elsewhere = if v["project_path"].as_str() == Some(here) { String::new() } else { text(&v["repo_name"]) };
-    let about = text(&v["tldr"]);
-    let (open, story) = (key.clone(), v["id"].as_i64().unwrap_or(0));
-    let status = desk::story_status(story, v["state"].as_str().unwrap_or_default(), cx);
-    let name = desk::story_name(&key, cx).map_or_else(|| format!("{key}-{}", title.split_whitespace().collect::<Vec<_>>().join("-")), |s| s.name);
+/// A name in the panel: first its dot, which is what counts most, then the name as a link. Cut short,
+/// the whole name is under the pointer. `says` is for who cannot see the colour.
+fn named(id: (&'static str, usize), dot: Div, name: String, says: &str, cx: &App) -> Stateful<Div> {
     let whole: SharedString = name.clone().into();
     let group: SharedString = format!("{}-{}", id.0, id.1).into();
     div()
         .id(id)
         .group(group.clone())
-        .aria_label(format!("{name}, {}", k0_board_view::logic::label(status)))
-        .test_support()
+        .aria_label(format!("{name}, {says}"))
         .p_2()
         .cursor_pointer()
         .tooltip(move |window, cx| Tooltip::new(whole.clone()).build(window, cx))
+        .child(div().flex().items_center().gap_2().child(dot).child(story_link(name, group, cx)))
+}
+
+/// `K42-Fix-It`, for one the board does not have.
+fn joined(key: &str, title: &str) -> String {
+    format!("{key}-{}", title.split_whitespace().collect::<Vec<_>>().join("-"))
+}
+
+/// One story: its name with the dot in the colour of its note, and its repository when it is not
+/// `here`. Opened with a click.
+fn story_row(id: (&'static str, usize), v: &Value, here: &str, cx: &App) -> impl IntoElement + use<> {
+    let key = text(&v["key"]);
+    let elsewhere = if v["project_path"].as_str() == Some(here) { String::new() } else { text(&v["repo_name"]) };
+    let story = v["id"].as_i64().unwrap_or(0);
+    let status = desk::story_status(story, v["state"].as_str().unwrap_or_default(), cx);
+    let name = desk::story_name(&key, cx).map_or_else(|| joined(&key, &text(&v["title"])), |s| s.name);
+    named(id, look::dot(status, 9., cx), name, k0_board_view::logic::label(status), cx)
+        .test_support()
+        .when(!elsewhere.is_empty(), |d| d.child(div().text_sm().text_color(cx.theme().muted_foreground).child(elsewhere)))
+        .on_click(move |_, _, cx| desk::open_story_beside(key.clone(), story, cx))
+}
+
+/// The epic, named as a story is, with the colour it has on the board, and how far it has come. Its
+/// panel opens with a click.
+fn epic_row(epic: &Value, cx: &App) -> impl IntoElement + use<> {
+    let key = text(&epic["key"]);
+    let done = epic["progress"]["done"].as_i64().unwrap_or(0);
+    let total = epic["progress"]["total"].as_i64().unwrap_or(0);
+    let pct = if total > 0 { done as f32 / total as f32 } else { 0. };
+    let said = format!("{done} of {total} done");
+    named(("where-epic", 0), look::epic_dot(&key, 9., cx), joined(&key, &text(&epic["title"])), &said, cx)
+        .test_support()
+        .child(div().mt_1().text_sm().text_color(cx.theme().muted_foreground).child(said))
+        .child(div().mt_1().h(px(4.)).rounded_full().bg(cx.theme().border).overflow_hidden().child(div().h_full().w(relative(pct)).bg(cx.theme().success)))
+        .on_click(move |_, _, cx| desk::open_story_key(key.clone(), cx))
+}
+
+/// The story something not done now was left to: named like the others when the board has it.
+fn later_row(ix: usize, key: String, cx: &App) -> AnyElement {
+    let muted = cx.theme().muted_foreground;
+    let Some(story) = desk::story_name(&key, cx) else {
+        return div().text_color(muted).child(format!("later in {key}")).into_any_element();
+    };
+    div()
+        .flex()
+        .items_center()
+        .child(div().flex_none().text_color(muted).child("later in"))
         .child(
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .child(look::dot(status, 9., cx))
-                .child(story_link(name, group, cx)),
+            named(("where-later", ix), look::dot(story.status, 9., cx), story.name, k0_board_view::logic::label(story.status), cx)
+                .test_support()
+                .min_w_0()
+                .on_click(move |_, _, cx| desk::open_story_beside(key.clone(), story.id, cx)),
         )
-        .when(!elsewhere.is_empty(), |d| d.child(div().text_sm().text_color(muted).child(elsewhere)))
-        .when(!about.is_empty(), |d| d.child(div().mt_1().text_sm().line_clamp(2).text_ellipsis().child(about)))
-        .on_click(move |_, _, cx| desk::open_story_beside(open.clone(), story, cx))
+        .into_any_element()
 }
 
 pub fn heading(label: &'static str, cx: &App) -> Div {
@@ -156,22 +189,7 @@ pub fn body(answer: Option<&Result<Value, String>>, open_uat: impl Fn(&ClickEven
         }
     }
     if epic.is_object() {
-        let done = epic["progress"]["done"].as_i64().unwrap_or(0);
-        let total = epic["progress"]["total"].as_i64().unwrap_or(0);
-        let pct = if total > 0 { done as f32 / total as f32 } else { 0. };
-        d = d.child(heading("EPIC", cx)).child(
-            div()
-                .p_2()
-                .child(
-                    div()
-                        .flex()
-                        .gap_2()
-                        .child(div().flex_none().text_sm().font_family("Menlo").text_color(muted).child(text(&epic["key"])))
-                        .child(div().min_w_0().font_weight(FontWeight::SEMIBOLD).child(text(&epic["title"]))),
-                )
-                .child(div().mt_1().text_sm().text_color(muted).child(format!("{done} of {total} done")))
-                .child(div().mt_1().h(px(4.)).rounded_full().bg(cx.theme().border).overflow_hidden().child(div().h_full().w(relative(pct)).bg(cx.theme().success))),
-        );
+        d = d.child(heading("EPIC", cx)).child(epic_row(epic, cx));
     } else {
         d = d.child(div().pt_2().text_sm().text_color(muted).child("This story belongs to no epic."));
     }
@@ -190,14 +208,14 @@ pub fn body(answer: Option<&Result<Value, String>>, open_uat: impl Fn(&ClickEven
     }
     d = d.children(other_after.iter().enumerate().map(|(i, s)| story_row(("where-after", i), s, &repo, cx)));
     if !out.is_empty() {
-        d = d.child(heading("NOT DOING", cx)).children(out.iter().map(|o| {
+        d = d.child(heading("NOT DOING", cx)).children(out.iter().enumerate().map(|(ix, o)| {
             let later = o["later_key"].as_str().map(str::to_string);
             div()
                 .px_2()
                 .py_1()
                 .text_sm()
                 .child(div().text_color(muted).line_through().child(text(&o["text"])))
-                .when_some(later, |d, key| d.child(div().text_color(muted).child(format!("later in {key}"))))
+                .when_some(later, |d, key| d.child(later_row(ix, key, cx)))
         }));
     }
     if !repo.is_empty() {

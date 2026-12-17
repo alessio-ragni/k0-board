@@ -470,19 +470,23 @@ impl BoardView {
         cx.notify();
     }
 
-    /// Every story's whole name by its key: `K1700` → `K1700-Terminal-UI`, the name its sessions go by.
+    /// Every story's whole name by its key: `K1700` → `K1700-Terminal-UI`, the name its sessions go by;
+    /// and every epic's, with no id: an epic is found by its key.
     pub fn story_names(&self) -> HashMap<String, k0_engine::links::StoryRef> {
         self.board
             .as_ref()
             .map(|b| {
-                b.stories()
-                    .iter()
-                    .filter(|s| !s.key.is_empty())
-                    .map(|s| {
-                        let name = format!("{}-{}", s.key, s.title.split_whitespace().collect::<Vec<_>>().join("-"));
+                let whole = |key: &str, title: &str| format!("{key}-{}", title.split_whitespace().collect::<Vec<_>>().join("-"));
+                let epics = b.settled.epics.iter().filter(|e| !e.key.is_empty()).map(|e| {
+                    let epic = k0_engine::links::StoryRef { name: whole(&e.key, &e.title), state: e.state.clone(), status: logic::EPIC, ..Default::default() };
+                    (e.key.clone(), epic)
+                });
+                epics
+                    .chain(b.stories().iter().filter(|s| !s.key.is_empty()).map(|s| {
+                        let name = whole(&s.key, &s.title);
                         let story = k0_engine::links::StoryRef { name, state: s.state.clone(), status: s.shown().into(), id: s.id, ..Default::default() };
                         (s.key.clone(), story)
-                    })
+                    }))
                     .collect()
             })
             .unwrap_or_default()
@@ -495,11 +499,17 @@ impl BoardView {
 
     /// A story named by its key (`K1700`) taken to work as a click on it would: its tab if it has
     /// one, a new session if not. False when there is something to look at on the board instead: it
-    /// does not know the key, the story is done and its panel opens, or it waits on another and k0
+    /// does not know the key, it is an epic's and its panel opens, the story is done and its panel opens, or it waits on another and k0
     /// asks first.
     pub fn open_key(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let found = self.board.as_ref().and_then(|b| b.stories().iter().find(|s| s.key.eq_ignore_ascii_case(key)).cloned());
-        let Some(s) = found else { return false };
+        let Some(s) = found else {
+            let epic = self.board.as_ref().and_then(|b| b.settled.epics.iter().find(|e| e.key.eq_ignore_ascii_case(key)).map(|e| e.id));
+            if let Some(id) = epic {
+                self.open_side_epic(id, cx);
+            }
+            return false;
+        };
         let asks = s.session_id.is_none() && s.deps.iter().any(|d| d.state != "Done");
         self.act_on(logic::Found::Story(s.id), "terminal", window, cx);
         !s.done() && !asks

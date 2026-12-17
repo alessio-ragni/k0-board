@@ -119,10 +119,11 @@ impl Look {
     /// The epic's own colours: the chip, its text, the bar.
     pub fn epic(&self, hue: f32) -> (Hsla, Hsla, Hsla, Hsla) {
         let h = hue / 360.0;
+        let strong = epic_colour(hue, self.dark);
         if self.dark {
-            (hsla(h, 0.30, 0.26, 1.), hsla(h, 0.55, 0.82, 1.), hsla(h, 0.20, 0.30, 1.), hsla(h, 0.52, 0.60, 1.))
+            (hsla(h, 0.30, 0.26, 1.), hsla(h, 0.55, 0.82, 1.), hsla(h, 0.20, 0.30, 1.), strong)
         } else {
-            (hsla(h, 0.58, 0.88, 1.), hsla(h, 0.55, 0.26, 1.), hsla(h, 0.28, 0.87, 1.), hsla(h, 0.52, 0.46, 1.))
+            (hsla(h, 0.58, 0.88, 1.), hsla(h, 0.55, 0.26, 1.), hsla(h, 0.28, 0.87, 1.), strong)
         }
     }
 
@@ -153,6 +154,11 @@ pub fn status_colour(status: &str, dark: bool) -> Hsla {
     };
     let c: Hsla = rgb(hex).into();
     if dark { Hsla { l: c.l * 0.9, s: c.s * 0.85, ..c } } else { c }
+}
+
+/// An epic's own colour, the one of its bar on the board, and of its dot wherever it is named.
+pub fn epic_colour(hue: f32, dark: bool) -> Hsla {
+    hsla(hue / 360.0, 0.52, if dark { 0.60 } else { 0.46 }, 1.)
 }
 
 /// What is written on a state's colour: dark ink, but light on the black of what is not to be done.

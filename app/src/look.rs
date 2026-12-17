@@ -182,9 +182,24 @@ fn dark(cx: &App) -> bool {
 /// be lost on dark paper.
 pub fn written_dot(status: &str, cx: &App) -> (u32, bool) {
     let rim = k0_board_view::look::rim(status, dark(cx));
-    let c = Rgba::from(rim.unwrap_or_else(|| colour(status, cx)));
+    (hex(rim.unwrap_or_else(|| colour(status, cx))), rim.is_some())
+}
+
+/// `0xrrggbb`.
+pub fn hex(colour: Hsla) -> u32 {
+    let c = Rgba::from(colour);
     let part = |v: f32| (v * 255.).round() as u32;
-    (part(c.r) << 16 | part(c.g) << 8 | part(c.b), rim.is_some())
+    part(c.r) << 16 | part(c.g) << 8 | part(c.b)
+}
+
+/// An epic's own colour, the one it has on the board, by its key.
+pub fn epic(key: &str, cx: &App) -> Hsla {
+    k0_board_view::look::epic_colour(k0_board_view::logic::epic_hue(key), dark(cx))
+}
+
+/// An epic's dot.
+pub fn epic_dot(key: &str, size: f32, cx: &App) -> Div {
+    div().size(px(size)).flex_none().rounded_full().bg(epic(key, cx))
 }
 
 /// A permission mode's colour, as Claude Code paints it: plan teal, edits allowed purple, don't

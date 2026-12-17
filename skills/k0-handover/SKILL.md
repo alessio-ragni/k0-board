@@ -93,7 +93,7 @@ The story has to stand on its own: the session that opens it may know nothing el
 may be closed by then. **Everything goes in.** A thin handover makes the other side guess, and a
 guess made in another repository costs twice.
 
-- **`title`**: 2 to 4 words, capitalised, joined by dashes: `Rate-Limits-Migration`.
+- **`title`**: 2 to 6 words, capitalised, joined by dashes: `Rate-Limits-Migration`.
 - **`lang`**: the user's language (`it`, `en`…).
 - **`type`** — one of `Bug`, `Feature`, `Change`, `Question`, `Chore` — always, and **`module`**
   when `TARGET` is in a project that has modules (`GET /api/spaces`, the project whose `repos` have

@@ -47,7 +47,7 @@ curl -X POST https://pegjzrbsogextluajmjm.supabase.co/rest/v1/rpc/k0_deposit_sto
 |---|---|
 | `external_id` | required, up to 200 characters: your own id for this story. Sent again, it makes no second story: the answer is the first one, whatever else the request says |
 | `repository` | required: its name as k0 shows it, or its git address (`github.com/you/my-shop`) |
-| `title` | at most 4 words and 60 characters; k0 joins them with dashes. Left out, k0 makes one from the first words of the text |
+| `title` | at most 6 words and 80 characters; k0 joins them with dashes. Left out, k0 makes one from the first words of the text |
 | `body`, `prompt` | at least one of the two, up to 50,000 characters each: what the story says, and what its session is told first. Kept exactly as sent |
 | `lang` | the language of the text, such as `en` |
 

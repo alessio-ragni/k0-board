@@ -778,7 +778,7 @@ fn a_handover_is_seen_from_both_sides() {
     assert_eq!(keys(&w["handovers"]["to"]), ["K3", "K2"], "the open one first, with an arrow or without");
     assert_eq!(
         w["handovers"]["to"][0],
-        json!({"id": id(&open), "key": "K3", "title": "second", "state": "Backlog", "project_path": "/tmp/b", "repo_name": "b", "tldr": "second, please."})
+        json!({"id": id(&open), "key": "K3", "title": "second", "state": "Backlog", "project_path": "/tmp/b", "repo_name": "b"})
     );
     assert_eq!(keys(&w["before"]), ["K3"], "the arrows are said as they were");
     let w = backlog::whereabouts(&db, id(&done)).unwrap();

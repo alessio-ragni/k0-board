@@ -329,6 +329,7 @@ textarea{flex:1;min-width:0;width:100%;background:var(--background);border:1px s
 .task i{width:11px;height:11px;border-radius:50%;border:2px solid var(--muted-foreground);flex:none}
 .task.now{font-weight:650}.task.now i{border:0;background:var(--work)}
 .task.done{color:var(--muted-foreground)}.task.done i{border:0;width:11px;height:auto;border-radius:0}.task.done i:after{content:"✓";color:#2fb463;font-style:normal;font-weight:700}
+.dot.epic{background:hsl(var(--h) 52% 46%)}:root[data-theme=dark] .dot.epic{background:hsl(var(--h) 52% 60%)}
 .panel .sits .story{text-decoration:underline wavy 1px color-mix(in srgb,currentColor 30%,transparent);text-underline-offset:3px}
 .panel .sits{padding:3px 8px}
 .panel .sits code{background:none;padding:0;color:var(--muted-foreground);margin-right:4px}
