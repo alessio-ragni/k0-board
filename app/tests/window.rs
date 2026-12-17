@@ -1604,6 +1604,8 @@ fn the_starred_tabs_stay_in_sight() {
     };
     let whole = |strip: &Bounds<Pixels>, tab: &Bounds<Pixels>| tab.left() >= strip.left() - px(1.) && tab.right() <= strip.right() + px(1.);
     star(&mut r, 5);
+    // The first of the others in front: the strip is at its start, with room to scroll.
+    go_to_tab(&mut r, 1);
     let (_, _, tabs, _) = spans(&mut r);
     r.on(|w, cx| w.scroll("tab-strip", ScrollDelta::Pixels(point(px(0.), px(-300.))), cx));
     let (stars, strip, after, _) = spans(&mut r);

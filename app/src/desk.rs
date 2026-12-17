@@ -878,7 +878,6 @@ fn shaped_tab(id: ElementId, look: TabLook, cx: &App) -> Stateful<Div> {
     let base = div()
         .id(id)
         .role(Role::Tab)
-        .test_support()
         .flex()
         .items_center()
         .gap_2()
@@ -1512,7 +1511,7 @@ impl DeskView {
             }
         }
         let muted = cx.theme().muted_foreground;
-        let tab = |id: ElementId, active: bool, cx: &App| shaped_tab(id, tab_look(active, None), cx);
+        let tab = |id: ElementId, active: bool, cx: &App| shaped_tab(id, tab_look(active, None), cx).test_support();
         let on_board = self.page == Page::Board;
         // The board's tab stays where it is; the others scroll beside it.
         let board = tab("tab-board".into(), on_board, cx)
@@ -1699,6 +1698,7 @@ impl DeskView {
             (cx.theme().foreground, cx.theme().muted_foreground)
         };
         shaped_tab(("tab", ix + 1).into(), tab_look(active, Some(colour)), cx)
+            .test_support()
             .aria_label(name.clone())
             .flex_none()
             // Cut only when the name alone is wider than the whole strip.
