@@ -1364,6 +1364,7 @@ pub fn report(app: &App, from: f64, to: f64, account: Option<&str>) -> Value {
     out.insert("known".into(), Value::Array(accounts.into_iter().map(Value::Object).collect()));
     out.insert("limits".into(), Value::Array(limits));
     out.insert("sessions".into(), Value::Array(sessions));
+    out.insert("k0".into(), crate::services::weight::last(app));
     out.insert("tracking".into(), json!({"statusline": last_sample, "reading": catching_up(app)}));
     Value::Object(out)
 }

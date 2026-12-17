@@ -25,6 +25,8 @@ pub struct Values {
     pub dictation: bool,
     pub dictation_engine: String,
     pub terminal: String,
+    /// k0 Mobile on or off; `None`, and k0 does not speak of it, while the line is not in the file.
+    pub mobile: Option<bool>,
 }
 
 impl Values {
@@ -90,6 +92,7 @@ pub fn normalise(raw: Option<&Value>) -> Values {
             .unwrap_or("")
             .to_string(),
         terminal: o.get("terminal").and_then(|v| v.as_str()).filter(|s| TERMINALS.contains(s)).unwrap_or("system").to_string(),
+        mobile: o.get("mobile").filter(|v| !v.is_null()).map(|v| on_off(Some(v), false)),
     }
 }
 

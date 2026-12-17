@@ -10,10 +10,10 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::LazyLock;
 
 const K0: &str = ".k0";
-const STORY_SECTIONS: [&str; 9] = ["Why", "Prompt", "Discussion", "Decisions", "Out", "Themes", "Plan", "Verification", "Log"];
+const STORY_SECTIONS: [&str; 10] = ["Why", "Prompt", "Discussion", "Decisions", "Out", "Themes", "Plan", "Verification", "UAT", "Log"];
 const EPIC_SECTIONS: [&str; 6] = ["Why", "Discussion", "Decisions", "Out", "Themes", "Stories"];
-const STORY_KEYS: [&str; 15] = [
-    "key", "order", "epic", "parent", "state", "reason", "color", "starred", "keep_alive", "depends_on", "sessions", "lang", "created",
+const STORY_KEYS: [&str; 18] = [
+    "key", "order", "epic", "parent", "state", "reason", "color", "type", "module", "starred", "keep_alive", "depends_on", "tickets", "sessions", "lang", "created",
     "updated", "completed",
 ];
 const EPIC_KEYS: [&str; 7] = ["key", "order", "state", "reason", "lang", "created", "updated"];
@@ -636,6 +636,15 @@ fn story_file(db: &Db, story: &Row) -> Out<PathBuf> {
         .collect();
     let deps: Vec<String> = db.dependencies_of(id).map_err(db_fail)?.iter().map(|d| val(d.get("key"))).collect();
 
+    // Their numbers and where they stand, and nothing else: what a client wrote, and who they are,
+    // never go into a file that git keeps.
+    let tickets: Vec<String> = db
+        .tickets_of_story(id)
+        .map_err(db_fail)?
+        .iter()
+        .map(|t| format!("{} {}", js::to_string(&t["key"]), js::to_string(&t["status"])))
+        .collect();
+
     let order = match story.get("sort_hint") {
         None | Some(Value::Null) => "0".to_string(),
         Some(v) => js::to_string(v),
@@ -656,9 +665,13 @@ fn story_file(db: &Db, story: &Row) -> Out<PathBuf> {
         ("state".into(), Some(val(story.get("state")))),
         ("reason".into(), reason_line(story)),
         ("color".into(), Some(color)),
+        // Written only when there is one, so a story nobody labelled keeps the file it had.
+        ("type".into(), Some(text_of(story.get("type"))).filter(|t| !t.is_empty())),
+        ("module".into(), Some(text_of(story.get("module"))).filter(|m| !m.is_empty())),
         ("starred".into(), Some(if js::t(story, "starred") { "true" } else { "false" }.into())),
         ("keep_alive".into(), if js::t(story, "keep_alive") { Some("true".into()) } else { None }),
         ("depends_on".into(), Some(format!("[{}]", deps.join(", ")))),
+        ("tickets".into(), Some(format!("[{}]", tickets.join(", "))).filter(|_| !tickets.is_empty())),
         ("sessions".into(), Some(format!("[{}]", sessions.join(", ")))),
         ("lang".into(), Some(lang)),
         ("created".into(), stamp(story.get("created_at"))),
@@ -680,6 +693,7 @@ fn story_file(db: &Db, story: &Row) -> Out<PathBuf> {
         section("Themes", &decisions_block(&decisions, "theme")),
         prose("Plan", story.get("plan")),
         section("Verification", &verification_block(db, id, &checks)?),
+        section("UAT", &crate::uat::written(&db.uat(id).map_err(db_fail)?)),
         section("Log", &log_block(&db.list_log(id).map_err(db_fail)?)),
     ];
     blocks.extend(kept_sections(&prev_body, &STORY_SECTIONS));
@@ -1299,6 +1313,8 @@ fn restore(db: &Db, repo: &str, skipped: &mut Vec<Value>) -> Out<(usize, usize)>
                 prompt: Some(prose_text(&f.sections, "Prompt").into()),
                 lang: Some(lang_of(f)),
                 color: Some(color),
+                kind: f.data.get("type").filter(|v| js::truthy(v)).cloned(),
+                module: f.data.get("module").filter(|v| js::truthy(v)).cloned(),
                 epic_id: key_number(f.data.get("epic")).and_then(|k| epic_ids.get(&k).copied()),
                 sort_hint: Some(i as i64),
                 key_num: Some(f.key),
@@ -1339,6 +1355,13 @@ fn restore(db: &Db, repo: &str, skipped: &mut Vec<Value>) -> Out<(usize, usize)>
                 }
             }
             db.record_run_checks(sid, run as f64, Some(&Value::Array(rows))).map_err(db_fail)?;
+        }
+        if let Some((body, accepted)) = crate::uat::read_back(section_lines(&f.sections, "UAT")) {
+            match db.set_uat(sid, &body).map_err(db_fail)? {
+                Ok(_) if accepted.is_some() => drop(db.accept_uat(sid, accepted).map_err(db_fail)?),
+                Ok(_) => {}
+                Err(why) => skipped.push(json!({"file": format!("stories/K{}", f.key), "why": format!("its UAT cannot be read: {why}")})),
+            }
         }
         for entry in parse_log(section_lines(&f.sections, "Log")) {
             db.add_log_entry(sid, &entry).map_err(db_fail)?;

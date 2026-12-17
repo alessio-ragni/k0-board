@@ -42,6 +42,16 @@ pub struct Session {
     /// The questions, plans and permissions still waiting, as Claude asked them: told again to an
     /// app that connects while they wait, so it can answer them too.
     open_asks: Vec<Value>,
+    /// Claude Code's last word on how big the conversation may grow, for an app that connects later.
+    context_said: Option<Value>,
+    /// A command that changes a setting was sent: what is in force is asked once it is done.
+    settling: bool,
+    /// The model in force, as Claude Code last said it when asked.
+    model_said: Option<String>,
+    /// `/model <id>` was written by hand, which Claude Code carries out or refuses; and then the
+    /// request whose answer says which model there is after it.
+    model_written: bool,
+    model_asked: Option<String>,
 }
 
 impl Session {
@@ -60,6 +70,11 @@ impl Session {
             quiet_since: Instant::now(),
             tap: None,
             open_asks: Vec::new(),
+            context_said: None,
+            settling: false,
+            model_said: None,
+            model_written: false,
+            model_asked: None,
         }
     }
 
@@ -69,7 +84,11 @@ impl Session {
         for ask in &self.open_asks {
             self.tell(|| relay::line(ask));
         }
-        self.tell(|| relay::phase(self.talk.phase, self.talk.mode));
+        self.tell(|| relay::phase(&self.talk));
+        self.tell(|| relay::can(&self.talk));
+        if let Some(said) = &self.context_said {
+            self.tell(|| relay::line(said));
+        }
     }
 
     /// Tells everything that happens here to `tap` from now on.
@@ -131,6 +150,7 @@ impl Session {
                     self.write(&wire::set_mode(&id, mode));
                 }
                 self.ask_settings();
+                self.ask_context();
                 for message in std::mem::take(&mut self.held) {
                     self.write(&message);
                 }
@@ -157,6 +177,12 @@ impl Session {
             return out;
         }
         self.write(&wire::user_message(text, pictures));
+        self.settling |= crate::commands::sets_something(text);
+        match crate::commands::value_of(text) {
+            Some(("model", _)) => self.model_written = true,
+            Some(("effort", "auto")) => self.launch.effort = None,
+            _ => {}
+        }
         self.tell(|| relay::done(&Op::Say { text: text.to_string(), pictures: pictures.to_vec() }));
         self.launch.resume = true;
         out.extend([self.talk.say(text, pictures.len()), Change::Around]);
@@ -189,11 +215,14 @@ impl Session {
     pub fn set_model(&mut self, model: &str) -> Vec<Change> {
         self.launch.model = Some(model.to_string());
         self.talk.model = model.to_string();
+        self.talk.forget_window();
+        self.context_said = None;
         self.tell(|| relay::done(&Op::Model(model.to_string())));
         if self.claude.is_some() {
             let id = self.request_id();
             self.write(&wire::set_model(&id, model));
             self.ask_settings();
+            self.ask_context();
         }
         vec![Change::Around]
     }
@@ -212,9 +241,16 @@ impl Session {
     }
 
     /// What the model and the effort really are: the answer lands in `talk`.
-    fn ask_settings(&mut self) {
+    fn ask_settings(&mut self) -> String {
         let id = self.request_id();
         self.write(&wire::get_settings(&id));
+        id
+    }
+
+    /// How big the conversation may grow: the answer lands in `talk`.
+    fn ask_context(&mut self) {
+        let id = self.request_id();
+        self.write(&wire::get_context(&id));
     }
 
     pub fn answer(&mut self, request_id: &str, answers: &[(String, String)]) -> Vec<Change> {
@@ -264,7 +300,7 @@ impl Session {
                     self.write(&refusal);
                     return Vec::new();
                 }
-                if let Some(yes) = allowed_in_plan(self.talk.mode, &line) {
+                if let Some(yes) = allowed_unasked(self.talk.mode, &line) {
                     self.write(&yes);
                     self.quiet_since = Instant::now();
                     return Vec::new();
@@ -278,6 +314,29 @@ impl Session {
                     _ => {}
                 }
                 let mut out = self.talk.apply(&line);
+                if line["response"]["response"]["maxTokens"].is_u64() {
+                    self.context_said = Some(line.clone());
+                }
+                if let Some(model) = line["response"]["response"]["applied"]["model"].as_str() {
+                    let before = self.model_said.replace(model.to_string());
+                    // Another model than before: it was taken, and the next starts take it too.
+                    if self.model_asked.is_some() && line["response"]["request_id"].as_str() == self.model_asked.as_deref() {
+                        self.model_asked = None;
+                        if before.is_some_and(|before| before != model) {
+                            self.launch.model = Some(model.to_string());
+                        }
+                    }
+                }
+                // `/autocompact 500k` and the like have been carried out: what is in force now?
+                // A turn that was going on may end first: that one is not the command's.
+                if line["type"] == "result" && self.settling {
+                    self.settling = line["num_turns"].as_u64().unwrap_or(0) > 0;
+                    let asked = self.ask_settings();
+                    if !self.settling && std::mem::take(&mut self.model_written) {
+                        self.model_asked = Some(asked);
+                    }
+                    self.ask_context();
+                }
                 // `/clear`: the same process, another conversation. The next start has to open
                 // this one, and it exists on disk only once something has been said in it.
                 if !self.talk.session_id.is_empty() && self.talk.session_id != self.launch.session_id {
@@ -296,7 +355,7 @@ impl Session {
             Incoming::Closed { code, complaint } => {
                 self.claude = None;
                 self.open_asks.clear();
-                self.tell(|| relay::closed(code, &complaint));
+                self.tell(|| relay::closed(code, &complaint, self.leaving));
                 // The two ways of being wrong about whether the conversation had been saved yet.
                 if complaint.contains("No conversation found") {
                     self.launch.resume = false;
@@ -332,15 +391,20 @@ impl Session {
     }
 }
 
-/// In Plan mode nothing is asked: the person works in Plan or with no questions at all, so a tool
-/// Claude wants to use there goes ahead as it would without permissions. What stays a card is
-/// what is meant for the person: a question, and the plan.
-pub fn allowed_in_plan(mode: Mode, line: &Value) -> Option<Value> {
-    if mode != Mode::Plan || line["type"] != "control_request" || line["request"]["subtype"] != "can_use_tool" {
+/// In Plan and in Don't ask nothing is asked: the person works in the one or the other, so a tool
+/// Claude wants to use goes ahead. Claude Code asks all the same now and then, whatever the mode —
+/// for a file under `.claude` or `.git`, say — and k0 answers for the person. What stays a card is
+/// what is meant for them: a question, the plan, whatever Claude Code says only a person may
+/// answer, and a command that would delete the home folder or the disk.
+pub fn allowed_unasked(mode: Mode, line: &Value) -> Option<Value> {
+    if !matches!(mode, Mode::Plan | Mode::Free) || line["type"] != "control_request" || line["request"]["subtype"] != "can_use_tool" {
         return None;
     }
     let tool = line["request"]["tool_name"].as_str().unwrap_or_default();
-    if matches!(tool, "AskUserQuestion" | "ExitPlanMode") {
+    if matches!(tool, "AskUserQuestion" | "ExitPlanMode")
+        || line["request"]["requires_user_interaction"] == true
+        || line["request"]["decision_reason_code"] == "wide_removal"
+    {
         return None;
     }
     Some(wire::allow(line["request_id"].as_str()?, &line["request"]["input"], None))
@@ -355,7 +419,7 @@ fn unknown_request(line: &Value) -> Option<Value> {
 }
 
 #[cfg(test)]
-mod plan_tests {
+mod unasked_tests {
     use super::*;
     use serde_json::json;
 
@@ -364,14 +428,26 @@ mod plan_tests {
     }
 
     #[test]
-    fn plan_mode_asks_nothing_but_questions_and_the_plan() {
-        let yes = allowed_in_plan(Mode::Plan, &asks("Bash")).expect("allowed");
-        assert_eq!(yes["response"]["request_id"], "r1", "{yes}");
-        assert_eq!(yes["response"]["response"]["behavior"], "allow", "{yes}");
-        assert!(allowed_in_plan(Mode::Plan, &asks("Edit")).is_some());
-        assert!(allowed_in_plan(Mode::Plan, &asks("AskUserQuestion")).is_none());
-        assert!(allowed_in_plan(Mode::Plan, &asks("ExitPlanMode")).is_none());
-        assert!(allowed_in_plan(Mode::Ask, &asks("Bash")).is_none(), "Ask still asks");
+    fn plan_and_dont_ask_ask_nothing_but_what_is_for_the_person() {
+        for mode in [Mode::Plan, Mode::Free] {
+            let yes = allowed_unasked(mode, &asks("Bash")).expect("allowed");
+            assert_eq!(yes["response"]["request_id"], "r1", "{yes}");
+            assert_eq!(yes["response"]["response"]["behavior"], "allow", "{yes}");
+            let mut protected = asks("Edit");
+            protected["request"]["decision_reason_type"] = json!("safetyCheck");
+            assert!(allowed_unasked(mode, &protected).is_some(), "a file Claude Code protects");
+            assert!(allowed_unasked(mode, &asks("AskUserQuestion")).is_none());
+            assert!(allowed_unasked(mode, &asks("ExitPlanMode")).is_none());
+            let mut home = asks("Bash");
+            home["request"]["decision_reason_code"] = json!("wide_removal");
+            assert!(allowed_unasked(mode, &home).is_none(), "the home folder is never deleted unasked");
+            let mut person = asks("Bash");
+            person["request"]["requires_user_interaction"] = json!(true);
+            assert!(allowed_unasked(mode, &person).is_none());
+        }
+        for mode in [Mode::Ask, Mode::Edits] {
+            assert!(allowed_unasked(mode, &asks("Bash")).is_none(), "the others still ask");
+        }
     }
 }
 
@@ -406,6 +482,7 @@ mod tap_tests {
             mode: Mode::Plan,
             model: None,
             effort: None,
+            closing: true,
         };
         let mut s = Session::new("claude".into(), launch, Arc::new(|_, _| {}));
         s.tap(heard.clone());
@@ -449,6 +526,7 @@ mod tap_tests {
         let events = heard.events.lock().unwrap().clone();
         assert_eq!(events[0]["op"]["op"], "approve", "the answer is heard");
         assert_eq!(events[1]["k0"], "phase", "and the card is no longer told to newcomers");
-        assert_eq!(events.len(), 2, "{events:?}");
+        assert_eq!(events[2]["k0"], "can", "with what can be typed");
+        assert_eq!(events.len(), 3, "{events:?}");
     }
 }

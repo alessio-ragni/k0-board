@@ -1,6 +1,6 @@
 ---
 name: k0-whatsnew
-description: Writes the What's New page — what changed between the version of k0 somebody had and the one they are running now — from the CHANGELOG entries k0 hands over on standard input, in the language and at the level of detail they asked for. k0 calls it by itself when somebody opens the What's New page after a version jump. Use this skill when the user types "/k0-whatsnew", or asks "what changed in this version", "what's new since the version I had", "cosa è cambiato nell'ultima versione". Do not use it to look the facts up: they arrive on standard input already, and this skill never reads CHANGELOG.md, never runs git, and never calls the API.
+description: Writes k0's What's New page from CHANGELOG entries given on standard input. k0 calls it. Use for "/k0-whatsnew" or "what changed in this version".
 ---
 
 # /k0-whatsnew

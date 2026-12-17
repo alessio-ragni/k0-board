@@ -6,6 +6,244 @@ backwards.
 
 ## [Unreleased]
 
+## [1.2.0] — 2026-12-17
+
+A story has one colour wherever you see it, so a glance says where you are needed. What a session is
+costing you is beside the work: how full the conversation is, how much of the week is for today, what
+Claude is doing. Sessions talk to each other, hand work over between repositories, and one
+that stops halfway says so. What your clients ask for has a place of its own, beside the stories.
+What Claude writes can be answered line by line, and copied out with its formatting.
+
+### Added
+
+- **Give a star to the tabs that matter today.** Every session's tab has a star on its left: click it and
+  the tab goes next to k0, after the ones already starred, and stays there. It no longer moves when its
+  colour changes or when you scroll the others. Click again and it goes back among them. Stars are still
+  there after a restart.
+- **How much of the week is for today.** Context says it under the squares — *Today 0 of 13%* — and
+  works it out again every morning from what is left: after a heavy day the share of the next ones is
+  smaller. Days to come show the share they will have. Below *Resets* there are two ways to count,
+  **with the weekend** and **without it**: a click picks one, in every session, and the colours follow
+  it. Without it Saturday and Sunday are grey, until you work in them.
+- **A UAT leaves pictures.** Every step Claude tries has one, cut round what it is about, small under the
+  step. **▶ Play** shows them one after the other, each with what was done, what had to be seen and how it
+  went; space stops, ← and → turn the page. They are on this computer only and go 30 days after the
+  story is closed. After work that changes something you can see, Claude offers the UAT; it never
+  starts by itself.
+- **What k0 itself uses**, on the Usage page: the share of what Claude used in the last seven days that
+  would not be there with Claude Code alone, and what it is made of.
+- **Drag a file into a session.** Let it go anywhere on the conversation: its name goes in the box, and you
+  carry on writing. Claude gets where the file is and opens it by itself. Several files together and folders work too, and
+  so does a file copied in the Finder and pasted with ⌘V. A picture goes in as a picture, as when you paste it. Dropped on
+  the words of your own on a question, it goes there. The file is not copied: leave it where it is until Claude has read it.
+- **A UAT that Claude does, under the story.** For big work, Claude writes what to try, step by step, and
+  then tries it: it opens the browser, waits for you to sign in, plays two people when it takes two, and
+  writes what it saw. It used to be a file you scrolled and went through by hand. Now it opens beside the
+  conversation as a list to tick, at the first step left; a part that is over closes, what Claude does
+  shows up by itself without moving what you are reading, and a click on a step's number quotes it in
+  the box. You are asked only for what it cannot do, and nothing is written before you accept the risks.
+  **UAT** is in the list beside Next, ⌘⇧T; it never starts by itself. On the Mac only, for now.
+- **Sessions talk to each other.** Type `@` and pick another session from the list, by a few letters of
+  its name or its story's number: *ask @K42-Fix-Login which port it uses*. Claude asks it, the other
+  one answers, and they go on until they are done, without you carrying messages. A session that sleeps is
+  woken, in a tab behind yours. The other one only answers, unless you wrote that it should do the
+  work. After ten messages they stop and come back to you. You can also ask to close the other session:
+  it checks its story against what you decided, then closes it. On the phone the name has to
+  be written whole: the list is not there yet.
+- **Tickets: what clients asked for, beside the stories.** A ticket is the request as the client sees
+  it, with a number of its own (T12), its own states and its links, comments and files. It points at
+  the story that does the work and moves with it, never back: planned, it is Accepted; being worked
+  on, In progress; done, Online. After seven days without a word from the client, or the days you choose
+  for the project, it is Validated. Its history says who did what, by name.
+  **Tickets**, the fourth switch on the board, lists them, and a story's panel shows its own. They are
+  only to read: Claude opens, answers and moves them.
+- **A page where your clients send requests and follow them.** On k0-board.com, whoever you invited
+  presses *New request*, writes, pastes a screenshot or drops a file, and says whether it is blocking.
+  The list has three tabs, *Open*, *To validate* and *Done*, with filters, a dot on what changed since
+  they last looked and, on top, how long things usually take. On each request they answer, say *It works*
+  or why it does not, and close what they no longer need until the work starts. You have the same page,
+  under **Requests**, and can open one for somebody who told you by phone. In English only for now, and
+  nobody is sent an email about it.
+- **A project's own types, and its own days.** In Projects you can add types to Bug, Feature, Change,
+  Question and Chore, for that client's stories and tickets only, and choose how many days a request
+  waits before it counts as validated.
+- **Invite your clients to their project.** On k0-board.com, Projects now has its *People*: make a link,
+  send it, and whoever opens it, signs in with Google and clicks *Join* is in, without you approving anybody. It
+  lasts 30 days and you can turn it off before. You choose whether they see everything in the project
+  or only their own requests, change it for one person at a time, and remove somebody: if a link is
+  still on, you are asked whether to turn it off too, since with another account it would let them back
+  in. An email tells you who joined. They have no board and never see your stories.
+- **Your programs can work on your clients' requests.** On k0-board.com, each project now has *API & webhooks*.
+  Make a key, and a program of yours opens a request, reads it, comments, attaches files, corrects it,
+  and says that it is validated or closed. Add a webhook, and an address of yours is told when a request
+  arrives, moves or gets a comment, with a signature to check and a button to send a test. If the address
+  does not answer, k0 Cloud tries again for a day, then lets that message go; the page says how the last
+  one went. Emails and chat messages are still yours to write: this is what you build them on. Update k0
+  on all your computers first: an older one would miss what your programs change.
+- **A session that stops halfway turns red.** When something closed its Claude in the middle of the
+  work, the tab went white, like one asleep, and you had to find it yourself. Now it says
+  *Stopped*, in a red stronger than a question's, goes before every other tab, and the Mac tells
+  you, once even when many stop together. It stays red until you go back to it, after an update of
+  k0 too. One that was waiting for a command or an agent in the background counts as well: it used
+  to end without a word.
+- **Resume**, by the box of a session that stopped: Claude checks what was left half done and
+  carries on from there. Nothing starts again by itself.
+- **Who handed the work over, and to whom, beside the conversation.** When a session hands work to
+  another repository, both stories now say so, first thing under **Story** in the side panel: the
+  other story, in the colour of its note, and its repository. A click takes you to its session and a
+  click brings you back. The handovers you already have show up too.
+- **One repository at a time in the search.** ⌘K now shows, under the box, the repositories with
+  sessions open and how many each has: *k0 (14)*. Click one and the list keeps only what is its own,
+  also while you type; click it again for everything.
+- **A type and a module on every story.** The type says what kind of work it is — Bug, Feature,
+  Change, Question or Chore — and the module which area of the application it is about, taken
+  from the list of the project its repository is in (a repository in no project has types but no
+  modules). Both show at the foot of the post-it and in the List, are picked in the story's
+  editor, and filter the board: a pill per type, which can be switched off together like the
+  status pills, and a menu of modules, both remembered. The skills that make stories choose them
+  by themselves; you correct them on the post-it.
+- **What you copy keeps its formatting.** Select part of a conversation, ⌘C, and the bold, the lists
+  and the space between paragraphs are still there in Word, Pages or a mail, and in WhatsApp, which
+  gets its own marks. A word or a command is copied as it is. On Windows, the marks only.
+- **Answer a line of a list by its number.** With the pointer on a line Claude wrote, its number
+  lights up as a button (a bullet becomes ↩): a click quotes the line in the box, ready for your
+  comment, and nothing is sent until you send it. The text of the line is only text: a click or a
+  double click on it selects.
+- **A piece of work ends with what was done and what is left for you**, as one numbered list, so a
+  session you come back to hours later is read in a moment. It counts from a new conversation;
+  **Settings → Closing summary** switches it off.
+- **Stories from outside.** A program of yours can leave a story on the board with a key, even
+  while your computer is off: it gets its K number at once, waits in k0 Cloud, and lands in Backlog
+  in the right repository when k0 runs. Keys are made and revoked on k0-board.com/app/keys.html;
+  docs/cloud-api.md says how to send one.
+- **Context, the first tab of the side panel**: how full the conversation is, in tokens, measured on
+  the size at which Claude summarises it; what is left of the week, with a square for each of its
+  seven days, green for a day well within its share, yellow for one close to it, red for one past
+  it; and Claude's own task list, ticked off as it goes. The panel always opens on it. **Info** is
+  now called **Story**.
+- **One button for a story's next step**, beside Mode: *Next: Plan* until there is a plan, *Next:
+  Work* after. Its ▾ lists Discuss, Plan, Work, Ultrawork and UAT in order, with a line on each. It no
+  longer disappears as soon as the session starts.
+- **Handover between repositories, as stories.** A session that finds work belonging to another
+  repository hands it over with `/k0-handover`: a story on that repository's board with all the
+  context, an arrow from the sender's story to it, and the story as the answer. The session that
+  works it asks the sender's session first and tells it what it did at the end. The two
+  talk through the Logs of their stories, each session watching its own. **Settings →
+  Handovers** lets those stories start their own session, in Plan; off by default.
+- **`/effort` and `/autocompact` show what they can be set to**, as `/model` did, with the one in
+  use ticked; a pick is applied at once. Any other command that takes something says what while you
+  write it.
+- **Where Claude compacts**, under the tokens in Context: *Compacts at 1M*. Click it to change it.
+
+### Changed
+
+- **Verify, Done and Next take along what you were writing.** They still go at once, but the words in
+  the box go with them, in one message that ends with the command; before, the command left alone and your
+  words stayed behind. Verify and Done also say which story they are for. The same holds for the
+  steps in the list, for their keys, and on the phone, the tablet and the web.
+- **The *Update k0* button says the version it brings**: *Update k0 (1.2.3)*, so you know what you are
+  about to install without stopping on it, also when you built it on your own Mac. You see it from the first update after this version.
+- **The command is always in sight in your message.** A message of yours is folded to a line; when it
+  ends with a command such as `/k0-verify K42`, the line now shows it whole, however long the words before it.
+- **A title can have six words**, where it had four: a story's, an epic's, and the one k0 makes by
+  itself. A seventh is refused, never cut. Names longer than 60 characters are no longer cut in the middle
+  of a word.
+- **An epic is named like a story**: a dot in the colour it has on the board, its whole name, and a click
+  that opens it. In the Story column, in a message — where it was a number that led nowhere — and in ⌘K.
+  What was left for later is a click away too.
+- **⌘1 to ⌘9 are the starred tabs, and only those.** They used to follow the order of the tabs, so the same
+  number kept opening a different session. The other tabs have no number any more.
+- **k0 takes less of your week.** The descriptions of its skills, read with every answer, are a third of
+  what they were; a skill reads its story in one call instead of two or three; what it writes on the
+  board goes along with the work.
+- **A story has one colour, everywhere.** The colour of its note on the board is now the colour of its
+  tab, of the dot beside its name in a message, in **Story**, in ⌘K, under an `@`, in List and in
+  Roadmap, on the phone too. Before, the same story could be yellow on the board, blue in a message and
+  white in its tab. Red asks you something, orange waits for a yes, yellow is your turn, blue is at
+  work, grey is not begun, green is done. A postponed story is violet and one not to be done is black,
+  with no word beside them.
+- **A session asleep keeps its story's colour** instead of turning white: you still see that it is your
+  turn. Its bar says *Asleep*.
+- **The Story column says where a story stands with its colour**, first thing, not with a word under the
+  name. The name is a link as in the messages, and under the pointer it is there whole.
+- **⌘⌥← takes you back to where you were, ⌘⌥→ forward again**, as in a browser: a session, the board,
+  Settings or another page. They used to go round the tabs in the order they were opened, which is not
+  the order you see. They were ⌘⇧← and ⌘⇧→, which select to the start and end of the line again, as in
+  any Mac app; on Windows, Ctrl+Alt and the arrow.
+- **A plan or a permission is orange, a question is red**, in the tab, the bar and the box of a
+  session too, as on the board. The tabs put the red ones first, then the orange ones.
+- **A button looks like a button.** *Next question* was white with an outline, like the choices above
+  it: now it is black, and every other button that was white is grey. White with an outline is only
+  for what you pick or write in.
+- **The dark board is navy**, like the sessions; it was brown.
+- **A session that asks you something says *Needs answer***, the word the board uses.
+- **k0 is drawn on every device in one place**, for whoever works on k0: the Mac, the phone, the
+  tablet, the web and the car, kept the same by the tests. Nothing to see in the app yet: the phone
+  app will be built from it.
+- **A story named in a conversation shows how it stands now.** Its dot changes colour, and its name
+  changes, as the story does on the board, in the messages already written too.
+- **A story's name is no longer said twice.** When Claude writes the key and then the name
+  (*K42 · Fix-It*), only the link with the whole name is left. A different name stays.
+- **The board is written in the app's own font**, smaller, and a repository's name is never cut.
+  Over a column there is the number of its open epics and one mark without a number: a dot for
+  changes, an arrow for commits not pushed, a tick. Notes no longer carry it.
+- **The mark opens every file of the repository**, the changed ones first, with a search and *Only
+  modified*.
+- **Settings is a tab**, white and with its ×, opened with ⌘, or from the k0 menu; it is no longer
+  a button on the right. Its first line is the version, with **Check for Updates**.
+- **The k0 menu says where the update stands**: *Check for Updates…*, then *Restart to Update* once
+  one is downloaded. *About k0* opens What's New, and the last item is just *Quit*.
+- **Every tab shows its whole name**, and is as wide as it needs. When they do not all fit, the
+  mouse wheel over them scrolls them, and going to one brings it into sight; *+N more* counts those
+  out of sight. Update is never pushed off the window any more.
+- **What's New shows the latest version**, the earlier ones behind a button, and Claude tells you
+  what is different for you only when you press *Explain the differences*.
+- **Copy, on a block of code, looks like a button**, with its icon.
+- **A click on a session's tab puts the cursor in its box**, and so do ⌘1…⌘9 and ⌘⌥← ⌘⌥→.
+- **The bar of a session says the branch too**: `k0/main`, the repository and the branch it works
+  on, read again as it changes.
+- **A command clicked in a conversation goes into the box with a space after it**, so the list of
+  commands does not open over it.
+- **`/k0-plan` discusses a story nobody has discussed**, instead of sending you to `/k0-discuss`.
+- **k0 writes down how the week is going by itself**: the Usage page's weekly line had stopped
+  for those who work in k0's window.
+
+### Removed
+
+- **Bring everything here**, the button in the search that moved every session from the terminals
+  into k0 at once. Opening a story that runs in a terminal still brings that one here.
+- **The buttons of the skills used recently**, at the bottom of a session, and the percentages of
+  the context and of the week outside the side panel.
+
+### Fixed
+
+- **Clicking a command no longer wipes what you had written.** It goes in the box after what is there, and
+  so does the next one you click: two or three commands can go in one message. Clicked twice, a command is
+  written once.
+- **The Changelog page says when each commit was made.** It said *1 Jan 01:00* for all of them.
+- **A permission to give is orange on the board too**, as in its tab, and no longer red like a question.
+  A session that stopped halfway is strong red on its note as well.
+- **A finished story opens when you click its name** in a conversation or in the side panel. It did
+  open, but on the board behind, so nothing seemed to happen.
+- **A session remembers its effort and its model**: they went back to the defaults each time k0
+  restarted or the tab was opened again. They are kept for each session, and one session's pick is no
+  longer shown on another in the same folder.
+- **The size of the conversation is the real one from the start**: it said *of 200k* until a turn
+  ended, then jumped to 1M.
+- **The files of a repository were missing from its page**: only changed documents and settings were
+  listed, so a repository with changes could say *Nothing changed*.
+- **A message k0 refuses goes back to the box** in k0 Dev, instead of being lost: it happened when
+  one was sent in the seconds k0 takes to restart.
+- **Importing old sessions keeps to the rule of titles**: one of more than six words is skipped
+  and the reason given, where it used to be cut in the middle of a word.
+- **Every web address can be clicked**, also when Claude writes it in code, and without its
+  `https://`: `localhost:8084/admin`, `k0-board.com`.
+- **The list of commands opens wherever a `/` is written**, not only at the start of the message: it
+  stands on the `/`, and the skill picked goes there, with the rest of the message left as it was.
+- **Don't ask no longer asks.** Claude Code still wanted a yes for some files it protects (those
+  under `.claude`, say): k0 gives it, as it already did in Plan. Questions and plans still come to
+  you, and so does a command that would delete the home folder or the disk.
+
 ## [1.1.0] — 2026-12-14
 
 One Claude per session, and the session window reworked around the way it is used. A session's

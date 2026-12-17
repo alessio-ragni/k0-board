@@ -1,6 +1,6 @@
 ---
 name: k0-story
-description: Puts one story on the k0 board in a single move — the user says what he wants, it lands as a post-it with a key of its own, and a Claude Code session can start on it straight away. No questions, no rounds, no ceremony: this is the fast door. Use this skill when the user says "/k0-story", "add a story", "put this on the board", "new post-it", "note this down for later", "one more thing for the backlog", "and start it now", or in Italian "aggiungi una storia", "mettila sul board", "segnati questa cosa", "nuova storia e partiamo". Do not use it for something big enough to need breaking up — that is /k0-epic — and do not use it on a story that already exists: discussing it is /k0-discuss, planning it is /k0-plan, working it is /k0-work.
+description: Puts one story on the k0 board at once, no questions asked. Use for "/k0-story", "add a story", "put this on the board", "aggiungi una storia", "segnati questa cosa". Something big is /k0-epic; one that exists is /k0-discuss, /k0-plan or /k0-work.
 ---
 
 # /k0-story [what it is]
@@ -50,10 +50,10 @@ the same.
 
 ## Write it
 
-- **`title`** — 2 to 4 short words, the thing itself, each with a capital and joined by dashes:
+- **`title`** — 2 to 6 short words, the thing itself, each with a capital and joined by dashes:
   `Annuncio-PVP-Eliminato`, `Fix-Invoice-Export`. No accents, no punctuation. It is the shape
   every title on the board has — k0 itself puts any title in it, and **refuses one of more than
-  four words** — and a sentence does not fit on a post-it. If it needs a colon or a verb clause, it is a TLDR, not a title.
+  six words** — and a sentence does not fit on a post-it. If it needs a colon or a verb clause, it is a TLDR, not a title.
 - **`body`** — opens with **`TLDR: `** and one sentence saying what the story is. Then a blank
   line and the rest: the *why*, **who asked for it** when he said so, the context, what he said about
   it. **His words, his
@@ -67,6 +67,18 @@ the same.
   story, so `/k0-plan` is where to begin. No key in it — it does not exist before the `POST`,
   and a session opened on a story already knows which one it is.
 
+- **`type`** — what kind of work it is, one of `Bug`, `Feature`, `Change`, `Question`, `Chore`.
+  Pick it yourself from what he said; never ask. Something broken is a `Bug`, something new a
+  `Feature`, something that already exists made to behave differently a `Change`, something to
+  find out a `Question`, housekeeping nobody will notice a `Chore`. A project can add its own: they
+  are its `types` in the same `/api/spaces` as the modules below, and one that fits better than the
+  five is the one to pick. He corrects it on the post-it if you got it wrong.
+- **`module`** — only when `REPO` is in a project that has modules: look it up once with
+  `curl -sS --max-time 30 "http://127.0.0.1:$PORT/api/spaces"` and find the project whose `repos`
+  have `REPO` among their `paths`. Pick the one module, by its `name` and its `hint`, that the story
+  is about; leave the field out when none fits or the repository is in no project. Never write a
+  module that is not in that list — the server refuses it.
+
 Do not invent scope. If he described half a thing, the story is half a thing — a story is
 allowed to be thin, and `/k0-discuss` exists for the rest.
 
@@ -77,8 +89,9 @@ curl -sS --max-time 30 -X POST "http://127.0.0.1:$PORT/api/backlog/story" \
   -H 'content-type: application/json' -d @"$SCRATCH/k0-story.json"
 ```
 
-with `{ "project_path": "…", "title": "…", "body": "…", "prompt": "…", "lang": "it", "epic_key": "K7" }` —
-`project_path` is `REPO`, and `epic_key` only when there is one. Write the JSON to a file and
+with `{ "project_path": "…", "title": "…", "body": "…", "prompt": "…", "lang": "it", "type": "Bug", "module": "Billing", "epic_key": "K7" }` —
+`project_path` is `REPO`, `module` only when there is a list to take it from, and `epic_key` only
+when there is one. Write the JSON to a file and
 send it with `-d @file`: a body dictated by voice will have quotes and newlines in it and will
 not survive being pasted inline.
 

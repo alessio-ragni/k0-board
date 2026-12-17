@@ -16,29 +16,96 @@ pub enum Destination {
     Nowhere,
 }
 
-/// A story as the board knows it: its whole name (`K1700-Terminal-UI`) and its state.
-#[derive(Clone, Debug, PartialEq)]
+/// A story as the board knows it: its whole name (`K1700-Terminal-UI`), its state, and the colour of
+/// its note, which is the colour of the dot after its name.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct StoryRef {
     pub name: String,
     pub state: String,
     pub id: i64,
-    /// The k0 action that moves it on, offered in its session (`k0-plan`).
-    pub action: Option<String>,
+    /// What its note's colour says: `ASK`, `IDLE`, `WORKING`, `POSTPONED`… `EPIC` for an epic, whose
+    /// colour is its own and whose `id` is 0.
+    pub status: &'static str,
+    /// That colour as it is drawn now, `0xrrggbb`, and whether only the edge of the dot is.
+    pub colour: u32,
+    pub ring: bool,
 }
 
-/// The dot that says a story's state, in the colour the board gives that state.
-pub fn state_mark(state: &str) -> &'static str {
-    match state {
-        "Discussed" => "🟡",
-        "Planned" => "🟠",
-        "Working" => "🔵",
-        "Review" => "🔴",
-        "Done" => "🟢",
-        "Postponed" => "🟣",
-        "Discarded" => "🟤",
+/// The dot after a story's name. Its colour is in the link's address, and the window draws it.
+const DOT: &str = "●";
+const RING: &str = "○";
+
+/// The nearest a plain text gets to a note's colour, for what is copied out of k0.
+fn emoji(status: &str) -> &'static str {
+    match status {
+        "STOPPED" | "ASK" => "🔴",
+        "PLANNED" => "🟠",
+        "IDLE" => "🟡",
+        "WORKING" | "PLANNING" => "🔵",
+        "COMPLETED" => "🟢",
+        "POSTPONED" => "🟣",
+        "DISCARDED" => "⚫",
         _ => "⚪",
     }
 }
+
+/// A Markdown text on its way out of k0: the dots of its stories' links as emoji, since nobody else
+/// can draw their colours.
+pub fn dots_for_others(markdown: &str) -> String {
+    let mut out = String::with_capacity(markdown.len());
+    let mut rest = markdown;
+    while let Some(at) = rest.find([DOT.chars().next().unwrap(), RING.chars().next().unwrap()]) {
+        let after = &rest[at + DOT.len()..];
+        // `●](k0:story/K1700?IDLE#fde68a)`, with marks between the two or none.
+        let status = after
+            .find("](")
+            .filter(|n| after[..*n].chars().all(|c| matches!(c, '*' | '_' | '~')))
+            .map(|n| after[n + 2..].trim_start_matches('<'))
+            .and_then(|url| url.strip_prefix(STORY))
+            .and_then(|url| url.split(['#', ')', '>']).next())
+            .and_then(|url| url.split_once('?'))
+            .map(|(_, status)| status);
+        out.push_str(&rest[..at]);
+        let mark = match status {
+            // An epic's colour says which one it is, and no emoji would: its name goes out alone.
+            Some("EPIC") => {
+                out.truncate(out.trim_end().len());
+                ""
+            }
+            Some(status) => emoji(status),
+            None => &rest[at..at + DOT.len()],
+        };
+        out.push_str(mark);
+        rest = after;
+    }
+    out + rest
+}
+
+/// A line of a list as it goes in the box when it is clicked, with its number if it has one:
+/// `> 5. Say “publish”`. The dot [`linkify_named`] put after a story's name comes off: sent, the
+/// name becomes a link again and gets it back.
+pub fn quote(text: &str, number: Option<&str>) -> String {
+    let mut said = String::with_capacity(text.len() + 8);
+    if let Some(number) = number {
+        said.push_str(number);
+        said.push(' ');
+    }
+    let mut rest = text.trim();
+    while let Some((at, mark)) = STATES.iter().filter_map(|m| rest.find(m).map(|at| (at, m))).min() {
+        let before = &rest[..at];
+        let word = before.trim_end().rsplit(char::is_whitespace).next().unwrap_or_default();
+        let story = before.ends_with(' ') && story_key(word.split('-').next().unwrap_or_default());
+        said.push_str(if story { before.trim_end() } else { &rest[..at + mark.len()] });
+        rest = &rest[at + mark.len()..];
+    }
+    said.push_str(rest);
+    let lines: Vec<String> =
+        said.lines().map(str::trim).filter(|l| !l.is_empty()).map(|l| format!("> {l}")).collect();
+    lines.join("\n")
+}
+
+/// Every dot a story's name may have after it: ours, and those in a text copied out of k0.
+const STATES: [&str; 11] = [DOT, RING, "🟡", "🟠", "🔵", "🔴", "🟢", "🟣", "⚫", "🟤", "⚪"];
 
 /// What a command becomes as a link: `k0:command//k0-verify%20K1702`.
 const COMMAND: &str = "k0:command/";
@@ -70,7 +137,8 @@ fn command_name(text: &str) -> Option<&str> {
     ok.then_some(name)
 }
 
-/// What a story's key becomes as a link: `k0:story/K1700`.
+/// What a story's key becomes as a link: `k0:story/K1700`, and `k0:story/K1700?IDLE#fde68a` for one the
+/// board knows: the status of its note and the colour of its dot.
 const STORY: &str = "k0:story/";
 
 /// `K1700`: a K and up to six digits, as the board numbers its stories.
@@ -103,7 +171,7 @@ pub fn destination(target: &str, cwd: &Path) -> Destination {
         return Destination::Command(unescape(command));
     }
     let target = target.trim();
-    if let Some(key) = target.strip_prefix(STORY)
+    if let Some(key) = target.strip_prefix(STORY).and_then(|t| t.split(['?', '#']).next())
         && story_key(key)
     {
         return Destination::Story(key.to_string());
@@ -119,7 +187,9 @@ pub fn destination(target: &str, cwd: &Path) -> Destination {
     if path.is_empty() || scheme {
         return Destination::Nowhere;
     }
-    let Some(path) = existing(path, cwd) else { return Destination::Nowhere };
+    let Some(path) = existing(path, cwd) else {
+        return web_address(target).map_or(Destination::Nowhere, Destination::Web);
+    };
     if path.is_dir() {
         return Destination::Reveal(path);
     }
@@ -131,8 +201,62 @@ pub fn destination(target: &str, cwd: &Path) -> Destination {
     }
 }
 
+/// Endings that make an address of a domain with more to it: `k0-board.com/app`, `www.a.it`,
+/// `a.dev:8080`. Never one that is a file's extension too (`rs`, `md`, `py`, `sh`).
+const ENDINGS: [&str; 27] = [
+    "com", "it", "org", "net", "eu", "io", "ai", "gov", "edu", "dev", "app", "co", "info", "cloud", "me", "tv", "uk",
+    "de", "fr", "es", "ch", "at", "nl", "be", "us", "ca", "biz",
+];
+
+/// Those of [`ENDINGS`] that are enough with the domain alone: `logger.info` and `config.dev` are code.
+const SURE_ENDINGS: usize = 9;
+
+/// The whole address a piece of text means, when all of it is one, with the scheme added where it
+/// was left out: `http` for this computer and for bare numbers, `https` for a domain.
+pub fn web_address(text: &str) -> Option<String> {
+    if text.contains(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '*' | '{' | '}' | '`' | '|' | '"' | '…')) {
+        return None;
+    }
+    if let Some(rest) = text.strip_prefix("https://").or_else(|| text.strip_prefix("http://")) {
+        return (!rest.is_empty()).then(|| text.to_string());
+    }
+    let (place, path) = text.split_at(text.find(['/', '?', '#']).unwrap_or(text.len()));
+    let (host, port) = match place.split_once(':') {
+        Some((host, port)) => {
+            port.parse::<u16>().ok().filter(|_| port.bytes().all(|b| b.is_ascii_digit()))?;
+            (host, true)
+        }
+        None => (place, false),
+    };
+    let more = port || !path.is_empty();
+    let numbers = host.split('.').count() == 4 && host.split('.').all(|n| n.parse::<u8>().is_ok());
+    // `10.0.0.0/8` is a range of addresses, not a page.
+    let range = numbers && !port && path.len() > 1 && path[1..].bytes().all(|b| b.is_ascii_digit());
+    if host == "localhost" || numbers {
+        return (more && !range).then(|| format!("http://{text}"));
+    }
+    let (_, ending) = host.rsplit_once('.')?;
+    let labels = host.split('.').all(|label| {
+        !label.is_empty()
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+    });
+    let endings = if more || host.starts_with("www.") { &ENDINGS[..] } else { &ENDINGS[..SURE_ENDINGS] };
+    (labels && endings.contains(&ending)).then(|| format!("https://{text}"))
+}
+
+/// Whether what follows says we are inside a link's own text: `[see ‸ here](…)`.
+fn in_link_text(after: &str) -> bool {
+    after.find(['[', ']']).is_some_and(|at| after[at..].starts_with("]("))
+}
+
 /// The file a piece of text names, if it is there: `server/index.js`, `server/index.js:12`.
 fn existing(text: &str, cwd: &Path) -> Option<PathBuf> {
+    // A file may have a `#` in its own name.
+    if text.contains('#') && Path::new(text).is_absolute() && Path::new(text).exists() {
+        return Some(text.into());
+    }
     let text = text.split('#').next().unwrap_or_default();
     let home = text.strip_prefix("~/").map(|rest| crate::launch::home().join(rest));
     let mut name = text;
@@ -150,13 +274,15 @@ fn existing(text: &str, cwd: &Path) -> Option<PathBuf> {
     }
 }
 
-/// Turns the files named in `code` into links, when they exist. Blocks of code are left alone.
+/// Turns the files named in `code` into links, when they exist, and web addresses, in code or not,
+/// with their `https://` or without. Blocks of code are left alone.
 pub fn linkify(markdown: &str, cwd: &Path) -> String {
     linkify_named(markdown, cwd, &|_| None, &|_| false)
 }
 
-/// As [`linkify`], and a story is always one link, shown by its whole name and the dot of its
-/// state: `K1700` and `K1700-Terminal-UI` both become `[K1700-Terminal-UI 🔵](<k0:story/K1700>)`.
+/// As [`linkify`], and a story is always one link, shown by its whole name and a dot
+/// in the colour of its note: `K1700` and `K1700-Terminal-UI` both become
+/// `[K1700-Terminal-UI ●](<k0:story/K1700?IDLE#fde68a>)`.
 /// A key inside another story's name is part of that name, not a link of its own.
 ///
 /// A command the session knows (`commands` says which), written as `/name` or in code with what
@@ -186,7 +312,67 @@ pub fn linkify_named(
     out
 }
 
+/// A file put in a message: where it is, for Claude to open. [`linkify`] shows its name alone.
+pub fn file_mark(path: &Path) -> String {
+    format!("{FILE}{}]", path.display())
+}
+
+const FILE: &str = "[File: ";
+
+/// A line with each [`file_mark`] in it as the name of its file: `[Agenda.pdf]`.
+pub fn files_by_name(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut rest = line;
+    while let Some((range, path)) = marked_file(rest) {
+        let name = Path::new(path).file_name().map_or(path.into(), |n| n.to_string_lossy());
+        out.push_str(&format!("{}[{name}]", &rest[..range.start]));
+        rest = &rest[range.end..];
+    }
+    out + rest
+}
+
+/// The first [`file_mark`] of a line whose file is there: where it stands, and its path. A name
+/// may have a `]` of its own, so the mark ends at the first one that makes a file.
+fn marked_file(line: &str) -> Option<(std::ops::Range<usize>, &str)> {
+    line.match_indices(FILE).find_map(|(at, _)| {
+        let from = at + FILE.len();
+        let (end, _) = line[from..].match_indices(']').find(|(end, _)| {
+            let path = Path::new(&line[from..from + end]);
+            path.is_absolute() && path.exists()
+        })?;
+        Some((at..from + end + 1, &line[from..from + end]))
+    })
+}
+
 fn linkify_line(
+    line: &str,
+    cwd: &Path,
+    names: &dyn Fn(&str) -> Option<StoryRef>,
+    commands: &dyn Fn(&str) -> bool,
+    out: &mut String,
+) {
+    let mut rest = line;
+    while let Some((range, path)) = marked_file(rest) {
+        // `<` and `>` would close the link early: such a name stays as it is written.
+        if path.contains(['<', '>', '\\']) && !cfg!(windows) {
+            break;
+        }
+        linkify_rest(&rest[..range.start], cwd, names, commands, out);
+        let name = Path::new(path).file_name().map_or(path.into(), |n| n.to_string_lossy());
+        out.push('[');
+        for c in name.chars() {
+            if c.is_ascii_punctuation() && c != '.' && c != '-' {
+                out.push('\\');
+            }
+            out.push(c);
+        }
+        out.push_str(&format!("](<{path}>)"));
+        rest = &rest[range.end..];
+    }
+    linkify_rest(rest, cwd, names, commands, out);
+}
+
+fn linkify_rest(
     line: &str,
     cwd: &Path,
     names: &dyn Fn(&str) -> Option<StoryRef>,
@@ -214,6 +400,12 @@ fn linkify_line(
             out.push_str(&format!("[`{code}`](<{}>)", command_link(code)));
         } else if ticks == 1 && !in_link && is_path && existing(code, cwd).is_some() {
             out.push_str(&format!("[`{code}`](<{code}>)"));
+        } else if ticks == 1
+            && !in_link
+            && !in_link_text(&rest[end..])
+            && let Some(address) = web_address(code)
+        {
+            out.push_str(&format!("[`{code}`](<{address}>)"));
         } else {
             out.push_str(&rest[at..end]);
         }
@@ -222,7 +414,13 @@ fn linkify_line(
     bare(rest, cwd, names, commands, out);
 }
 
-/// Addresses and full paths written as they are, outside `code`: `https://…`, `/Users/…`, `~/…`.
+/// A full path as Windows writes it: `C:\\Users\\…`.
+fn on_a_drive(text: &str) -> bool {
+    matches!(text.as_bytes(), [drive, b':', b'\\' | b'/', ..] if drive.is_ascii_alphabetic())
+}
+
+/// Addresses and full paths written as they are, outside `code`: `https://…`, `localhost:8084/…`,
+/// `k0-board.com`, `/Users/…`, `~/…`.
 /// They become links where they stand. One already inside a link is left as it is.
 fn bare(
     text: &str,
@@ -235,9 +433,10 @@ fn bare(
     let mut ix = 0;
     while ix < text.len() {
         let here = &text[ix..];
-        let starts_word = ix == 0 || text[..ix].ends_with(|c: char| c.is_whitespace() || c == '(' || c == '*' || c == '_');
-        let url = here.starts_with("https://") || here.starts_with("http://");
-        let path = here.starts_with('/') || here.starts_with("~/");
+        let starts_word = ix == 0
+            || text[..ix].ends_with(|c: char| c.is_whitespace() || matches!(c, '(' | '*' | '_' | '«' | '“'))
+            || (text[..ix].ends_with('"') && !text[..ix].ends_with("=\""));
+        let path = here.starts_with('/') || here.starts_with("~/") || cfg!(windows) && on_a_drive(here);
         // A story's key, as a word of its own or the head of a name (`K1700-Terminal-UI`). After a
         // hyphen it is part of another story's name.
         let after_letters =
@@ -249,13 +448,21 @@ fn bare(
             let ends_word = next.is_none_or(|c| !c.is_alphanumeric() && c != '_' && c != ']');
             if story_key(word) && ends_word && !text[..ix].ends_with("](") {
                 // The name as written: the key and every word joined to it by a hyphen.
-                let len = written_name(here, len);
-                let shown = match names(word) {
-                    Some(story) => format!("{} {}", story.name, state_mark(&story.state)),
-                    None => here[..len].to_string(),
+                let mut len = written_name(here, len);
+                let (shown, colour, again) = match names(word) {
+                    Some(story) => {
+                        let title = story.name.strip_prefix(word).unwrap_or_default();
+                        let dot = if story.ring { RING } else { DOT };
+                        (format!("{} {dot}", story.name), format!("?{}#{:06x}", story.status, story.colour), name_again(&here[len..], title))
+                    }
+                    None => (here[..len].to_string(), String::new(), None),
                 };
                 out.push_str(&text[from..ix]);
-                out.push_str(&format!("[{shown}](<{STORY}{word}>)"));
+                out.push_str(&format!("[{shown}](<{STORY}{word}{colour}>)"));
+                if let Some((kept, again)) = again {
+                    out.push_str(kept);
+                    len += again;
+                }
                 from = ix + len;
                 ix += len;
                 continue;
@@ -276,14 +483,14 @@ fn bare(
                 continue;
             }
         }
-        if !(starts_word && (url || path)) {
+        if !starts_word {
             ix += here.chars().next().map_or(1, char::len_utf8);
             continue;
         }
         let before = &text[..ix];
         // Already a link: `[x](https://…)`, `<https://…>`, or the text of one.
         let linked = before.ends_with("](") || before.ends_with('<') || before.ends_with('[');
-        let mut len = here.find(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"' | '`' | '[' | ']')).unwrap_or(here.len());
+        let mut len = here.find(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"' | '”' | '»' | '`' | '[' | ']')).unwrap_or(here.len());
         let mut word = &here[..len];
         // Closing punctuation belongs to the sentence, a closing bracket to the sentence unless it opened inside.
         loop {
@@ -299,14 +506,26 @@ fn bare(
             word = trimmed;
         }
         len = word.len();
+        let schemed = word.starts_with("https://") || word.starts_with("http://");
+        // `my_site.com` is one word: the `_` there opens no italics.
+        let inside_word = !schemed && text[..ix].trim_end_matches(['*', '_']).len() < ix && {
+            text[..ix].trim_end_matches(['*', '_']).ends_with(char::is_alphanumeric)
+        };
+        let address = if path || inside_word { None } else { web_address(word) };
+        if !path && address.is_none() {
+            ix += here.chars().next().map_or(1, char::len_utf8);
+            continue;
+        }
         let after_is_link_text = here[len..].starts_with(']');
         let good = !linked
             && !after_is_link_text
-            && if url { word.len() > "https://".len() } else { word.len() > 2 && existing(word, cwd).is_some() };
+            && if address.is_some() { !in_link_text(&here[len..]) } else { word.len() > 2 && existing(word, cwd).is_some() };
         if good {
             out.push_str(&text[from..ix]);
-            if url {
-                out.push_str(&format!("[{word}](<{word}>)"));
+            if let Some(address) = address {
+                // A folder here that has a domain's name is the folder.
+                let target = if !schemed && existing(word, cwd).is_some() { word } else { &address };
+                out.push_str(&format!("[{word}](<{target}>)"));
             } else {
                 out.push_str(&format!("[`{word}`](<{word}>)"));
             }
@@ -315,6 +534,83 @@ fn bare(
         ix += len.max(1);
     }
     out.push_str(&text[from..]);
+}
+
+/// Whether a story's key is written in this text, wherever it stands.
+pub fn names_a_story(text: &str) -> bool {
+    text.match_indices('K').any(|(at, _)| text[at + 1..].starts_with(|c: char| c.is_ascii_digit()))
+}
+
+/// The marks a name can be written in, and what closes each.
+const AROUND: [(&str, &str); 8] =
+    [("**", "**"), ("__", "__"), ("*", "*"), ("_", "_"), ("«", "»"), ("“", "”"), ("\"", "\""), ("(", ")")];
+
+/// A story's link shows its whole name, so the same name written again right after the key says it
+/// twice: `K42 · Fix-It`, `K42 «Fix it»`, `**K42** (Fix-It)`. How much of `after` that is, with the
+/// marks that held it, and the mark closing the key's own bold, which stays.
+///
+/// Only the same words count, whatever joins them and whatever their capitals — except after a
+/// space or a comma alone, where a title of common words could be the sentence going on.
+fn name_again<'a>(after: &'a str, title: &str) -> Option<(&'a str, usize)> {
+    let kept = if after.starts_with("**") { "**" } else { "" };
+    let mut rest = &after[kept.len()..];
+    let spaced = |s: &'a str| s.trim_start_matches([' ', '\u{a0}']);
+    let start = rest;
+    rest = spaced(rest);
+    let mut sure = false;
+    if let Some(mark) = rest.chars().next().filter(|c| matches!(c, '·' | '—' | '–' | '-' | ':' | ',')) {
+        sure = mark != ',';
+        rest = spaced(&rest[mark.len_utf8()..]);
+    }
+    if rest.len() == start.len() {
+        return None;
+    }
+    let mut open = Vec::new();
+    while let Some((mark, close)) = AROUND.iter().find(|(mark, _)| rest.starts_with(mark)) {
+        open.push(*close);
+        rest = &rest[mark.len()..];
+    }
+    sure |= !open.is_empty();
+    rest = &rest[same_words(rest, title, sure)?..];
+    while let Some(close) = open.pop() {
+        rest = rest.strip_prefix(close)?;
+    }
+    Some((kept, after.len() - rest.len()))
+}
+
+/// How much of the start of `text` is `title`, its words joined by spaces or by hyphens. A longer
+/// name that only begins the same way is another name.
+fn same_words(text: &str, title: &str, any_case: bool) -> Option<usize> {
+    let mut letters = title.chars().filter(|c| c.is_alphanumeric()).peekable();
+    letters.peek()?;
+    let mut len = 0;
+    for c in text.chars() {
+        let Some(wanted) = letters.peek() else { break };
+        if c.is_alphanumeric() {
+            if c != *wanted && !(any_case && c.to_lowercase().eq(wanted.to_lowercase())) {
+                return None;
+            }
+            letters.next();
+        } else if len == 0 || !(c == ' ' || title.contains(c)) {
+            return None;
+        }
+        len += c.len_utf8();
+    }
+    if letters.peek().is_some() {
+        return None;
+    }
+    // What the title itself ends with: `Why?`, `Search (again)`.
+    let tail = &title[title.trim_end_matches(|c: char| !c.is_alphanumeric()).len()..];
+    if text[len..].starts_with(tail) {
+        len += tail.len();
+    }
+    let mut next = text[len..].chars();
+    let goes_on = match next.next() {
+        Some(c) if c.is_alphanumeric() => true,
+        Some('-' | '_' | '.' | '/' | '\'' | '’') => next.next().is_some_and(char::is_alphanumeric),
+        _ => false,
+    };
+    (!goes_on).then_some(len)
 }
 
 /// How long the name written after a key is: `K42-Fix-The-Thing` whole, without the punctuation
@@ -356,8 +652,8 @@ mod tests {
             "in code, with what follows it"
         );
         assert_eq!(
-            linkify_named("lancia /branch-commit-push in astika", &d, &none, &known),
-            "lancia [/branch-commit-push](<k0:command//branch-commit-push>) in astika"
+            linkify_named("lancia /branch-commit-push in my-shop", &d, &none, &known),
+            "lancia [/branch-commit-push](<k0:command//branch-commit-push>) in my-shop"
         );
         assert_eq!(linkify_named("lancia /unknown-thing", &d, &none, &known), "lancia /unknown-thing", "only the ones it knows");
         assert_eq!(linkify_named("see /Users/x", &d, &none, &known), "see /Users/x", "a path is not a command");
@@ -372,16 +668,31 @@ mod tests {
     }
 
     #[test]
+    fn a_line_is_quoted_as_it_reads() {
+        assert_eq!(quote("Say publish.", Some("5.")), "> 5. Say publish.");
+        assert_eq!(quote(" Say publish.\n", None), "> Say publish.");
+        assert_eq!(quote("One\n\ntwo", Some("1.")), "> 1. One\n> two", "every line of it is quoted");
+        assert_eq!(quote("", None), "");
+        assert_eq!(
+            quote("Close K1712-Handover 🔵 with /k0-done, then K7 ⚪.", Some("7.")),
+            "> 7. Close K1712-Handover with /k0-done, then K7.",
+            "the dots k0 added come off"
+        );
+        assert_eq!(quote("Close K1712-Handover ● and K7 ○.", None), "> Close K1712-Handover and K7.");
+        assert_eq!(quote("The 🔴 light, or Kite 🔵", None), "> The 🔴 light, or Kite 🔵", "any other dot was written");
+    }
+
+    #[test]
     fn a_known_story_is_shown_by_its_whole_name() {
         let d = dir();
         let names = |key: &str| {
-            (key == "K1700").then(|| StoryRef { name: "K1700-Terminal-UI".into(), state: "Working".into(), id: 1, action: None })
+            (key == "K1700").then(|| StoryRef { name: "K1700-Terminal-UI".into(), state: "Working".into(), id: 1, status: "WORKING", colour: 0xa9c9f5, ring: false })
         };
-        assert_eq!(linkify_named("See K1700.", &d, &names, &|_| false), "See [K1700-Terminal-UI 🔵](<k0:story/K1700>).");
-        assert_eq!(linkify_named("K1700-Terminal-UI is done", &d, &names, &|_| false), "[K1700-Terminal-UI 🔵](<k0:story/K1700>) is done");
+        assert_eq!(linkify_named("See K1700.", &d, &names, &|_| false), "See [K1700-Terminal-UI ●](<k0:story/K1700?WORKING#a9c9f5>).");
+        assert_eq!(linkify_named("K1700-Terminal-UI is done", &d, &names, &|_| false), "[K1700-Terminal-UI ●](<k0:story/K1700?WORKING#a9c9f5>) is done");
         assert_eq!(
             linkify_named("K1700-Old-Name, then", &d, &names, &|_| false),
-            "[K1700-Terminal-UI 🔵](<k0:story/K1700>), then",
+            "[K1700-Terminal-UI ●](<k0:story/K1700?WORKING#a9c9f5>), then",
             "an old name written whole is the story's link too, under the name it has now"
         );
         assert_eq!(linkify_named("K42 too", &d, &names, &|_| false), "[K42](<k0:story/K42>) too", "unknown: the key alone");
@@ -392,8 +703,73 @@ mod tests {
         );
         assert_eq!(
             linkify_named("del K1703 dal board e nel Log della K1700.", &d, &names, &|_| false),
-            "del [K1703](<k0:story/K1703>) dal board e nel Log della [K1700-Terminal-UI 🔵](<k0:story/K1700>)."
+            "del [K1703](<k0:story/K1703>) dal board e nel Log della [K1700-Terminal-UI ●](<k0:story/K1700?WORKING#a9c9f5>)."
         );
+    }
+
+    #[test]
+    fn the_dot_of_a_story_goes_out_as_an_emoji() {
+        let d = dir();
+        let story = |status, ring| StoryRef { name: "K1-Fix-It".into(), status, colour: 0x1c1c1c, ring, ..Default::default() };
+        let said = |status, ring| linkify_named("See K1.", &d, &|_| Some(story(status, ring)), &|_| false);
+        assert_eq!(said("DISCARDED", true), "See [K1-Fix-It ○](<k0:story/K1?DISCARDED#1c1c1c>).");
+        for (status, mark) in [
+            ("STOPPED", "🔴"), ("ASK", "🔴"), ("PLANNED", "🟠"), ("IDLE", "🟡"), ("WORKING", "🔵"), ("PLANNING", "🔵"),
+            ("BACKLOG", "⚪"), ("COMPLETED", "🟢"), ("POSTPONED", "🟣"), ("DISCARDED", "⚫"),
+        ] {
+            assert!(dots_for_others(&said(status, false)).starts_with(&format!("See [K1-Fix-It {mark}](")), "{status}");
+        }
+        assert_eq!(dots_for_others(&said("EPIC", false)), "See [K1-Fix-It](<k0:story/K1?EPIC#1c1c1c>).");
+        assert_eq!(dots_for_others("● a point ○ of mine"), "● a point ○ of mine");
+        assert_eq!(destination("k0:story/K1700?IDLE#fde68a", &d), Destination::Story("K1700".into()));
+    }
+
+    #[test]
+    fn a_storys_name_is_not_said_twice() {
+        let d = dir();
+        let names = |key: &str| {
+            let name = match key {
+                "K1751" => "K1751-Migration-Venditori-K1617",
+                "K1617" => "K1617-Consulenza-In-Diretta",
+                "K5" => "K5-Release",
+                "K6" => "K6-Why-Not?",
+                _ => return None,
+            };
+            Some(StoryRef { name: name.into(), state: "Working".into(), id: 1, status: "WORKING", colour: 0xa9c9f5, ring: false })
+        };
+        let said = |text: &str| linkify_named(text, &d, &names, &|_| false);
+        let seller = "[K1751-Migration-Venditori-K1617 ●](<k0:story/K1751?WORKING#a9c9f5>)";
+        for (written, shown) in [
+            ("la storia **K1751 · Migration-Venditori-K1617** su x", format!("la storia **{seller}** su x")),
+            ("K1751 Migration-Venditori-K1617.", format!("{seller}.")),
+            ("K1751 «Migration-Venditori-K1617», poi", format!("{seller}, poi")),
+            ("K1751 (migration venditori K1617) è", format!("{seller} è")),
+            ("K1751, Migration-Venditori-K1617, è", format!("{seller}, è")),
+            ("K1751, «Migration venditori K1617», è", format!("{seller}, è")),
+            ("K1751: migration venditori k1617", seller.to_string()),
+            ("K1751 — Migration-Venditori-K1617. È", format!("{seller}. È")),
+            ("- **K1751** Migration-Venditori-K1617 in y", format!("- **{seller}** in y")),
+            ("**K1751** «Migration-Venditori-K1617» in y", format!("**{seller}** in y")),
+            ("**K1751 Migration-Venditori-K1617:** è", format!("**{seller}:** è")),
+            ("K1751 · **Migration-Venditori-K1617** è", format!("{seller} è")),
+            ("K1751-Migration-Venditori-K1617 · Migration-Venditori-K1617", seller.to_string()),
+            ("K6 (Why not?) e", "[K6-Why-Not? ●](<k0:story/K6?WORKING#a9c9f5>) e".to_string()),
+        ] {
+            assert_eq!(said(written), shown, "{written}");
+        }
+        for (written, left) in [
+            ("K1751 (le migration dei venditori) è", " (le migration dei venditori) è"),
+            ("K1751 · Migration-Venditori", " · Migration-Venditori"),
+            ("K1751 · Migration-Venditori-K1617-Bis", " · Migration-Venditori-K1617-Bis"),
+            ("K1751 (Migration-Venditori-K1617, ieri)", " (Migration-Venditori-K1617, ieri)"),
+            ("K1751 è pronta", " è pronta"),
+            ("K1751\nMigration-Venditori-K1617", "\nMigration-Venditori-K1617"),
+        ] {
+            assert_eq!(said(written), format!("{seller}{left}"), "{written}");
+        }
+        assert_eq!(said("K5 release is out"), "[K5-Release ●](<k0:story/K5?WORKING#a9c9f5>) release is out", "the sentence going on");
+        assert_eq!(said("K42 · Something"), "[K42](<k0:story/K42>) · Something", "a story the board does not know");
+        assert!(names_a_story("see K42") && !names_a_story("OK, Kite"));
     }
 
     #[test]
@@ -442,9 +818,80 @@ mod tests {
         );
         assert_eq!(linkify(&text, &d), want);
         // Links already made are left alone, and so is code.
-        for same in ["[here](https://a.it)", "<https://a.it>", "[https://a.it](https://a.it)", "`https://a.it`", "a/b and 1/2"] {
+        for same in ["[here](https://a.it)", "<https://a.it>", "[https://a.it](https://a.it)", "a/b and 1/2"] {
             assert_eq!(linkify(same, &d), same, "{same}");
         }
         assert_eq!(linkify("```\nhttps://a.it\n```\n", &d), "```\nhttps://a.it\n```\n");
+    }
+
+    #[test]
+    fn a_path_on_a_drive_is_known() {
+        assert!(on_a_drive("C:\\Users\\a\\notes.txt, then"));
+        for other in ["https://a.it", "C: no", "localhost:8084/x", "é:\\x", ""] {
+            assert!(!on_a_drive(other), "{other}");
+        }
+    }
+
+    #[test]
+    fn addresses_in_code_and_without_their_scheme_become_links() {
+        let d = dir();
+        for (written, address) in [
+            ("localhost:8084/orders/view/a1b2c3d4-0000", "http://localhost:8084/orders/view/a1b2c3d4-0000"),
+            ("https://my-shop.com", "https://my-shop.com"),
+            ("http://localhost:8084", "http://localhost:8084"),
+            ("localhost:8084", "http://localhost:8084"),
+            ("127.0.0.1:4319/x?a=1", "http://127.0.0.1:4319/x?a=1"),
+            ("my-shop.com", "https://my-shop.com"),
+            ("www.k0.dev", "https://www.k0.dev"),
+            ("k0-board.com/app/keys.html", "https://k0-board.com/app/keys.html"),
+        ] {
+            assert_eq!(linkify(&format!("Open `{written}` now"), &d), format!("Open [`{written}`](<{address}>) now"));
+            assert_eq!(linkify(&format!("Open {written}, now"), &d), format!("Open [{written}](<{address}>), now"));
+            assert_eq!(linkify(&format!("È «{written}»."), &d), format!("È «[{written}](<{address}>)»."));
+            assert_eq!(linkify(&format!("(**{written}**)"), &d), format!("(**[{written}](<{address}>)**)"));
+            assert_eq!(destination(written, &d), Destination::Web(address.into()));
+        }
+        for text in [
+            "main.rs", "main.rs:12", "README.md", "logger.info", "config.dev", "1.2.3", "1.2.3.4", "10.0.0.0/8", "localhost",
+            "localhost:port", "a@gmail.com", "npm run dev", "curl localhost:8084", "https://a.it/{id}", "https://",
+        ] {
+            assert_eq!(web_address(text), None, "{text}");
+            assert_eq!(linkify(&format!("`{text}`"), &d), format!("`{text}`"));
+        }
+        for same in [
+            "a@gmail.com", "my_site.com/x", "in main.rs and README.md", "[here](localhost:80)", "[`a.it`](x)",
+            "[see a.it now](x)", "[see `a.it` now](x)", "<a href=\"https://a.it\">", "```\nlocalhost:8084\n```\n",
+        ] {
+            assert_eq!(linkify(same, &d), same, "{same}");
+        }
+    }
+
+    #[test]
+    fn a_folder_with_the_name_of_a_domain_is_the_folder() {
+        let d = dir();
+        std::fs::create_dir_all(d.join("mysite.com")).unwrap();
+        assert_eq!(linkify("`mysite.com` and mysite.com", &d), "[`mysite.com`](<mysite.com>) and [mysite.com](<mysite.com>)");
+        assert_eq!(destination("mysite.com", &d), Destination::Reveal(d.join("mysite.com")));
+    }
+
+    #[test]
+    fn a_file_put_in_a_message_is_shown_by_its_name() {
+        let d = dir();
+        for (name, shown) in [
+            ("Agenda Nord (perché).pdf", "Agenda Nord \\(perché\\).pdf"),
+            ("a [1] b.pdf", "a \\[1\\] b.pdf"),
+            ("K42_n #3.pdf", "K42\\_n \\#3.pdf"),
+        ] {
+            let file = d.join(name);
+            std::fs::write(&file, "x").unwrap();
+            let path = file.display();
+            assert_eq!(linkify(&format!("Read {} and `x`", file_mark(&file)), &d), format!("Read [{shown}](<{path}>) and `x`"));
+            assert_eq!(destination(&path.to_string(), &d), Destination::Open(file.clone()));
+        }
+        let file = file_mark(&d.join("a [1] b.pdf"));
+        assert_eq!(files_by_name(&format!("{file} and {file}")), "[a [1] b.pdf] and [a [1] b.pdf]");
+        let gone = file_mark(&d.join("not there.pdf"));
+        assert_eq!(linkify(&gone, &d), gone);
+        assert_eq!(linkify("[File: x.pdf]", &d), "[File: x.pdf]");
     }
 }

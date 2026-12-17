@@ -14,7 +14,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use serde_json::Value;
 
-use crate::chrome::state_pill;
+use crate::chrome::story_pill;
 use crate::look::Look;
 use crate::{BoardView, Side, logic};
 
@@ -173,6 +173,7 @@ impl BoardView {
     /// Roadmap on the bar's switch, or back to Kanban or List.
     pub fn set_roadmap(&mut self, on: bool, cx: &mut Context<Self>) {
         self.prefs.roadmap = on;
+        self.prefs.tickets = false;
         self.prefs.save();
         if on {
             self.load_roadmap(cx);
@@ -181,7 +182,7 @@ impl BoardView {
     }
 
     pub fn is_roadmap(&self) -> bool {
-        self.backlog() && self.prefs.roadmap
+        self.backlog() && self.prefs.roadmap && !self.prefs.tickets
     }
 
     /// The window's "Open roadmap": this repository's road, wherever the board was.
@@ -224,7 +225,7 @@ impl BoardView {
         if self.prefs.repo.is_empty() {
             let columns = self.board.as_ref().map(|b| b.settled.columns.clone()).unwrap_or_default();
             return page
-                .child(div().font_family(l.hand()).text_size(l.t(crate::look::HAND_COLUMN + 4.)).text_color(l.heading).child("Roadmap"))
+                .child(div().font_weight(FontWeight::SEMIBOLD).text_size(l.t(crate::look::COLUMN_NAME + 4.)).text_color(l.heading).child("Roadmap"))
                 .child(div().mt(px(6.)).text_color(l.muted).child("A roadmap is one repository's road. Which one?"))
                 .child(div().mt(px(14.)).flex().flex_wrap().gap(px(8.)).children(columns.into_iter().enumerate().map(|(i, c)| {
                     let path = c.path.clone();
@@ -306,7 +307,7 @@ impl BoardView {
                 .flex()
                 .items_baseline()
                 .gap(px(12.))
-                .child(div().font_family(l.hand()).text_size(l.t(crate::look::HAND_COLUMN + 4.)).text_color(l.heading).child(format!("{} — the road", road.repo_name)))
+                .child(div().font_weight(FontWeight::SEMIBOLD).text_size(l.t(crate::look::COLUMN_NAME + 4.)).text_color(l.heading).child(format!("{} — the road", road.repo_name)))
                 .child(div().ml_auto().text_size(l.t(13.)).text_color(l.muted).child(format!(
                     "{} {} in order, {} {}",
                     road.stages.len(),
@@ -465,7 +466,7 @@ impl BoardView {
                     .items_center()
                     .gap(px(6.))
                     .child(div().font_family(l.mono()).text_size(l.t(12.)).text_color(l.muted).child(b.key.clone()))
-                    .child(div().ml_auto().child(state_pill(&b.state, l))),
+                    .child(div().ml_auto().child(story_pill(self.status_of(b.id, &b.state), l))),
             )
             .child(div().mt(px(4.)).font_weight(FontWeight::SEMIBOLD).text_size(l.t(15.)).child(b.title.clone()))
             .when(!b.tldr.is_empty(), |d| d.child(div().mt(px(3.)).text_size(l.t(13.)).text_color(l.muted).child(first_lines(&b.tldr, 3))))
@@ -512,7 +513,7 @@ impl BoardView {
                             .gap(px(6.))
                             .child(div().font_family(l.mono()).text_size(l.t(12.)).text_color(l.muted).child(x.key.clone()))
                             .when(is_epic, |d| d.child(div().text_size(l.t(12.)).text_color(l.muted).child("epic")))
-                            .child(div().ml_auto().child(state_pill(&x.state, l))),
+                            .child(div().ml_auto().child(story_pill(if is_epic { crate::logic::status_of_state(&x.state) } else { self.status_of(x.id, &x.state) }, l))),
                     )
                     .child(div().mt(px(4.)).font_weight(FontWeight::SEMIBOLD).text_size(l.t(15.)).child(x.title.clone()))
                     .when(!x.reason.is_empty(), |d| d.child(div().mt(px(3.)).text_size(l.t(13.)).text_color(l.muted).child(x.reason.clone())))

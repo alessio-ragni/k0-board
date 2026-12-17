@@ -59,7 +59,7 @@ fn closing(body: &Row) -> bool {
 
 /// `!x?.trim()` for a title: `Ok(Some(trimmed))`, `Ok(None)` for a missing or blank one, and the
 /// TypeError a value that is not a string throws.
-/// A title in the body, put the way every title is kept (`Fix-The-Login`, four words at most):
+/// A title in the body, put the way every title is kept (`Fix-The-Login`, six words at most):
 /// `Err` holds the 400 that says why it cannot be.
 fn fix_title(body: &mut Row) -> Result<(), Reply> {
     let Some(Value::String(raw)) = body.get("title") else { return Ok(()) };
@@ -96,6 +96,8 @@ fn new_story(app: &App, body: &Row, title: String, project_path: String) -> NewS
         body: pick("body"),
         color: pick("color"),
         lang: pick("lang"),
+        kind: pick("type"),
+        module: pick("module"),
         cloud_key: cloud::next_key(app),
         ..Default::default()
     }
@@ -203,6 +205,8 @@ fn board_story(
         "state_reason",
         "starred",
         "keep_alive",
+        "type",
+        "module",
         "sort_hint",
         "parent_story_id",
         "project_path",
@@ -263,9 +267,11 @@ fn board(app: &App, db: &Db, since: Option<&str>) -> Res {
         }
     }
     servers::touch(app, &paths);
+    let labels = services::sync::labels_by_repo(app, db);
+    let labels_of = |p: &str| labels.get(p).cloned().unwrap_or_default();
     let mut columns: Vec<(String, Value)> = paths
         .iter()
-        .map(|p| (project_name(p), json!({"path": p, "name": project_name(p), "git": git::state_of(app, p), "server": servers::state_of(app, db, p)})))
+        .map(|p| (project_name(p), json!({"path": p, "name": project_name(p), "git": git::state_of(app, p), "server": servers::state_of(app, db, p), "modules": labels_of(p).modules, "types": labels_of(p).types()})))
         .collect();
     columns.sort_by(|a, b| locale_compare(&a.0, &b.0));
     let projects: Vec<Value> = app
@@ -277,6 +283,9 @@ fn board(app: &App, db: &Db, since: Option<&str>) -> Res {
         .map(|p| {
             let mut m = p.to_json();
             m.insert("git".into(), git::state_of(app, &p.path));
+            let labels = labels_of(p.path.as_str());
+            m.insert("modules".into(), json!(labels.modules));
+            m.insert("types".into(), json!(labels.types()));
             Value::Object(m)
         })
         .collect();
@@ -297,6 +306,7 @@ fn board(app: &App, db: &Db, since: Option<&str>) -> Res {
         "update": update::board_part(app, db),
         "backlog": on,
         "epics": epics,
+        "types": db.all_types().map_err(e)?,
     });
     let stamp = {
         let mut h = sha1_smol::Sha1::new();
@@ -384,6 +394,12 @@ fn session_send(app: &App, session: &str, body: &Value) -> Res {
     if session.is_empty() || !RELAY_OPS.contains(&kind) {
         return send(400, json!({"ok": false, "error": format!("Nothing k0 can do with “{kind}”")}));
     }
+    on_the_tab(app, session, body)
+}
+
+/// Has the k0 app do `body.op` on the session's tab.
+pub(crate) fn on_the_tab(app: &App, session: &str, body: &Value) -> Res {
+    let op = &body["op"];
     if !app.desk.connected() {
         return send(503, json!({"ok": false, "error": "k0 is not open on this Mac"}));
     }
@@ -472,6 +488,9 @@ fn route(app: &App, req: &Req) -> Res {
     if resource == Some("spaces") && id_raw.is_none() && get {
         return send(200, services::sync::spaces(app).map_err(e)?);
     }
+    if resource == Some("tickets") {
+        return services::tickets::api(app, req, &seg);
+    }
     if resource == Some("changelog") && ((id_raw.is_none() && get) || (id_raw == Some("write") && (post || get))) {
         return services::changelog::api(app, req, id_raw);
     }
@@ -488,6 +507,12 @@ fn route(app: &App, req: &Req) -> Res {
     }
     if resource == Some("projects") && id_raw == Some("close-terminals") && post {
         return services::launcher::close_terminals_api(app, req);
+    }
+    if resource == Some("mobile") {
+        return crate::mobile::local_api(app, req, &seg);
+    }
+    if resource == Some("session") && post && (action == Some("link") || matches!(id_raw, Some("tell" | "finish")) && action.is_none()) {
+        return services::talks::api(app, req, id_raw.unwrap_or_default());
     }
     if resource == Some("session") && action == Some("send") && post {
         return session_send(app, id_raw.unwrap_or_default(), &req.body()?);
@@ -543,6 +568,9 @@ fn route(app: &App, req: &Req) -> Res {
         let (Some(title), Some(path)) = (title, path) else {
             return send(400, json!({"error": "Title and repository are required"}));
         };
+        if let Some(why) = services::sync::labels_refusal(app, &db, &path, &b) {
+            return send(400, json!({"error": why}));
+        }
         let story = db.create_story(new_story(app, &b, title, path)).map_err(e)?;
         let id = js::i(&story, "id").unwrap_or(0);
         let note = mirror_story(app, &db, id);
@@ -576,10 +604,20 @@ fn route(app: &App, req: &Req) -> Res {
     send(404, json!({"error": "No such endpoint"}))
 }
 
+/// The repository a story will be in once this request is through: the one it asks to move to,
+/// or the one it is in. A type or module is checked against that one.
+fn landing(body: &Row, here: &str) -> String {
+    body.get("project_path").filter(|v| js::truthy(v)).map(js::to_string).unwrap_or_else(|| here.to_string())
+}
+
 /// `PATCH /api/story/:id`, the board's own door, Done button included.
 fn patch_flat_story(app: &App, db: &Db, story: Row, b: &Row) -> Res {
     let id = js::i(&story, "id").unwrap_or(0);
     if let Some(why) = k0_core::db::reason_refusal("story", &story, b, &k0_core::db::STATES) {
+        return send(400, json!({"error": why}));
+    }
+    let here = js::s(&story, "project_path").unwrap_or("").to_string();
+    if let Some(why) = services::sync::labels_refusal(app, db, &landing(b, &here), b) {
         return send(400, json!({"error": why}));
     }
     let done = closing(b);
@@ -682,7 +720,15 @@ fn import_sessions(app: &App, db: &Db, body: &Value) -> Res {
             skipped.push(json!({"session_id": if session_id.is_empty() { Value::Null } else { session_id.into() }, "why": "session, repository and title are all required"}));
             continue;
         };
-        let title = names::title_name(&raw);
+        // The rule of every title: one too long is refused with the reason, never cut.
+        let title = match names::story_title(&raw) {
+            Ok(t) if t.is_empty() => names::title_name(&raw),
+            Ok(t) => t,
+            Err(why) => {
+                skipped.push(json!({"session_id": session_id, "why": why}));
+                continue;
+            }
+        };
         if taken.contains(&session_id) {
             skipped.push(json!({"session_id": session_id, "why": "already on the board"}));
             continue;
@@ -806,6 +852,44 @@ fn backlog_api(app: &App, db: &Db, req: &Req, seg: &[&str]) -> Res {
         return finish_request(app, db, story, &body, asker.as_deref());
     }
 
+    // One call instead of two or three: the story this session is on, or the one named.
+    if kind == Some("brief") && second.is_none() && get {
+        let on_it = match req.param("pid").map(js::str_to_number).filter(|p| *p > 0.0) {
+            Some(pid) => k0_core::finish::session_of_pid(pid as i64, &services::machine::parents(app), &tick::live_sessions(app))
+                .map(|sid| db.story_of_session(&sid).map_err(e))
+                .transpose()?
+                .flatten(),
+            None => None,
+        };
+        let own = match on_it {
+            Some(id) => db.get_story(id).map_err(e)?,
+            None => None,
+        };
+        let key = req.param("key").filter(|k| !k.is_empty()).map(Value::from);
+        let Some(key) = key else {
+            return match own {
+                Some(s) => send(200, backlog::brief(db, js::i(&s, "id").unwrap_or(0)).map_err(e)?),
+                None => send(404, json!({"error": "This session is not on any story of the board: name one, with `key`.", "nothing": true})),
+            };
+        };
+        // The same number is in one repository only, as a rule; when it is not, this session's wins.
+        let Some(n) = backlog::key_number(Some(&key)) else {
+            return send(404, json!({"error": format!("\"{}\" is not the key of a story", js::to_string(&key)), "nothing": true}));
+        };
+        let mut found: Vec<Row> = db.list_stories().map_err(e)?.into_iter().filter(|s| js::i(s, "key_num") == Some(n as i64)).collect();
+        let here = req.param("repo").map(str::to_string).or(own.as_ref().and_then(|s| js::s(s, "project_path").map(str::to_string)));
+        if found.len() > 1 {
+            if let Some(i) = found.iter().position(|s| js::s(s, "project_path") == here.as_deref()) {
+                found = vec![found.swap_remove(i)];
+            }
+        }
+        return match found.as_slice() {
+            [one] => send(200, backlog::brief(db, js::i(one, "id").unwrap_or(0)).map_err(e)?),
+            [] => send(404, json!({"error": format!("There is no {} on the board", js::to_string(&key)), "nothing": true})),
+            many => send(409, json!({"error": "More than one repository has that key: send `repo` too.", "repos": many.iter().map(|s| js::or_null(s, "project_path")).collect::<Vec<_>>()})),
+        };
+    }
+
     if kind == Some("next") && get {
         let Some(repo) = backlog::backlog_repo(db, req.param("repo").map(Value::from).as_ref()).map_err(e)? else {
             return no_repo();
@@ -927,6 +1011,9 @@ fn backlog_api(app: &App, db: &Db, req: &Req, seg: &[&str]) -> Res {
         if let (Some(k), None) = (parent_key, &parent) {
             return send(400, json!({"error": format!("There is no {} here", js::to_string(k))}));
         }
+        if let Some(why) = services::sync::labels_refusal(app, db, &repo, &body) {
+            return send(400, json!({"error": why}));
+        }
         let mut n = new_story(app, &body, title, repo);
         n.epic_id =
             epic.as_ref().and_then(|x| js::i(x, "id")).or_else(|| parent.as_ref().and_then(|p| js::i(p, "epic_id")));
@@ -1041,6 +1128,9 @@ fn backlog_api(app: &App, db: &Db, req: &Req, seg: &[&str]) -> Res {
             let note = mirror_story(app, db, sid);
             return wrote(json!({"run": js::num(run), "written": written, "violations": may["violations"]}), note);
         }
+        if third == Some("uat") {
+            return story_uat(app, db, sid, seg.get(5).copied(), get, post, patch, delete, || req.body());
+        }
         if third == Some("finish") && post {
             let body = body?;
             let asker = body.get("session_id").filter(|v| !v.is_null()).map(js::to_string);
@@ -1091,6 +1181,29 @@ fn backlog_api(app: &App, db: &Db, req: &Req, seg: &[&str]) -> Res {
         return wrote(row_or_null(after), note);
     }
 
+    if kind == Some("uat") && second == Some("step") && patch {
+        let step = third.and_then(|s| s.parse::<i64>().ok()).unwrap_or(0);
+        let mut body = body?;
+        let Some(story_id) = db.uat_step_story(step).map_err(e)? else {
+            return send(404, json!({"error": "That step is in no UAT"}));
+        };
+        if let Some(shot) = body.get("shot").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+            let Some(kept) = uat_picture(app, story_id, shot) else {
+                let at = uat_pictures(app, story_id);
+                return send(400, json!({"error": format!("A picture of this UAT is a file in {}.", at.display())}));
+            };
+            body.insert("shot".into(), kept.into());
+        }
+        return match db.patch_uat_step(step, &body).map_err(e)? {
+            Ok(v) => {
+                let note = mirror_story(app, db, story_id);
+                wrote(v, note)
+            }
+            Err(why) if why.contains("accepted the risks") => send(409, json!({"error": why, "risks": true})),
+            Err(why) => send(400, json!({"error": why})),
+        };
+    }
+
     if kind == Some("check") && has_id && patch {
         let body = body?;
         let Some(story_id) = db.check_item_story(id).map_err(e)? else {
@@ -1126,6 +1239,77 @@ fn backlog_api(app: &App, db: &Db, req: &Req, seg: &[&str]) -> Res {
         return wrote(backlog::public_story(db, &s).map_err(e)?, note);
     }
 
+    send(404, json!({"error": "No such endpoint"}))
+}
+
+/// Where the pictures of a story's UAT are: on this computer only, never in the repository.
+fn uat_pictures(app: &App, story: i64) -> std::path::PathBuf {
+    app.cfg.k0_home.join("cache").join("uat").join(story.to_string())
+}
+
+/// How long the pictures of a UAT outlive the story they were taken for.
+const PICTURES_KEPT: i64 = 30 * 86_400_000;
+
+/// The pictures of the stories closed long ago go, and with them what nobody would look at again.
+/// The UAT stays, with how every step went.
+pub fn forget_old_pictures(app: &App, db: &Db) {
+    for story in db.uats_with_old_pictures(js::now() - PICTURES_KEPT).unwrap_or_default() {
+        let folder = uat_pictures(app, story);
+        // Forgotten only once they are gone: a folder that would not go is tried again tomorrow.
+        if !folder.exists() || std::fs::remove_dir_all(&folder).is_ok() {
+            let _ = db.forget_uat_pictures(story);
+        }
+    }
+}
+
+/// A picture that really is in that folder, by its whole path; anything else is refused.
+fn uat_picture(app: &App, story: i64, shot: &str) -> Option<String> {
+    let folder = uat_pictures(app, story).canonicalize().ok()?;
+    let file = folder.join(shot).canonicalize().ok()?;
+    (file.starts_with(&folder) && file.is_file()).then(|| file.to_string_lossy().into_owned())
+}
+
+/// `/api/backlog/story/:id/uat` and, under it, `accept`.
+#[allow(clippy::too_many_arguments)]
+fn story_uat(app: &App, db: &Db, sid: i64, under: Option<&str>, get: bool, post: bool, patch: bool, delete: bool, body: impl Fn() -> Result<Value, String>) -> Res {
+    let whole = |v: Value| -> Value {
+        let mut v = v;
+        if let Some(m) = v.as_object_mut() {
+            m.insert("pictures".into(), uat_pictures(app, sid).to_string_lossy().into_owned().into());
+        }
+        v
+    };
+    let there = db.uat(sid).map_err(e)?;
+    if under.is_none() && get {
+        // None yet is an answer, not an error: the window asks for it over and over.
+        return send(200, if there.is_null() { json!({"none": true}) } else { whole(there) });
+    }
+    let object = || -> Result<Row, String> { Ok(body()?.as_object().cloned().unwrap_or_default()) };
+    if under.is_none() && post {
+        return match db.set_uat(sid, &object()?).map_err(e)? {
+            Ok(v) => wrote(whole(v), mirror_story(app, db, sid)),
+            Err(why) => send(400, json!({"error": why})),
+        };
+    }
+    if there.is_null() {
+        return send(404, json!({"error": "This story has no UAT"}));
+    }
+    if under.is_none() && patch {
+        return match db.set_uat_state(sid, &js::str_or_empty(object()?.get("state"))).map_err(e)? {
+            Ok(v) => wrote(whole(v), mirror_story(app, db, sid)),
+            Err(why) => send(400, json!({"error": why})),
+        };
+    }
+    if under.is_none() && delete {
+        db.remove_uat(sid).map_err(e)?;
+        let _ = std::fs::remove_dir_all(uat_pictures(app, sid));
+        return wrote(json!({"ok": true}), mirror_story(app, db, sid));
+    }
+    if under == Some("accept") && post {
+        let yes = object()?.get("accepted").map(js::truthy).unwrap_or(true);
+        let v = db.accept_uat(sid, yes.then(js::now)).map_err(e)?;
+        return wrote(whole(v), mirror_story(app, db, sid));
+    }
     send(404, json!({"error": "No such endpoint"}))
 }
 
@@ -1180,6 +1364,9 @@ fn patch_backlog_story(app: &App, db: &Db, story: Row, body: Row) -> Res {
     if let Some(why) = k0_core::db::reason_refusal("story", &story, &fields, &k0_core::db::STATES) {
         return send(400, json!({"error": why}));
     }
+    if let Some(why) = services::sync::labels_refusal(app, db, &landing(&fields, &repo), &fields) {
+        return send(400, json!({"error": why}));
+    }
     let done = closing(&fields);
     if fields.get("state").and_then(|v| v.as_str()) == Some("Done") || done {
         let may = backlog::may_finish(db, id).map_err(e)?;
@@ -1229,8 +1416,13 @@ fn finish_request(app: &App, db: &Db, story: Row, body: &Row, asker: Option<&str
         return send(200, out(obj(json!({"done": true, "already": true}))));
     }
     let may = backlog::may_finish(db, id).map_err(e)?;
-    if body.get("dry").map(js::truthy).unwrap_or(false) {
-        let mut m = obj(json!({"dry": true, "ok": may["ok"], "id": id}));
+    // `"unless-ready"`: closed at once when nothing stands in the way, and only told otherwise.
+    // One round of Claude instead of two; a k0 that does not know the word takes it as a plain dry.
+    let handed = js::s(&story, "body").is_some_and(|b| b.contains("## Handover"));
+    let parked = matches!(js::s(&story, "state"), Some("Postponed" | "Discarded"));
+    let ready = body.get("dry").and_then(Value::as_str) == Some("unless-ready") && check == "fresh" && may["ok"] != false && !handed && !parked;
+    if body.get("dry").map(js::truthy).unwrap_or(false) && !ready {
+        let mut m = obj(json!({"dry": true, "ok": may["ok"], "id": id, "state": js::or_null(&story, "state"), "handover": handed, "uat": db.uat_summary(id).map_err(e)?}));
         if !may["why"].is_null() {
             m.insert("error".into(), may["why"].clone());
         }
@@ -1249,7 +1441,7 @@ fn finish_request(app: &App, db: &Db, story: Row, body: &Row, asker: Option<&str
         }
         db.ask_close(id, by.as_deref()).map_err(e)?;
         let note = mirror_story(app, db, id);
-        return wrote(out(obj(json!({"scheduled": true}))), note);
+        return wrote(out(obj(json!({"scheduled": true, "uat": db.uat_summary(id).map_err(e)?}))), note);
     }
     tick::finish_story(app, db, &story, true);
     if let Some(b) = &by {

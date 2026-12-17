@@ -15,12 +15,18 @@ pub struct Prefs {
     pub list: bool,
     /// The Roadmap view, which stands over Kanban and List while it is on.
     pub roadmap: bool,
+    /// The Tickets view, which stands over the others while it is on.
+    pub tickets: bool,
     pub repo: String,
     /// `(key, repository path)` of the epic the board is standing in.
     pub lane: Option<(String, String)>,
     pub load: bool,
     pub view: (f32, f32, f32),
     pub list_folded: HashSet<String>,
+    /// The type pills switched off; `""` is the one for stories with no type.
+    pub hidden_types: HashSet<String>,
+    /// The module menu: `None` shows every story, `Some("")` only those with no module.
+    pub module: Option<String>,
 }
 
 impl Default for Prefs {
@@ -30,11 +36,14 @@ impl Default for Prefs {
             folded: HashSet::new(),
             list: false,
             roadmap: false,
+            tickets: false,
             repo: String::new(),
             lane: None,
             load: true,
             view: (0.0, 0.0, 1.0),
             list_folded: HashSet::new(),
+            hidden_types: HashSet::new(),
+            module: None,
         }
     }
 }
@@ -67,6 +76,7 @@ impl Prefs {
             folded: set(&v["folded"]).unwrap_or_default(),
             list: v["columns"] == "list",
             roadmap: v["roadmap"] == true,
+            tickets: v["tickets"] == true,
             repo: v["repo"].as_str().unwrap_or_default().to_string(),
             lane: v["lane"]["key"]
                 .as_str()
@@ -75,6 +85,8 @@ impl Prefs {
             load: v["load"].as_bool().unwrap_or(true),
             view: (f("x").unwrap_or(0.0), f("y").unwrap_or(0.0), f("z").unwrap_or(1.0).clamp(0.3, 2.0)),
             list_folded: set(&v["list_folded"]).unwrap_or_default(),
+            hidden_types: set(&v["hidden_types"]).unwrap_or_default(),
+            module: v["module"].as_str().map(str::to_string),
         }
     }
 
@@ -89,12 +101,15 @@ impl Prefs {
             "folded": sorted(&self.folded),
             "columns": if self.list { "list" } else { "kanban" },
             "roadmap": self.roadmap,
+            "tickets": self.tickets,
             "seen_out": true,
             "repo": self.repo,
             "lane": self.lane.as_ref().map(|(k, p)| json!({ "key": k, "path": p })),
             "load": self.load,
             "view": { "x": self.view.0, "y": self.view.1, "z": self.view.2 },
             "list_folded": sorted(&self.list_folded),
+            "hidden_types": sorted(&self.hidden_types),
+            "module": self.module,
         });
         let dir = folder();
         let _ = std::fs::create_dir_all(&dir);

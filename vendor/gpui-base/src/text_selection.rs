@@ -692,6 +692,74 @@ fn resolve_copy_items(mut items: Vec<CopyItem>, cx: &mut App) -> String {
         .join("\n")
 }
 
+thread_local! {
+    /// k0: the format every Markdown view answers in, while [`selected_for_copy`] asks.
+    static ASKED_FORMAT: Cell<Option<crate::SelectionFormat>> = const { Cell::new(None) };
+}
+
+/// k0: the format asked of every view, over its own.
+pub(crate) fn format_asked_for() -> Option<crate::SelectionFormat> {
+    ASKED_FORMAT.get()
+}
+
+/// k0: what a Copy takes, handed to the [`TextSelection::on_copy`] handler.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CopiedText {
+    /// The text as it is shown, without marks.
+    pub plain: String,
+    /// The selection as Markdown. None when it has nothing to say beyond `plain`: a selection
+    /// within one style, whose characters are to be taken as they are.
+    pub markdown: Option<String>,
+}
+
+type CopyHandler = Rc<dyn Fn(CopiedText, &mut App)>;
+
+/// k0: who writes a copied selection to the clipboard.
+struct OnCopy(CopyHandler);
+
+impl Global for OnCopy {}
+
+/// k0: the texts selected, one for each participant, in document order and in `format`.
+fn selected_texts_in(
+    format: crate::SelectionFormat,
+    state: &Entity<WindowSelectionState>,
+    cx: &mut App,
+) -> Vec<String> {
+    struct Restore(Option<crate::SelectionFormat>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            ASKED_FORMAT.set(self.0);
+        }
+    }
+    let mut items = state.read(cx).copy_items(cx);
+    items.sort_by_key(|item| item.document_order);
+    let _restore = Restore(ASKED_FORMAT.replace(Some(format)));
+    items
+        .into_iter()
+        .map(|item| match item.callback {
+            Some(callback) => callback(cx),
+            None => item.fallback,
+        })
+        .filter(|text| !text.trim().is_empty())
+        .collect()
+}
+
+fn selected_for_copy(state: &Entity<WindowSelectionState>, cx: &mut App) -> CopiedText {
+    let plain = selected_texts_in(crate::SelectionFormat::Plain, state, cx);
+    // Within one view, a selection that stays in one style is its text. Over several, each is
+    // rebuilt whole, so that all of them can be read as one Markdown.
+    let format = if plain.len() > 1 {
+        crate::SelectionFormat::Source
+    } else {
+        crate::SelectionFormat::SourceAcrossStyles
+    };
+    let source = selected_texts_in(format, state, cx);
+    let source = source.iter().map(|text| text.trim_matches('\n')).collect::<Vec<_>>().join("\n\n");
+    let plain = plain.join("\n").trim().to_string();
+    let markdown = (source.trim() != plain).then_some(source);
+    CopiedText { plain, markdown }
+}
+
 fn dispatch_clear_handlers(handlers: Vec<ClearHandler>, cx: &mut App) {
     for handler in handlers {
         handler(cx);
@@ -2927,6 +2995,33 @@ impl TextSelection {
         };
         let items = state.read(cx).copy_items(cx);
         resolve_copy_items(items, cx)
+    }
+
+    /// k0: hands every copied selection to `handler`, which writes it to the clipboard, instead
+    /// of writing its text there.
+    pub fn on_copy(cx: &mut App, handler: impl Fn(CopiedText, &mut App) + 'static) {
+        cx.set_global(OnCopy(Rc::new(handler)));
+    }
+
+    /// k0: copies the selection; false when there is none.
+    pub(crate) fn copy(window: &mut Window, cx: &mut App) -> bool {
+        let Some(handler) = cx.try_global::<OnCopy>().map(|on_copy| on_copy.0.clone()) else {
+            let text = Self::selected_text(window, cx).trim().to_string();
+            if text.is_empty() {
+                return false;
+            }
+            cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+            return true;
+        };
+        let Some(state) = live_text_selection_state(window, cx) else {
+            return false;
+        };
+        let copied = selected_for_copy(&state, cx);
+        if copied.plain.is_empty() {
+            return false;
+        }
+        handler(copied, cx);
+        true
     }
 
     /// Returns whether the window has a geometry selection or any participant

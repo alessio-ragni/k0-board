@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
   <link rel="stylesheet" href="/site.css">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Decide it, then check it","description":"A backlog for Claude Code: stories discussed in rounds, every decision written down, and /k0-verify holding the finished work against each one before Done.","url":"https://k0-board.com/features/backlog/","dateModified":"2026-12-02","isPartOf":{"@type":"WebSite","name":"k0","url":"https://k0-board.com/"},"about":{"@type":"SoftwareApplication","name":"k0","applicationCategory":"DeveloperApplication"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Decide it, then check it","description":"A backlog for Claude Code: stories discussed in rounds, every decision written down, and /k0-verify holding the finished work against each one before Done.","url":"https://k0-board.com/features/backlog/","dateModified":"2026-12-16","isPartOf":{"@type":"WebSite","name":"k0","url":"https://k0-board.com/"},"about":{"@type":"SoftwareApplication","name":"k0","applicationCategory":"DeveloperApplication"}}</script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -33,7 +33,7 @@
       <a href="https://github.com/alessio-ragni/k0-board">GitHub</a>
       <a href="/app/">Sign in</a>
     </nav>
-    <a class="btn" href="/#access">Get early access</a>
+    <a class="btn" href="/#download">Download</a>
   </header>
 
   <main id="main" class="wrap feature">
@@ -69,6 +69,10 @@ remember why. The backlog adds what the work is <em>about</em>, and a check agai
 <p><strong>An epic</strong> is a reason with several stories under it. <strong>A story</strong> is one post-it, the thing you
 work on. <strong>A task</strong> is a story cut out of another one. Each gets a key, <code>K150</code>: one number for
 your whole account, the same in every repository and on every machine, never reused.</p>
+<p><strong>A type and a module</strong> say what a story is at a glance. The type is the kind of work: Bug, Feature,
+Change, Question or Chore. The module is the area of the application it is about, from the list of the
+project its repository is in; a repository in no project has types and no modules. The commands choose
+both when they make a story, and you correct them in its editor.</p>
 <h2>Why decisions, and why a counter-check</h2>
 <p>You explain a piece of work for half an hour, the model says it understood, and then it builds
 something that quietly contradicts the one thing you settled at minute twenty. You notice three
@@ -83,16 +87,15 @@ story with a broken decision cannot be marked Done until the work is put right o
 superseded.</p>
 <p>How the whole thing fits together, step by step, is on <a href="/features/lifecycle/">its own page</a>.</p>
 <h2>How to use it</h2>
-<ol><li>Say yes when the installer offers to copy the commands into <code>~/.claude/skills/</code>.</li><li>Press <code>+</code> on a repository: <strong>Story</strong> for something you already know you want, <strong>Epic</strong> for something big, which opens a terminal running <code>/k0-epic</code>.</li><li>Press the one button on the note — <strong>Discuss</strong>, <strong>Plan</strong> or <strong>Work</strong>. A terminal opens with the command already in it.</li><li>When it is built, <code>/k0-verify</code>, then <strong>Done</strong> on the note — or <code>/k0-done</code> from the session.</li></ol>
+<ol><li>The commands are skills of Claude Code, in the <a href="https://github.com/alessio-ragni/k0-board/tree/main/skills" target="_blank" rel="noreferrer"><code>skills</code> folder of k0's repository</a>. The app does not install them: copy the <code>k0-</code> folders into <code>~/.claude/skills/</code>, side by side.</li><li>Press <code>+</code> in the top bar: <strong>Story</strong> for something you already know you want, <strong>Epic</strong> for something big, which opens a session running <code>/k0-epic</code>.</li><li>Press the one button on the note — <strong>Discuss</strong>, <strong>Plan</strong> or <strong>Work</strong>. A session opens in a tab and starts on that command.</li><li>When it is built, <code>/k0-verify</code>, then <strong>Done</strong> on the note — or <code>/k0-done</code> from the session.</li></ol>
 <table><thead><tr><th>Command</th><th>What it does</th></tr></thead><tbody><tr><td><code>/k0-story</code></td><td>one story, straight onto the board</td></tr><tr><td><code>/k0-epic</code></td><td>rounds, decisions, then stories you approve</td></tr><tr><td><code>/k0-discuss</code></td><td>the same rounds on a story that exists</td></tr><tr><td><code>/k0-plan</code></td><td>plan mode, with the decisions as constraints</td></tr><tr><td><code>/k0-work</code></td><td>the work, <a href="/features/worktree/">in a worktree of its own</a></td></tr><tr><td><code>/k0-verify</code></td><td>the counter-check</td></tr><tr><td><code>/k0-done</code></td><td>checks if the last check is missing or out of date, then closes the story once the session has finished</td></tr><tr><td><code>/k0-next</code></td><td>what to pick up now, and why</td></tr></tbody></table>
 <h2>Closing it from the session</h2>
-<p>Done on the note shuts the terminal at once. Asked from inside that terminal — <code>/k0-done</code>, or a
+<p>Done on the note stops the session at once. Asked from inside that session — <code>/k0-done</code>, or a
 line at the end of a skill of your own, such as a commit-and-push that should also close the story
 — k0 does not cut the session off mid-answer: the note says <em>closes when finished</em>, and the story
-goes to Done, window and all, the moment the session has finished. <code>/k0-done</code> runs the
+goes to Done, session and all, the moment it has finished. <code>/k0-done</code> runs the
 counter-check first if the story never had one, or if something changed since. A broken decision still stops it, and the story
-comes back to you in Review with the reason in its Log. <code>k0-board done</code> does the same from a
-terminal.</p>
+comes back to you in Review with the reason in its Log.</p>
 <h2>Small print</h2>
 <p>Each repository with a backlog grows a <code>.k0/</code> folder, one Markdown file per epic and story. Commit
 it: it is how a board is rebuilt, keys and all, on a machine that has never seen it.
@@ -119,15 +122,15 @@ it: it is how a board is rebuilt, keys and all, on a machine that has never seen
         </a>
       </div>
       <p class="pager">
-        <a href="/features/lifecycle/">← How a story lives</a>
+        <a href="/features/proof/">← See that it works</a>
         <a class="btn btn-outline" href="/features/">All features</a>
         <a href="/features/arrows/">Arrows between notes →</a>
       </p>
     </section>
 
-    <section class="cta" aria-label="Get early access">
-      <p>k0 is in early access. Leave your address and you will hear when your account is ready.</p>
-      <a class="btn" href="/#access">Get early access</a>
+    <section class="cta" aria-label="Download k0">
+      <p>k0 is free and runs on your Mac, with the Claude Code you already have. Windows is coming.</p>
+      <a class="btn" href="/#download">Download</a>
     </section>
   </main>
 

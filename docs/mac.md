@@ -16,6 +16,7 @@ the tests.
 | Notifications | `notify::Rules` (when to notify), `notify::story_of` (click → story) | `notifications::Notifications` |
 | Power modes | `board::Mode`, `tray::Action::Mode` | none: the server applies the mode |
 | Image paste into Terminal | `clipboard::ImagePaste`, `clipboard::to_remove` | `pasteboard::SystemPasteboard`, `pasteboard::terminal_in_front` |
+| Copy with formatting | `k0_desk::copying` (Markdown to HTML and to WhatsApp's marks) | `pasteboard::write_formatted` |
 | Shift+Enter in Terminal | `shift_enter` (paths, commands, `apply`) | `terminal::watch_shift_enter` |
 | k0 Dictate | `dictate` (bundle paths, launch agent plist, launchctl commands) | the Swift helper in `mac/dictate/` |
 

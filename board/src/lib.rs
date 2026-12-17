@@ -8,10 +8,11 @@ mod glyph;
 mod kanban;
 mod list;
 pub mod logic;
-mod look;
+pub mod look;
 pub mod model;
 pub mod prefs;
 pub mod roadmap;
+pub mod tickets;
 mod scaled;
 
 use std::cell::RefCell;
@@ -64,9 +65,8 @@ pub enum BoardEvent {
     /// for, when there is one, and the window ties the session to it. `k0-ultrawork` is the one
     /// command that runs without asking permission (k0 opens it in `bypassPermissions`).
     RunCommand { story_id: Option<i64>, project: PathBuf, command: String, line: String },
-    /// Added: the files of this folder, the web board's file viewer — the git mark on a note or
-    /// a column. `story_id` says which session's changes to start from, when it came from a note.
-    OpenFiles { project: PathBuf, story_id: Option<i64> },
+    /// Added: the files of this folder — the git mark of a repository.
+    OpenFiles { project: PathBuf },
     /// Added: one of k0's other pages, which the web board linked to from its top bar:
     /// `changelog`, `usage` or `whatsnew`.
     OpenPage { page: String },
@@ -117,6 +117,9 @@ pub(crate) struct Geo {
     pub content: Option<Bounds<Pixels>>,
     pub zoom_box: Option<Bounds<Pixels>>,
     pub root: Option<Bounds<Pixels>>,
+    /// The bar's two menu buttons, wherever the bar has put them: their menus open under them.
+    pub repo_filter: Option<Bounds<Pixels>>,
+    pub module_filter: Option<Bounds<Pixels>>,
     /// The zoom the content was laid out at.
     pub drawn_z: f32,
 }
@@ -157,6 +160,9 @@ pub(crate) struct Editor {
     pub picking: bool,
     pub active: usize,
     pub bad: bool,
+    /// The type and module picked in the editor; empty is none.
+    pub kind: String,
+    pub module: String,
 }
 
 #[derive(Clone, Debug)]
@@ -164,6 +170,8 @@ pub(crate) enum Side {
     Editor(Editor),
     Story(i64),
     Epic(i64),
+    /// A ticket, by its key.
+    Ticket(String),
 }
 
 #[derive(Clone, Debug, Default)]
@@ -174,6 +182,8 @@ pub(crate) struct Finder {
 }
 
 pub struct BoardView {
+    /// The stories whose session stopped halfway (see `set_stopped`).
+    stopped: HashSet<i64>,
     pub api: BoardApi,
     pub(crate) client: Client,
     pub(crate) board: Option<Board>,
@@ -206,6 +216,7 @@ pub struct BoardView {
     pub(crate) finder: Option<Finder>,
     pub(crate) new_menu: bool,
     pub(crate) repo_menu: bool,
+    pub(crate) module_menu: bool,
     pub(crate) epic_dialog: Option<String>,
     pub(crate) toast: Option<String>,
     toast_wait: Option<Task<()>>,
@@ -225,6 +236,12 @@ pub struct BoardView {
     pub(crate) notice: Option<Notice>,
     /// The repository's road as last read, for the Roadmap view.
     pub(crate) road: Option<roadmap::Roadmap>,
+    /// The tickets as last read, when, and why they could not be.
+    pub(crate) tickets: Option<Vec<tickets::Ticket>>,
+    pub(crate) tickets_at: Option<Instant>,
+    pub(crate) tickets_trouble: Option<String>,
+    pub(crate) ticket_view: Option<tickets::TicketView>,
+    pub(crate) ticket_gone: Option<String>,
     pub(crate) road_asking: bool,
     pub(crate) road_trouble: Option<String>,
     /// The brick under the pointer, whose arrows are lit.
@@ -314,6 +331,7 @@ impl BoardView {
         ];
         let prefs = Prefs::load();
         let mut this = BoardView {
+            stopped: HashSet::new(),
             client: Client { port: api.port },
             api,
             board: None,
@@ -345,6 +363,7 @@ impl BoardView {
             finder: None,
             new_menu: false,
             repo_menu: false,
+            module_menu: false,
             epic_dialog: None,
             toast: None,
             toast_wait: None,
@@ -363,6 +382,11 @@ impl BoardView {
             focus: cx.focus_handle(),
             notice: None,
             road: None,
+            tickets: None,
+            tickets_at: None,
+            tickets_trouble: None,
+            ticket_view: None,
+            ticket_gone: None,
             road_asking: false,
             road_trouble: None,
             road_hover: None,
@@ -446,19 +470,23 @@ impl BoardView {
         cx.notify();
     }
 
-    /// Every story's whole name by its key: `K1700` → `K1700-Terminal-UI`, the name its sessions go by.
+    /// Every story's whole name by its key: `K1700` → `K1700-Terminal-UI`, the name its sessions go by;
+    /// and every epic's, with no id: an epic is found by its key.
     pub fn story_names(&self) -> HashMap<String, k0_engine::links::StoryRef> {
         self.board
             .as_ref()
             .map(|b| {
-                b.stories()
-                    .iter()
-                    .filter(|s| !s.key.is_empty())
-                    .map(|s| {
-                        let name = format!("{}-{}", s.key, s.title.split_whitespace().collect::<Vec<_>>().join("-"));
-                        let story = k0_engine::links::StoryRef { name, state: s.state.clone(), id: s.id, action: s.action.clone() };
+                let whole = |key: &str, title: &str| format!("{key}-{}", title.split_whitespace().collect::<Vec<_>>().join("-"));
+                let epics = b.settled.epics.iter().filter(|e| !e.key.is_empty()).map(|e| {
+                    let epic = k0_engine::links::StoryRef { name: whole(&e.key, &e.title), state: e.state.clone(), status: logic::EPIC, ..Default::default() };
+                    (e.key.clone(), epic)
+                });
+                epics
+                    .chain(b.stories().iter().filter(|s| !s.key.is_empty()).map(|s| {
+                        let name = whole(&s.key, &s.title);
+                        let story = k0_engine::links::StoryRef { name, state: s.state.clone(), status: s.shown().into(), id: s.id, ..Default::default() };
                         (s.key.clone(), story)
-                    })
+                    }))
                     .collect()
             })
             .unwrap_or_default()
@@ -470,24 +498,34 @@ impl BoardView {
     }
 
     /// A story named by its key (`K1700`) taken to work as a click on it would: its tab if it has
-    /// one, a new session if not. False when the board does not know the key.
+    /// one, a new session if not. False when there is something to look at on the board instead: it
+    /// does not know the key, it is an epic's and its panel opens, the story is done and its panel opens, or it waits on another and k0
+    /// asks first.
     pub fn open_key(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let found = self.board.as_ref().and_then(|b| b.stories().iter().find(|s| s.key.eq_ignore_ascii_case(key)).map(|s| s.id));
-        let Some(id) = found else { return false };
-        self.act_on(logic::Found::Story(id), "terminal", window, cx);
-        true
+        let found = self.board.as_ref().and_then(|b| b.stories().iter().find(|s| s.key.eq_ignore_ascii_case(key)).cloned());
+        let Some(s) = found else {
+            let epic = self.board.as_ref().and_then(|b| b.settled.epics.iter().find(|e| e.key.eq_ignore_ascii_case(key)).map(|e| e.id));
+            if let Some(id) = epic {
+                self.open_side_epic(id, cx);
+            }
+            return false;
+        };
+        let asks = s.session_id.is_none() && s.deps.iter().any(|d| d.state != "Done");
+        self.act_on(logic::Found::Story(s.id), "terminal", window, cx);
+        !s.done() && !asks
     }
 
     /// Kanban or List, as the switch on the bar does.
     pub fn set_list(&mut self, list: bool, cx: &mut Context<Self>) {
         self.prefs.list = list;
         self.prefs.roadmap = false;
+        self.prefs.tickets = false;
         self.prefs.save();
         cx.notify();
     }
 
     pub fn is_list(&self) -> bool {
-        self.backlog() && self.prefs.list && !self.prefs.roadmap
+        self.backlog() && self.prefs.list && !self.prefs.roadmap && !self.prefs.tickets
     }
 
     pub fn zoom(&self) -> f32 {
@@ -512,6 +550,21 @@ impl BoardView {
         self.board.as_ref().is_some_and(|b| b.mode == "driving")
     }
 
+    /// The stories whose session stopped halfway, which only the window that runs them knows.
+    pub fn set_stopped(&mut self, stopped: HashSet<i64>, cx: &mut Context<Self>) {
+        if self.stopped != stopped {
+            self.stopped = stopped;
+            self.mark_stopped();
+            cx.notify();
+        }
+    }
+
+    fn mark_stopped(&mut self) {
+        for s in self.board.iter_mut().flat_map(|b| &mut b.settled.stories) {
+            s.stopped = self.stopped.contains(&s.id);
+        }
+    }
+
     fn take(&mut self, board: Board, same: bool) {
         self.quiet = if same { self.quiet + 1 } else { 0 };
         // An epic that is no longer in the answer has been deleted: the way out is taken for you.
@@ -528,6 +581,7 @@ impl BoardView {
             self.prefs.save();
         }
         self.board = Some(board);
+        self.mark_stopped();
         self.trouble = None;
     }
 
@@ -554,6 +608,10 @@ impl BoardView {
                         this.take(read.board, same);
                         if this.is_list() {
                             this.ensure_counts(cx);
+                        }
+                        // Tickets move without the board: a comment, a day gone by.
+                        if this.is_tickets() {
+                            this.load_tickets(false, cx);
                         }
                         // The road is read again only when the board has moved.
                         if this.is_roadmap() && !same {
@@ -1275,6 +1333,10 @@ impl BoardView {
         if self.is_roadmap() {
             self.load_roadmap(cx);
         }
+        self.tickets = None;
+        if self.is_tickets() {
+            self.load_tickets(true, cx);
+        }
         cx.notify();
     }
 
@@ -1300,8 +1362,32 @@ impl BoardView {
             })
             .cloned()
             .collect();
-        let visible = pool.iter().filter(|s| !self.prefs.hidden.contains(&s.status)).cloned().collect();
+        let labels = b.settled.backlog;
+        let visible = pool
+            .iter()
+            .filter(|s| {
+                !self.prefs.hidden.contains(&s.status)
+                    && (!labels || logic::labels_pass(s, &self.prefs.hidden_types, self.prefs.module.as_deref()))
+            })
+            .cloned()
+            .collect();
         (pool, visible)
+    }
+
+    /// A type pill: off hides the stories of that type, `""` those with none.
+    pub(crate) fn toggle_type(&mut self, kind: &str, cx: &mut Context<Self>) {
+        if !self.prefs.hidden_types.remove(kind) {
+            self.prefs.hidden_types.insert(kind.into());
+        }
+        self.prefs.save();
+        cx.notify();
+    }
+
+    pub(crate) fn choose_module(&mut self, module: Option<String>, cx: &mut Context<Self>) {
+        self.prefs.module = module;
+        self.prefs.save();
+        self.module_menu = false;
+        cx.notify();
     }
 
     pub(crate) fn toggle_filter(&mut self, status: &str, cx: &mut Context<Self>) {
@@ -1332,8 +1418,12 @@ impl BoardView {
         self.ed_notes.update(cx, |s, cx| s.set_value(notes, window, cx));
         self.ed_epic.update(cx, |s, cx| s.set_value(epic, window, cx));
         let focus_title = project.is_some();
+        let kind = story.as_ref().map(|s| s.kind.clone()).unwrap_or_default();
+        let module = story.as_ref().map(|s| s.module.clone()).unwrap_or_default();
         self.side = Some(Side::Editor(Editor {
             arrow_from: if story.is_some() { None } else { arrow_from },
+            kind,
+            module,
             story,
             project,
             picking: false,
@@ -1408,6 +1498,25 @@ impl BoardView {
         cx.notify();
     }
 
+    /// The module the editor stands on, in the repository it stands on: one picked for another
+    /// repository does not count here. The story's own stays in its own repository, even when the
+    /// project has dropped it.
+    pub(crate) fn editor_module(&self, ed: &Editor) -> String {
+        let Some(path) = &ed.project else { return String::new() };
+        let own = ed.story.as_ref().is_some_and(|s| s.project_path == *path && s.module == ed.module);
+        let listed = self.board.as_ref().is_some_and(|b| b.settled.modules_for(path).contains(&ed.module));
+        if own || listed { ed.module.clone() } else { String::new() }
+    }
+
+    /// The type the editor stands on, by the same rule: a project's own does not follow a story into
+    /// a repository that lacks it.
+    pub(crate) fn editor_kind(&self, ed: &Editor) -> String {
+        let Some(path) = &ed.project else { return ed.kind.clone() };
+        let own = ed.story.as_ref().is_some_and(|s| s.project_path == *path && s.kind == ed.kind);
+        let listed = self.board.as_ref().is_none_or(|b| b.settled.types_for(path).contains(&ed.kind));
+        if own || listed { ed.kind.clone() } else { String::new() }
+    }
+
     /// Saves the story; `then` is Quick Start or Discuss, which go once it is written.
     pub(crate) fn save(&mut self, then: Option<&'static str>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(Side::Editor(ed)) = self.side.clone() else { return };
@@ -1434,6 +1543,16 @@ impl BoardView {
         let editing = ed.story.as_ref().map(|s| s.id);
         let arrow_from = ed.arrow_from;
         let had_session = ed.story.as_ref().and_then(|s| s.session_id.clone());
+        // Only what changed is sent: a module its project has since dropped stays as it was.
+        let mut labels = serde_json::Map::new();
+        let kind = self.editor_kind(&ed);
+        if backlog && kind != ed.story.as_ref().map(|s| s.kind.clone()).unwrap_or_default() {
+            labels.insert("type".into(), json!(kind));
+        }
+        let module = self.editor_module(&ed);
+        if backlog && module != ed.story.as_ref().map(|s| s.module.clone()).unwrap_or_default() {
+            labels.insert("module".into(), json!(module));
+        }
         let proj = project.clone();
         self.send(
             cx,
@@ -1461,6 +1580,11 @@ impl BoardView {
                         Ok(_) => {}
                         Err(e) => note = Some(format!("The story is saved, but: {}", e.said)),
                     }
+                }
+                if !labels.is_empty()
+                    && let Err(e) = c.patch_backlog_story(id, serde_json::Value::Object(labels))
+                {
+                    note = Some(format!("The story is saved, but: {}", e.said));
                 }
                 if editing.is_none()
                     && let Some(from) = arrow_from
@@ -1495,19 +1619,19 @@ impl BoardView {
         if matches!(self.side, Some(Side::Story(o)) if o == id) {
             return self.shut_side(cx);
         }
-        self.side = Some(Side::Story(id));
-        self.story_view = None;
-        self.epic_view = None;
-        self.live = None;
-        self.reread(cx);
-        self.follow_live(cx);
-        cx.notify();
+        self.open_side(Side::Story(id), cx);
     }
 
     pub(crate) fn open_side_epic(&mut self, id: i64, cx: &mut Context<Self>) {
-        self.side = Some(Side::Epic(id));
+        self.open_side(Side::Epic(id), cx);
+    }
+
+    pub(crate) fn open_side(&mut self, side: Side, cx: &mut Context<Self>) {
+        self.side = Some(side);
         self.story_view = None;
         self.epic_view = None;
+        self.ticket_view = None;
+        self.ticket_gone = None;
         self.live = None;
         self.reread(cx);
         self.follow_live(cx);
@@ -1518,6 +1642,8 @@ impl BoardView {
         self.side = None;
         self.story_view = None;
         self.epic_view = None;
+        self.ticket_view = None;
+        self.ticket_gone = None;
         self.live = None;
         self.follow = None;
         cx.notify();
@@ -1530,23 +1656,39 @@ impl BoardView {
             match side {
                 Some(Side::Story(id)) => client.story_view(id),
                 Some(Side::Epic(id)) => client.epic_view(id),
+                Some(Side::Ticket(key)) => client.ticket(&key),
                 _ => Ok(Value::Null),
             }
         });
         cx.spawn(async move |this, cx| {
             let answer = reading.await;
             let _ = this.update(cx, |this, cx| {
-                let Ok(v) = answer else { return };
-                match this.side {
+                let v = match answer {
+                    Ok(v) => v,
+                    Err(e) => {
+                        if matches!(this.side, Some(Side::Ticket(_))) && this.ticket_view.is_none() {
+                            this.ticket_gone = Some(e.said);
+                            cx.notify();
+                        }
+                        return;
+                    }
+                };
+                match &this.side {
                     Some(Side::Story(id)) => {
+                        let id = *id;
                         if let Some(view) = StoryView::read(&v).filter(|s| s.story.id == id) {
                             this.counts.insert(id, view.counts.clone());
                             this.story_view = Some(view);
                         }
                     }
                     Some(Side::Epic(id)) => {
-                        if let Some(view) = EpicView::read(&v).filter(|e| e.epic.id == id) {
+                        if let Some(view) = EpicView::read(&v).filter(|e| e.epic.id == *id) {
                             this.epic_view = Some(view);
+                        }
+                    }
+                    Some(Side::Ticket(key)) => {
+                        if let Some(view) = tickets::TicketView::read(&v).filter(|t| t.ticket.key == *key) {
+                            this.ticket_view = Some(view);
                         }
                     }
                     _ => {}
@@ -1565,6 +1707,14 @@ impl BoardView {
             loop {
                 cx.background_executor().timer(Duration::from_secs(1)).await;
                 let Ok((side, client)) = this.update(cx, |this, _| (this.side.clone(), this.client.clone())) else { break };
+                // A ticket has no cheaper line of its own: it is read whole, every five seconds.
+                if matches!(side, Some(Side::Ticket(_))) {
+                    ticks += 1;
+                    if ticks.is_multiple_of(5) && this.update(cx, |this, cx| this.reread(cx)).is_err() {
+                        break;
+                    }
+                    continue;
+                }
                 let side_for_call = side.clone();
                 let live = cx
                     .background_executor()
@@ -1767,9 +1917,10 @@ impl BoardView {
         } else if self.arrow_menu.is_some() || self.arrow_pinned.is_some() {
             self.arrow_menu = None;
             self.arrow_pinned = None;
-        } else if self.new_menu || self.repo_menu || self.epic_dialog.is_some() {
+        } else if self.new_menu || self.repo_menu || self.module_menu || self.epic_dialog.is_some() {
             self.new_menu = false;
             self.repo_menu = false;
+            self.module_menu = false;
             self.epic_dialog = None;
         } else if self.side.is_some() {
             self.shut_side(cx);

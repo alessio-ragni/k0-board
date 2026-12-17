@@ -1,6 +1,6 @@
 ---
 name: k0-epic
-description: The long way in. The user talks for ten minutes about something big — a feature, a rewrite, a whole area of the product — and this turns it into an epic on the k0 board: rounds of questions until nothing is left that would change the work, a decision written down for each thing settled, and only then a tree of stories proposed for approval and created. Use this skill when the user says "/k0-epic", "new epic", "let me tell you about something big", "I want to think this through with you", "break this down for me", or in Italian "nuovo epic", "ti racconto una cosa grossa", "ragioniamo su questa feature", "spacchettiamo questo lavoro". Do not use it for one thing he already knows he wants — that is /k0-story — nor to discuss, split or plan a story that already exists: those are /k0-discuss, /k0-split and /k0-plan.
+description: Turns something big, told at length, into an epic on the k0 board — rounds of questions, decisions, then a tree of stories to approve. Use for "/k0-epic", "new epic", "break this down for me", "nuovo epic", "ti racconto una cosa grossa". One thing already clear is /k0-story.
 ---
 
 # /k0-epic
@@ -134,8 +134,8 @@ Only when the rounds have stopped. One message, in his language:
 
 - the epic, one line;
 - the stories, in the order they would be done — **title, then one line saying what it is**.
-  The title is 2 to 4 short words with capitals, joined by dashes (`Export-Retries`) — k0
-  refuses more than four — no accents — the shape of every other note on the board; the line after
+  The title is 2 to 6 short words with capitals, joined by dashes (`Export-Retries`) — k0
+  refuses more than six — no accents — the shape of every other note on the board; the line after
   it is the story's TLDR;
 - under each, the dependency when there is one: *needs the first one done*;
 - **what you have deliberately left out**, one line per thing, each with its why — and for each,
@@ -161,7 +161,9 @@ big is usually two epics, and he decides which.
 In this order:
 
 1. **The stories.** One `POST /api/backlog/story` each, with `project_path`, `title`, `body`,
-   `lang`, `epic_key` — the epic's key from step 2 — and a **`prompt`**: the sentence a session
+   `lang`, `epic_key` — the epic's key from step 2 — a **`type`** and, when the repository has a
+   list of modules, a **`module`**, both chosen by you the way `/k0-story` says under *Write it*
+   (`GET /api/spaces` once for the list; never a module that is not in it), and a **`prompt`**: the sentence a session
    opening on that story starts from. The `title` is the dashed one from the tree. The `body`
    opens with **`TLDR: `** and the one sentence from the tree, then a blank line and the rest.
    The `prompt` is in his language and its **first line is that same TLDR sentence and nothing

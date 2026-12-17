@@ -1,6 +1,6 @@
 ---
 name: k0-ultrawork
-description: Runs a whole epic as a conductor — this session opens a real Claude Code session, in its own window, for every story of the epic, moves each one from plan to merged work in the order the arrows allow, merges them one at a time, runs the tests and the counter-check, and tells the user where things stand and which window needs him; on a single story it runs the work with agents under it instead. Use this skill when the user types "/k0-ultrawork" or "/k0-ultrawork K7", or says "run the whole epic", "take this and go", "drive the sessions", "do it with agents", "fallo tutto tu", "porta avanti l'epica", "pilota le sessioni", "usa gli agenti", "vai fino in fondo". Do not use it to talk a story through (that is /k0-discuss), to write a plan and stop (/k0-plan), to do one story by hand in one session (/k0-work), or to push, tag or release anything (/release).
+description: Runs a whole epic by opening and driving a session for each story, or a single story with agents under it. Use for "/k0-ultrawork", "run the whole epic", "do it with agents", "porta avanti l'epica", "usa gli agenti", "vai fino in fondo". One story by hand is /k0-work.
 ---
 
 # /k0-ultrawork [key]
@@ -86,7 +86,7 @@ none, make it:
 curl -sS --max-time 30 -X POST "http://127.0.0.1:$PORT/api/backlog/story" \
   -H 'content-type: application/json' -d @"$SCRATCH/k0-conductor.json"
 # {"project_path": "<the epic's repository>", "epic_key": "K7", "title": "Ultrawork · K7",
-#  "body": "<the contract line>", "lang": "<the user's language>"}
+#  "body": "<the contract line>", "lang": "<the user's language>", "type": "Chore"}
 ```
 
 Then put this session on it — no window is opened, this session *is* the window:
@@ -219,6 +219,9 @@ Then, in the repository the story belongs to and nowhere else:
 4. **The counter-check.** A subagent runs `/k0-verify` on the story: every standing decision gets
    `kept`, `violated` or `na` with its evidence, and the story goes to `Review`. Its answer, too, is
    fifteen lines at most. Do not set `Done`: `Done` is the user's button and nobody else's.
+5. **The UAT, if the story has one.** Set it to `ready` (`PATCH /api/backlog/story/<id>/uat`,
+   `{"state": "ready"}`) and name it in what you tell the user. It is never started from here:
+   `/k0-uat` is theirs to ask for.
 
 Log `[ultrawork] merged …` and `[ultrawork] closed · in Review` on the story, one line on the
 conductor, and tell the session it can stop there. Then back to §6: something may have just become

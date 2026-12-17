@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
   <link rel="stylesheet" href="/site.css">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Arrows between notes","description":"Draw arrows between Claude Code sessions on the k0 board, across repositories, to show which story waits on which — then close or finish a whole chain at once.","url":"https://k0-board.com/features/arrows/","dateModified":"2026-12-02","isPartOf":{"@type":"WebSite","name":"k0","url":"https://k0-board.com/"},"about":{"@type":"SoftwareApplication","name":"k0","applicationCategory":"DeveloperApplication"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Arrows between notes","description":"Draw arrows between Claude Code sessions on the k0 board, across repositories, to show which story waits on which — then close or finish a whole chain at once.","url":"https://k0-board.com/features/arrows/","dateModified":"2026-12-15","isPartOf":{"@type":"WebSite","name":"k0","url":"https://k0-board.com/"},"about":{"@type":"SoftwareApplication","name":"k0","applicationCategory":"DeveloperApplication"}}</script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -33,7 +33,7 @@
       <a href="https://github.com/alessio-ragni/k0-board">GitHub</a>
       <a href="/app/">Sign in</a>
     </nav>
-    <a class="btn" href="/#access">Get early access</a>
+    <a class="btn" href="/#download">Download</a>
   </header>
 
   <main id="main" class="wrap feature">
@@ -69,9 +69,9 @@ leave one repository's column and land in another's.</p>
 note to yourself, never a lock. What is new is that you draw it with the pointer, you can see the
 whole chain at a glance, and you can act on the chain as one thing.</p>
 <h2>How to use it</h2>
-<ul><li>Put the pointer on a note: an <strong>arrow mark</strong> appears at the bottom right, left of the sun. <strong>Press it and drag</strong> onto another note, then let go. The board slides when you near an edge, so a note three columns away is reached by dragging towards it.</li><li><strong>The story it waits on is not written yet?</strong> Let go over the <code>+</code> at the head of a repository's column, or over its name, instead of a note. The new-story dialog opens on that repository and says which note will wait on it; start the story and the arrow is already there. Close the dialog and nothing is left behind.</li><li>The board at rest shows <strong>no arrows</strong>. A note that has some keeps its mark lit, with the count. Put the pointer on it and its whole chain is drawn; click the mark and it stays until you click elsewhere. <strong>Double-click the mark</strong> and every arrow of that note goes at once.</li><li><strong>Click an arrow</strong> for two words: <strong>Flip</strong> turns it round, <strong>Remove</strong> takes it away. The note stays open while the pointer travels to its arrow, so the arrow does not move away from you.</li><li>On the note the arrows leave, <strong>Close</strong> offers to close the sessions of the stories it waits on, and <strong>Done</strong> offers to mark them done too. <em>Only this one</em> is always the other answer.</li><li>In a terminal, <code>/k0-arrows</code> tells Claude what the story of that session is joined to — in any repository, with where each one stands and what its log last said — and draws, removes or turns an arrow when you say so: <em>link this to K58</em>.</li></ul>
+<ul><li>Put the pointer on a note: an <strong>arrow mark</strong> appears at the bottom right, left of the sun. <strong>Press it and drag</strong> onto another note, then let go. The board slides when you near an edge, so a note three columns away is reached by dragging towards it.</li><li><strong>The story it waits on is not written yet?</strong> Let go over the <code>+</code> at the head of a repository's column, or over its name, instead of a note. The new-story panel opens on that repository and says which note will wait on it; start the story and the arrow is already there. Close the panel and nothing is left behind.</li><li>The board at rest shows <strong>no arrows</strong>. A note that has some keeps its mark lit, with the count. Put the pointer on it and its whole chain is drawn; click the mark and it stays until you click elsewhere. <strong>Double-click the mark</strong> and every arrow of that note goes at once.</li><li><strong>Click an arrow</strong> for two words: <strong>Flip</strong> turns it round, <strong>Remove</strong> takes it away. The note stays open while the pointer travels to its arrow, so the arrow does not move away from you.</li><li>On the note the arrows leave, <strong>Close</strong> offers to close the sessions of the stories it waits on, and <strong>Done</strong> offers to mark them done too. <em>Only this one</em> is always the other answer.</li><li>In a session, <code>/k0-arrows</code> tells Claude what the story of that session is joined to — in any repository, with where each one stands and what its log last said — and draws, removes or turns an arrow when you say so: <em>link this to K58</em>.</li></ul>
 <h2>Small print</h2>
-<ul><li>An arrow that would leave stories waiting on each other for ever is refused, and k0 says which stories: <em>K12 already waits on K7</em>.</li><li>A finished story keeps its arrows, faded. An arrow shows only when both its notes are on the board, so with <code>Done</code> hidden those are gone. A deleted story takes its arrows with it.</li><li>Closing or finishing a chain follows the arrows the way they point, never back up them, and leaves alone any session that is working.</li><li>Arrows need the <a href="/features/backlog/">backlog</a> switched on. The list view writes them as <em>waits on</em> in the panel beside a row instead of drawing them.</li></ul>
+<ul><li>An arrow that would leave stories waiting on each other for ever is refused, and k0 says which stories: <em>K12 already waits on K7</em>.</li><li>A finished story keeps its arrows, faded. An arrow shows only when both its notes are on the board, so with <code>Done</code> hidden those are gone. A deleted story takes its arrows with it.</li><li>Closing or finishing a chain follows the arrows the way they point, never back up them, and leaves alone any session that is working.</li><li>Arrows need the <a href="/features/backlog/">backlog</a> switched on. The list view writes them as <em>waits on</em> in the panel beside the rows instead of drawing them.</li></ul>
     </article>
 
     <section class="more-features" aria-labelledby="more-title">
@@ -100,9 +100,9 @@ whole chain at a glance, and you can act on the chain as one thing.</p>
       </p>
     </section>
 
-    <section class="cta" aria-label="Get early access">
-      <p>k0 is in early access. Leave your address and you will hear when your account is ready.</p>
-      <a class="btn" href="/#access">Get early access</a>
+    <section class="cta" aria-label="Download k0">
+      <p>k0 is free and runs on your Mac, with the Claude Code you already have. Windows is coming.</p>
+      <a class="btn" href="/#download">Download</a>
     </section>
   </main>
 

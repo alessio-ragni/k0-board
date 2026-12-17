@@ -3,13 +3,13 @@
 
 use std::path::PathBuf;
 
-use gpui_kit::*;
-use k0_desk::desk::{self, OpenSettings, Search, ShowBoard};
+use k0_desk::desk;
 use k0_desk::settings;
 
-actions!(k0_desk, [Quit]);
-
 fn main() {
+    // `--behind` (`scripts/mac-app.sh --dev`): opened by Claude to try a build, minimized, while
+    // somebody is working in another window. A click on its icon brings it up.
+    let behind = std::env::args().any(|a| a == desk::BEHIND);
     // `k0-desk <folder> [what to write in the box]`
     let folder = std::env::args_os().nth(1).map(PathBuf::from).filter(|p| p.is_dir());
     // Started by the update it just installed: the tabs that were open come back, once the old
@@ -22,7 +22,7 @@ fn main() {
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
     }
-    let draft = std::env::args().skip(2).filter(|a| a != k0_desk::update::RESTORE).collect::<Vec<_>>().join(" ");
+    let draft = std::env::args().skip(2).filter(|a| a != k0_desk::update::RESTORE && a != desk::BEHIND).collect::<Vec<_>>().join(" ");
     k0_engine::launch::keep_search_path_in(k0_desk::memory::folder().join("path"));
     std::thread::spawn(k0_engine::launch::search_path);
 
@@ -32,6 +32,7 @@ fn main() {
         gpui_kit::init(cx);
         settings::init(cx);
         desk::init(cx);
+        k0_desk::copying::init(cx, k0_desk::copying::to_the_clipboard);
         // k0 Dev takes no orders for the stories' sessions: they belong to k0.
         if !k0_desk::dev() {
             k0_desk::link::start(cx);
@@ -44,20 +45,7 @@ fn main() {
                 k0_desk::menubar::start(cx);
             }
         }
-        cx.on_action(|_: &Quit, cx| desk::quit(cx));
-        let quit = if cfg!(target_os = "macos") { "cmd-q" } else { "ctrl-q" };
-        cx.bind_keys([KeyBinding::new(quit, Quit, None)]);
-        cx.set_menus([Menu {
-            name: "k0".into(),
-            items: vec![
-                MenuItem::action("Board", ShowBoard),
-                MenuItem::action("Search", Search),
-                MenuItem::action("Settings…", OpenSettings),
-                MenuItem::separator(),
-                MenuItem::action(if k0_desk::dev() { "Quit k0 Dev" } else { "Quit k0" }, Quit),
-            ],
-            disabled: false,
-        }]);
+        desk::bind_menu(cx);
         match folder {
             Some(cwd) => desk::open(desk::Wanted { draft, ..desk::Wanted::fresh(cwd) }, cx),
             None => desk::open_window(cx),
@@ -67,6 +55,10 @@ fn main() {
         }
         // Newer versions, looked for now and every hour.
         k0_desk::update::start(cx);
-        cx.activate(true);
+        if behind {
+            desk::minimize(cx);
+        } else {
+            cx.activate(true);
+        }
     });
 }

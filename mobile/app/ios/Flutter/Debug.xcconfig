@@ -1,0 +1,11 @@
+#include "Generated.xcconfig"
+#include? "Team.xcconfig"
+
+// The shared core (mobile/core), built by scripts/mobile.sh. Nothing in Swift names its functions,
+// so they are asked for by name, and kept: Dart looks them up while the app runs.
+K0_CORE = -Wl,-u,_k0_open -Wl,-u,_k0_close -Wl,-u,_k0_room -Wl,-u,_k0_call -Wl,-u,_k0_free
+OTHER_LDFLAGS[sdk=iphoneos*] = $(inherited) $(K0_CORE) "$(SRCROOT)/native/device/libk0_mobile_core.a"
+OTHER_LDFLAGS[sdk=iphonesimulator*] = $(inherited) $(K0_CORE) "$(SRCROOT)/native/simulator/libk0_mobile_core.a"
+STRIP_STYLE = non-global
+// The simulator on an Apple chip, the only one the core is built for.
+EXCLUDED_ARCHS[sdk=iphonesimulator*] = x86_64

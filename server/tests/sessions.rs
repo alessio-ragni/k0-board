@@ -253,7 +253,7 @@ fn derive_status_like_states_test() {
     let s = t.write(&[mode("plan")]);
     assert_eq!(t.derive(&story(Some(&s), json!({})), &live(&s, "waiting", QUESTION_DIALOG)).0, "ASK", "a question inside a plan");
     let s = t.write(&[mode("bypassPermissions")]);
-    assert_eq!(t.derive(&story(Some(&s), json!({})), &live(&s, "waiting", PLAN_DIALOG)).0, "ASK", "a permission to grant");
+    assert_eq!(t.derive(&story(Some(&s), json!({})), &live(&s, "waiting", PLAN_DIALOG)).0, "PLANNED", "a permission to grant is a yes to give, like a plan");
 
     let s = t.write(&[]);
     assert_eq!(t.derive(&story(Some(&s), json!({})), &live(&s, "idle", None)).0, "IDLE", "idle -> IDLE");
@@ -561,7 +561,7 @@ fn usage_like_usage_test() {
     let keys: Vec<&str> = r.as_object().unwrap().keys().map(String::as_str).collect();
     assert_eq!(
         keys,
-        ["from", "to", "account", "totals", "days", "models", "agents", "repos", "accounts", "known", "limits", "sessions", "tracking"],
+        ["from", "to", "account", "totals", "days", "models", "agents", "repos", "accounts", "known", "limits", "sessions", "k0", "tracking"],
         "the shape usage.js answers with"
     );
     assert_eq!(r["days"].as_array().unwrap().len(), 7);
@@ -655,4 +655,18 @@ fn the_usage_route() {
     let (_, v) = sc.call("GET", "/api/usage", None);
     assert_eq!(v["account"], Value::Null, "no account: everybody's");
     assert_eq!(v["days"].as_array().unwrap().len(), 7, "a week by default");
+}
+
+#[test]
+fn an_imported_session_keeps_to_the_title_rule() {
+    let s = k0_server::testing::scratch("import-titles");
+    let repo = s.repo("shop");
+    let item = |id: &str, title: &str| serde_json::json!({"session_id": id, "project_path": repo, "title": title});
+    let body = serde_json::json!({"items": [item("s-short", "reply to the vendor"), item("s-long", "reply to the vendor about the invoice today")]});
+    let (code, v) = s.call("POST", "/api/sessions/import", Some(body));
+    assert_eq!(code, 200, "{v}");
+    assert_eq!(v["created"], 1, "{v}");
+    assert_eq!(v["stories"][0]["title"], "Reply-To-The-Vendor");
+    assert_eq!(v["skipped"][0]["session_id"], "s-long");
+    assert!(v["skipped"][0]["why"].as_str().unwrap().contains("at most 6 words"), "refused with the reason, never cut: {v}");
 }

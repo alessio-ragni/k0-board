@@ -4,7 +4,8 @@
 //!
 //! Every round, in this order: stories made offline get their real K number, oldest first; what
 //! changed here goes up (the `outbox` the triggers of db.js fill); what other machines changed
-//! comes down. A row travels as a document whose references go by uid.
+//! comes down; stories left from outside are put on the board (deposits.rs). A row travels as a
+//! document whose references go by uid.
 //!
 //! Threads instead of promises: the database is locked only to read or write rows, never across a
 //! request to the cloud or a `git` run. `start` runs a round every five seconds on a thread of its
@@ -15,14 +16,15 @@
 
 use crate::App;
 use crate::services::cloud::{self, CloudError, CloudResult};
+use crate::services::deposits;
 use crate::services::run::Cmd;
+use crate::services::tickets;
 use k0_core::Db;
-use k0_core::db::{SYNCED, bind};
+use k0_core::db::{SYNCED, TICKET_TABLES, bind};
 use k0_core::js::{self, Row};
 use k0_core::mirror;
 use rusqlite::types::Value as SqlV;
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::Mutex;
@@ -40,18 +42,27 @@ fn refs(kind: &str) -> Option<&'static [(&'static str, &'static str)]> {
         "check_item" => &[("story_id", "story")],
         "dependency" => &[("story_id", "story"), ("depends_on", "story")],
         "story_log" => &[("story_id", "story")],
+        "ticket" => &[("story_id", "story")],
+        "ticket_comment" | "ticket_link" | "ticket_attachment" | "ticket_event" => &[("ticket_id", "ticket")],
         _ => return None,
     })
 }
 
 /// What stays on this machine: which terminal window, which folder, which commit, which process.
 fn local_only(kind: &str) -> &'static [&'static str] {
-    if kind == "session" { &["terminal_window_id", "work_path", "head_at_start", "pid", "proc_start"] } else { &[] }
+    match kind {
+        "session" => &["terminal_window_id", "work_path", "head_at_start", "pid", "proc_start"],
+        "ticket_attachment" => &["local_path", "tried_at", "trouble"],
+        _ => &[],
+    }
 }
 
 /// The order rows are written in on the way down, so what a row points at is usually there
 /// already. Sessions never come down: a session is a terminal on the machine that opened it.
-const APPLY_ORDER: [&str; 8] = ["epic", "story", "decision", "round", "check_item", "dependency", "story_log", "decision_check"];
+const APPLY_ORDER: [&str; 13] = [
+    "epic", "story", "decision", "round", "check_item", "dependency", "story_log", "decision_check",
+    "ticket", "ticket_comment", "ticket_link", "ticket_attachment", "ticket_event",
+];
 
 /// `MOVED`: the pref naming the account the board was moved to.
 const MOVED: &str = "cloud.moved";
@@ -162,20 +173,7 @@ fn remote_of(app: &App, dir: &str) -> String {
     js::trim(&out.quiet()).to_string()
 }
 
-/// `derivedUid(text)`: a uid that is the same on every machine for the same text.
-pub fn derived_uid(text: &str) -> String {
-    let h: String = Sha256::digest(text.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
-    let v = u8::from_str_radix(&h[16..17], 16).unwrap_or(0) % 4;
-    format!(
-        "{}-{}-5{}-{}{}-{}",
-        &h[0..8],
-        &h[8..12],
-        &h[13..16],
-        &"89ab"[v as usize..v as usize + 1],
-        &h[17..20],
-        &h[20..32]
-    )
-}
+pub use k0_core::tickets::derived_uid;
 
 /// `projectOf(projectPath)`: the cloud's name for a repository, by its `origin` (the same
 /// repository checked out in two places is one project), or by this machine and its path when it
@@ -208,6 +206,16 @@ fn synced(t: &str) -> Option<&'static str> {
 /// `outboxBatch(limit)`: the oldest changes not yet delivered.
 pub fn outbox_batch(db: &Db, limit: i64) -> k0_core::Result<Vec<Row>> {
     db.all("SELECT tbl, row_id, uid, op, at FROM outbox ORDER BY at, tbl, row_id LIMIT ?", &[SqlV::Integer(limit)])
+}
+
+/// The same without the tickets' lines, for a cloud that would refuse them and the rest of the
+/// batch along with them: they stay queued until it knows what they are.
+fn outbox_without_tickets(db: &Db, limit: i64) -> k0_core::Result<Vec<Row>> {
+    let held = TICKET_TABLES.map(|t| format!("'{t}'")).join(", ");
+    db.all(
+        &format!("SELECT tbl, row_id, uid, op, at FROM outbox WHERE tbl NOT IN ({held}) ORDER BY at, tbl, row_id LIMIT ?"),
+        &[SqlV::Integer(limit)],
+    )
 }
 
 /// `outboxDone(entries)`: delivered — only the line as it was read; a change since stays queued.
@@ -248,7 +256,7 @@ pub fn id_of_uid(db: &Db, tbl: &str, uid: &Value) -> k0_core::Result<Option<i64>
     Ok(db.get(&format!("SELECT rowid AS id FROM {t} WHERE uid = ?"), &[bind(uid, 1)?])?.and_then(|r| js::i(&r, "id")))
 }
 
-fn transaction(db: &Db, f: impl FnOnce() -> k0_core::Result<()>) -> k0_core::Result<()> {
+pub(crate) fn transaction(db: &Db, f: impl FnOnce() -> k0_core::Result<()>) -> k0_core::Result<()> {
     db.conn().execute_batch("BEGIN IMMEDIATE")?;
     match f() {
         Ok(()) => Ok(db.conn().execute_batch("COMMIT")?),
@@ -257,6 +265,14 @@ fn transaction(db: &Db, f: impl FnOnce() -> k0_core::Result<()>) -> k0_core::Res
             Err(e)
         }
     }
+}
+
+/// Writes what the cloud already knows, in one transaction: nothing of it is queued to go up.
+pub(crate) fn quietly(db: &Db, f: impl FnOnce() -> k0_core::Result<()>) -> k0_core::Result<()> {
+    db.conn().execute_batch("UPDATE sync_flag SET applying = 1")?;
+    let out = transaction(db, f);
+    db.conn().execute_batch("UPDATE sync_flag SET applying = 0")?;
+    out
 }
 
 /// `applyRemote` with its `put` and `drop`: rows that came from the cloud, written in one
@@ -317,10 +333,7 @@ fn apply_remote(db: &Db, f: impl FnOnce(&Remote) -> k0_core::Result<()>) -> k0_c
         columns.push((t, names.iter().filter_map(|r| js::s(r, "name").map(String::from)).collect()));
     }
     let remote = Remote { db, columns };
-    db.conn().execute_batch("UPDATE sync_flag SET applying = 1")?;
-    let out = transaction(db, || f(&remote));
-    db.conn().execute_batch("UPDATE sync_flag SET applying = 0")?;
-    out
+    quietly(db, || f(&remote))
 }
 
 /// One row of `renumberAll`'s plan.
@@ -495,14 +508,20 @@ fn document_rows(db: &Db, entry: &Row) -> k0_core::Result<(Value, Option<String>
         }
         match refs.iter().find(|(c, _)| c == k) {
             Some((_, to)) => {
-                data.insert(format!("{k}_uid"), uid_of(db, to, v)?);
+                let there = match (tbl, v) {
+                    ("ticket", Value::Null) => tickets::waiting_story(db, &js::or_null(&row, "uid"))?,
+                    _ => uid_of(db, to, v)?,
+                };
+                data.insert(format!("{k}_uid"), there);
             }
             None => {
                 data.insert(k.clone(), v.clone());
             }
         }
     }
-    let project = row.contains_key("project_path").then(|| js::str_or_empty(row.get("project_path")));
+    // A ticket may be about a project and no repository of it yet.
+    let project =
+        row.get("project_path").filter(|p| tbl != "ticket" || !p.is_null()).map(|p| js::str_or_empty(Some(p)));
     Ok((
         json!({"kind": tbl, "uid": js::or_null(&row, "uid"), "deleted": false, "data": data, "changed_at": js::or_null(entry, "at")}),
         project,
@@ -561,9 +580,8 @@ fn apply_spaces(db: &Db, records: &[Value]) -> k0_core::Result<usize> {
             db.drop_space(&uid)?;
         } else {
             let data = r.get("data").cloned().unwrap_or(Value::Null);
-            let name = js::str_or_empty(data.get("name"));
             let changed = r.get("changed_at").map(js::to_number).filter(|n| n.is_finite()).unwrap_or(0.0) as i64;
-            db.put_space(&uid, &name, data.get("repos").unwrap_or(&Value::Null), data.get("modules").unwrap_or(&Value::Null), changed)?;
+            db.put_space(&uid, &data, changed)?;
         }
         n += 1;
     }
@@ -609,6 +627,16 @@ fn apply_board(app: &App, db: &Db, records: &[Value]) -> k0_core::Result<(usize,
                 _ => Row::new(),
             };
             for (k, v) in &data {
+                // Written by a page and not by a k0: what it leaves empty keeps the table's own default.
+                if v.is_null() && TICKET_TABLES.contains(&kind) {
+                    let emptied = match k.as_str() {
+                        "story_id_uid" => "story_id",
+                        "held_status" => "held_status",
+                        _ => continue,
+                    };
+                    row.insert(emptied.into(), Value::Null);
+                    continue;
+                }
                 let col = k.strip_suffix("_uid");
                 if let Some((c, to)) = col.and_then(|c| refs.iter().find(|(x, _)| *x == c)) {
                     let id = id_of_uid(db, to, v)?;
@@ -625,6 +653,7 @@ fn apply_board(app: &App, db: &Db, records: &[Value]) -> k0_core::Result<(usize,
             }
             let required = match kind {
                 "session" | "decision_check" | "check_item" | "story_log" | "dependency" => Some("story_id"),
+                k if k != "ticket" && TICKET_TABLES.contains(&k) => Some("ticket_id"),
                 _ => None,
             };
             if missing && required.map(|c| row.get(c).map(Value::is_null).unwrap_or(true)).unwrap_or(false) {
@@ -670,6 +699,7 @@ pub fn status(app: &App) -> Value {
     let (last, error) = app.svc.sync.last.lock().unwrap().clone();
     s.insert("last_sync".into(), json!(last));
     s.insert("sync_error".into(), json!(error));
+    s.insert("deposits_error".into(), json!(deposits::error(app)));
     Value::Object(s)
 }
 
@@ -766,6 +796,7 @@ pub fn attach(app: &App) -> bool {
 
 /// `detach()`: signed out — keys are counted here again and nothing more is queued.
 pub fn detach(app: &App) {
+    tickets::forget(app);
     let db = app.db.lock().unwrap();
     db.use_cloud_keys(false);
     let _ = db.set_sync_recording(false, false);
@@ -788,11 +819,11 @@ fn give_real_keys(app: &App) -> CloudResult<()> {
 }
 
 /// `sendUp()`: the outbox, two hundred lines at a time, twenty batches a round at most.
-fn send_up(app: &App) -> CloudResult<()> {
+fn send_up(app: &App, with_tickets: bool) -> CloudResult<()> {
     for _ in 0..20 {
         let (batch, docs) = {
             let db = app.db.lock().unwrap();
-            let batch = outbox_batch(&db, 200)?;
+            let batch = if with_tickets { outbox_batch(&db, 200)? } else { outbox_without_tickets(&db, 200)? };
             let docs = batch.iter().map(|e| document_rows(&db, e)).collect::<k0_core::Result<Vec<_>>>()?;
             (batch, docs)
         };
@@ -874,8 +905,21 @@ fn send_projects(app: &App) -> CloudResult<()> {
     Ok(())
 }
 
+/// The repositories already named this run that are still on this machine: `(uid, folder)`, the
+/// first folder when the same repository is checked out twice.
+pub fn local_repositories(app: &App) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = vec![];
+    for (path, p) in app.svc.sync.project_ids.lock().unwrap().iter() {
+        if !out.iter().any(|(uid, _)| *uid == p.uid) && std::path::Path::new(path).join(".git").exists() {
+            out.push((p.uid.clone(), path.clone()));
+        }
+    }
+    out
+}
+
 /// `GET /api/spaces`: the projects as they came down, each repository with the folder it is in
-/// on this machine, or `path: null` when this machine does not have it.
+/// on this machine, or `path: null` when this machine does not have it. `paths` are all its
+/// folders, for a repository cloned more than once; `path` is the first.
 pub fn spaces(app: &App) -> k0_core::Result<Value> {
     let here = repositories(app);
     let paths: Vec<(String, String)> =
@@ -893,8 +937,8 @@ pub fn spaces(app: &App) -> k0_core::Result<Value> {
                 .map(|u| {
                     let uid = js::str_or_empty(Some(u));
                     let known = here.iter().find(|p| p.uid == uid);
-                    let path = paths.iter().find(|(id, _)| *id == uid).map(|(_, p)| Value::String(p.clone()));
-                    json!({"uid": uid, "name": known.map(|p| p.name.clone()), "path": path.unwrap_or(Value::Null)})
+                    let folders: Vec<&String> = paths.iter().filter(|(id, _)| *id == uid).map(|(_, p)| p).collect();
+                    json!({"uid": uid, "name": known.map(|p| p.name.clone()), "path": folders.first(), "paths": folders})
                 })
                 .collect();
             r.insert("repos".into(), Value::Array(repos));
@@ -904,22 +948,114 @@ pub fn spaces(app: &App) -> k0_core::Result<Value> {
     Ok(Value::Array(list))
 }
 
-/// `bringDown()`: what other machines changed, five hundred rows at a time.
-fn bring_down(app: &App) -> CloudResult<()> {
+/// What the project a repository is in has for its stories: the names of its modules, and the
+/// types it adds to everybody's.
+#[derive(Clone, Debug, Default)]
+pub struct Labels {
+    pub modules: Vec<String>,
+    pub extra_types: Vec<String>,
+}
+
+impl Labels {
+    /// Every type a story there may have.
+    pub fn types(&self) -> Vec<String> {
+        k0_core::db::types_with(&self.extra_types)
+    }
+}
+
+/// The labels of every repository this machine knows to be in a project, by local path. Only what the sync has already learnt about the repositories is used: it never runs
+/// `git`, so it is safe with the database held. A repository in no project is not in the map.
+pub fn labels_by_repo(app: &App, db: &k0_core::db::Db) -> std::collections::HashMap<String, Labels> {
+    let paths: Vec<(String, String)> =
+        app.svc.sync.project_ids.lock().unwrap().iter().map(|(path, p)| (p.uid.clone(), path.clone())).collect();
+    let mut out = std::collections::HashMap::new();
+    for space in db.spaces().unwrap_or_default() {
+        let names: Vec<String> = space
+            .get("modules")
+            .and_then(Value::as_array)
+            .map(|ms| {
+                ms.iter()
+                    .filter_map(|m| m.get("name").and_then(Value::as_str).or(m.as_str()))
+                    .map(str::trim)
+                    .filter(|n| !n.is_empty())
+                    .map(String::from)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let labels = Labels { modules: names, extra_types: k0_core::db::extra_types(&space) };
+        for u in space.get("repos").and_then(Value::as_array).cloned().unwrap_or_default() {
+            let uid = js::str_or_empty(Some(&u));
+            // Every clone of it: two folders with the same origin are one repository to the cloud.
+            for (_, path) in paths.iter().filter(|(id, _)| *id == uid) {
+                out.insert(path.clone(), labels.clone());
+            }
+        }
+    }
+    out
+}
+
+/// On start, when there are projects: learns which folder is which repository, on a thread of its
+/// own. A sync round does it too, but only with k0 Cloud answering, and the modules are already
+/// here: offline, the board would show none and refuse a good one.
+pub fn learn_for_modules(app: &App) {
+    if app.db.lock().unwrap().spaces().is_ok_and(|s| s.is_empty()) {
+        return;
+    }
+    let app = app.arc();
+    std::thread::spawn(move || {
+        repositories(&app);
+    });
+}
+
+/// The cloud's uid for a repository the sync has already learnt about; never runs `git`.
+pub fn known_uid(app: &App, project_path: &str) -> Option<String> {
+    app.svc.sync.project_ids.lock().unwrap().iter().find(|(p, _)| p == project_path).map(|(_, p)| p.uid.clone())
+}
+
+/// What a story in this repository may have: its project's, or only everybody's types.
+pub fn labels_of(app: &App, db: &k0_core::db::Db, project_path: &str) -> Labels {
+    labels_by_repo(app, db).remove(project_path).unwrap_or_default()
+}
+
+/// The modules a story in this repository may have: its project's, or none.
+pub fn modules_of(app: &App, db: &k0_core::db::Db, project_path: &str) -> Vec<String> {
+    labels_of(app, db, project_path).modules
+}
+
+/// Why the `type` or `module` in a request cannot be taken for a story that is, or is about to
+/// be, in `project_path`. A module is checked only when one is sent.
+pub fn labels_refusal(app: &App, db: &k0_core::db::Db, project_path: &str, body: &js::Row) -> Option<String> {
+    if body.get("type").is_none() && body.get("module").is_none() {
+        return None;
+    }
+    let labels = labels_of(app, db, project_path);
+    if let Some(why) = body.get("type").and_then(|v| k0_core::db::type_refusal(&labels.types(), v)) {
+        return Some(why);
+    }
+    k0_core::db::module_refusal(&labels.modules, body.get("module")?)
+}
+
+/// `bringDown()`: what other machines changed, five hundred rows at a time. Whether that was all of
+/// it: a round stops at ten thousand rows, and the next one goes on.
+fn bring_down(app: &App) -> CloudResult<bool> {
     learn_projects(app);
     for _ in 0..20 {
         let rows = cloud::pull(app, cloud::pulled_to(app), 500)?;
         if rows.is_empty() {
-            return Ok(());
+            return Ok(true);
         }
-        apply(app, &app.db.lock().unwrap(), &rows)?;
+        {
+            let db = app.db.lock().unwrap();
+            let ready = tickets::hold_early(&db, &rows)?;
+            apply(app, &db, &ready)?;
+        }
         cloud::set_pulled_to(app, rows.last().and_then(|r| r.get("seq")).unwrap_or(&Value::Null));
         app.svc.sync.pulled.fetch_add(rows.len() as i64, Ordering::SeqCst);
         if rows.len() < 500 {
-            return Ok(());
+            return Ok(true);
         }
     }
-    Ok(())
+    Ok(false)
 }
 
 fn round_body(app: &App) -> CloudResult<bool> {
@@ -940,10 +1076,19 @@ fn round_body(app: &App) -> CloudResult<bool> {
     if !attach(app) {
         return Ok(false);
     }
+    let with_tickets = tickets::open(app);
     give_real_keys(app)?;
-    send_up(app)?;
+    if with_tickets {
+        tickets::give_numbers(app)?;
+    }
+    send_up(app, with_tickets)?;
     send_projects(app)?;
-    bring_down(app)?;
+    if bring_down(app)? {
+        tickets::settle(app)?;
+    }
+    deposits::take(app);
+    // Last: a file can take a minute, and nothing else should wait for it.
+    tickets::fetch_files(app)?;
     Ok(true)
 }
 

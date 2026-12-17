@@ -1,6 +1,6 @@
 ---
 name: k0-settings
-description: Changes how the k0 window looks and whether it notifies — light or dark theme, the font, the size of the text, notifications on or off — by editing its settings file; the window applies the change at once. Use this skill when the user says "dark theme", "light theme", "follow the Mac", "bigger font", "smaller text", "make the text larger", "change the font to Menlo", "turn notifications off", "stop notifying me", or in Italian "metti il tema scuro", "tema chiaro", "come il Mac", "font più grande", "testo più piccolo", "ingrandisci il testo", "cambia il carattere", "spegni le notifiche", "riaccendi le notifiche". Do not use it for Claude Code's own settings (model, effort, permissions): those are the buttons on the session bar.
+description: Changes the settings of the k0 window — theme, font, text size, notifications, closing summary, handovers that start alone, weekends in the weekly share. Use for "dark theme", "bigger font", "tema scuro", "testo più grande", "spegni le notifiche", "togli il riepilogo finale". Not for Claude Code's own (model, effort).
 ---
 
 # k0-settings
@@ -18,7 +18,10 @@ the window within half a second, with no restart and nothing else to do.
   "theme": "dark",
   "font_family": "System",
   "font_size": 16,
-  "notifications": true
+  "notifications": true,
+  "handover_autostart": false,
+  "closing_summary": true,
+  "weekends": true
 }
 ```
 
@@ -28,12 +31,15 @@ the window within half a second, with no restart and nothing else to do.
 | `font_family` | `"System"` or the name of a font installed on the Mac (`"Helvetica Neue"`, `"Avenir Next"`, `"Menlo"`, `"Georgia"`…) | The letters of everything in the window |
 | `font_size` | a number from `10` to `28` (default `16`) | The size of ordinary text; everything else follows it |
 | `notifications` | `true` or `false` (default `true`) | A Mac notification when a story needs an answer or an approval — the same switch as the menu bar's |
+| `handover_autostart` | `true` or `false` (default `false`) | A handover story (`/k0-handover`) starts its own session in Plan as soon as it is created, instead of waiting for a click on the board |
+| `closing_summary` | `true` or `false` (default `true`) | Claude ends a piece of work with *What I did* and *What's left for you*, in numbered lines. Counts from the next new conversation: say so when you change it |
+| `weekends` | `true` or `false` (default `true`) | Saturday and Sunday count among the days the week's allowance is shared over, in the side panel's Context |
 
 A key left out keeps its default. A value that makes no sense is ignored, not an error, with two
 leniencies: `theme` is read without regard to case and also takes `"auto"` or `"mac"` for
 `"system"`; a `font_size` outside 10–28 is brought to the nearest end (40 reads as 28). Whenever
 the window itself writes the file (the settings page, ⌘+ and ⌘−, the menu bar's switch) it writes
-all four keys.
+all six keys.
 
 ## How to do it
 

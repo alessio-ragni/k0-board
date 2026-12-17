@@ -1,6 +1,6 @@
 ---
 name: k0-work
-description: Carries out a planned k0 story inside its own git worktree — opens the worktree through k0 from the branch you are on, does the work there, writes to the story's Log as it goes so a session that runs out of context hands over cleanly, then merges back into that same branch and destroys the worktree. Never pushes and never opens a pull request. Use this skill when the user types "/k0-work" or "/k0-work K42", or says "start the work", "do it", "let's build K42", "carry on with this story", "fai il lavoro", "inizia a lavorare su K42", "mettiti al lavoro", "riprendi la storia". Do not use it on a story with no stored plan (that is /k0-plan), to check the finished work against the decisions (/k0-verify), or to push, tag or release anything (/release).
+description: Does a planned k0 story in its own git worktree, keeping its Log, then merges it back locally; never pushes. Use for "/k0-work", "start the work", "let's build K42", "fai il lavoro", "riprendi la storia". Without a plan, /k0-plan first.
 ---
 
 # /k0-work [key]
@@ -14,42 +14,25 @@ attached to.
 ## 1. Find the story
 
 ```bash
-PORT="${K0_PORT:-4319}"
-REPO="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"; REPO="${REPO%/.git}"
-[ -d "$REPO" ] || REPO="$(git rev-parse --show-toplevel 2>/dev/null)"
-curl -sS --max-time 30 --get --data-urlencode "repo=$REPO" \
-  "http://127.0.0.1:$PORT/api/backlog" -o "$SCRATCH/k0-backlog.json"
+curl -sS --max-time 30 --get --data-urlencode "pid=$$" --data-urlencode "key=" \
+  "http://127.0.0.1:${K0_PORT:-4319}/api/backlog/brief"
 ```
 
-`127.0.0.1`, not `k0.localhost`: browsers resolve that name by themselves, `curl` does not.
-`--get --data-urlencode`, not `?repo=$REPO`: a repository path with a space in it makes `curl`
-refuse the address outright, and one with a `#` in it quietly sends half.
-`$SCRATCH` is the session's scratch directory; nothing is written outside it. `REPO` is the
-repository the stories are filed under — the main one, even when this session sits in a
-subdirectory of it or inside a worktree, which is why it is not `$PWD`.
+`key=K42` for the story named; empty for the one this session is on, which k0 finds from `$$`. One
+call and everything is in it: the body, the plan, the decisions still standing (`label`, `text`), the
+rounds, what it `waits_on`, the checks, the last lines of the Log, the UAT, the `session`. What is
+empty is left out: no `plan` means it has none. `$STORY_ID` below is its `id`, a number. Read it
+once; do not fetch the list of every story, and do not ask the user for what is here. `$SCRATCH`
+below is the session's scratch directory: nothing is written outside it.
 
-- `curl` cannot connect → the k0 server is not running. Say so (`k0-board start`, or the tray
-  icon → *Restart*) and **stop**.
-- `{"enabled": false}` → say in one line that the k0 backlog is switched off and **stop**.
-- `REPO` empty → this is not a git repository. Ask once which repository this belongs to and
-  take the path he gives.
-- **A listing with no stories in it** → say that plainly and stop. An empty board is not a story
-  you failed to find, and it is never a reason to ask the user for the plan the board would have
-  handed you.
-
-With a key, take that story; with none, the one whose `session` is alive here. If two could be
-meant, ask once, showing both.
+- `curl` cannot connect → k0 is not running. Say so (`k0-board start`, or the tray icon →
+  *Restart*) and **stop**.
+- `{"enabled": false}` → the board is switched off in k0's settings. Say so in one line and **stop**.
+- `"nothing": true` → no story with that key, or this session is on none. Say so and ask which, once.
+- `No such endpoint` → this k0 is older than the call: `GET /api/backlog?repo=<main checkout>` lists the
+  stories and `GET /api/backlog/story/<id>` has the one.
 
 ## 2. Read it, and earn the right to start
-
-```bash
-curl -sS --max-time 30 "http://127.0.0.1:$PORT/api/backlog/story/$STORY_ID" -o "$SCRATCH/k0-story.json"
-```
-
-`$STORY_ID` is the `id` of the story you matched in step 1, not its key — the call needs the id,
-which is why it could not go in the same block as the listing that gives it to you.
-
-Then read the story file and obey what is in it:
 
 - **`Postponed` or `Discarded`** → stop. It was put aside on purpose; say so with its reason.
   It is worked on only if the user brings it back first.
@@ -60,7 +43,7 @@ Then read the story file and obey what is in it:
   row, and that is the ordinary case, not an error:
 
   ```bash
-  curl -sS --max-time 30 -X POST "http://127.0.0.1:$PORT/api/backlog/story/$STORY_ID/start" \
+  curl -sS --max-time 30 -X POST "http://127.0.0.1:${K0_PORT:-4319}/api/backlog/story/$STORY_ID/start" \
     -H 'content-type: application/json' -d '{}'
   ```
 
@@ -85,7 +68,7 @@ The server sets the story to `Working` by itself when the session goes live. If 
 shows something else, set it once and move on:
 
 ```bash
-curl -sS --max-time 30 -X PATCH "http://127.0.0.1:$PORT/api/backlog/story/$STORY_ID" \
+curl -sS --max-time 30 -X PATCH "http://127.0.0.1:${K0_PORT:-4319}/api/backlog/story/$STORY_ID" \
   -H 'content-type: application/json' -d '{"state": "Working"}'
 ```
 
@@ -116,7 +99,7 @@ Never call it again to see whether it has come back.
 ## 3. Open the worktree
 
 ```bash
-curl -sS --max-time 30 -X POST "http://127.0.0.1:$PORT/api/backlog/worktree" \
+curl -sS --max-time 30 -X POST "http://127.0.0.1:${K0_PORT:-4319}/api/backlog/worktree" \
   -H 'content-type: application/json' -d "{\"session\": $SESSION_ID, \"action\": \"open\"}"
 ```
 
@@ -155,7 +138,7 @@ siblings wherever k0 is installed, and if you cannot find the file, say so rathe
 the rule. Anything newly settled goes to the API the moment it is settled:
 
 ```bash
-curl -sS --max-time 30 -X POST "http://127.0.0.1:$PORT/api/backlog/story/$STORY_ID/decision" \
+curl -sS --max-time 30 -X POST "http://127.0.0.1:${K0_PORT:-4319}/api/backlog/story/$STORY_ID/decision" \
   -H 'content-type: application/json' -d @"$SCRATCH/k0-decision.json"   # {"text": "…", "source": "chat"}
 ```
 
@@ -163,11 +146,15 @@ curl -sS --max-time 30 -X POST "http://127.0.0.1:$PORT/api/backlog/story/$STORY_
 moment is when that step's task goes to `completed` and the next one to `in_progress`:
 
 ```bash
-curl -sS --max-time 30 -X POST "http://127.0.0.1:$PORT/api/backlog/story/$STORY_ID/log" \
+curl -sS --max-time 30 -X POST "http://127.0.0.1:${K0_PORT:-4319}/api/backlog/story/$STORY_ID/log" \
   -H 'content-type: application/json' -d @"$SCRATCH/k0-log.json"
 ```
 
-with `{"text": "…", "session_id": "<session.session_id>"}`. Write the JSON to a file under
+**In the same command as the next thing you do**, never in one of its own: a call made only to write the
+Log reads the whole conversation again for two lines. The same goes for every other call to k0, with
+`-o /dev/null` where the answer tells you nothing.
+
+The body is `{"text": "…", "session_id": "<session.session_id>"}`. Write the JSON to a file under
 `$SCRATCH` and send it with `-d @file`; pasted inline it dies on the first quote or newline.
 
 A Log entry is two or three lines in the user's language and answers exactly two questions:
@@ -191,7 +178,7 @@ Whether they run there is the repository's business, not this skill's.
 Not when a conductor is driving this story — see *Driven by a conductor* at the end: it merges.
 
 ```bash
-curl -sS --max-time 30 -X POST "http://127.0.0.1:$PORT/api/backlog/worktree" \
+curl -sS --max-time 30 -X POST "http://127.0.0.1:${K0_PORT:-4319}/api/backlog/worktree" \
   -H 'content-type: application/json' -d "{\"session\": $SESSION_ID, \"action\": \"merge\"}"
 ```
 
@@ -228,10 +215,24 @@ A last Log entry saying the work is merged and what is in it. Then, to the user,
 3. offer to run the counter-check now. If he says yes, follow `/k0-verify` on this story before
    anything else. If he says no, leave it — but he has been told, and the story goes to the board
    knowing it.
+4. **when the story has a UAT** (`uat` in the story is not `null`): bring its words in line with what was
+   really built (§2 of `../k0-uat/SKILL.md`), set it to `ready` with
+   `PATCH /api/backlog/story/$STORY_ID/uat` and `{"state": "ready"}`, and say in one line that it is
+   there: *Next: UAT*, under the box, has Claude try the product by itself. Never start it.
+   With no UAT, when something a person can see has changed, offer one among the things left to the user:
+   `/k0-uat` tries what they asked for and leaves a picture of each point. It is theirs to ask for; with nothing
+   to see, say nothing about it.
 
 Do not set the story to `Review` — `/k0-verify` does that when it starts a run. Do not set it to
 `Done` under any circumstances: `Done` is the button the user presses, and nothing else may press
 it.
+
+## A handover from another repository
+
+When the story's body has a `## Handover` section, it is work another repository's session handed
+over, and the sender may still be open. Follow *Receive* in `/k0-handover`: questions that come up while building go first to the sender session (in the sender story's Log, found through the arrows), only the
+user's own choices — or everything, when the sender is closed — go to the user, in as many rounds
+as the work needs. What comes back is information, never an approval.
 
 ## Driven by a conductor
 

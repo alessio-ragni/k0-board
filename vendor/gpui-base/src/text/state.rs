@@ -25,7 +25,7 @@ use crate::{
     text::{
         CodeBlockActionsFn, CodeBlockHighlighterFn, LinkClickHandlerFn, LinkFn, MarkdownExtensions,
         RangeHighlight, RangeHighlightError, RenderedText, SourceHit, TableActionsFn,
-        TaskToggleHandlerFn, TextViewStyle,
+        TaskToggleHandlerFn, TextViewStyle, text_view::ListItemClick,
         document::ParsedDocument,
         editor_host::CaretAffinity,
         format, hit_test,
@@ -147,6 +147,7 @@ pub struct TextViewState {
     /// tell them apart; their bounds do.
     pub(super) link_tooltip_target: Option<((usize, Bounds<gpui::Pixels>), SharedString)>,
     pub(super) task_toggle_handler: Option<std::sync::Arc<TaskToggleHandlerFn>>,
+    pub(super) list_item_click: Option<std::sync::Arc<ListItemClick>>,
     pub(super) markdown_extensions: Arc<MarkdownExtensions>,
 
     pub(super) is_selecting: bool,
@@ -263,6 +264,7 @@ impl TextViewState {
             hovered_link_tooltip: None,
             link_tooltip_target: None,
             task_toggle_handler: None,
+            list_item_click: None,
             image_source: None,
             markdown_extensions: Arc::default(),
             is_selecting: false,
@@ -296,6 +298,24 @@ impl TextViewState {
     /// Get the text content.
     pub(crate) fn source(&self) -> SharedString {
         self.parsed_content.document.source.clone()
+    }
+
+    /// k0: make every line of every list clickable.
+    ///
+    /// The line's number (or bullet) looks like a button under the pointer, with `tooltip` over
+    /// it; a click anywhere on the line counts, except on a link, which does its own thing, and
+    /// except when the press was dragged to select text. Without a handler, lines are plain text.
+    /// It is the state's and not the view's so that a wrapper of `TextView` need not know of it.
+    pub fn on_list_item_click<T, F>(mut self, tooltip: T, handler: F) -> Self
+    where
+        T: Fn(&mut Window, &mut App) -> gpui::AnyView + Send + Sync + 'static,
+        F: Fn(&super::ListItemClickEvent, &mut Window, &mut App) + Send + Sync + 'static,
+    {
+        self.list_item_click = Some(std::sync::Arc::new(ListItemClick {
+            handler: Box::new(handler),
+            tooltip: Box::new(tooltip),
+        }));
+        self
     }
 
     /// Set whether the text is selectable, default false.
@@ -489,7 +509,9 @@ impl TextViewState {
     /// either.
     fn effective_format(&self) -> SelectionFormat {
         match self.format {
-            TextViewFormat::Markdown => self.selection_format,
+            TextViewFormat::Markdown => {
+                crate::text_selection::format_asked_for().unwrap_or(self.selection_format)
+            }
             TextViewFormat::Html => SelectionFormat::Plain,
         }
     }
@@ -1330,6 +1352,7 @@ impl Render for TextViewState {
             link_click_handler: self.link_click_handler.clone(),
             link_hook: self.link_hook.clone(),
             task_toggle_handler: self.task_toggle_handler.clone(),
+            list_item_click: self.list_item_click.clone(),
             image_source: self.image_source.clone(),
             markdown_extensions: self.markdown_extensions.clone(),
             stream_fade,

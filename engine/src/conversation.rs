@@ -5,7 +5,13 @@
 
 use serde_json::{Map, Value, json};
 
+use crate::between::{self, Read};
 use crate::wire::{self, Mode};
+
+/// What Resume sends: the conversation is whole, but the last step may be half done.
+pub const RESUME: &str = "You were interrupted halfway: Claude Code was closed from outside. Before repeating anything, \
+check what the last step left half done. Ask again any question that got no answer, and start again any agent or \
+command that was running in the background and is still needed. Then carry on from where you were.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Phase {
@@ -60,6 +66,8 @@ pub struct Ask {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Item {
     You { text: String, pictures: usize },
+    /// What another session wrote to this one, by its name.
+    Session { name: String, text: String },
     Claude { text: String, live: bool },
     Tool { id: String, name: String, about: String, output: String, state: ToolState, steps: usize },
     Ask(Ask),
@@ -130,6 +138,43 @@ pub struct Touched {
     pub created: bool,
 }
 
+/// Where one of the things Claude set itself to do stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TaskState {
+    Todo,
+    Doing,
+    Done,
+}
+
+/// One line of the list Claude keeps of what it is doing.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TaskItem {
+    pub id: String,
+    pub subject: String,
+    /// How it is said while it is being done: "Running the tests". Empty when Claude gave none.
+    pub doing: String,
+    pub state: TaskState,
+}
+
+/// What Claude Code says of the plan's limits, as the last answer from the service had them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Limits {
+    /// The weekly allowance gone, from 0 to 1, and when it starts again (seconds since 1970).
+    pub week: (f64, i64),
+    /// The same for the five hours.
+    pub five_hours: Option<(f64, i64)>,
+}
+
+/// How Claude decides when to summarise the conversation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Compacts {
+    /// The size Claude Code picks for the model.
+    Auto,
+    /// The one set with `/autocompact`.
+    Chosen,
+    Never,
+}
+
 #[derive(Debug)]
 pub struct Conversation {
     pub items: Vec<Item>,
@@ -141,8 +186,14 @@ pub struct Conversation {
     pub background: usize,
     /// Something in here is due to wake the session up by itself.
     pub has_timers: bool,
-    /// How much of the plan's weekly allowance is gone, from 0 to 1, when Claude Code says.
-    pub used: Option<f64>,
+    /// Claude Code went away in the middle of something, and nobody has gone back to it yet. Said
+    /// beside `phase`, which is `Off` as for a session put to sleep.
+    pub stopped: bool,
+    /// The plan's limits, when Claude Code says, and how many times it has said them.
+    pub limits: Option<Limits>,
+    pub limits_heard: usize,
+    /// The list Claude keeps of what it is doing, in its order.
+    pub tasks: Vec<TaskItem>,
     /// What can be typed after `/` here, as the last process said.
     pub commands: Vec<crate::commands::Command>,
     pub models: Vec<(String, String)>,
@@ -156,19 +207,18 @@ pub struct Conversation {
     pub effort: String,
     /// What it is doing now, while it works.
     pub activity: Activity,
-    /// The skills Claude invoked here, in order, most recent last.
-    pub skills: Vec<String>,
     /// Claude is thinking before it answers or acts: nothing to show yet but that.
     pub thinking: bool,
     /// How many tokens the conversation fills now: what the last answer was given to read.
     pub context_used: Option<u64>,
-    /// How many it can hold, when Claude Code says; see [`Conversation::context_share`].
+    /// How many it can hold before Claude summarises it, once Claude Code has said.
     pub context_window: Option<u64>,
+    /// Where it is summarised, as Claude Code says; nothing until it has been asked.
+    pub compacts: Option<Compacts>,
     streaming: Option<usize>,
+    /// Changes to the list asked for and not yet answered: one that fails changes nothing.
+    asked_tasks: std::collections::HashMap<String, (String, Value)>,
 }
-
-/// The window of a model that does not hold a million tokens.
-const SMALL_WINDOW: u64 = 200_000;
 
 const TIMERS: [&str; 3] = ["CronCreate", "ScheduleWakeup", "Monitor"];
 const WRITERS: [&str; 4] = ["Write", "Edit", "MultiEdit", "NotebookEdit"];
@@ -184,7 +234,10 @@ impl Conversation {
             files: Vec::new(),
             background: 0,
             has_timers: false,
-            used: None,
+            stopped: false,
+            limits: None,
+            limits_heard: 0,
+            tasks: Vec::new(),
             commands: Vec::new(),
             models: Vec::new(),
             cwd: String::new(),
@@ -192,29 +245,26 @@ impl Conversation {
             session_id: String::new(),
             effort: String::new(),
             activity: Activity::Thinking,
-            skills: Vec::new(),
             thinking: false,
             context_used: None,
             context_window: None,
+            compacts: None,
             streaming: None,
+            asked_tasks: Default::default(),
         }
     }
 
-    /// How full the conversation is, from 0 to 1, of [`Conversation::context_size`].
+    /// How full the conversation is, from 0 to 1. Nothing while its size is not known:
+    /// a size k0 made up would change under the reader's eyes.
     pub fn context_share(&self) -> Option<f64> {
         let used = self.context_used?;
-        Some(used as f64 / self.context_size() as f64)
+        Some(used as f64 / self.context_window? as f64)
     }
 
-    /// How much the conversation can hold: what Claude Code said at the end of a turn; until it
-    /// says, a million tokens for a `[1m]` model or for a conversation already past two hundred
-    /// thousand — it would have been compacted otherwise — and two hundred thousand for the rest.
-    pub fn context_size(&self) -> u64 {
-        if let Some(window) = self.context_window.filter(|w| *w > 0) {
-            return window;
-        }
-        let big = self.model.ends_with("[1m]") || self.context_used.is_some_and(|u| u > SMALL_WINDOW);
-        if big { 1_000_000 } else { SMALL_WINDOW }
+    /// The size belonged to another model: nothing is known until Claude Code says again.
+    pub fn forget_window(&mut self) {
+        self.context_window = None;
+        self.compacts = None;
     }
 
     /// An answer's `usage`: what it was given to read is how full the conversation is.
@@ -232,9 +282,15 @@ impl Conversation {
         self.items.iter().rposition(|i| matches!(i, Item::Ask(a) if a.answered.is_none()))
     }
 
+    /// A message to Claude, whoever wrote it: the person, or another session through k0. What k0
+    /// adds for Claude alone is not shown.
     pub fn say(&mut self, text: &str, pictures: usize) -> Change {
-        self.items.push(Item::You { text: text.to_string(), pictures });
+        self.items.push(match between::read(text) {
+            Read::Yours(text) => Item::You { text: text.to_string(), pictures },
+            Read::From { name, text } => Item::Session { name: name.to_string(), text: text.to_string() },
+        });
         self.phase = Phase::Working;
+        self.stopped = false;
         self.activity = Activity::Thinking;
         Change::Added
     }
@@ -261,18 +317,33 @@ impl Conversation {
                 _ => {}
             }
         }
-        let was_busy = matches!(self.phase, Phase::Working | Phase::Waiting | Phase::Starting);
+        // Quiet on the surface but with a command, an agent or a timer still out: it was in the
+        // middle of something too.
+        let was_busy = matches!(self.phase, Phase::Working | Phase::Waiting | Phase::Starting)
+            || self.background > 0
+            || self.has_timers;
         self.phase = Phase::Off;
         self.thinking = false;
         self.background = 0;
         self.has_timers = false;
         // Ended while idle and with nothing to complain about: k0 tidying up, or a kill from outside.
-        let failed = matches!(code, Some(c) if c != 0 && c != 143);
+        let killed = matches!(code, Some(129..=159));
+        let failed = !killed && matches!(code, Some(c) if c != 0);
         if !expected && (was_busy || failed) {
-            let why = if complaint.is_empty() { "It did not say why.".to_string() } else { complaint.to_string() };
-            out.push(self.note(format!("Claude Code stopped. {why} Write again to pick the conversation up."), true));
+            let why = match complaint {
+                "" if killed => "Something outside k0 closed it.",
+                "" => "It did not say why.",
+                said => said,
+            };
+            out.push(self.interrupted(why));
         }
         out
+    }
+
+    /// Stopped halfway, and why: it stays so until somebody writes.
+    pub fn interrupted(&mut self, why: &str) -> Change {
+        self.stopped = true;
+        self.note(format!("Claude Code stopped. {why} Press Resume, or write, to pick the conversation up."), true)
     }
 
     pub fn apply(&mut self, line: &Value) -> Vec<Change> {
@@ -290,7 +361,14 @@ impl Conversation {
             }
             "rate_limit_event" => {
                 let info = &line["rate_limit_info"];
-                self.used = info["unifiedWindows"]["seven_day"]["utilization"].as_f64().or(self.used);
+                let window = |name: &str| {
+                    let w = &info["unifiedWindows"][name];
+                    Some((w["utilization"].as_f64()?, w["resetsAt"].as_f64()? as i64))
+                };
+                if let Some(week) = window("seven_day") {
+                    self.limits = Some(Limits { week, five_hours: window("five_hour") });
+                    self.limits_heard += 1;
+                }
                 if info["status"] == "rejected" {
                     out.push(self.note("Your Claude plan has reached its limit for now.", true));
                 }
@@ -308,6 +386,18 @@ impl Conversation {
                 let applied = &answer["applied"];
                 if let Some(effort) = applied["effort"].as_str() {
                     self.effort = effort.to_string();
+                    out.push(Change::Around);
+                }
+                // The answer to `get_context_usage`.
+                if let Some(window) = answer["maxTokens"].as_u64().filter(|w| *w > 0) {
+                    self.context_window = Some(window);
+                    self.compacts = Some(if answer["isAutoCompactEnabled"] == false {
+                        Compacts::Never
+                    } else if answer["autocompactSource"] == "settings" {
+                        Compacts::Chosen
+                    } else {
+                        Compacts::Auto
+                    });
                     out.push(Change::Around);
                 }
                 if let Some(model) = applied["model"].as_str().or(answer["model"].as_str()) {
@@ -334,6 +424,7 @@ impl Conversation {
                 if let Some(id) = line["session_id"].as_str() {
                     if !self.session_id.is_empty() && self.session_id != id {
                         self.context_used = None;
+                        self.tasks.clear();
                         out.push(self.note("A new conversation starts here.", false));
                     }
                     self.session_id = id.to_string();
@@ -452,10 +543,9 @@ impl Conversation {
         if !matches!(name, "AskUserQuestion" | "ExitPlanMode") {
             self.activity = Activity::Tool { name: name.to_string(), about: about(name, input) };
         }
-        if name == "Skill"
-            && let Some(skill) = input["skill"].as_str().filter(|s| !s.is_empty())
-        {
-            self.skills.push(skill.trim_start_matches('/').to_string());
+        if matches!(name, "TaskCreate" | "TaskUpdate" | "TodoWrite") {
+            let id = block["id"].as_str().unwrap_or_default().to_string();
+            self.asked_tasks.insert(id, (name.to_string(), input.clone()));
         }
         // These two are shown as the question and the plan they are, when the request arrives.
         if matches!(name, "AskUserQuestion" | "ExitPlanMode") {
@@ -498,8 +588,15 @@ impl Conversation {
             if block["type"] != "tool_result" {
                 continue;
             }
-            let Some(ix) = self.tool(block["tool_use_id"].as_str().unwrap_or_default()) else { continue };
+            let tool = block["tool_use_id"].as_str().unwrap_or_default();
+            let Some(ix) = self.tool(tool) else { continue };
             let said = plain(&block["content"]);
+            if let Some((name, input)) = self.asked_tasks.remove(tool)
+                && block["is_error"] != true
+            {
+                self.task_changed(&name, &input, &said);
+                out.push(Change::Around);
+            }
             for link in published(&said) {
                 self.touch(&link, true, true);
                 out.push(Change::Around);
@@ -513,14 +610,68 @@ impl Conversation {
         }
     }
 
+    /// One change to Claude's list, once Claude Code has made it. A task never heard of — its
+    /// beginning is in a part of the conversation too old to be read — is left alone.
+    fn task_changed(&mut self, name: &str, input: &Value, said: &str) {
+        let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
+        match name {
+            "TaskCreate" => {
+                // "Task #3 created successfully: …": the number is only in the answer.
+                let id: String = said.split_once('#').map(|(_, r)| r.chars().take_while(char::is_ascii_digit).collect()).unwrap_or_default();
+                if id.is_empty() {
+                    return;
+                }
+                // A number used again: Claude Code has started a new list.
+                if self.tasks.iter().any(|t| t.id == id) {
+                    self.tasks.clear();
+                }
+                self.tasks.push(TaskItem { id, subject: text(&input["subject"]), doing: text(&input["activeForm"]), state: TaskState::Todo });
+            }
+            "TaskUpdate" => {
+                let id = input["taskId"].as_str().map(str::to_string).unwrap_or_else(|| input["taskId"].to_string());
+                if input["status"] == "deleted" {
+                    return self.tasks.retain(|t| t.id != id);
+                }
+                let Some(task) = self.tasks.iter_mut().find(|t| t.id == id) else { return };
+                if let Some(state) = task_state(&input["status"]) {
+                    task.state = state;
+                }
+                if let Some(subject) = input["subject"].as_str() {
+                    task.subject = subject.to_string();
+                }
+                if let Some(doing) = input["activeForm"].as_str() {
+                    task.doing = doing.to_string();
+                }
+            }
+            // The older tool gives the whole list every time.
+            _ => {
+                self.tasks = input["todos"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .enumerate()
+                    .map(|(n, t)| TaskItem {
+                        id: (n + 1).to_string(),
+                        subject: text(&t["content"]),
+                        doing: text(&t["activeForm"]),
+                        state: task_state(&t["status"]).unwrap_or(TaskState::Todo),
+                    })
+                    .collect();
+            }
+        }
+    }
+
     fn turn_over(&mut self, line: &Value, out: &mut Vec<Change>) {
         self.stop_streaming(out);
         self.thinking = false;
+        self.stopped = false;
         self.phase = Phase::Idle;
         let said = line["result"].as_str().unwrap_or_default();
         self.needs_login = (line["is_error"] == true || line["subtype"] != "success") && signed_out(said);
         // The window of the model that answered: the largest one named, the others being helpers.
-        if let Some(window) = line["modelUsage"].as_object().and_then(|m| m.values().filter_map(|u| u["contextWindow"].as_u64().or(u["contextWindowSize"].as_u64())).max()) {
+        // Only for a Claude Code that did not say where it compacts, which may be well before.
+        if self.compacts.is_none()
+            && let Some(window) = line["modelUsage"].as_object().and_then(|m| m.values().filter_map(|u| u["contextWindow"].as_u64().or(u["contextWindowSize"].as_u64())).max()) {
             self.context_window = Some(window);
         }
         if said.ends_with("isn't available in this environment.") {
@@ -600,9 +751,18 @@ impl Conversation {
 
     pub fn reject(&mut self, request_id: &str, why: &str) -> Option<(Value, Vec<Change>)> {
         let mut out = Vec::new();
-        let said = if why.trim().is_empty() { "No".to_string() } else { format!("No: {}", why.trim()) };
+        let said = if why.trim().is_empty() { "No".to_string() } else { format!("No: {}", between::said(why).trim()) };
         self.settle(request_id, &said, &mut out)?;
         Some((wire::deny(request_id, why), out))
+    }
+}
+
+fn task_state(status: &Value) -> Option<TaskState> {
+    match status.as_str()? {
+        "pending" => Some(TaskState::Todo),
+        "in_progress" => Some(TaskState::Doing),
+        "completed" => Some(TaskState::Done),
+        _ => None,
     }
 }
 

@@ -155,6 +155,32 @@ pub(crate) type LinkTooltipFn =
     dyn Fn(&SharedString, &mut Window, &mut App) -> AnyView + Send + Sync;
 pub(crate) type TaskToggleHandlerFn = dyn Fn(&TaskToggleEvent, &mut Window, &mut App) + Send + Sync;
 
+/// k0: a click on a line of a list, passed to the
+/// [`TextViewState::on_list_item_click`] handler.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ListItemClickEvent {
+    pub(crate) number: Option<SharedString>,
+    pub(crate) text: SharedString,
+}
+
+impl ListItemClickEvent {
+    /// The number the line shows, as it is shown (`5.`); none for a bullet.
+    pub fn number(&self) -> Option<&SharedString> {
+        self.number.as_ref()
+    }
+
+    /// What the line says, without its marks and without the lists inside it.
+    pub fn text(&self) -> &SharedString {
+        &self.text
+    }
+}
+
+/// k0: what a click on a line of a list does, and what its number says under the pointer.
+pub(crate) struct ListItemClick {
+    pub(crate) handler: Box<dyn Fn(&ListItemClickEvent, &mut Window, &mut App) + Send + Sync>,
+    pub(crate) tooltip: Box<dyn Fn(&mut Window, &mut App) -> AnyView + Send + Sync>,
+}
+
 /// A click on the checkbox of a Markdown task list item, passed to the
 /// [`TextView::on_task_toggle`] handler.
 ///
@@ -1001,12 +1027,9 @@ impl Element for TextView {
             })
             .text_color(foreground)
             .on_action(move |_: &crate::input::Copy, window, cx| {
-                let text = TextSelection::selected_text(window, cx).trim().to_string();
-                if text.is_empty() {
+                if !TextSelection::copy(window, cx) {
                     cx.propagate();
-                    return;
                 }
-                cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
             })
             .on_action(window.listener_for(&state, TextViewState::on_action_select_all))
             .map(|this| {

@@ -443,3 +443,9 @@ skip_nonce_check = false
 [functions.notify]
 verify_jwt = false
 entrypoint = "./functions/notify/index.js"
+
+# Carries what webhooks send to their addresses (supabase/functions/webhook). Called by the database
+# with the same shared secret as notify.
+[functions.webhook]
+verify_jwt = false
+entrypoint = "./functions/webhook/index.js"

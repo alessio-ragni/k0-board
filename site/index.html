@@ -39,7 +39,7 @@
   <main id="main">
     <section id="top" class="wrap hero">
       <div class="hero-copy">
-        <p class="kicker">a desktop app for macOS and Windows · for people who run ten Claude Code sessions at once</p>
+        <p class="kicker">a desktop app for macOS, Windows coming soon · for people who run ten Claude Code sessions at once</p>
         <h1>The board that knows which session needs you.</h1>
         <p class="lede">k0 is an app on your computer. Every Claude Code session is a sticky note on its board and a tab in its window: red when it is waiting for an answer, orange when a plan needs your yes, green when it is done. Stories, epics and the decisions behind them live on the same board, and k0's own actions — Discuss, Plan, Work, Ultrawork, Verify, Done — are one click or one key away.</p>
         <div class="actions" id="download">
@@ -111,22 +111,22 @@
         </a>
         <a class="card feature-card" href="/features/modes/">
           <h3>Four modes, from asleep to across the room</h3>
-          <p>Sleep, Away, Nerd, Driving: one click says how awake the machine stays while Claude Code works, lid closed included.</p>
+          <p>Sleep, Away, Nerd, Driving: one click says how awake the machine stays while Claude Code works.</p>
           <span class="more" aria-hidden="true">Read more →</span>
         </a>
         <a class="card feature-card" href="/features/always-on/">
           <h3>Keep one session always on</h3>
-          <p>Mark a note always active and k0 never closes its terminal for sitting idle — for a session left watching a deploy.</p>
+          <p>Mark a note always active and k0 never closes it for sitting idle — for a session left watching a deploy.</p>
           <span class="more" aria-hidden="true">Read more →</span>
         </a>
         <a class="card feature-card" href="/features/terminal/">
-          <h3>The real terminal, one click away</h3>
-          <p>Every note is a real Claude Code session in its own terminal window. Double-click the note and that window is in front.</p>
+          <h3>The session, one tab away</h3>
+          <p>Every note is a real Claude Code session in a tab of the same window. Double-click the note and you are in it.</p>
           <span class="more" aria-hidden="true">Read more →</span>
         </a>
         <a class="card feature-card" href="/features/quick-find/">
           <h3>Find any story or epic with ⌘K</h3>
-          <p>Press ⌘K, type a number, a word of the title or of the notes, and go straight to that session's terminal.</p>
+          <p>Press ⌘K, type a number, a word of the title or of the notes, and go straight to that session.</p>
           <span class="more" aria-hidden="true">Read more →</span>
         </a>
         <a class="card feature-card" href="/features/dictation/">
@@ -134,11 +134,11 @@
           <p>Hold Control, speak, let go — the text lands where the cursor is. Offline, in place of Wispr Flow.</p>
           <span class="more" aria-hidden="true">Read more →</span>
         </a>
-        <article class="card feature-card is-coming">
-          <span class="coming">coming soon</span>
+        <a class="card feature-card" href="/features/handover/">
           <h3>Handover between repositories</h3>
-          <p>A session that finds work belonging to another repository hands it over, and the session there picks it up.</p>
-        </article>
+          <p>A session that finds work belonging to another repository hands it over as a story there, and the two sessions talk it through.</p>
+          <span class="more" aria-hidden="true">Read more →</span>
+        </a>
       </div>
       <p class="see-all"><a class="btn btn-outline" href="/features/">See all features</a></p>
       <!-- features:end -->
@@ -146,11 +146,11 @@
 
     <section id="actions" class="wrap section-tight" aria-labelledby="actions-title">
       <h2 id="actions-title">k0 actions</h2>
-      <p class="intro">What moves a story on is a button in its session, shown only when it applies, with a key of its own.</p>
+      <p class="intro">What moves a story on is a button in its session: it names the next step, its menu has the others, and each has a key of its own.</p>
       <ul class="steps">
-        <li><strong>Discuss <kbd>⌘⇧S</kbd></strong><span class="step-text">Before anything is decided: rounds of questions until the decisions are written down.</span></li>
-        <li><strong>Plan <kbd>⌘⇧P</kbd></strong><span class="step-text">Once it is discussed: a plan that names the decision behind every step.</span></li>
-        <li><strong>Work <kbd>⌘⇧W</kbd> · Ultrawork <kbd>⌘⇧U</kbd></strong><span class="step-text">Once it is planned: do it in its own worktree, or hand it to a coordinator with agents under it.</span></li>
+        <li><strong>Discuss <kbd>⌘⇧S</kbd></strong><span class="step-text">Rounds of questions until the decisions are written down.</span></li>
+        <li><strong>Plan <kbd>⌘⇧P</kbd></strong><span class="step-text">A plan that names the decision behind every step.</span></li>
+        <li><strong>Work <kbd>⌘⇧W</kbd> · Ultrawork <kbd>⌘⇧U</kbd></strong><span class="step-text">Do it in its own worktree, or hand it to a coordinator with agents under it.</span></li>
         <li><strong>Verify <kbd>⌘⇧V</kbd> · Done <kbd>⌘⇧D</kbd></strong><span class="step-text">At the top of every story's session: check the work against each decision, then close it.</span></li>
       </ul>
       <p class="small">A command Claude writes in its answer — <code>/k0-verify K42</code> — is a link too: a click puts it in the box, <kbd>⌘</kbd>-click sends it.</p>
@@ -176,7 +176,7 @@
           <p class="small-note">early access price · then $50</p>
           <ul>
             <li>Everything in Free</li>
-            <li>Client tickets with screenshots <span class="coming">coming</span></li>
+            <li><a href="/features/client-requests/">Client tickets with screenshots</a></li>
             <li>A first look at every ticket, before you do <span class="coming">coming</span></li>
           </ul>
           <a class="btn" href="#access">Get early access</a>

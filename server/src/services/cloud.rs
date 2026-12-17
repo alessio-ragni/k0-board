@@ -22,6 +22,7 @@ use base64::Engine;
 use k0_core::js::{self, Row};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -520,6 +521,79 @@ pub fn reserve_keys(app: &App, upto: i64) -> CloudResult<Value> {
     )
 }
 
+/// The next T number for this account, or `None` like [`next_key`]: the ticket then waits with a
+/// provisional one.
+pub fn next_ticket(app: &App) -> Option<i64> {
+    if !linked(app) || !approved(app) || workspace(app).is_null() {
+        return None;
+    }
+    let opts = Opts { body: Some(json!({"ws": workspace(app)})), timeout: Some(KEY_TIMEOUT), ..Default::default() };
+    authed(app, "POST", "/rest/v1/rpc/k0_next_ticket", opts).ok()?.as_i64().filter(|n| *n > 0)
+}
+
+/// Moves the tickets' counter past numbers this machine holds and answers the next one, without
+/// taking it. A cloud older than tickets answers 404.
+pub fn reserve_tickets(app: &App, upto: i64) -> CloudResult<i64> {
+    let opts = Opts { body: Some(json!({"ws": workspace(app), "upto": upto})), ..Default::default() };
+    let n = authed(app, "POST", "/rest/v1/rpc/k0_reserve_tickets", opts)?;
+    n.as_i64().ok_or_else(|| CloudError::new("k0 Cloud did not say the next ticket number."))
+}
+
+/// The number of every ticket the cloud has, by uid, whichever machine sent it.
+pub fn ticket_numbers(app: &App) -> CloudResult<HashMap<String, i64>> {
+    const PAGE: usize = 500;
+    let mut out = HashMap::new();
+    let mut since = 0;
+    loop {
+        let q = form_encode(&[
+            ("select", "uid,data,seq"),
+            ("workspace_id", &format!("eq.{}", js::to_string(&workspace(app)))),
+            ("kind", "eq.ticket"),
+            ("seq", &format!("gt.{since}")),
+            ("order", "seq.asc"),
+            ("limit", &PAGE.to_string()),
+        ]);
+        let Value::Array(rows) = authed(app, "GET", &format!("/rest/v1/records?{q}"), Opts::default())? else {
+            return Err(CloudError::new("k0 Cloud did not say which tickets it has."));
+        };
+        for r in &rows {
+            if let Some(n) = r["data"]["key_num"].as_i64().filter(|n| *n > 0) {
+                out.insert(js::str_or_empty(r.get("uid")), n);
+            }
+        }
+        // The cloud may answer fewer than it was asked for: only an empty page is the end.
+        match rows.last().and_then(|r| r["seq"].as_i64()) {
+            Some(n) if n > since => since = n,
+            _ => return Ok(out),
+        }
+    }
+}
+
+/// A file a client attached, as it is stored: `path` is where the cloud keeps it.
+pub fn attachment(app: &App, path: &str) -> CloudResult<Vec<u8>> {
+    let parts: Vec<&str> = path.split('/').collect();
+    if parts.iter().any(|p| p.is_empty() || *p == "." || *p == "..") {
+        return Err(CloudError::new("This file is not where k0 Cloud keeps files."));
+    }
+    let Some(t) = token(app)? else {
+        return Err(CloudError { message: "Not signed in.".into(), status: Some(401), offline: false });
+    };
+    let safe = parts.iter().map(|p| form_encode(&[("", p)])[1..].replace('+', "%20")).collect::<Vec<_>>().join("/");
+    let req = HttpReq::new("GET", format!("{}/storage/v1/object/authenticated/{ATTACHMENTS}/{safe}", base(app)))
+        .header("apikey", api_key(app))
+        .header("authorization", format!("Bearer {t}"))
+        .timeout(FILE_TIMEOUT);
+    match app.run.http(&req) {
+        Ok(r) if r.ok() => Ok(r.body),
+        Ok(r) => Err(CloudError { message: format!("k0 Cloud did not give this file (HTTP {}).", r.status), status: Some(r.status), offline: false }),
+        Err(_) => Err(CloudError { message: "offline".into(), status: None, offline: true }),
+    }
+}
+
+/// The bucket clients' files are kept in.
+const ATTACHMENTS: &str = "ticket-attachments";
+const FILE_TIMEOUT: Duration = Duration::from_secs(60);
+
 // ── Rows ─────────────────────────────────────────────────────────────────────
 
 /// `push(rows)`: sends rows, each `{kind, uid, data, deleted, changed_at}`.
@@ -586,6 +660,33 @@ pub fn set_pulled_to(app: &App, seq: &Value) {
     change(app, |s| {
         s.insert("pulled".into(), js::num(n));
     });
+}
+
+// ── Stories left from outside ────────────────────────────────────────────────
+
+/// The stories waiting for these repositories, kept for this machine while it writes them.
+pub fn take_deposits(app: &App, projects: &[&str]) -> CloudResult<Vec<Value>> {
+    let data = authed(
+        app,
+        "POST",
+        "/rest/v1/rpc/k0_take_deposits",
+        Opts { body: Some(json!({"ws": workspace(app), "machine": machine(app), "projects": projects})), ..Default::default() },
+    )?;
+    Ok(match data {
+        Value::Array(a) => a,
+        _ => vec![],
+    })
+}
+
+/// This one is on the board: the cloud says so to whoever left it, and drops its text.
+pub fn deposit_done(app: &App, id: &Value) -> CloudResult<()> {
+    authed(
+        app,
+        "POST",
+        "/rest/v1/rpc/k0_deposit_done",
+        Opts { body: Some(json!({"ws": workspace(app), "deposit": id})), ..Default::default() },
+    )
+    .map(|_| ())
 }
 
 // ── The routes ───────────────────────────────────────────────────────────────

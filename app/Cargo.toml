@@ -12,9 +12,11 @@ gpui-kit = { version = "=0.13.0", features = [
     "tree-sitter-python", "tree-sitter-rust", "tree-sitter-sql", "tree-sitter-typescript", "tree-sitter-yaml",
 ] }
 k0-board-view = { path = "../board" }
+k0-core = { path = "../core" }
 k0-engine = { path = "../engine" }
 k0-mac = { path = "../mac" }
 k0-server = { path = "../server" }
+markdown = "1.0.0"
 serde_json = "1"
 ureq = { version = "2", default-features = false, features = ["tls"] }
 uuid = { version = "1", features = ["v4"] }
@@ -27,6 +29,7 @@ winresource = "0.1"
 
 [dev-dependencies]
 gpui-kit = { version = "=0.13.0", features = ["test-support"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
 
 # Its own main, because drawing has to happen on the main thread.
 [[test]]

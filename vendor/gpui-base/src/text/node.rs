@@ -17,7 +17,7 @@ use gpui::{
 use markdown::mdast;
 
 use crate::{
-    GlobalState, ScrollableMask, Scrollbar, StyledExt, h_flex,
+    GlobalState, ScrollableMask, Scrollbar, StyledExt, TestSupportExt as _, h_flex,
     scrollable_mask::horizontal_scroll_area,
     text::{
         CodeBlockActionsFn, CodeBlockHighlighterFn, Link, LinkClickHandlerFn, LinkFn,
@@ -31,7 +31,7 @@ use crate::{
         inline_flow::{BrokenImage, InlineFlow, InlineFlowItem, slice_ranges},
         range_highlight::{RangeHighlightFrame, RevealAt, RevealRequest},
         stream_fade::{StreamFadeFrame, TextLeafKey},
-        text_view::linked_image,
+        text_view::{ListItemClick, ListItemClickEvent, linked_image},
     },
     theme::ActiveTheme as _,
 };
@@ -1889,7 +1889,7 @@ impl Paragraph {
                     links.push((inner_range.clone(), link_mark));
                     replaced.push(link);
                 }
-                node_highlights.push((inner_range, highlight));
+                push_mark(&mut node_highlights, inner_range, highlight, style, &text);
             }
             append_node_highlights(&mut highlights, node_highlights);
             offset += text_len;
@@ -2904,6 +2904,82 @@ impl CodeBlock {
     }
 }
 
+/// k0: the line of a clickable list the pointer is on.
+const LIST_ITEM_GROUP: &str = "list-item";
+
+/// k0: what a press on a line's marker does.
+fn list_item_clicked(
+    click: Arc<ListItemClick>,
+    event: ListItemClickEvent,
+) -> std::rc::Rc<dyn Fn(&gpui::ClickEvent, &mut Window, &mut App)> {
+    std::rc::Rc::new(move |_, window, cx| {
+        crate::TextSelection::end(window, cx);
+        cx.stop_propagation();
+        (click.handler)(&event, window, cx);
+    })
+}
+
+/// k0: a list's number or bullet as a button. At rest it looks as any other does; with the pointer
+/// on its line it takes a button's fill, and a bullet becomes the arrow of a reply. The fill hangs
+/// outside the text's own box, so nothing moves.
+fn list_marker_button(
+    prefix: String,
+    ordered: bool,
+    click: Arc<ListItemClick>,
+    event: ListItemClickEvent,
+    style: &TextViewStyle,
+) -> impl IntoElement {
+    let ink = style.muted_foreground();
+    let tooltip = click.clone();
+    let on_click = list_item_clicked(click, event);
+    let on_fill = on_click.clone();
+    div()
+        .id("list-marker")
+        .test_support()
+        .relative()
+        .cursor_pointer()
+        .tooltip(move |window, cx| (tooltip.tooltip)(window, cx))
+        .on_click(move |event, window, cx| on_click(event, window, cx))
+        .child(
+            // The fill is wider than the marker, and takes the click all over.
+            div()
+                .id("list-marker-fill")
+                .on_click(move |event, window, cx| on_fill(event, window, cx))
+                .absolute()
+                .top(px(3.))
+                .bottom(px(3.))
+                .right(px(-4.))
+                // A number is as wide as it is; a bullet's button, just the arrow in it.
+                .map(|fill| if ordered { fill.left(px(-4.)) } else { fill.w(px(18.)) })
+                .rounded(px(4.))
+                .cursor_pointer()
+                .group_hover(LIST_ITEM_GROUP, |s| s.bg(ink.opacity(0.18)))
+                .hover(|s| s.bg(ink.opacity(0.35))),
+        )
+        .map(|marker| {
+            if ordered {
+                return marker.child(prefix);
+            }
+            marker
+                .child(div().group_hover(LIST_ITEM_GROUP, |s| s.opacity(0.)).child(prefix))
+                .child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .bottom_0()
+                        .right(px(-4.))
+                        .w(px(18.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_xs()
+                        .opacity(0.)
+                        .group_hover(LIST_ITEM_GROUP, |s| s.opacity(1.))
+                        .child("↩"),
+                )
+        })
+}
+
 /// A context for rendering nodes, contains link references.
 #[derive(Default, Clone)]
 pub(crate) struct NodeContext {
@@ -2923,6 +2999,7 @@ pub(crate) struct NodeContext {
     /// `None`.
     pub(crate) link_hook: Option<Arc<LinkFn>>,
     pub(crate) task_toggle_handler: Option<Arc<TaskToggleHandlerFn>>,
+    pub(crate) list_item_click: Option<Arc<ListItemClick>>,
     pub(crate) markdown_extensions: Arc<MarkdownExtensions>,
     /// This frame's streamed fade-in, when any text is still fading.
     pub(crate) stream_fade: Option<Arc<StreamFadeFrame>>,
@@ -3282,7 +3359,7 @@ impl Paragraph {
                         links.push((inner_range.clone(), link));
                     }
 
-                    node_highlights.push((inner_range, highlight));
+                    push_mark(&mut node_highlights, inner_range, highlight, style, &text);
                 }
 
                 append_node_highlights(&mut highlights, node_highlights);
@@ -3557,7 +3634,7 @@ impl Paragraph {
                     }
                     written.push((link_mark.clone(), link));
                 }
-                node_highlights.push((inner_range, highlight));
+                push_mark(&mut node_highlights, inner_range, highlight, style, &text);
             }
             append_node_highlights(&mut highlights, node_highlights);
             offset += inline_node.text.len();
@@ -3587,6 +3664,35 @@ impl Paragraph {
 /// their siblings: unique among them, though not across nesting levels.
 fn block_element_id(kind: &'static str, span: Option<Span>, ix: usize) -> ElementId {
     (kind, span.map_or(ix, |span| span.start)).into()
+}
+
+/// k0 patch (see `K0-PATCH.md`): the dot that ends the name of a story in its link, and its colour,
+/// which the link's address carries: `[K42-Fix-It ●](k0:story/K42?IDLE#fde68a)`.
+fn story_dot(url: &str, text: &str) -> Option<(usize, gpui::Hsla)> {
+    let (_, hex) = url.strip_prefix("k0:story/")?.split_once('#')?;
+    let dot = text.char_indices().next_back().filter(|(_, c)| matches!(c, '●' | '○'))?.0;
+    Some((dot, gpui::rgb(u32::from_str_radix(hex, 16).ok()?).into()))
+}
+
+/// k0 patch: a mark's highlight over its range, with the dot of a story's link in its own colour and
+/// with no line under it.
+fn push_mark(
+    highlights: &mut Vec<(Range<usize>, InlineHighlight)>,
+    range: Range<usize>,
+    highlight: InlineHighlight,
+    mark: &TextMark,
+    text: &str,
+) {
+    let dot = mark.link.as_ref().and_then(|link| story_dot(&link.url, text.get(range.clone())?));
+    let Some((at, colour)) = dot else {
+        highlights.push((range, highlight));
+        return;
+    };
+    let mut own = highlight.clone();
+    own.style.color = Some(colour);
+    own.style.underline = None;
+    highlights.push((range.start..range.start + at, highlight));
+    highlights.push((range.start + at..range.end, own));
 }
 
 /// A link's underline: a hairline in a translucent link color, so a run of
@@ -4045,6 +4151,7 @@ impl BlockNode {
 impl BlockNode {
     /// `task_toggle` is the view's task toggle handler with the event a click
     /// on the item's checkbox reports, when the checkbox should be clickable.
+    /// `click` (k0) is what its marker does, and `at` what tells the line from the others.
     #[allow(clippy::too_many_arguments)]
     fn render_list_item_row(
         content: AnyElement,
@@ -4052,11 +4159,16 @@ impl BlockNode {
         options: NodeRenderOptions,
         checked: Option<bool>,
         task_toggle: Option<(Arc<TaskToggleHandlerFn>, TaskToggleEvent)>,
+        click: Option<(Arc<ListItemClick>, ListItemClickEvent)>,
+        at: usize,
         style: &TextViewStyle,
         line_height: Pixels,
         indent: Pixels,
     ) -> Div {
-        h_flex()
+        let prefix = list_item_prefix(ix, options.list_start, options.ordered, options.depth);
+        let prefix = prefix.trim_end().to_string();
+        let clickable = click.is_some();
+        let row = h_flex()
             .w_full()
             .min_w_0()
             .relative()
@@ -4074,16 +4186,16 @@ impl BlockNode {
                         .text_right()
                         .text_color(style.muted_foreground())
                         .refine_style(style.list_style())
-                        .child(
-                            list_item_prefix(
-                                ix,
-                                options.list_start,
+                        .map(|column| match click.clone() {
+                            Some((click, event)) => column.child(list_marker_button(
+                                prefix,
                                 options.ordered,
-                                options.depth,
-                            )
-                            .trim_end()
-                            .to_string(),
-                        ),
+                                click,
+                                event,
+                                style,
+                            )),
+                            None => column.child(prefix),
+                        }),
                 )
             })
             .when_some(checked, |this, checked| {
@@ -4135,7 +4247,23 @@ impl BlockNode {
                                     handler(&event, window, cx);
                                 })
                                 .into_any_element(),
-                            None => checkbox.into_any_element(),
+                            // k0: with no bullet beside it, the box is the line's marker.
+                            None => match click.clone() {
+                                Some((click, event)) => {
+                                    let tooltip = click.clone();
+                                    let on_click = list_item_clicked(click, event);
+                                    checkbox
+                                        .id("list-marker")
+                                        .test_support()
+                                        .cursor_pointer()
+                                        .tooltip(move |window, cx| (tooltip.tooltip)(window, cx))
+                                        .on_click(move |event, window, cx| {
+                                            on_click(event, window, cx)
+                                        })
+                                        .into_any_element()
+                                }
+                                None => checkbox.into_any_element(),
+                            },
                         }),
                 )
             })
@@ -4151,7 +4279,15 @@ impl BlockNode {
                         this.text_color(style.muted_foreground())
                     })
                     .child(content),
-            )
+            );
+        if !clickable {
+            return row;
+        }
+        // The line only lights its marker up: its text is there to be selected.
+        div()
+            .w_full()
+            .min_w_0()
+            .child(row.id(("list-item", at)).test_support().group(LIST_ITEM_GROUP))
     }
 
     fn render_list_item(
@@ -4183,6 +4319,28 @@ impl BlockNode {
                     )),
                     _ => None,
                 };
+                // Where the line starts in the text: what tells it from the lines of other lists.
+                let at = span.map_or(ix, |span| span.start);
+                let click = node_cx.list_item_click.clone().map(|click| {
+                    let text: String = children
+                        .iter()
+                        .filter(|child| !matches!(child, BlockNode::List { .. }))
+                        .map(BlockNode::text)
+                        .collect();
+                    let number = options.ordered.then(|| {
+                        list_item_prefix(ix, options.list_start, true, options.depth)
+                            .trim_end()
+                            .to_string()
+                            .into()
+                    });
+                    (
+                        click,
+                        ListItemClickEvent {
+                            number,
+                            text: text.trim().to_string().into(),
+                        },
+                    )
+                });
                 div()
                     .w_full()
                     .min_w_0()
@@ -4253,6 +4411,8 @@ impl BlockNode {
                                         options,
                                         *checked,
                                         task_toggle.clone(),
+                                        click.clone(),
+                                        at,
                                         &node_cx.style,
                                         window.line_height(),
                                         indent,
@@ -4298,6 +4458,8 @@ impl BlockNode {
                                             options,
                                             *checked,
                                             task_toggle.clone(),
+                                            click.clone(),
+                                            at,
                                             &node_cx.style,
                                             window.line_height(),
                                             indent,

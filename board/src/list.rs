@@ -9,7 +9,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 
-use crate::chrome::{state_pill, tip};
+use crate::chrome::{story_pill, tip};
 use crate::glyph::{Glyph, glyph};
 use crate::look::Look;
 use crate::model::Story;
@@ -78,7 +78,7 @@ impl BoardView {
                     .gap(px(10.))
                     .border_b_1()
                     .border_color(l.line)
-                    .child(div().font_family(l.hand()).text_size(l.t(crate::look::HAND_COLUMN)).text_color(l.heading).child(r.name.clone()))
+                    .child(div().font_weight(FontWeight::SEMIBOLD).text_size(l.t(crate::look::COLUMN_NAME)).text_color(l.heading).child(r.name.clone()))
                     .child(div().ml_auto().text_size(l.t(13.)).text_color(l.muted).child(format!("{live} open")))
                     .into_any_element(),
             );
@@ -240,12 +240,22 @@ impl BoardView {
                     .min_w_0()
                     .truncate()
                     .pl(px(15. * deep as f32))
-                    .font_family(l.mono())
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_size(l.t(14.3))
+                    .text_size(l.t(14.))
                     .child(s.title.clone()),
             )
-            .child(div().flex_none().w(px(95.)).child(state_pill(&s.state, l)))
+            .child(div().flex_none().w(px(120.)).flex().child(story_pill(s.shown(), l)))
+            .child(
+                div()
+                    .id(SharedString::from(format!("labels-{id}"))).test_support()
+                    .flex_none()
+                    .w(px(150.))
+                    .truncate()
+                    .text_size(l.t(13.))
+                    .text_color(l.muted)
+                    .tooltip(tip("Its type and its module"))
+                    .child(labels_of(s)),
+            )
             .child(div().flex_none().w(px(20.)).when(s.starred, |d| d.child(glyph(Glyph::Flag, px(13.), l.warn))))
             .child(
                 div()
@@ -321,4 +331,9 @@ impl BoardView {
             row.into_any_element()
         }
     }
+}
+
+/// "Bug · Billing", "Bug", "Billing" or nothing: what the List says of a story's type and module.
+fn labels_of(s: &Story) -> String {
+    [s.kind.as_str(), s.module.as_str()].iter().filter(|t| !t.is_empty()).copied().collect::<Vec<_>>().join(" · ")
 }

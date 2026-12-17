@@ -21,8 +21,27 @@ pub fn label(status: &str) -> &'static str {
         "BACKLOG" => "Backlog",
         "COMPLETED" => "Done",
         "OUT" => "Out",
+        "STOPPED" => "Stopped",
+        "POSTPONED" => "Postponed",
+        "DISCARDED" => "Discarded",
         _ => "Backlog",
     }
+}
+
+/// The status of a story the board does not have, from where it stands in the backlog.
+pub fn status_of_state(state: &str) -> &'static str {
+    match state {
+        "Done" => "COMPLETED",
+        "Postponed" => "POSTPONED",
+        "Discarded" => "DISCARDED",
+        "Working" | "Review" => "IDLE",
+        _ => "BACKLOG",
+    }
+}
+
+/// Postponed or discarded: the colour says which, and no word is written beside it.
+pub fn put_away(status: &str) -> bool {
+    matches!(status, "POSTPONED" | "DISCARDED")
 }
 
 /// Somebody mid-thought.
@@ -41,7 +60,8 @@ pub fn freshness(s: &Story) -> i64 {
 
 /// Most urgent status first, and among equals whichever entered it last.
 pub fn by_attention(a: &Story, b: &Story) -> std::cmp::Ordering {
-    rank_of(&a.status).cmp(&rank_of(&b.status)).then(freshness(b).cmp(&freshness(a)))
+    let rank = |s: &Story| if s.stopped { 0 } else { rank_of(&s.status) };
+    rank(a).cmp(&rank(b)).then(freshness(b).cmp(&freshness(a)))
 }
 
 /// Coarse-grained time: to the second it was only noise.
@@ -80,7 +100,7 @@ pub fn gb(bytes: f64) -> String {
 }
 
 /// A title is a handful of words: at most this many.
-pub const TITLE_WORDS: usize = 4;
+pub const TITLE_WORDS: usize = 6;
 
 /// The title rule: every word takes a capital and keeps the rest as written; spaces become dashes.
 pub fn title_case(raw: &str) -> String {
@@ -153,6 +173,9 @@ pub fn bulleted(text: &str) -> String {
         .collect::<Vec<_>>()
         .join("\n")
 }
+
+/// What a name's `status` says when it is an epic's: its dot has the epic's own colour.
+pub const EPIC: &str = "EPIC";
 
 /// An epic's hue, worked out from its key by the golden angle: nothing stores a colour.
 pub fn epic_hue(key: &str) -> f32 {
@@ -870,10 +893,30 @@ pub fn partial(reason: &str) -> bool {
     !reason.is_empty() && reason != "full" && reason != "sleep"
 }
 
+/// Whether a story gets past the type pills and the module menu. `hidden_types` holds the pills
+/// switched off (`""` is "no type"); `module` is `None` for every module, `Some("")` for none.
+pub fn labels_pass(s: &Story, hidden_types: &HashSet<String>, module: Option<&str>) -> bool {
+    !hidden_types.contains(&s.kind) && module.is_none_or(|m| s.module == m)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::model::Dep;
+
+    #[test]
+    fn the_type_pills_and_the_module_menu() {
+        let bug = Story { kind: "Bug".into(), module: "Billing".into(), ..Default::default() };
+        let bare = Story::default();
+        let none = HashSet::new();
+        assert!(labels_pass(&bug, &none, None) && labels_pass(&bare, &none, None));
+        let no_bugs = HashSet::from(["Bug".to_string()]);
+        assert!(!labels_pass(&bug, &no_bugs, None) && labels_pass(&bare, &no_bugs, None));
+        let no_untyped = HashSet::from([String::new()]);
+        assert!(labels_pass(&bug, &no_untyped, None) && !labels_pass(&bare, &no_untyped, None));
+        assert!(labels_pass(&bug, &none, Some("Billing")) && !labels_pass(&bare, &none, Some("Billing")));
+        assert!(!labels_pass(&bug, &none, Some("")) && labels_pass(&bare, &none, Some("")));
+    }
 
     fn story(id: i64, path: &str, status: &str) -> Story {
         Story { id, key: format!("K{id}"), title: format!("Story-{id}"), project_path: path.into(), status: status.into(), ..Default::default() }
@@ -927,9 +970,9 @@ mod tests {
         assert_eq!(title_case("perché sì"), "Perche-Si");
         assert_eq!(title_case("fix "), "Fix-");
         assert_eq!(title_case(&"a".repeat(80)).len(), 80, "a long word is never cut");
-        assert_eq!(title_case("one two three four"), "One-Two-Three-Four", "four words");
-        assert_eq!(title_case("one two three four "), "One-Two-Three-Four", "the fifth does not start");
-        assert_eq!(title_case("one two three four five"), "One-Two-Three-Four");
+        assert_eq!(title_case("one two three four five six"), "One-Two-Three-Four-Five-Six", "six words");
+        assert_eq!(title_case("one two three four five six "), "One-Two-Three-Four-Five-Six", "the seventh does not start");
+        assert_eq!(title_case("one two three four five six seven"), "One-Two-Three-Four-Five-Six");
         assert_eq!(title_case("one two thr"), "One-Two-Thr", "the word being typed goes on");
     }
 

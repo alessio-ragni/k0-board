@@ -1,17 +1,24 @@
 [workspace]
-members = ["engine", "core", "server", "mac", "board", "app"]
+members = ["engine", "core", "server", "mac", "board", "app", "mobile/core"]
 resolver = "3"
 
 # The one version of k0: every crate takes it, the window shows it, the server reports it,
 # and a release tag vX.Y.Z has to agree with it.
 [workspace.package]
-version = "1.1.0"
+version = "1.2.0"
 
 [profile.release]
 opt-level = 3
 lto = "thin"
 codegen-units = 4
 strip = "symbols"
+
+# The shared core of k0 Mobile: an app finds its functions by name, so the names stay;
+# and Xcode's linker cannot read what `lto` leaves in a library, so there is none.
+[profile.mobile]
+inherits = "release"
+lto = "off"
+strip = "none"
 
 # Debug builds without full debug info: the gpui tree is large, and full info for every
 # dependency filled the disk. Line tables are enough for panics and backtraces.
@@ -21,7 +28,7 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 debug = false
 
-# k0's one change to the text library: a link to a story has a wavy line, every other link a
+# k0's two changes to the text library: a line of a list can be clicked, and a link to a story has a wavy line, every other link a
 # straight one. What changed, and how to carry it to a newer version: vendor/gpui-base/K0-PATCH.md.
 [patch.crates-io]
 gpui-base = { path = "vendor/gpui-base" }

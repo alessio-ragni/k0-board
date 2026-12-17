@@ -84,19 +84,23 @@ and `state_since`. `publicStory`, `publicEpic`, `storyView` etc. are the shapes 
 | `GET /api/board?since=<stamp>` | A (git, servers, machine, mode, update, platform are B hooks) | `{...settled, stamp, ...living}`; when `since` equals the sha1 (base64url) of `JSON.stringify(settled)`: `{same: true, stamp, ...living}` |
 | `GET /api/status` | A | `{urgent, waiting: [{id,title,project,status,window}], mode}` |
 | `GET /api/projects` | A | `listProjects()`: `[{name, path, last_used, known}]` |
-| `GET /api/spaces` | Rust only | the projects brought down from k0 Cloud: `[{uid, name, repos: [{uid, name, path}], modules: [{name, hint}]}]`; `name` and `path` are `null` for a repository this machine does not have |
+| `GET /api/spaces` | Rust only | the projects brought down from k0 Cloud: `[{uid, name, repos: [{uid, name, path, paths}], modules: [{name, hint}], types: ["…"], validate_days}]` (`types` are only those it adds; `validate_days` is null when it says nothing, and then it is 7); `paths` are all the folders a repository is in here (clones with the same origin are one repository), `path` the first; `name` and `path` are `null`, and `paths` empty, for a repository this machine does not have |
 
-`settled` = `{columns, stories, projects, closeIdleAfterHours, platform, update, backlog, epics}`:
+`settled` = `{columns, stories, projects, closeIdleAfterHours, platform, update, backlog, epics, types}`:
 
 - `stories`: every story whose `project_path` is a directory on disk, each as the **board story**:
-  `id, key, title, description, prompt, status, state, state_reason, starred, keep_alive, sort_hint,
+  `id, key, title, description, prompt, status, state, state_reason, starred, keep_alive, type, module, sort_hint,
   parent_story_id, project_path, project_name, work_path, session_id, session_alive, auto_closed,
   close_asked (bool), close_asked_by, opened_with, completed_at, created_at, updated_at,
   status_since, git` and, only with the backlog on, `epic_key, epic_title, deps
   [{id,key,title,state}], blocked, next_step`.
-- `columns`: one per distinct `project_path` of those stories, `{path, name, git, server}`, sorted
-  by name (`localeCompare`).
-- `projects`: `listProjects()` filtered on `known`, each with `git`.
+- `columns`: one per distinct `project_path` of those stories, `{path, name, git, server, modules, types}`,
+  sorted by name (`localeCompare`). `modules` (Rust only) are the names of the modules of the
+  project the repository is in, `[]` when it is in none; `types` (Rust only) those a story there can
+  have: the five, then the ones its project adds.
+- `projects`: `listProjects()` filtered on `known`, each with `git` and (Rust only) `modules` and `types`.
+- `types` (Rust only): every type on this board, `["Bug", "Feature", "Change", "Question", "Chore"]` and
+  then what the projects add, each word once.
 - `closeIdleAfterHours`: the setting.
 - `platform`: `{name, capabilities, notes}` of the platform adapter (B).
 - `update`: `{version, jump, latest}` (B; `jump()` writes pref `update.last_seen` the first time).
@@ -125,6 +129,7 @@ existing directory containing `.git` (file or folder). Else null.
 | `GET /api/backlog?repo=&epic=` | | 400 `That is not a repository k0 can put a backlog in.` if not a repo. Else: `importRepo(repo)` (restore from `.k0/` when the repo has no work), once per server run `syncRepo(repo)`, then `listing` = `{enabled:true, repo, repo_name, epic: publicEpic|null, epics:[publicEpic], stories:[publicStory]}` (stories of the epic when `epic` is given, `-1` when that key is unknown); with `restored: {epics, stories, skipped, already, error}` added when anything was restored or failed |
 | `GET /api/backlog/next?repo=` | | 400 as above; `next(repo)` (§5) |
 | `GET /api/backlog/roadmap?repo=` | `repo` required | 400 `Say which repository: /api/backlog/roadmap?repo=<its path>.` when missing or empty, 400 `That is not a repository k0 can put a backlog in.` when not a repo; else `roadmap` (§5). Rust only |
+| `GET /api/backlog/brief?pid=` \| `?key=[&repo=]` | | one story with everything a session needs to start on it: `id, key, title, state, body, plan, decisions` (standing only), `rounds, waits_on, checks, latest_run, violations, log` (the last 12, `log_before` how many came earlier)`, uat, session`. What is empty is left out. 404 `{error, nothing:true}`; 409 `{error, repos}` when two repositories have the key. Rust only |
 | `POST /api/backlog/finish` | `key`+`repo` \| `pid`; `session_id`, `when` (`now`/`idle`), `by`, `dry` | see *Finish* below. `pid` lookup walks the process table (B: today the pid path answers as if no session was found) |
 | `POST /api/backlog/epic` | `project_path, title, body?, lang?` | 400 `Title and a known repository are required`; creates (`cloud.nextKey()` first, null with the cloud off) → `publicEpic` *(mirrors epic)* |
 | `POST /api/backlog/epic/start` | `project_path` | **B** — opens a terminal with `/k0-epic` |
@@ -135,12 +140,12 @@ existing directory containing `.git` (file or folder). Else null.
 | `DELETE /api/backlog/epic/:id` | | deletes epic + its decisions, verdicts on them, rounds; stories lose `epic_id`. Removes the epic file, rewrites the orphaned stories' files. `{ok:true}` |
 | `POST /api/backlog/epic/:id/round` | `n` (int ≥1), `estimated_total, question, answer` | 400 `A round is numbered: send \`n\`, one or more.`; replaces round `n`; answers the round row *(mirrors epic)* |
 | `POST /api/backlog/epic/:id/decision` | `text, source?, at?, n?, kind?, theme?, later_key?` | 400 `A decision has to say something`; `kind` is `rule` (default), `out` or `theme`: 400 `A decision is a rule, out or theme, not "<x>".`; a theme decision needs `theme` = `costs`, `alarms` or `privacy`: 400 `A theme decision says which theme: costs, alarms or privacy.` (`…, not "<x>".` when it names another); 400 `Only a decision of kind theme has a theme.`; `later_key` (or a row id as `later_story_id`) only on `out`: 400 `Only a decision of kind out says which story it went to later.`; `later_key` is resolved in the owner's repository: 400 `There is no <key> here`. Answers the decision row *(mirrors epic)* |
-| `POST /api/backlog/story` | `project_path, title, description, body, prompt, lang, color, epic_key, parent_key` | 400 `Title and a known repository are required` / `There is no <key> here`; a task takes its parent's epic unless given one; `publicStory` *(mirrors)* |
+| `POST /api/backlog/story` | `project_path, title, description, body, prompt, lang, color, type, module, epic_key, parent_key` | 400 `Title and a known repository are required` / `There is no <key> here`; the type and module refusals below; a task takes its parent's epic unless given one; `publicStory` *(mirrors)* |
 | `GET /api/backlog/story/:id` | | 404 `Story not found`; `storyView` |
 | `GET /api/backlog/story/:id/live` | | `liveView` |
 | `GET /api/backlog/story/:id/linked` | | `linkedView` |
 | `GET /api/backlog/story/:id/whereabouts` | | 404 `Story not found`; `whereabouts` (§5). Rust only |
-| `PATCH /api/backlog/story/:id` | any of the patchable columns, `state`, `reason` (alias `state_reason`), `auto_send`, `completed`, `epic_key`, `parent_key` | keys resolved in the story's repo (400 `There is no <key> here`); 400 `A postponed or discarded story needs a reason: send \`reason\` with the state.` (same rule as the epic's); `state:"Done"` or truthy `completed` refused with `409 {error, violations}` while a decision stands violated; then `patchStory`, `setCompleted` if `completed` given; renames the sessions (B); removes the old file on a move; rewrites both epics' files; `publicStory` *(mirrors)* |
+| `PATCH /api/backlog/story/:id` | any of the patchable columns, `state`, `reason` (alias `state_reason`), `auto_send`, `completed`, `epic_key`, `parent_key` | keys resolved in the story's repo (400 `There is no <key> here`); 400 `A postponed or discarded story needs a reason: send \`reason\` with the state.` (same rule as the epic's); `state:"Done"` or truthy `completed` refused with `409 {error, violations}` while a decision stands violated; then `patchStory`, `setCompleted` if `completed` given; renames the sessions (B); removes the old file on a move; rewrites both epics' files; `publicStory` *(mirrors)*. `type` and `module` are checked against the repository the story lands in: 400 `A story's type is one of Bug, Feature, Change, Question, Chore, not "<x>".`, 400 `A story's module is one of its project's: <names>, not "<x>".`, 400 `This repository is in no project with modules, so a story here cannot have the module "<x>".`; empty or null is "none". The same checks on `POST /api/story` and `PATCH /api/story/:id`. Rust only |
 | `DELETE /api/backlog/story/:id` | | deletes the story and its tasks, their files, rewrites their epics' files; `{ok:true}` |
 | `POST /api/backlog/story/:id/start` | `command, permission_mode, auto_send, prompt, terminal` | **B** (launch) — `command` checked first: 400 `k0 does not start "<x>". The commands it can start are /k0-story, …` |
 | `POST /api/backlog/story/:id/attach` | `session_id` (uuid), `command` (Rust: any `/slash-command`, first word kept; a bare word must be one of k0's ten) | 400 `session_id has to be the id of a Claude Code session.` / command refusal; 409 `That session is already on <key>.`; attaches, runs a round; `{ok:true, story: flat, session: row}` *(mirrors)* |
@@ -149,6 +154,12 @@ existing directory containing `.git` (file or folder). Else null.
 | `POST /api/backlog/story/:id/check` | `items: [{text, state?, evidence?, by?}]` | 400 unless `items` is an array (`The checklist is sent whole, as \`items\`: [{ "text": "…" }]. An empty list clears it; sending nothing does not.`); replaces the list; `{items}` *(mirrors)* |
 | `POST /api/backlog/story/:id/verify` | `run`, `results: [{decision_id \| label \| decision_n, verdict, evidence}]` | 409 `Run <latest> is already recorded. The next one is <latest+1>.`; 409 `{error, missing:[{decision_id,label,text}]}` when a standing decision is unanswered; else `{run, written, violations}` *(mirrors)* |
 | `POST /api/backlog/story/:id/finish` | as finish | *Finish* |
+| `GET /api/backlog/story/:id/uat` | | `uat` (§5), or `{none: true}`. Rust only, like the five below |
+| `POST /api/backlog/story/:id/uat` | `title, intro, risks, restore, state (draft \| ready), parts: [{id?, n?, title, about, restore, steps: [{id?, n?, action, expect, actor, touches (nothing \| test \| real), state?, by?, note?}]}]` | the UAT whole. 400 with a sentence when a part has no title or no steps, a step no `action` or no `expect`, or when a step writes (`test`, `real`) and there are no `risks`. A step found by `id`, or without one by its words, keeps its number and how it went: a `state` sent for it is ignored. Changed words put it back to `todo`. Once a step has been tried no number moves and new ones go last. Other risks, or a new `real` step, take back the acceptance. `uat` *(mirrors)* |
+| `PATCH /api/backlog/story/:id/uat` | `state` (draft \| ready) | 404 `This story has no UAT`; `uat` *(mirrors)* |
+| `DELETE /api/backlog/story/:id/uat` | | the UAT and its pictures; `{ok:true}` *(mirrors)* |
+| `POST /api/backlog/story/:id/uat/accept` | `accepted` (true unless said) | the risks accepted, or taken back; `uat` *(mirrors)* |
+| `PATCH /api/backlog/uat/step/:id` | `state (todo \| doing \| pass \| fail \| blocked \| skip), by (claude \| user), note, shot` | 404 `That step is in no UAT`; 409 `{error, risks: true}` when Claude starts or ends a step that writes before the risks are accepted; 400 when `shot` is not a file in the UAT's `pictures` folder. One step is `doing` at a time. The step *(mirrors)* |
 | `POST /api/backlog/story/:id/plan` | `text` | sets plan; `publicStory` *(mirrors)* |
 | `POST /api/backlog/story/:id/log` | `text, session_id?, at?` | 400 `A log entry has to say something`; `{log: [rows]}` *(mirrors)* |
 | `PATCH /api/backlog/decision/:id` | `superseded_by` (row id, or null/"" to clear) | 404 `Decision not found`; 400 (long sentence, see code) unless same owner and not itself; decision row; mirrors its story or epic |
@@ -159,7 +170,7 @@ existing directory containing `.git` (file or folder). Else null.
 
 **Finish** (`finishRequest`): `check = verification(id, git.lastChange(repo))` (B: last change 0);
 every answer carries `verified` (fresh), `stale`, `key`, `title`. Already done → `{done:true,
-already:true,…}`. `dry` → `{dry:true, ok, id, error?}`. Violated → 409 `{error, violations,…}`.
+already:true,…}`. `dry` → `{dry:true, ok, id, state, handover, uat, error?}`; `dry: "unless-ready"` closes at once when the counter-check is fresh and the story is neither put aside nor a handover, and is a plain `dry` otherwise. Violated → 409 `{error, violations,…}`.
 `when` resolves with `whenToFinish`: `idle` needs a session (400 `This story has no session to wait
 for`) and writes `close_asked_at/by` → `{scheduled:true}`; otherwise closes the terminal (B), clears
 the ask, marks Done, logs `Closed by <by>.` when `by` was given → `{done:true}`.
@@ -196,7 +207,7 @@ count as live idle sessions for the watching loop while connected. Orders (`open
 | `GET /api/changelog?period=`, `GET/POST /api/changelog/write` | changelog.js, writer.js |
 | `GET /api/whatsnew`, `GET/POST /api/whatsnew/write?from=&lang=&level=`, `POST /api/whatsnew/seen` | update.js, writer.js |
 | `POST /api/update/check` | update.js |
-| `GET /api/usage?from=&to=&account=` | usage.js, prices.js |
+| `GET /api/usage?from=&to=&account=` | usage.js, prices.js. Rust adds `k0`: what k0 itself adds over the last 7 days (`share, always, opened, rounds, days, at`; null until measured; docs/weight.md) |
 | `POST /api/projects/close-terminals` | launcher.js, web/knife.js |
 | `POST /api/mode` | mode.js, launcher.js |
 | `POST /api/server` | servers.js |
@@ -206,7 +217,7 @@ count as live idle sessions for the watching loop while connected. Orders (`open
 | `POST /api/files/exist`, `GET /api/files?repo=&story=&only=&q=&nerd=` | files.js |
 | `GET /api/file?repo=&path=`, `GET /api/file/raw`, `GET /api/file/pdf`, `POST /api/file/reveal`, `POST /api/file/save` | files.js, pdf.js |
 | `/api/dictate/...` | dictate.js |
-| `GET /api/cloud`, `POST /api/cloud/login|logout|sync`, `GET|POST /api/cloud/move` | cloud.js, sync.js |
+| `GET /api/cloud`, `POST /api/cloud/login|logout|sync`, `GET|POST /api/cloud/move` | cloud.js, sync.js; in Rust the status also has `deposits_error`, why a story left from outside could not be written, or `null` |
 | `GET /auth/callback?code=|error=` | cloud.js: exchanges the code, attaches sync, `302 /`; or an HTML page "Not signed in" |
 | `POST /api/story/:id/focus|close|start|resume`, `POST /api/backlog/story/:id/start`, `POST /api/backlog/epic/start`, `POST /api/backlog/epic/:id/start`, `POST /api/backlog/worktree` | launcher.js, worktree.js, git.js |
 
@@ -221,6 +232,9 @@ One Claude per session, in k0; every other app connects to it here (`server/src/
 | | |
 |---|---|
 | `GET /api/session/:id/stream` | Server-Sent Events, written straight to the socket, `connection: close`. First `data: {"k0":"hello","session":id}`, then every event as it happens, `: beat` every 15 s when there is none. Ends when the listener goes or k0 stops. |
+| `POST /api/session/:id/link` | `{from:{id,name,cwd,story}, to:{…}, words}`: the person named `to` with an `@` in `from`. The two may write to each other, 10 messages in all; asked again, the count starts again. `{ok, left}` |
+| `POST /api/session/tell?pid=&to=<session id>` | the body is the message, as it is or as `{text}`. The sender is the session the process `pid` runs in (`$$` in its shell), never what the body says. `{ok, left}`; 404 outside a session; 409 when the two are not linked, when `to` of the link writes before `from` has asked it anything, when the messages are over, or when the other is open in a Terminal; 502/503 as `send`, and then the message is not counted. It arrives as a `hear` order, with the person's words put in it by k0 (`engine/src/between.rs`) |
+| `POST /api/session/finish?pid=&to=[&now]` | only from the session the person wrote in, and only when the other is on a story: sends it `/k0-done` (`/k0-done now`), which checks and closes. `{ok, asked}`, or `{ok, already}` |
 | `POST /api/session/:id/send` | `{op, cwd, name, story}` → 200 `{ok:true}` once k0 did it on the tab; 400 for an op it does not know; 503 `{"error":"k0 is not open on this Mac"}` with no k0 app connected; 502 with the reason it could not. |
 
 The ops: `say {text, pictures:[{media_type, data(base64)}]}`, `answer {id, answers:[[question, answer]]}`,
@@ -229,12 +243,71 @@ The ops: `say {text, pictures:[{media_type, data(base64)}]}`, `answer {id, answe
 `acceptEdits`, `bypassPermissions`). `send` becomes a desk order `relay {session, op, cwd, name,
 story}` (30 s); the app opens the session's tab from `cwd`/`name`/`story` when it has none.
 
+One more op, `hear {text}`, is k0's own and refused by `send`: a message from another session, which
+waits while a card is open instead of answering it, and opens the tab behind the one in front. The
+links are kept in `$K0_HOME/talks.json`.
+
 The events: `{"k0":"line","line":<what Claude printed>}` (only the lines the tab shows: requests it
 refuses or allows by itself are not passed on), `{"k0":"op","op":<an op above>}` for everything
 done to the session wherever it was done (pictures as a count of `{}`), `{"k0":"closed","code",
 "complaint"}`, and — to a newcomer only, right after `hello` — each card still waiting as its
-`line`, then `{"k0":"phase","phase","mode"}`. With nobody listening `publish` reads one counter and
+`line`, then `{"k0":"phase","phase","mode","stopped"}` and `{"k0":"can","commands":[[name, about, hint, own]],
+"models":[[id, name]],"model","effort"}`. `{"k0":"beat"}` says nothing: it wakes a stream that is over. With nobody listening `publish` reads one counter and
 returns.
+
+### 4.7 Tickets — `/api/tickets` (Rust only)
+
+What clients asked for (`core/src/tickets.rs`). `:T` is a key, `T12` or `T~3`; a number is enough.
+
+| Method, path | Body / query | Answer and effects |
+|---|---|---|
+| `GET /api/tickets?repo=&space=` | both optional | every ticket, the newest request first, each as **ticketHead** (§5) |
+| `GET /api/tickets/:T` | | 404 `Ticket not found`; **ticketView** |
+| `POST /api/tickets` | `original` (what the client wrote) or `title`; `story_key`, `project_path` or `space_uid`; `requester, requester_id, type, module, blocking` (boolean), `blocking_scope` (`everyone`, `requester`), `status, source` (`portal, api, claude, import`; `claude` when missing), `requested_at` | ticketView *(mirrors the story)*. A ticket made for a story starts where that story is. A `status` given here is dated now, whatever `requested_at` says. 400 with a sentence for anything missing, unknown or too long (`original` 50 000 characters, the rest 200) |
+| `PATCH /api/tickets/:T` | `status, title, type, module, blocking, blocking_scope, story_key` (null takes it off its story) | ticketView *(mirrors both stories)*. A status asked for here may go back. `original` and `requester` are refused: `What the client wrote, and who wrote it, is never changed: add a comment instead.` |
+| `POST /api/tickets/:T/comment` | `text, author?, voice?` (`ai`, the default, or `owner`) | ticketView. `client` is refused: the client's own comments come from k0 Cloud |
+
+Statuses: `New, Needs info, In evaluation, Accepted, Blocked, In progress, In release, Online,
+Answered, Validated, Closed`. What moves by itself only goes forward: the story entering Discussed or
+Planned gives Accepted, Working or Review In progress, Done Online, Postponed Blocked, Discarded
+Closed, Backlog nothing. Never out of Validated or Closed; from Online or Answered, neither Blocked
+nor Closed; out of Blocked, at least to the status it was blocked in. Seven days
+(`tickets::validate_after`) Online or Answered since the status or the client's last comment give
+Validated.
+
+### 4.8 The second door — k0 Mobile (Rust only)
+
+`server/src/mobile.rs`, `docs/mobile/README.md`. Off, and not spoken of, until `"mobile"` is in
+`config.json`.
+
+On the first door, for this Mac alone:
+
+| | |
+|---|---|
+| `GET /api/mobile` | `{shown, on, address, port, problem, voice, devices:[{id, name, kind, added, seen}]}`; `shown` is whether the line is in `config.json`, `problem` why it is on and not reachable |
+| `POST /api/mobile` | `{on}`: written to `config.json`, the door opened or closed; answers as the `GET` |
+| `POST /api/mobile/code` | a new code: `{code, until, address, link, qr:[rows of "#" and " "]}`; 409 while it is off |
+| `DELETE /api/mobile/device/:id` | that device is out, and its streams end |
+
+The second door listens on `127.0.0.1:<port + 1>` and `tailscale serve --bg` carries it, on 443 or,
+when that is taken by somebody else, 8443 or 10443. `Host` has to be the address Tailscale gives,
+`Origin` (when present) that address, and a request come through Funnel is refused: `403`. Outside
+`/api/` it serves the files of `web-mobile/`, with an `etag` and a policy that lets the page load
+nothing from elsewhere. Under `/api/` everything but `pair` needs the device's secret, as
+`authorization: Bearer` or in the `k0` cookie: `401` without. `K0_MOBILE_ALONE=1` leaves Tailscale
+out, for tests and simulators.
+
+| | |
+|---|---|
+| `POST /api/pair` | `{code, name, kind: iphone\|android\|web}` → `{device, name, secret}`, or for `web` a cookie (`HttpOnly`, `SameSite=Strict`, `Secure`) and no secret; 403 with the reason |
+| `GET /api/me`, `DELETE /api/me` | who this is, and whether the Mac can write down what is said; out |
+| `GET /api/home?since=<stamp>` | `{stories, repos, open, stamp, now}`, or `{same: true, stamp, now}`. A story has `stand` (`stopped ask approve turn work planning none`), `note` (the same words: the colour of its note on the board, kept while its session sleeps), `wants` (one line, worked out in code), `here` (false when it is open in a Terminal), `next`, `planned` |
+| `GET /api/session/:id/stream` | as §4.6 |
+| `GET /api/session/:id/history` | `{lines, cut, cwd}`: the end of the transcript, only what is shown of it |
+| `POST /api/session/:id/send` | `{op}`; where the session runs is k0's to say. Pictures are dropped |
+| `POST /api/story` | `{title, text, repo_path}` |
+| `POST /api/story/:id/start` | `{command}` (`k0-discuss`, `k0-plan`, `k0-work`, `k0-ultrawork`, `k0-verify`) or `{resume: true}` |
+| `POST /api/voice`, `…/:id`, `…/:id/end`, `DELETE …/:id` | a recording begun (`{id, rate}`), its sound in pieces (16-bit mono), its text (`{text, ms}`), thrown away |
 
 ## 5. Shapes (A)
 
@@ -247,8 +320,13 @@ returns.
   `later_story_id` may point at the story it went to) or `theme` (`theme` is `costs`, `alarms` or
   `privacy`). Every decision row the API answers carries `kind, theme, later_story_id` and the
   resolved `later_key, later_state` (null without a later story). Rust only.
+- **Type and module** (Rust only, K1273): every story has a `type` — `Bug, Feature, Change,
+  Question, Chore` or one its project adds, or `""` for none — and a `module`, one of the names of the modules of the
+  project its repository is in (§12 of the schema, `GET /api/spaces`), or `""`. A module its
+  project later drops stays on the story. The modules are matched to a repository by what the
+  cloud sync has already learnt about it; it never runs `git` to find out.
 - **publicStory**: `id, key, title, description, body, prompt, state, state_reason, starred (bool), keep_alive
-  (bool), lang, color, epic_key, epic_title, parent_key, project_path, project_name, deps, blocked,
+  (bool), lang, color, type, module, epic_key, epic_title, parent_key, project_path, project_name, deps, blocked,
   decisions_total, decisions_open, checks_total, checks_passed, violations_open, session, git
   (null), sort_hint, created_at, updated_at, completed_at, status_since, state_since, next_step`.
 - **session (public)**: `id, session_id, alive, status, work_path, terminal_window_id, auto_send,
@@ -256,7 +334,18 @@ returns.
 - **publicEpic**: `id, key, title, body, state, state_reason, lang, project_path, project_name,
   sort_hint, round {n, estimated_total}|null, decisions_total, decisions_open, progress {done,
   total}` (top-level stories only, put-aside ones not counted).
-- **storyView**: `story, epic, rounds [{n, estimated_total, question, answer, at}], decisions [{id,
+- **ticketHead** (Rust only): `id, key, title, status, source, requester, requested_at, type, module,
+  blocking (bool), blocking_scope, project_path, space_uid, story {id, key, title, state} | null, links
+  [{url, label}], comments (how many), last_comment {voice, author, text, at} | null, updated_at`.
+- **ticketView** (Rust only): ticketHead with `original`, `comments` as the list, `attachments [{name,
+  mime, size, at, local_path, trouble}]`, `events [{kind (status, validated, reopened,
+  closed, close_refused, edited), status, by (client, owner, api, ai, k0), who, at}]` and `times {first_reply,
+  taken_on, closed}`, each `{at, after (ms from the request)}` or null.
+- **uat**: `story_id, title, intro, risks, risks_accepted_at, restore, state (draft, ready, running, waiting: only steps for a person are left, finished), counts, parts [{id, n,
+  title, about, restore, done, steps [{id, n, label ("1.2"), action, expect, actor, touches, state, by, note, shot, at}]}], pictures
+  (the folder), updated_at`. `counts`: `state, total, passed, failed, blocked, skipped, doing, todo, next` (the label of the first
+  step left, or else of the first one for a person). It stays on this computer: the three tables `uat, uat_part, uat_step` are not synced.
+- **storyView**: in Rust also `tickets [ticketHead]` and `uat` (its `counts`, or null); `story, epic, rounds [{n, estimated_total, question, answer, at}], decisions [{id,
   n, label, owner, text, source, kind, theme, later_key, later_state, superseded_by, at}] (effective: epic's first, labelled
   K7·D3), epic_rounds, checks (rows), runs [{run, at, kept, violated, na}] newest first,
   latest_run, violations [{decision_id, label, text, evidence}], blocks [{id,key,title,state}], plan,
@@ -280,10 +369,13 @@ returns.
   epic's standing (not superseded) decisions of that kind; `themes` always lists `costs, alarms,
   privacy` in that order, empty lists included. Top-level `out`: every Postponed/Discarded epic and
   story of the repo, `reason` = `state_reason`.
-- **whereabouts**: `{story {id, key, title, state, state_reason, project_path}, repo_name, epic {id,
+- **whereabouts** (with `uat`, as in storyView): `{story {id, key, title, state, state_reason, project_path}, repo_name, epic {id,
   key, title, why, state, progress {done, total}}|null, before [stories it waits on], after
-  [stories waiting on it], out [as the roadmap's out, [] without an epic]}`; `before`/`after`
+  [stories waiting on it], handovers {from, to}, out [as the roadmap's out, [] without an epic]}`; `before`/`after`
   items are `{id, key, title, state, project_path, repo_name}` and may be in other repositories.
+  `handovers`: `from` is the story that handed this one over (or null), `to` those it handed over,
+  the ones still open first; the same items. Read from the `- From:` line (§8), with or
+  without an arrow; `before`/`after` are not changed by it.
 - **next_step** (`nextStep`): null when the session is alive, the state is Done/Review/Postponed/Discarded, or Working
   with no session; `Resume` when a session id exists; Planned→`k0-work`; Discussed→`k0-plan`;
   Backlog→`k0-plan` if anything standing was decided (own or epic) else `k0-discuss`.
@@ -297,14 +389,15 @@ returns.
 ## 6. The database (A)
 
 The schema, triggers and migrations are `db.js`'s, reproduced statement by statement in
-`core/src/db/schema.rs`; `~/k0/docs/database.md` explains every column. In order, on open:
+`core/src/db.rs`; `~/k0/docs/database.md` explains every column. In order, on open:
 
 1. `PRAGMA journal_mode = WAL`.
 2. `card` → `story`; `session_event.card_id` → `story_id`; drop index `idx_event_card`.
 3. `CREATE TABLE IF NOT EXISTS` for `epic, story, session, decision, decision_check, check_item,
    dependency, round, story_log, key_seq, session_event, pref, dev_server, usage_file,
    usage_session, usage_hour, usage_event, usage_account, usage_limit` and their indexes.
-4. Additive columns on `story` (`state_reason` among them, Rust only), `epic.state_reason`,
+4. Additive columns on `story` (`state_reason`, and `type`, `module` as `TEXT NOT NULL DEFAULT ''`,
+   among them, Rust only), `epic.state_reason`,
    `session_event.kind`, `session.opened_with, pid, proc_start, close_asked_at, close_asked_by`.
 5. `pref(chiave, valore)` → `(key, value)`; colour `giallo` → `yellow`.
 6. `decision`/`round` rebuilt with `epic_id` and the owner CHECK, `decision_check` rebuilt with
@@ -319,10 +412,21 @@ The schema, triggers and migrations are `db.js`'s, reproduced statement by state
     filled, unique indexes `idx_<t>_uid`, triggers `sync_<t>_insert|update|delete` — the SQL text
     is identical to Node's so `sqlite_master` is the same whichever program created the file.
 11. Missing keys allocated (`key_num = 0`, in `created_at, id` order).
-12. Rust only: `space (uid PRIMARY KEY, name, repos JSON, modules JSON, changed_at)` — the projects
+12. Rust only: `space (uid PRIMARY KEY, name, repos JSON, modules JSON, types JSON, validate_days, changed_at)` — the projects
     as they came down from k0 Cloud. Not a synced table: no `uid` trigger, no outbox; a row is
     replaced only by a change at least as recent (`changed_at`), and deleted when the cloud says
     so.
+13. Rust only: `ticket`, `ticket_comment`, `ticket_link`, `ticket_attachment`, `ticket_event`, synced
+    like the nine. `ticket.story_id` is set to null when the story goes. `settled_at` is null on a
+    row a client wrote until this machine has applied the rules to it; `held_status` is what a
+    Blocked ticket was. `ticket_attachment.local_path, tried_at, trouble` never leave the machine.
+    `ticket_early (kind, uid, seq, record, PRIMARY KEY (kind, uid))` is this machine's own, with no
+    trigger and no outbox: rows that came down before the one they point at, as they came. For a
+    ticket, which is written all the same, it is the link to its story that waits.
+    Old k0 neither reads nor changes these tables.
+
+Ticket keys: `T<n>`, `T~<n>`, counted by `key_seq['~tickets']` and `['~provisional-tickets']`, or by
+k0 Cloud.
 
 Keys: `K<n>`, `K~<n>` for provisional (negative) numbers. Without the cloud the next key is
 `max(key_seq[''], highest key + 1)`, and `key_seq['']` moves past it; never reused.
@@ -340,12 +444,14 @@ when its mtime changes. Normalised: hours (≤0 → 0, else ≥1, junk → 12), 
 In `<repo>/.k0/` only when the backlog is on, the repo is a directory with a `.git`, and `.k0` is
 not a symbolic link: `README.md` (written once), `epics/K<n>-<slug>.md`, `stories/K<n>-<slug>.md`
 (slug: lowercase, non-alnum runs → `-`, trimmed, 40 chars). A story file is front matter (`key,
-order, epic, parent, state, color, starred, keep_alive (only when on), depends_on [..], sessions
-[..], lang, created, updated, completed`, then hand-written keys), `# K<n> · <title>`, the
+order, epic, parent, state, color, type and module (only when set; Rust only), starred, keep_alive (only when on), depends_on [..], tickets [T12 Online, ..] (only when there are any; Rust only),
+sessions [..], lang, created, updated, completed`, then hand-written keys), `# K<n> · <title>`, the
 description, kept lead paragraphs, `## Why`, `## Prompt`, `## Discussion` (`### Round n of t`,
 `**Q**`, `**A**`), `## Decisions` (`- **D1** text *(from K7)* *(superseded by D3)*`; rules only), `## Out` (`- **D2**
 text *(later K12)*`), `## Themes` (`- **D3** costs — text`), `## Plan`,
 `## Verification` (`### Run n`, `- **D1** kept — evidence`, then the checklist `- [x] 1. text`),
+`## UAT` (Rust only, only when there is one: `- **Risks** …`, then `### 1. part` and `- [x] 1.1 what to do` with `expect`,
+`as`, `touches`, `by`, `note` under it; `x` passed, `!` failed, `?` blocked, `-` skipped; never the pictures),
 `## Log` (`- YYYY-MM-DD · session <id> — text`), then hand-written sections. Headings inside prose
 go one level down. Epic files: `key, order, state, reason, lang, created, updated`, `## Why`,
 `## Discussion`, `## Decisions`, `## Out`, `## Themes`, `## Stories` (`d/t done` without the
@@ -354,6 +460,15 @@ has `reason` after `state` when it is Postponed/Discarded (Rust only; Out, Theme
 read back too). Files
 are renamed when the title changes, removed when the item is deleted or moves repository, and
 read back by `importRepo` into an empty repository.
+
+A story handed over from another repository (`/k0-handover`) is an ordinary story whose `body`
+carries a `## Handover` section (`- From: <folder> · <key> · session <name>`), one level down in
+the file like any heading in prose, plus an arrow from the sender's story to it. The skills read
+it, and the server reads the key on the `From:` line, for `whereabouts`. The k0 app's `settings.json` has `handover_autostart` (default
+`false`): when true, `/k0-handover` starts the new story's session in Plan. The same file has
+`closing_summary` (default `true`): new conversations are started with the closing rule
+(`engine/src/closing.rs`). And `weekends` (default `true`): Saturday and Sunday count among the days
+the week's allowance is shared over, in Context.
 
 ## 9. Background loops
 
@@ -366,8 +481,9 @@ read back by `importRepo` into an empty repository.
 | — power guard, every minute | `mode.guard()` | B |
 | — idle sweep, every minute (offset 30 s) | closes terminals idle past `closeIdleTerminalsAfterHours` | B |
 | — update check, hourly (asks npm at most daily) | | B |
+| — tickets, hourly (Rust only) | validates the ones no client has answered for the days their project says, seven when it says nothing; with k0 Cloud, only within two minutes of a round that brought everything down. A machine whose tickets were ever numbered by k0 Cloud (pref `cloud.tickets`) and that is signed out validates none until it signs in again: a client may have answered there | |
 | Usage reader (`usage.start`) | reads transcripts into `usage_*` | B |
-| Cloud sync (`sync.start`, every 5 s) | outbox → Supabase, pull; in Rust also the repositories as `project` rows (read once a minute, sent when they change) and `space` rows brought down | B |
+| Cloud sync (`sync.start`, every 5 s) | outbox → Supabase, pull; in Rust also the repositories as `project` rows (read once a minute, sent when they change) and `space` rows brought down, and stories left from outside (`deposits.rs`, [cloud-api.md](cloud-api.md)) written in Backlog; and tickets (`tickets.rs`): their rows wait in the outbox until `k0_reserve_tickets` answers, then everything is read once more from the start and numbers are given; a ticket the cloud already has keeps the number it has there. Rows that come before their ticket wait in `ticket_early`, for as many rounds as it takes. A ticket that comes before its story is written without it, and until the story comes its `story_id_uid` goes up as the cloud had it, never null, unless `story_key` is changed here. When a round has brought everything down, what can be tied is tied and what clients wrote is settled. Their files (25 MB at most) come last | B |
 | Machine and dev-server sampling (3–4 s while watched) | process table, listeners | B |
 | Writer jobs | `claude -p` for ChangeLog and What's New | B |
 | Desk long-poll | holds `GET /api/desk/next` up to 25 s | **A** |
@@ -412,6 +528,13 @@ round.
   kept again; notes written under it still are. `diff.mjs` takes old k0's extra copies out of its
   files before comparing and counts the files where it had to. Importing a `.k0/` folder is
   unaffected: the description is the first paragraph either way.
+- **Types and modules** (K1273) exist only here: old k0 has no `type` or `module` on a story and no
+  `types` or `modules` lists on the board. `diff.mjs` sets them aside before comparing. A `.k0/`
+  story file carries `type:` and `module:` only when the story has them, so files of stories
+  nobody labelled are unchanged.
+- **Tickets** (K1274) exist only here: five tables with their triggers and indexes, `/api/tickets`,
+  `tickets` in storyView and the `tickets:` line of a `.k0/` file, written only when a story has some.
+  `diff.mjs` sets them aside.
 - **The engine says it is Rust**: the `x-k0-engine: rust` header and `engine` in `/api/status`
   (§2). `diff.mjs` sets the field aside.
 - **Attach takes any slash command** (`/branch-commit-push`, `/k0-plan K42` → `k0-plan`): the k0

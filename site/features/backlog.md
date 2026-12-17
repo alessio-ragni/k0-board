@@ -5,7 +5,7 @@ summary: A backlog for Claude Code: stories discussed in rounds, every decision 
 kicker: decided, then checked
 order: 120
 since: 0.5.0
-updated: 2026-12-02
+updated: 2026-12-16
 related: lifecycle, worktree, views
 ---
 
@@ -17,6 +17,11 @@ remember why. The backlog adds what the work is *about*, and a check against it.
 **An epic** is a reason with several stories under it. **A story** is one post-it, the thing you
 work on. **A task** is a story cut out of another one. Each gets a key, `K150`: one number for
 your whole account, the same in every repository and on every machine, never reused.
+
+**A type and a module** say what a story is at a glance. The type is the kind of work: Bug, Feature,
+Change, Question or Chore. The module is the area of the application it is about, from the list of the
+project its repository is in; a repository in no project has types and no modules. The commands choose
+both when they make a story, and you correct them in its editor.
 
 ## Why decisions, and why a counter-check
 
@@ -38,11 +43,13 @@ How the whole thing fits together, step by step, is on [its own page](/features/
 
 ## How to use it
 
-1. Say yes when the installer offers to copy the commands into `~/.claude/skills/`.
-2. Press `+` on a repository: **Story** for something you already know you want, **Epic** for
-   something big, which opens a terminal running `/k0-epic`.
-3. Press the one button on the note — **Discuss**, **Plan** or **Work**. A terminal opens with the
-   command already in it.
+1. The commands are skills of Claude Code, in the
+   [`skills` folder of k0's repository](https://github.com/alessio-ragni/k0-board/tree/main/skills).
+   The app does not install them: copy the `k0-` folders into `~/.claude/skills/`, side by side.
+2. Press `+` in the top bar: **Story** for something you already know you want, **Epic** for
+   something big, which opens a session running `/k0-epic`.
+3. Press the one button on the note — **Discuss**, **Plan** or **Work**. A session opens in a tab
+   and starts on that command.
 4. When it is built, `/k0-verify`, then **Done** on the note — or `/k0-done` from the session.
 
 | Command | What it does |
@@ -58,13 +65,12 @@ How the whole thing fits together, step by step, is on [its own page](/features/
 
 ## Closing it from the session
 
-Done on the note shuts the terminal at once. Asked from inside that terminal — `/k0-done`, or a
+Done on the note stops the session at once. Asked from inside that session — `/k0-done`, or a
 line at the end of a skill of your own, such as a commit-and-push that should also close the story
 — k0 does not cut the session off mid-answer: the note says *closes when finished*, and the story
-goes to Done, window and all, the moment the session has finished. `/k0-done` runs the
+goes to Done, session and all, the moment it has finished. `/k0-done` runs the
 counter-check first if the story never had one, or if something changed since. A broken decision still stops it, and the story
-comes back to you in Review with the reason in its Log. `k0-board done` does the same from a
-terminal.
+comes back to you in Review with the reason in its Log.
 
 ## Small print
 

@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>What changed, in your words — k0</title>
-  <meta name="description" content="After you update k0, a What's New page says what changed since the version you had, written by Claude Code in your language, plain or technical.">
+  <title>What changed, after an update — k0</title>
+  <meta name="description" content="k0 finds its own updates and installs them when you say so; a What's New page then says what changed since the version you had, in plain text.">
   <link rel="canonical" href="https://k0-board.com/features/whats-new/">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="k0">
   <meta property="og:url" content="https://k0-board.com/features/whats-new/">
-  <meta property="og:title" content="What changed, in your words — k0">
-  <meta property="og:description" content="After you update k0, a What's New page says what changed since the version you had, written by Claude Code in your language, plain or technical.">
+  <meta property="og:title" content="What changed, after an update — k0">
+  <meta property="og:description" content="k0 finds its own updates and installs them when you say so; a What's New page then says what changed since the version you had, in plain text.">
   <meta name="twitter:card" content="summary">
   <meta name="theme-color" content="#f3f1ea" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#1b1a17" media="(prefers-color-scheme: dark)">
@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
   <link rel="stylesheet" href="/site.css">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"What changed, in your words","description":"After you update k0, a What's New page says what changed since the version you had, written by Claude Code in your language, plain or technical.","url":"https://k0-board.com/features/whats-new/","dateModified":"2026-11-02","isPartOf":{"@type":"WebSite","name":"k0","url":"https://k0-board.com/"},"about":{"@type":"SoftwareApplication","name":"k0","applicationCategory":"DeveloperApplication"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"What changed, after an update","description":"k0 finds its own updates and installs them when you say so; a What's New page then says what changed since the version you had, in plain text.","url":"https://k0-board.com/features/whats-new/","dateModified":"2026-12-17","isPartOf":{"@type":"WebSite","name":"k0","url":"https://k0-board.com/"},"about":{"@type":"SoftwareApplication","name":"k0","applicationCategory":"DeveloperApplication"}}</script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -33,73 +33,69 @@
       <a href="https://github.com/alessio-ragni/k0-board">GitHub</a>
       <a href="/app/">Sign in</a>
     </nav>
-    <a class="btn" href="/#access">Get early access</a>
+    <a class="btn" href="/#download">Download</a>
   </header>
 
   <main id="main" class="wrap feature">
-    <nav class="crumbs" aria-label="Breadcrumb"><a href="/features/">Features</a> <span aria-hidden="true">/</span> <span>What changed, in your words</span></nav>
+    <nav class="crumbs" aria-label="Breadcrumb"><a href="/features/">Features</a> <span aria-hidden="true">/</span> <span>What changed, after an update</span></nav>
     <div class="feature-top">
       <div class="feature-copy">
         <p class="kicker">after an update</p>
-        <h1>What changed, in your words</h1>
-        <p class="lede">After you update k0, a What's New page says what changed since the version you had, written by Claude Code in your language, plain or technical.</p>
+        <h1>What changed, after an update</h1>
+        <p class="lede">k0 finds its own updates and installs them when you say so; a What's New page then says what changed since the version you had, in plain text.</p>
         <p class="small">Since k0 0.5.0</p>
       </div>
       <figure class="art" aria-hidden="true">
 <div class="art-stage">
           <div class="screen">
             <div class="bar"><i></i><i></i><i></i><span>k0 <span class="hi">●</span></span></div>
-            <div class="body"><span class="dim">What's New</span>
+            <div class="body"><span class="dim">What's New · From 1.0.0 to 1.1.0</span>
 
-You had k0 <span class="hi">0.3.1</span>, you are running <span class="hi">0.4.0</span> now,
-two versions later.
+<span class="hi">1.1.0</span>
+Added
+• Roadmap, beside Kanban and List
+• Commands in a conversation can
+  be clicked
 
-Two things you will notice on the board,
-and one fix you will only notice because
-something stopped going wrong.
-
-<span class="dim">▾ the changelog entries, as written</span></div>
+<span class="dim">Show the earlier versions</span></div>
           </div>
-          <span class="chip">English</span>
-          <span class="chip">Plain</span>
-          <span class="chip">Normal</span>
-          <span class="chip">Nerd</span>
+          <span class="chip">Update k0 (1.1.0)</span>
+          <span class="chip">Wait</span>
+          <span class="chip">Update now</span>
         </div>
       </figure>
     </div>
 
     <article class="prose">
 <h2>The version you run, and the one you learned</h2>
-<p>k0 updates by having its files replaced under it. You restart, everything looks the same, and
-whatever changed is in a file called <code>CHANGELOG.md</code> that nobody opens. So the version you are
-running drifts away from the one you learned, and the new thing sits there unused because you never
-found out it was there. The What's New page closes that gap.</p>
+<p>An update arrives, everything looks the same, and whatever changed is in a file called
+<code>CHANGELOG.md</code> that nobody opens. So the version you are running drifts away from the one you
+learned, and the new thing sits there unused because you never found out it was there. The What's
+New page closes that gap.</p>
+<h2>How an update arrives</h2>
+<p>k0 looks for a newer release when it starts and every hour after, downloads it, checks it, and puts
+<strong>Update k0</strong> at the end of the tab bar, with the version it brings: <em>Update k0 (1.2.3)</em>. Nothing happens until you press it. With no session at work
+it updates at once; with some, it asks: <strong>Wait</strong> until they finish, or <strong>Update now</strong>. Either way k0
+comes back with every tab that was open, each on its conversation, and the version before is kept
+aside.</p>
 <h2>How it shows up</h2>
-<p>A small <strong>mark appears next to <code>k0</code></strong> in the top bar for exactly two reasons: k0 moved on while you
-were not looking, or npm says there is a version newer than the one installed here. Hover it and it
-says which.</p>
+<p>A small <strong>mark appears next to <code>k0</code></strong> in the board's top bar when k0 moved on while you were not
+looking, or when there is a version newer than this one. Hover it and it says which.</p>
 <p><strong>It never opens the page by itself.</strong> It sits next to the name and waits, and it goes out when you
-have read the page — not when you close the tab.</p>
+have opened the page.</p>
 <h2>What the page says</h2>
-<p>It names the two versions it stands between — <em>you had k0 0.3.1, you are running 0.4.0 now, two
-versions later</em> — and then says what that means in prose, written by your own Claude Code out of the
-changelog entries in between.</p>
-<p>Two controls, and both change who it is written for rather than what is in it:</p>
-<table><thead><tr><th>Control</th><th>Choices</th></tr></thead><tbody><tr><td>Language</td><td>whichever one you read</td></tr><tr><td>How technical</td><td><code>Plain</code>, <code>Normal</code> or <code>Nerd</code></td></tr></tbody></table>
-<p>Both are remembered, because coming back to find the page in a language you do not read is the
-whole page wasted.</p>
-<p>Underneath, folded open from the first moment, are the changelog entries themselves, exactly as
-they were written. While the prose is being written they are what there is to read; afterwards they
-are what you check it against.</p>
+<p>It names the two versions it stands between — <em>From 1.0.0 to 1.1.0</em> — and shows the latest one, as
+plain text you can read. The earlier ones are behind a button underneath.</p>
+<p>Where <strong>Explain the differences</strong> is offered, your own Claude Code reads the changelog entries in
+between and says in a few lines what is different for you.</p>
 <h2>How to use it</h2>
-<ul><li>When the mark appears next to <code>k0</code>, hover it to see why.</li><li>Click it, and choose the language and the level of detail once.</li><li>If it says a newer version exists, update with <code>npx k0-board@latest</code>. k0 cannot update itself; the most it can do is tell you.</li></ul>
+<ul><li>When the mark appears next to <code>k0</code>, hover it to see why, and click it to read.</li><li>Any other time, <strong>k0 → About k0</strong> opens the same page.</li><li>To look for an update now, <strong>k0 → Check for Updates…</strong>, or the first section of Settings.</li></ul>
 <h2>Small print</h2>
-<p>It is the same machinery as <a href="/features/changelog/">the ChangeLog</a>, and it has the same shape:
-nothing is stored, and there is no model of k0's own and no key of its own — the Claude Code you
-already pay for does the writing, on this machine. Nothing is downloaded either.</p>
-<p>Knowing that a newer version exists takes one request a day to the public npm registry, asking what
-the newest <code>k0-board</code> is. The package name is in the address and nothing else is in the request.
-<code>&quot;updateCheck&quot;: false</code> in <code>~/.k0/config.json</code> stops it opening a socket at all.</p>
+<p><strong>Explain the differences</strong> is the same machinery as <a href="/features/changelog/">the ChangeLog</a>: nothing
+is stored, and there is no model of k0's own and no key of its own. It needs the <code>k0-whatsnew</code> skill
+that sits beside k0's source, which the downloaded app does not find today: there the page is the
+changelog alone.</p>
+<p>The releases come from k0's public repository on GitHub.</p>
     </article>
 
     <section class="more-features" aria-labelledby="more-title">
@@ -112,7 +108,7 @@ the newest <code>k0-board</code> is. The package name is in the address and noth
         </a>
         <a class="card feature-card" href="/features/usage/">
           <h3>Where your week went</h3>
-          <p>What every session consumed, by model, effort, repository and account — and how full your limits were, from your statusline.</p>
+          <p>What your sessions consumed, by day, model, effort and repository — and how the week's allowance is going, day by day.</p>
           <span class="more" aria-hidden="true">Read more →</span>
         </a>
         <a class="card feature-card" href="/features/dictation/">
@@ -128,9 +124,9 @@ the newest <code>k0-board</code> is. The package name is in the address and noth
       </p>
     </section>
 
-    <section class="cta" aria-label="Get early access">
-      <p>k0 is in early access. Leave your address and you will hear when your account is ready.</p>
-      <a class="btn" href="/#access">Get early access</a>
+    <section class="cta" aria-label="Download k0">
+      <p>k0 is free and runs on your Mac, with the Claude Code you already have. Windows is coming.</p>
+      <a class="btn" href="/#download">Download</a>
     </section>
   </main>
 

@@ -10,6 +10,8 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
+use crate::between::Peer;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Story {
     pub id: i64,
@@ -83,11 +85,20 @@ impl From<&Value> for Order {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Held {
     pub session: String,
-    /// `awake` or `asleep`.
+    /// `awake`, `asleep`, or `stopped` for one whose Claude went away halfway.
     pub state: &'static str,
     pub name: String,
     pub cwd: String,
     pub updated_at: i64,
+}
+
+/// What is said to whatever tries to change something while only looking.
+pub const ONLY_LOOKING: &str = "this is a trial: it only looks";
+
+/// A trial (`app/examples/trial.rs`) shows the window over the k0 somebody is working in: it reads
+/// everything and changes nothing, whatever is pressed in it.
+pub fn only_looking() -> bool {
+    std::env::var_os("K0_ONLY_LOOKS").is_some_and(|v| v == "1")
 }
 
 #[derive(Clone, Debug)]
@@ -205,6 +216,14 @@ impl Board {
         self.call("POST", &format!("/api/session/{session}/send"), Some(&body), Duration::from_secs(40)).map(drop)
     }
 
+    /// Tells k0 that the person put two sessions in touch, with these words: from now on they may
+    /// write to each other, `between::MOST` messages in all.
+    pub fn link(&self, from: &Peer, to: &Peer, words: &str) -> Result<(), String> {
+        let side = |p: &Peer| json!({ "id": p.id, "name": p.name, "cwd": p.cwd, "story": p.story });
+        let body = json!({ "from": side(from), "to": side(to), "words": words });
+        self.call("POST", &format!("/api/session/{}/link", from.id), Some(&body), Duration::from_secs(10)).map(drop)
+    }
+
     /// Listens to a session k0 runs: `on` gets every event, the first being `hello`, until the
     /// connection ends or `on` says to stop. Returns why it ended.
     pub fn listen(&self, session: &str, mut on: impl FnMut(Value) -> bool) -> String {
@@ -247,6 +266,9 @@ impl Board {
     }
 
     fn call(&self, method: &str, path: &str, body: Option<&Value>, patience: Duration) -> Result<Value, String> {
+        if method != "GET" && only_looking() {
+            return Err(ONLY_LOOKING.into());
+        }
         let addr = SocketAddr::from(([127, 0, 0, 1], self.port));
         let mut stream = TcpStream::connect_timeout(&addr, Duration::from_millis(800))
             .map_err(|_| "k0 is not running on this computer".to_string())?;

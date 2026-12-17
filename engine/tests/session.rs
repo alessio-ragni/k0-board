@@ -24,6 +24,7 @@ fn rig() -> Rig {
         mode: Mode::Plan,
         model: None,
         effort: None,
+        closing: true,
     };
     let sink = Arc::new(move |run, what| drop(tx.send((run, what))));
     Rig { s: Session::new(PathBuf::from(env!("CARGO_BIN_EXE_fake-claude")), launch, sink), rx }
@@ -107,11 +108,14 @@ fn a_permission_is_refused_with_a_reason_or_by_writing() {
 }
 
 #[test]
-fn plan_mode_lets_a_tool_through_without_a_card() {
-    let mut r = rig();
-    r.turn("permission");
-    r.until("done without asking", |s| s.talk.phase == Phase::Idle);
-    assert!(!s_has_card(&r), "no card in Plan: {:?}", r.s.talk.items);
+fn plan_and_dont_ask_let_a_tool_through_without_a_card() {
+    for mode in [Mode::Plan, Mode::Free] {
+        let mut r = rig();
+        r.s.set_mode(mode);
+        r.turn("permission");
+        r.until("done without asking", |s| s.talk.phase == Phase::Idle);
+        assert!(!s_has_card(&r), "no card in {mode:?}: {:?}", r.s.talk.items);
+    }
 }
 
 fn s_has_card(r: &Rig) -> bool {
@@ -127,6 +131,15 @@ fn writing_while_a_card_is_open_is_not_an_answer() {
     // The card is still open: the message is a message, not a "No".
     assert_eq!(r.s.talk.open_ask().map(|ix| matches!(&r.s.talk.items[ix], k0_engine::conversation::Item::Ask(a) if a.request_id == id)), Some(true));
     assert!(matches!(r.s.talk.items.last(), Some(Item::You { text, .. }) if text == "something else"));
+}
+
+#[test]
+fn claude_is_told_how_to_close_unless_switched_off() {
+    let mut launch = Launch::new("/tmp".into(), "s1".into(), "n".into(), false, Mode::Plan);
+    let told = |l: &Launch| l.args().windows(2).any(|w| w == ["--append-system-prompt", k0_engine::closing::CLOSING]);
+    assert!(told(&launch));
+    launch.closing = false;
+    assert!(!told(&launch) && !launch.args().iter().any(|a| a == "--append-system-prompt"));
 }
 
 #[test]
@@ -177,9 +190,57 @@ fn a_crash_says_why_and_the_next_message_resumes() {
     let mut r = rig();
     r.turn("crash");
     assert_eq!(r.s.talk.phase, Phase::Off);
+    assert!(r.s.talk.stopped);
     assert!(r.last().contains("out of cheese"), "{}", r.last());
     r.turn("hello");
     assert_eq!(r.last(), "resumed 1: hello");
+}
+
+/// Kills the stand-in from outside and waits for the session to know.
+#[cfg(unix)]
+fn kill(r: &mut Rig) {
+    let pid = r.s.pid().expect("running").to_string();
+    assert!(std::process::Command::new("kill").args(["-TERM", &pid]).status().unwrap().success());
+    r.until("gone", |s| !s.is_running());
+}
+
+#[cfg(unix)]
+#[test]
+fn killed_in_the_middle_it_says_so_until_somebody_writes() {
+    let mut r = rig();
+    r.turn("killed");
+    assert!(r.s.talk.stopped);
+    assert!(r.last().contains("Something outside k0 closed it"), "{}", r.last());
+    // Awake again because somebody began to type: still stopped, until they send something.
+    r.s.wake();
+    r.until("awake", |s| s.talk.phase == Phase::Idle);
+    assert!(r.s.talk.stopped);
+    r.turn("hello");
+    assert!(!r.s.talk.stopped);
+    assert_eq!(r.last(), "resumed 1: hello");
+
+    for waiting in ["question", "background"] {
+        let mut r = rig();
+        r.turn(waiting);
+        kill(&mut r);
+        assert!(r.s.talk.stopped, "{waiting}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn killed_with_nothing_going_on_it_only_sleeps() {
+    let mut r = rig();
+    r.turn("hello");
+    let before = r.s.talk.items.len();
+    kill(&mut r);
+    assert!(!r.s.talk.stopped && r.s.talk.items.len() == before);
+    // Nor does k0 letting it go count, whatever is still out.
+    let mut r = rig();
+    r.turn("background");
+    r.s.park();
+    r.until("gone", |s| !s.is_running());
+    assert!(!r.s.talk.stopped);
 }
 
 #[test]
@@ -252,14 +313,39 @@ fn effort_and_model_are_the_real_ones() {
     assert!(r.s.launch.args().windows(2).any(|w| w == ["--model", "sonnet"]));
 }
 
+/// What Claude Code answers itself ends up in the next start only if it was really carried out.
 #[test]
-fn what_it_is_doing_and_the_skills_it_used() {
+fn a_model_written_by_hand_goes_with_the_next_start() {
+    let mut r = rig();
+    r.turn("/model nonsense");
+    r.turn("hello");
+    assert_eq!(r.s.launch.model, None, "refused: the next start must not ask for it");
+    r.turn("/model claude-opus-4-8");
+    r.until("taken", |s| s.launch.model.is_some());
+    assert_eq!(r.s.launch.model.as_deref(), Some("claude-opus-4-8"));
+    r.s.set_effort("xhigh");
+    r.turn("/effort auto");
+    assert_eq!(r.s.launch.effort, None);
+}
+
+#[test]
+fn the_effort_of_the_last_answer_is_read_from_the_past() {
+    let file = std::env::temp_dir().join(format!("k0-effort-{}.jsonl", std::process::id()));
+    let answer = |effort: &str, aside: bool| serde_json::json!({"type": "assistant", "isSidechain": aside, "effort": effort,
+        "message": {"role": "assistant", "content": [{"type": "text", "text": "ok"}]}}).to_string();
+    std::fs::write(&file, [answer("medium", false), answer("xhigh", false), answer("low", true)].join("\n")).unwrap();
+    let mut talk = k0_engine::conversation::Conversation::new(Mode::Plan);
+    k0_engine::history::load(&file, &mut talk).unwrap();
+    let _ = std::fs::remove_file(&file);
+    assert_eq!(talk.effort, "xhigh", "an agent's own effort is not the session's");
+}
+
+#[test]
+fn what_it_is_doing() {
     use k0_engine::conversation::Activity;
     let mut r = rig();
     r.s.say("slow", &[]);
     r.until("reading", |s| matches!(&s.talk.activity, Activity::Tool { name, .. } if name == "Read"));
     assert_eq!(r.s.talk.activity.said(), "Reading session_view.rs");
     r.until("done", |s| s.talk.phase == Phase::Idle);
-    r.turn("skill");
-    assert_eq!(r.s.talk.skills, ["release"]);
 }

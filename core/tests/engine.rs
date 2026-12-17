@@ -4,6 +4,7 @@
 
 use k0_core::db::{NewEpic, NewStory};
 use k0_core::js::{self, Row};
+use k0_core::tickets::NewTicket;
 use k0_core::{Db, backlog, mirror};
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -753,6 +754,43 @@ fn where_a_story_sits() {
 }
 
 #[test]
+fn a_handover_is_seen_from_both_sides() {
+    let (db, _d) = fresh("handovers");
+    let told = |title: &str, from: &str| {
+        let body = format!("TLDR: {title}, please.\n\n## Handover\n- From: {from}\n- Why: it waits · K1 · on it\n\n## What is needed\n1. It");
+        db.create_story(NewStory { title: title.into(), project_path: "/tmp/b".into(), body: Some(body.into()), ..Default::default() }).unwrap()
+    };
+    let sender = story(&db, "/tmp/a", "sender"); // K1
+    let done = told("first", "a · K1 · session K1-Sender"); // K2
+    let open = told("second", "a · K1 · session K1-Sender (closed)"); // K3
+    let nobody = told("third", "a · no story · session Sender"); // K4
+    let lost = told("fourth", "a · K99 · session Gone"); // K5
+    // Named like a key, the repository is not the sender; nor is a longer key that begins the same.
+    let other = told("fifth", "K1 · K10 · session K10-Other"); // K6
+    let waits = story(&db, "/tmp/b", "only waits, speaks of a ## Handover"); // K7
+    assert!(db.add_dependency(id(&sender), id(&open)).unwrap());
+    assert!(db.add_dependency(id(&waits), id(&open)).unwrap());
+    db.patch_story(id(&done), &row(json!({"state": "Done"}))).unwrap();
+
+    let keys = |v: &Value| v.as_array().unwrap().iter().map(|s| s["key"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    let w = backlog::whereabouts(&db, id(&sender)).unwrap();
+    assert_eq!(w["handovers"]["from"], Value::Null);
+    assert_eq!(keys(&w["handovers"]["to"]), ["K3", "K2"], "the open one first, with an arrow or without");
+    assert_eq!(
+        w["handovers"]["to"][0],
+        json!({"id": id(&open), "key": "K3", "title": "second", "state": "Backlog", "project_path": "/tmp/b", "repo_name": "b"})
+    );
+    assert_eq!(keys(&w["before"]), ["K3"], "the arrows are said as they were");
+    let w = backlog::whereabouts(&db, id(&done)).unwrap();
+    assert_eq!(w["handovers"]["from"]["key"], "K1");
+    assert_eq!(w["handovers"]["from"]["repo_name"], "a");
+    assert_eq!(w["handovers"]["to"], json!([]));
+    for s in [&nobody, &lost, &other, &waits] {
+        assert_eq!(backlog::whereabouts(&db, id(s)).unwrap()["handovers"], json!({"from": null, "to": []}), "{s:?}");
+    }
+}
+
+#[test]
 fn the_k0_folder_keeps_what_was_left_out() {
     let (db, dir) = fresh("mirror-out");
     let r = repo(&dir, "repo");
@@ -793,4 +831,504 @@ fn the_k0_folder_keeps_what_was_left_out() {
     assert_eq!(kinds, vec![("rule", Value::Null, Value::Null), ("out", Value::Null, json!("K2")), ("theme", json!("costs"), Value::Null)]);
     assert_eq!(decisions[1]["text"], "No admin view");
     assert_eq!(decisions[2]["text"], "Free tier");
+}
+
+// ── K1273: a type and a module on every story ────────────────────────────────
+
+#[test]
+fn a_story_has_a_type_and_a_module() {
+    let (db, dir) = fresh("labels");
+    let r = repo(&dir, "repo");
+    let s = story(&db, &r, "Plain");
+    assert_eq!(s["type"], "", "nobody said, so none");
+    assert_eq!(s["module"], "");
+    let made = db
+        .create_story(NewStory {
+            title: "Broken export".into(),
+            project_path: r.clone(),
+            kind: Some("Bug".into()),
+            module: Some("Billing".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!((made["type"].as_str(), made["module"].as_str()), (Some("Bug"), Some("Billing")));
+
+    let changed = db.patch_story(id(&s), &row(json!({"type": "Chore", "module": "Ops"}))).unwrap().unwrap();
+    assert_eq!((changed["type"].as_str(), changed["module"].as_str()), (Some("Chore"), Some("Ops")));
+    let cleared = db.patch_story(id(&s), &row(json!({"type": null, "module": null}))).unwrap().unwrap();
+    assert_eq!((cleared["type"].as_str(), cleared["module"].as_str()), (Some(""), Some("")), "none is the empty word");
+
+    let refused = db.patch_story(id(&s), &row(json!({"type": "Epic"})));
+    assert!(refused.is_err(), "a type that is not in the list");
+    assert_eq!(db.get_story(id(&s)).unwrap().unwrap()["type"], "", "and nothing was written");
+
+    let types = k0_core::db::types_with(&[]);
+    assert_eq!(k0_core::db::type_refusal(&types, &json!("Feature")), None);
+    assert_eq!(k0_core::db::type_refusal(&types, &json!("")), None);
+    assert!(k0_core::db::type_refusal(&types, &json!("feature")).unwrap().contains("Bug, Feature, Change, Question, Chore"));
+    let more = k0_core::db::types_with(&[" Content ".into(), "bug".into(), "".into(), "content".into()]);
+    assert_eq!(more.last().map(String::as_str), Some("Content"), "its own come last, once, and never twice the same word");
+    assert_eq!(more.len(), 6);
+    let modules = vec!["Billing".to_string(), "Maps".to_string()];
+    assert_eq!(k0_core::db::module_refusal(&modules, &json!("Maps")), None);
+    assert_eq!(k0_core::db::module_refusal(&modules, &json!("")), None);
+    assert!(k0_core::db::module_refusal(&modules, &json!("Ops")).unwrap().contains("Billing, Maps"));
+    assert!(k0_core::db::module_refusal(&[], &json!("Ops")).unwrap().contains("in no project"));
+
+    let sid = id(&made);
+    assert_eq!(mirror::write_story(&db, true, sid), None);
+    let file = PathBuf::from(&r).join(".k0/stories/K2-broken-export.md");
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains("color: yellow\ntype: Bug\nmodule: Billing\nstarred: false\n"), "{text}");
+    mirror::write_story(&db, true, id(&s));
+    let plain = std::fs::read_to_string(PathBuf::from(&r).join(".k0/stories/K1-plain.md")).unwrap();
+    assert!(!plain.contains("type:") && !plain.contains("module:"), "an unlabelled story keeps the file it had");
+
+    let (empty, _d2) = fresh("labels-restore");
+    mirror::import_repo(&empty, &r);
+    let back = empty.get_story_by_key(&r, 2.0).unwrap().unwrap();
+    assert_eq!((back["type"].as_str(), back["module"].as_str()), (Some("Bug"), Some("Billing")));
+}
+
+// ── tickets (Rust only) ──────────────────────────────────────────────────────
+
+fn ticket(db: &Db, story_id: Option<i64>) -> i64 {
+    db.create_ticket(NewTicket {
+        story_id,
+        requester: "Giulia".into(),
+        original: "La mappa non si apre, vedi https://jam.dev/c/abc.".into(),
+        ..Default::default()
+    })
+    .unwrap()
+}
+
+fn stands(db: &Db, id: i64) -> String {
+    db.ticket_view(id).unwrap()["status"].as_str().unwrap().to_string()
+}
+
+fn change(db: &Db, id: i64, sql: &str) {
+    db.run(sql, &[rusqlite::types::Value::Integer(id)]).unwrap();
+}
+
+#[test]
+fn a_ticket_is_a_card_of_its_own() {
+    let (db, _d) = fresh("ticket");
+    let s = story(&db, "/tmp/r", "one");
+    let a = ticket(&db, None);
+    let b = ticket(&db, Some(id(&s)));
+    let v = db.ticket_view(a).unwrap();
+    assert_eq!((v["key"].as_str(), v["status"].as_str(), &v["story"]), (Some("T1"), Some("New"), &Value::Null));
+    assert_eq!(v["links"], json!([{"url": "https://jam.dev/c/abc", "label": "Jam"}]));
+    assert_eq!(db.ticket_view(b).unwrap()["key"], "T2", "a counter of its own");
+    assert_eq!(story(&db, "/tmp/r", "two")["key"], "K2");
+    assert_eq!(db.ticket_view(b).unwrap()["story"]["key"], "K1");
+    assert_eq!(stands(&db, b), "New", "a story in Backlog moves nothing");
+
+    // Two tickets may wait for one story; a story that goes leaves them where they are.
+    db.patch_ticket(a, &Row::new(), Some(Some(id(&s)))).unwrap();
+    assert_eq!(db.tickets_of_story(id(&s)).unwrap().len(), 2);
+    assert_eq!(db.list_tickets(Some("/tmp/r"), None).unwrap().len(), 2);
+    assert!(db.list_tickets(Some("/tmp/other"), None).unwrap().is_empty());
+    db.delete_story(id(&s)).unwrap();
+    assert_eq!(db.ticket_view(a).unwrap()["story"], Value::Null);
+
+    db.comment_ticket(a, "ai", "", "Ci guardo subito").unwrap();
+    let v = db.ticket_view(a).unwrap();
+    assert_eq!(v["last_comment"]["voice"], "ai");
+    assert!(v["times"]["first_reply"]["after"].as_i64().unwrap() >= 0);
+    assert_eq!(v["times"]["taken_on"], Value::Null);
+    assert!(db.patch_ticket(a, &row(json!({"status": "Working"})), None).is_err(), "never a state of the board");
+}
+
+#[test]
+fn a_ticket_follows_its_story_and_never_goes_back() {
+    let (db, _d) = fresh("ticket-follows");
+    let s = story(&db, "/tmp/r", "one");
+    let t = ticket(&db, Some(id(&s)));
+    let go = |state: &str| {
+        db.set_state_why(id(&s), &state.into(), Some("because")).unwrap();
+        stands(&db, t)
+    };
+    assert_eq!(go("Discussed"), "Accepted");
+    assert_eq!(go("Planned"), "Accepted");
+    assert_eq!(go("Working"), "In progress");
+    assert_eq!(go("Planned"), "In progress", "back on the board, not for the client");
+    assert_eq!(go("Postponed"), "Blocked");
+    assert_eq!(go("Backlog"), "Blocked");
+    assert_eq!(go("Planned"), "In progress", "out of Blocked, to where it was");
+    assert_eq!(go("Review"), "In progress");
+    assert_eq!(go("Done"), "Online");
+    assert_eq!(go("Working"), "Online");
+    assert_eq!(go("Postponed"), "Online");
+    assert_eq!(go("Discarded"), "Online");
+
+    let times = db.ticket_view(t).unwrap()["times"].clone();
+    assert!(times["taken_on"]["at"].is_number() && times["closed"].is_null());
+
+    // Tied to a story that is already under way, it catches up at once; discarded, it closes.
+    let other = story(&db, "/tmp/r", "two");
+    db.set_state_str(id(&other), "Working").unwrap();
+    let late = ticket(&db, Some(id(&other)));
+    assert_eq!(stands(&db, late), "In progress");
+    db.set_state_why(id(&other), &"Discarded".into(), Some("no")).unwrap();
+    assert_eq!(stands(&db, late), "Closed");
+    db.set_state_str(id(&other), "Working").unwrap();
+    assert_eq!(stands(&db, late), "Closed");
+}
+
+#[test]
+fn a_session_that_starts_the_work_moves_the_ticket() {
+    let (db, _d) = fresh("ticket-session");
+    let s = story(&db, "/tmp/r", "one");
+    let t = ticket(&db, Some(id(&s)));
+    db.attach_session(id(&s), "5f0c2c0e-0000-4000-8000-000000000001", None).unwrap();
+    db.apply_derived_status(id(&s), "WORKING", true, None).unwrap();
+    assert_eq!(stands(&db, t), "In progress");
+}
+
+#[test]
+fn a_ticket_nobody_answers_validates_itself_after_seven_days() {
+    let (db, _d) = fresh("ticket-quiet");
+    const DAY: i64 = 86_400_000;
+    let s = story(&db, "/tmp/r", "one");
+    let t = ticket(&db, Some(id(&s)));
+    db.set_state_str(id(&s), "Done").unwrap();
+    let now = js::now();
+    assert!(db.validate_quiet_tickets(now + 6 * DAY).unwrap().is_empty());
+    assert_eq!(stands(&db, t), "Online");
+    // The client wrote two days in: the week starts again from there.
+    db.run(
+        "INSERT INTO ticket_comment (ticket_id, voice, text, at) VALUES (?, 'client', 'Provo domani', ?)",
+        &[rusqlite::types::Value::Integer(t), rusqlite::types::Value::Integer(now + 2 * DAY)],
+    )
+    .unwrap();
+    assert!(db.validate_quiet_tickets(now + 8 * DAY).unwrap().is_empty());
+    assert_eq!(db.validate_quiet_tickets(now + 9 * DAY + 1000).unwrap(), [id(&s)]);
+    assert_eq!(stands(&db, t), "Validated");
+    // A project says its own number of days.
+    db.put_space("a-project", &json!({"name": "Client", "validate_days": 2}), 1).unwrap();
+    db.put_space("another", &json!({"name": "Other", "validate_days": 0}), 1).unwrap();
+    let of = |uid: &str| {
+        let t = ticket(&db, None);
+        db.run("UPDATE ticket SET space_uid = ? WHERE id = ?", &[rusqlite::types::Value::Text(uid.into()), rusqlite::types::Value::Integer(t)]).unwrap();
+        db.patch_ticket(t, &row(json!({"status": "Answered"})), None).unwrap();
+        t
+    };
+    let (short, usual) = (of("a-project"), of("another"));
+    let now = js::now();
+    db.validate_quiet_tickets(now + DAY).unwrap();
+    assert_eq!(stands(&db, short), "Answered");
+    db.validate_quiet_tickets(now + 2 * DAY + 1000).unwrap();
+    assert_eq!((stands(&db, short).as_str(), stands(&db, usual).as_str()), ("Validated", "Answered"), "no days at all is not a number of days");
+    let quiet = ticket(&db, None);
+    assert!(db.validate_quiet_tickets(now + 99 * DAY).unwrap().is_empty() && stands(&db, quiet) == "New", "only what was answered");
+}
+
+#[test]
+fn what_a_client_writes_is_settled_once() {
+    let (db, _d) = fresh("ticket-settle");
+    db.run("INSERT INTO ticket (original, requested_at) VALUES ('Non va\nhttps://example.com/x', 1000)", &[]).unwrap();
+    let t = 1;
+    db.settle_tickets().unwrap();
+    let v = db.ticket_view(t).unwrap();
+    assert_eq!((v["key"].as_str(), v["title"].as_str(), v["links"].as_array().unwrap().len()), (Some("T~1"), Some("Non va"), 1));
+    assert_eq!(v["events"].as_array().unwrap().len(), 1);
+
+    // "It works" counts only for something that was delivered.
+    let says = "INSERT INTO ticket_event (ticket_id, kind, by, at) VALUES (?, 'validated', 'client', 2000)";
+    change(&db, t, says);
+    db.settle_tickets().unwrap();
+    assert_eq!(stands(&db, t), "New");
+    db.patch_ticket(t, &row(json!({"status": "Online"})), None).unwrap();
+    db.settle_tickets().unwrap();
+    assert_eq!(stands(&db, t), "Online", "said before, and already read");
+    change(&db, t, says);
+    db.settle_tickets().unwrap();
+    assert_eq!(stands(&db, t), "Validated");
+    assert!(db.ticket_view(t).unwrap()["times"]["closed"].is_object());
+    change(&db, t, "INSERT INTO ticket_event (ticket_id, kind, by, at) VALUES (?, 'reopened', 'client', 3000)");
+    db.settle_tickets().unwrap();
+    assert_eq!(stands(&db, t), "New");
+    assert!(db.ticket_view(t).unwrap()["times"]["closed"].is_null(), "open again, not over");
+}
+
+#[test]
+fn a_close_from_the_cloud_counts_until_the_work_starts_and_a_programs_always() {
+    let (db, _d) = fresh("ticket-close");
+    let says = |t: i64, by: &str| {
+        let sql = format!("INSERT INTO ticket_event (ticket_id, kind, by, who, at) VALUES (?, 'closed', '{by}', 'Anna', 2000)");
+        change(&db, t, &sql);
+        db.settle_tickets().unwrap();
+    };
+    for (from, by, to) in [
+        ("New", "client", "Closed"), ("Accepted", "owner", "Closed"), ("Blocked", "client", "Closed"),
+        ("In progress", "client", "In progress"), ("Online", "owner", "Online"), ("Online", "api", "Closed"),
+        ("In progress", "api", "Closed"), ("Validated", "api", "Validated"), ("Validated", "client", "Validated"),
+    ] {
+        let t = ticket(&db, None);
+        db.patch_ticket(t, &row(json!({"status": from})), None).unwrap();
+        says(t, by);
+        assert_eq!(stands(&db, t), to, "{from} closed by {by}");
+        let v = db.ticket_view(t).unwrap();
+        let last = v["events"].as_array().unwrap().iter().find(|e| e["status"] == "Closed");
+        assert_eq!(last.map(|e| (e["by"].as_str(), e["who"].as_str())), (to == "Closed").then_some((Some(by), Some("Anna"))));
+        if (from, to) == ("New", "Closed") {
+            assert!(v["times"]["first_reply"].is_null() && v["times"]["closed"].is_object(), "closing it oneself is no answer");
+        }
+        let refused = v["events"].as_array().unwrap().iter().filter(|e| e["kind"] == "close_refused" && e["who"] == "Anna").count();
+        assert_eq!(refused, (to != "Closed" && from != "Validated") as usize, "the history says it came too late: {from}, {by}");
+    }
+}
+
+#[test]
+fn a_ticket_blocked_halfway_through_the_work_is_not_the_clients_to_close() {
+    let (db, _d) = fresh("ticket-close-blocked");
+    for (before, by, to) in [("Accepted", "client", "Closed"), ("In progress", "client", "Blocked"), ("In progress", "owner", "Blocked"), ("In progress", "api", "Closed")] {
+        let t = ticket(&db, None);
+        db.patch_ticket(t, &row(json!({"status": before})), None).unwrap();
+        db.patch_ticket(t, &row(json!({"status": "Blocked"})), None).unwrap();
+        change(&db, t, &format!("INSERT INTO ticket_event (ticket_id, kind, by, who, at) VALUES (?, 'closed', '{by}', 'Anna', 2000)"));
+        db.settle_tickets().unwrap();
+        assert_eq!(stands(&db, t), to, "blocked after {before}, closed by {by}");
+    }
+}
+
+#[test]
+fn a_correction_from_the_cloud_is_written_once_and_only_where_it_may() {
+    let (db, _d) = fresh("ticket-edited");
+    db.run("INSERT INTO ticket (original, requested_at) VALUES ('Non va\nhttps://example.com/a https://example.com/b', 1000)", &[]).unwrap();
+    let t = 1;
+    let says = |data: &str, at: i64| {
+        db.run(
+            "INSERT INTO ticket_event (ticket_id, kind, by, who, data, at) VALUES (?, 'edited', 'api', 'Robot', ?, ?)",
+            &[rusqlite::types::Value::Integer(t), rusqlite::types::Value::Text(data.into()), rusqlite::types::Value::Integer(at)],
+        )
+        .unwrap();
+    };
+    // Both come down together, and the request still gets its first line of history.
+    says(r#"{"title":"Map is empty","type":"Their own","module":"Map","blocking":true,"blocking_scope":"everyone",
+        "links":["https://example.com/b","https://jam.dev/c/x.","javascript:alert(1)"],"status":"Closed","original":"no","story_id":9}"#, 2000);
+    db.run("INSERT INTO ticket_comment (ticket_id, voice, text, at) VALUES (1, 'client', 'https://example.com/later', 3000)", &[]).unwrap();
+    db.settle_tickets().unwrap();
+    let v = db.ticket_view(t).unwrap();
+    assert_eq!(
+        (v["title"].as_str(), v["type"].as_str(), v["module"].as_str(), v["blocking"].as_bool(), v["blocking_scope"].as_str()),
+        (Some("Map is empty"), Some("Their own"), Some("Map"), Some(true), Some("everyone"))
+    );
+    assert!(v["status"] == "New" && v["original"].as_str().unwrap().starts_with("Non va") && v["story"].is_null(), "{v}");
+    let urls = |v: &Value| v["links"].as_array().unwrap().iter().map(|l| l["url"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    assert_eq!(urls(&v), ["https://example.com/b", "https://jam.dev/c/x.", "https://example.com/later"], "as they were sent");
+    assert_eq!(v["events"].as_array().unwrap().iter().filter(|e| e["kind"] == "status" && e["status"] == "New").count(), 1);
+
+    db.patch_ticket(t, &row(json!({"title": "Changed here"})), None).unwrap();
+    db.settle_tickets().unwrap();
+    assert_eq!(db.ticket_view(t).unwrap()["title"], "Changed here", "already read");
+    for junk in ["", "[1]", "not json", r#"{"blocking":"yes","title":"x"}"#] {
+        says(junk, 4000);
+    }
+    says(r#"{"blocking":false}"#, 5000);
+    db.settle_tickets().unwrap();
+    let v = db.ticket_view(t).unwrap();
+    assert_eq!((v["title"].as_str(), v["blocking"].as_bool(), v["blocking_scope"].as_str()), (Some("Changed here"), Some(false), Some("")));
+}
+
+#[test]
+fn numbers_without_the_cloud_are_provisional() {
+    let (db, _d) = fresh("ticket-keys");
+    let a = db.create_ticket(NewTicket { original: "x".into(), cloud_keys: true, ..Default::default() }).unwrap();
+    assert_eq!(db.ticket_view(a).unwrap()["key"], "T~1");
+    assert!(db.ticket_by_key("T~1").unwrap().is_some());
+    assert!(db.assign_ticket_number(a, 40).unwrap());
+    assert!(!db.assign_ticket_number(a, 41).unwrap(), "a number is for good");
+    assert_eq!(db.ticket_view(a).unwrap()["key"], "T40");
+    let b = ticket(&db, None);
+    assert_eq!(db.ticket_view(b).unwrap()["key"], "T41");
+}
+
+#[test]
+fn the_file_of_a_story_says_only_where_its_tickets_stand() {
+    let (db, dir) = fresh("ticket-mirror");
+    let repo = dir.join("repo");
+    std::fs::create_dir_all(repo.join(".git")).unwrap();
+    let s = story(&db, repo.to_str().unwrap(), "One-Story");
+    let file = || {
+        mirror::write_story(&db, true, id(&s));
+        let dir = repo.join(".k0/stories");
+        let f = std::fs::read_dir(&dir).unwrap().next().unwrap().unwrap().path();
+        std::fs::read_to_string(f).unwrap()
+    };
+    assert!(!file().contains("tickets:"), "nothing to say, nothing written");
+    let t = ticket(&db, Some(id(&s)));
+    db.comment_ticket(t, "owner", "Alessio", "un segreto").unwrap();
+    db.set_state_str(id(&s), "Planned").unwrap();
+    let said = file();
+    assert!(said.contains("tickets: [T1 Accepted]\n"), "{said}");
+    for private in ["Giulia", "mappa", "jam.dev", "segreto"] {
+        assert!(!said.contains(private), "{private}");
+    }
+    assert_eq!(file(), said);
+}
+
+#[test]
+fn a_status_given_at_birth_is_dated_today() {
+    let (db, _d) = fresh("ticket-born-online");
+    const DAY: i64 = 86_400_000;
+    let now = js::now();
+    let t = db
+        .create_ticket(NewTicket { original: "x".into(), status: Some("Online".into()), requested_at: Some(now - 90 * DAY), ..Default::default() })
+        .unwrap();
+    let v = db.ticket_view(t).unwrap();
+    assert_eq!((v["status"].as_str(), v["requested_at"].as_i64()), (Some("Online"), Some(now - 90 * DAY)));
+    assert_eq!(v["events"][0]["status"], "New");
+    assert!(v["times"]["first_reply"]["after"].as_i64().unwrap() >= 90 * DAY, "{v}");
+    db.validate_quiet_tickets(now + DAY).unwrap();
+    assert_eq!(stands(&db, t), "Online", "the client has a week from now");
+    db.validate_quiet_tickets(now + 8 * DAY).unwrap();
+    assert_eq!(stands(&db, t), "Validated");
+}
+
+// ── The UAT of a story (uat.rs) ──────────────────────────────────────────────
+
+fn a_uat() -> Value {
+    json!({"title": "The shop", "intro": "Two windows.", "risks": "It writes on the test shop.\nNobody else sees it.", "restore": "Empty the cart.", "parts": [
+        {"title": "Looking", "steps": [
+            {"action": "Open /shop", "expect": "Three things for sale", "actor": "A"},
+            {"action": "Open the first", "expect": "Its price", "actor": "A"}]},
+        {"title": "Buying", "about": "With the test card.", "steps": [
+            {"action": "Press Buy", "expect": "A receipt", "actor": "B", "touches": "test"}]}]})
+}
+
+fn step_at<'a>(u: &'a Value, label: &str) -> &'a Value {
+    u["parts"].as_array().unwrap().iter().flat_map(|p| p["steps"].as_array().unwrap()).find(|s| s["label"] == label).unwrap_or_else(|| panic!("no {label} in {u}"))
+}
+
+fn went(db: &Db, u: &Value, label: &str, f: Value) -> std::result::Result<Value, String> {
+    db.patch_uat_step(step_at(u, label)["id"].as_i64().unwrap(), &row(f)).unwrap()
+}
+
+#[test]
+fn a_uat_keeps_its_numbers_and_how_each_step_went() {
+    let (db, _d) = fresh("uat-numbers");
+    let sid = id(&story(&db, "/r", "Shop"));
+    assert!(db.uat(sid).unwrap().is_null() && db.uat_summary(sid).unwrap().is_null());
+    let u = db.set_uat(sid, &row(a_uat())).unwrap().unwrap();
+    assert_eq!((u["state"].as_str(), u["counts"]["total"].as_i64(), u["counts"]["next"].as_str()), (Some("draft"), Some(3), Some("1.1")));
+    assert_eq!(db.set_uat_state(sid, "ready").unwrap().unwrap()["state"], "ready");
+    went(&db, &u, "1.1", json!({"state": "pass", "by": "user"})).unwrap();
+
+    // Read, then written again with a step put before the others; meanwhile the second was ticked.
+    let mut again = db.uat(sid).unwrap();
+    went(&db, &u, "1.2", json!({"state": "fail", "note": "No price"})).unwrap();
+    again["parts"][0]["steps"].as_array_mut().unwrap().insert(0, json!({"action": "Sign in", "expect": "Your name"}));
+    let v = db.set_uat(sid, &row(again)).unwrap().unwrap();
+    assert_eq!(step_at(&v, "1.1")["action"], "Open /shop");
+    assert_eq!((step_at(&v, "1.1")["state"].as_str(), step_at(&v, "1.1")["by"].as_str()), (Some("pass"), Some("user")));
+    assert_eq!((step_at(&v, "1.2")["state"].as_str(), step_at(&v, "1.2")["note"].as_str()), (Some("fail"), Some("No price")), "what was sent is older");
+    assert_eq!((step_at(&v, "1.3")["action"].as_str(), step_at(&v, "1.3")["state"].as_str()), (Some("Sign in"), Some("todo")), "the new one goes last");
+    assert_eq!(v["state"], "running");
+
+    // Without ids, the same words are the same step; other words are to be tried again.
+    let mut plain = a_uat();
+    plain["parts"][0]["steps"][1]["expect"] = "Its price in euros".into();
+    let w = db.set_uat(sid, &row(plain)).unwrap().unwrap();
+    assert_eq!(step_at(&w, "1.1")["state"], "pass");
+    assert_eq!(w["parts"][0]["steps"][1]["state"], "todo");
+    assert_eq!(w["counts"]["total"], 3, "a step left out is gone");
+
+    let mut other = db.uat(sid).unwrap();
+    other["parts"][0]["steps"][0]["expect"] = "Four things".into();
+    let x = db.set_uat(sid, &row(other)).unwrap().unwrap();
+    assert_eq!((step_at(&x, "1.1")["state"].as_str(), step_at(&x, "1.1")["by"].as_str()), (Some("todo"), Some("")));
+}
+
+#[test]
+fn a_uat_is_over_when_nothing_is_left_to_try() {
+    let (db, _d) = fresh("uat-over");
+    let sid = id(&story(&db, "/r", "Shop"));
+    let u = db.set_uat(sid, &row(a_uat())).unwrap().unwrap();
+    went(&db, &u, "1.1", json!({"state": "doing"})).unwrap();
+    went(&db, &u, "1.2", json!({"state": "doing"})).unwrap();
+    let v = db.uat(sid).unwrap();
+    assert_eq!((v["counts"]["doing"].as_i64(), step_at(&v, "1.1")["state"].as_str()), (Some(1), Some("todo")), "one at a time");
+    went(&db, &u, "1.1", json!({"state": "pass"})).unwrap();
+    assert_eq!(db.uat(sid).unwrap()["parts"][0]["done"], false);
+    went(&db, &u, "1.2", json!({"state": "skip"})).unwrap();
+    assert_eq!(db.uat(sid).unwrap()["parts"][0]["done"], true);
+    went(&db, &u, "2.1", json!({"state": "blocked", "note": "Needs your phone"})).unwrap();
+    let waits = db.uat_summary(sid).unwrap();
+    assert_eq!((waits["state"].as_str(), waits["next"].as_str()), (Some("waiting"), Some("2.1")), "a step for a person is not over");
+    went(&db, &u, "2.1", json!({"state": "pass", "by": "user"})).unwrap();
+    assert_eq!(db.uat_summary(sid).unwrap()["state"], "finished");
+    let again = went(&db, &u, "2.1", json!({"state": "todo"})).unwrap();
+    assert_eq!((again["note"].as_str(), again["at"].is_null()), (Some(""), true));
+    assert_eq!(db.uat_summary(sid).unwrap()["next"], "2.1");
+    assert!(went(&db, &u, "2.1", json!({"state": "maybe"})).unwrap_err().contains("\"maybe\""));
+    db.remove_uat(sid).unwrap();
+    assert!(db.uat(sid).unwrap().is_null());
+}
+
+#[test]
+fn nothing_is_written_before_the_risks_are_accepted() {
+    let (db, _d) = fresh("uat-risks");
+    let sid = id(&story(&db, "/r", "Shop"));
+    let mut silent = a_uat();
+    silent["risks"] = "".into();
+    assert!(db.set_uat(sid, &row(silent)).unwrap().unwrap_err().contains("say the `risks`"));
+    let u = db.set_uat(sid, &row(a_uat())).unwrap().unwrap();
+    assert!(went(&db, &u, "1.1", json!({"state": "doing"})).is_ok(), "looking needs no yes");
+    assert!(went(&db, &u, "2.1", json!({"state": "doing"})).unwrap_err().contains("accepted the risks"));
+    assert!(went(&db, &u, "2.1", json!({"state": "pass", "by": "user"})).is_ok(), "a person has read them");
+    went(&db, &u, "2.1", json!({"state": "todo"})).unwrap();
+    db.accept_uat(sid, Some(5)).unwrap();
+    assert!(went(&db, &u, "2.1", json!({"state": "doing"})).is_ok());
+
+    let same = db.uat(sid).unwrap();
+    assert_eq!(db.set_uat(sid, &row(same.clone())).unwrap().unwrap()["risks_accepted_at"], 5);
+    let mut real = same.clone();
+    real["parts"][1]["steps"][0]["touches"] = "real".into();
+    assert!(db.set_uat(sid, &row(real)).unwrap().unwrap()["risks_accepted_at"].is_null(), "one more step on the real thing");
+    db.accept_uat(sid, Some(6)).unwrap();
+    let mut other = db.uat(sid).unwrap();
+    other["risks"] = "It writes to everybody.".into();
+    assert!(db.set_uat(sid, &row(other)).unwrap().unwrap()["risks_accepted_at"].is_null(), "other risks");
+}
+
+#[test]
+fn a_uat_goes_into_the_file_of_its_story_and_comes_back() {
+    let (db, dir) = fresh("uat-mirror");
+    let repo = dir.join("repo");
+    std::fs::create_dir_all(repo.join(".git")).unwrap();
+    let r = repo.to_str().unwrap();
+    let sid = id(&story(&db, r, "Shop"));
+    let file = || {
+        assert_eq!(mirror::write_story(&db, true, sid), None);
+        let f = std::fs::read_dir(repo.join(".k0/stories")).unwrap().next().unwrap().unwrap().path();
+        std::fs::read_to_string(f).unwrap()
+    };
+    assert!(!file().contains("## UAT"), "no UAT, the file it had");
+    let u = db.set_uat(sid, &row(a_uat())).unwrap().unwrap();
+    db.accept_uat(sid, Some(1_797_000_000_000)).unwrap();
+    went(&db, &u, "1.1", json!({"state": "pass", "note": "Three:\nall there", "shot": "/private/home/1.png"})).unwrap();
+    went(&db, &u, "2.1", json!({"state": "blocked", "by": "user"})).unwrap();
+    let said = file();
+    assert!(said.contains("### 1. Looking\n\n- [x] 1.1 Open /shop\n  - expect: Three things for sale\n  - as: A\n  - by: claude\n  - note: Three:<br>all there\n"), "{said}");
+    assert!(!said.contains("1.png"), "a picture stays on the computer");
+    assert_eq!(file(), said, "written twice, the same file");
+
+    let there = Db::open(dir.join("other.db").to_str().unwrap()).unwrap();
+    let report = mirror::import_repo(&there, r);
+    assert_eq!(report["skipped"], json!([]), "{report}");
+    let back = id(&there.all("SELECT id FROM story", &[]).unwrap()[0]);
+    let (mut a, b) = (db.uat(sid).unwrap(), there.uat(back).unwrap());
+    // The other computer has the steps and not the pictures, and says so.
+    assert_eq!((a["counts"]["pictures"].as_u64(), b["counts"]["pictures"].as_u64()), (Some(1), Some(0)));
+    a["counts"]["pictures"] = json!(0);
+    for k in ["title", "intro", "risks", "restore", "state", "risks_accepted_at", "counts"] {
+        assert_eq!(a[k], b[k], "{k}");
+    }
+    for label in ["1.1", "1.2", "2.1"] {
+        for k in ["action", "expect", "actor", "touches", "state", "by", "note"] {
+            assert_eq!(step_at(&a, label)[k], step_at(&b, label)[k], "{label} {k}");
+        }
+    }
 }

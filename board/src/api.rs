@@ -40,6 +40,9 @@ pub type Reply = Result<Value, Refused>;
 
 impl Client {
     pub fn call(&self, method: &str, path: &str, body: Option<&Value>) -> Reply {
+        if method != "GET" && k0_engine::board::only_looking() {
+            return Err(k0_engine::board::ONLY_LOOKING.to_string().into());
+        }
         let addr = SocketAddr::from(([127, 0, 0, 1], self.port));
         let mut stream = TcpStream::connect_timeout(&addr, Duration::from_millis(800))
             .map_err(|_| Refused::from("k0 is not running on this computer".to_string()))?;
@@ -153,6 +156,15 @@ impl Client {
 
     pub fn roadmap(&self, repo: &str) -> Reply {
         self.call("GET", &format!("/api/backlog/roadmap?repo={}", encode(repo)), None)
+    }
+
+    pub fn tickets(&self, repo: &str) -> Reply {
+        let only = if repo.is_empty() { String::new() } else { format!("?repo={}", encode(repo)) };
+        self.call("GET", &format!("/api/tickets{only}"), None)
+    }
+
+    pub fn ticket(&self, key: &str) -> Reply {
+        self.call("GET", &format!("/api/tickets/{}", encode(key)), None)
     }
 
     pub fn whereabouts(&self, id: i64) -> Reply {

@@ -155,6 +155,10 @@ pub struct Story {
     pub state: String,
     pub starred: bool,
     pub keep_alive: bool,
+    /// What kind of work it is (`Bug`, `Feature`, …); empty when nobody said.
+    pub kind: String,
+    /// The part of its project's application it is about; empty when nobody said.
+    pub module: String,
     pub sort_hint: i64,
     pub parent_story_id: Option<i64>,
     pub project_path: String,
@@ -177,8 +181,8 @@ pub struct Story {
     pub blocked: bool,
     pub next_step: Option<NextStep>,
     pub load: Option<Load>,
-    /// The k0 action its own session offers beside Send (`k0-plan`), when one moves it on.
-    pub action: Option<String>,
+    /// Its session stopped halfway: said by the window that ran it, never by k0's server.
+    pub stopped: bool,
 }
 
 impl Story {
@@ -194,6 +198,8 @@ impl Story {
             state: text(&v["state"]),
             starred: yes(&v["starred"]),
             keep_alive: yes(&v["keep_alive"]),
+            kind: text(&v["type"]),
+            module: text(&v["module"]),
             sort_hint: num(&v["sort_hint"]),
             parent_story_id: opt_num(&v["parent_story_id"]),
             project_path: text(&v["project_path"]),
@@ -214,7 +220,6 @@ impl Story {
             epic_title: opt_text(&v["epic_title"]),
             deps: list(&v["deps"], Dep::read),
             blocked: yes(&v["blocked"]),
-            action: opt_text(&v["action"]),
             next_step: step.is_object().then(|| NextStep {
                 command: opt_text(&step["command"]),
                 label: text(&step["label"]),
@@ -222,6 +227,7 @@ impl Story {
                 why: text(&step["why"]),
             }),
             load: None,
+            stopped: false,
         }
         .put_away()
     }
@@ -237,6 +243,28 @@ impl Story {
 
     pub fn done(&self) -> bool {
         self.completed_at.is_some()
+    }
+
+    /// What the colour of its note says, which is its colour everywhere a story is named: the status,
+    /// with the two ways of being out of the way told apart, and the session that stopped halfway.
+    pub fn shown(&self) -> &'static str {
+        if self.done() {
+            return "COMPLETED";
+        }
+        if self.stopped {
+            return "STOPPED";
+        }
+        match self.status.as_str() {
+            "ASK" => "ASK",
+            "PLANNED" => "PLANNED",
+            "IDLE" => "IDLE",
+            "WORKING" => "WORKING",
+            "PLANNING" => "PLANNING",
+            "COMPLETED" => "COMPLETED",
+            "OUT" if self.state == "Discarded" => "DISCARDED",
+            "OUT" => "POSTPONED",
+            _ => "BACKLOG",
+        }
     }
 
     /// A session that is open, on a story that is not finished.
@@ -260,6 +288,10 @@ pub struct Column {
     pub name: String,
     pub git: Option<Git>,
     pub server: Option<Server>,
+    /// The modules of the project this repository is in; empty when it is in none.
+    pub modules: Vec<String>,
+    /// The types a story here may have: everybody's, then its project's own.
+    pub types: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -268,6 +300,8 @@ pub struct Project {
     pub name: String,
     pub last_used: i64,
     pub git: Option<Git>,
+    pub modules: Vec<String>,
+    pub types: Vec<String>,
 }
 
 impl Project {
@@ -277,6 +311,8 @@ impl Project {
             name: text(&v["name"]),
             last_used: num(&v["last_used"]),
             git: Git::read(&v["git"]),
+            modules: list(&v["modules"], text),
+            types: list(&v["types"], text),
         }
     }
 }
@@ -386,6 +422,8 @@ pub struct Settled {
     pub close_idle_after_hours: i64,
     /// What the dot beside the name says, when it has something to say.
     pub whats_new: Option<String>,
+    /// The types a story can have, in the order they are offered.
+    pub types: Vec<String>,
 }
 
 /// One answer of `/api/board`, the settled half and the living half put together.
@@ -423,6 +461,8 @@ impl Settled {
                 name: text(&c["name"]),
                 git: Git::read(&c["git"]),
                 server: Server::read(&c["server"]),
+                modules: list(&c["modules"], text),
+                types: list(&c["types"], text),
             }),
             stories: list(&v["stories"], Story::read),
             projects: list(&v["projects"], Project::read),
@@ -430,9 +470,44 @@ impl Settled {
             backlog: yes(&v["backlog"]),
             close_idle_after_hours: num(&v["closeIdleAfterHours"]),
             whats_new: jumped.or(newer),
+            types: {
+                let t = list(&v["types"], text);
+                if t.is_empty() { STORY_TYPES.iter().map(|x| x.to_string()).collect() } else { t }
+            },
         }
     }
+
+    /// The modules a story in this repository can have: its project's, or none.
+    pub fn modules_for(&self, path: &str) -> Vec<String> {
+        self.columns
+            .iter()
+            .find(|c| c.path == path && !c.modules.is_empty())
+            .map(|c| c.modules.clone())
+            .or_else(|| self.projects.iter().find(|p| p.path == path).map(|p| p.modules.clone()))
+            .unwrap_or_default()
+    }
+
+    /// The types a story in this repository can have.
+    pub fn types_for(&self, path: &str) -> Vec<String> {
+        let column = self.columns.iter().find(|c| c.path == path).map(|c| &c.types);
+        let own = column.filter(|t| !t.is_empty()).or_else(|| self.projects.iter().find(|p| p.path == path).map(|p| &p.types));
+        own.filter(|t| !t.is_empty()).cloned().unwrap_or_else(|| STORY_TYPES.iter().map(|x| x.to_string()).collect())
+    }
+
+    /// Every module of every repository on the board, once each, in the order first met.
+    pub fn all_modules(&self) -> Vec<String> {
+        let mut out: Vec<String> = vec![];
+        for m in self.columns.iter().flat_map(|c| c.modules.iter()).chain(self.projects.iter().flat_map(|p| p.modules.iter())) {
+            if !out.contains(m) {
+                out.push(m.clone());
+            }
+        }
+        out
+    }
 }
+
+/// What a server that does not send its list of types offers: the same five it would.
+pub const STORY_TYPES: [&str; 5] = ["Bug", "Feature", "Change", "Question", "Chore"];
 
 impl Board {
     /// Reads an answer. `before` is the last whole board, used when the server says `same`.
@@ -587,6 +662,26 @@ pub struct StoryView {
     pub plan: String,
     pub log: Vec<(i64, Option<String>, String)>,
     pub sessions: Vec<(Option<String>, i64, Option<i64>)>,
+    /// What clients asked for that this story does.
+    pub tickets: Vec<crate::tickets::Ticket>,
+    /// How its UAT is going, in words; empty when it has none.
+    pub uat: String,
+}
+
+/// "12 of 40 · 1 failed · 2 for you".
+pub fn uat_progress(counts: &Value) -> String {
+    if !counts.is_object() {
+        return String::new();
+    }
+    let n = |k: &str| num(&counts[k]);
+    let mut said = format!("{} of {}", n("passed") + n("skipped"), n("total"));
+    if n("failed") > 0 {
+        said.push_str(&format!(" · {} failed", n("failed")));
+    }
+    if n("blocked") > 0 {
+        said.push_str(&format!(" · {} for you", n("blocked")));
+    }
+    said
 }
 
 fn said(v: &Value) -> Said {
@@ -627,6 +722,8 @@ impl StoryView {
             counts: Counts::read(s),
             session: session(&v["session"]).or_else(|| session(&s["session"])),
             epic: v["epic"].is_object().then(|| Epic::read(&v["epic"])),
+            tickets: list(&v["tickets"], crate::tickets::Ticket::read),
+            uat: uat_progress(&v["uat"]),
             rounds: list(&v["rounds"], said),
             epic_rounds: list(&v["epic_rounds"], said),
             decisions: list(&v["decisions"], decision),

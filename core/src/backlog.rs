@@ -5,7 +5,7 @@ use crate::db::{Db, Result, THEMES, is_parked};
 use crate::finish::check_state;
 use crate::js::{self, Row};
 use crate::projects::project_name;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet, VecDeque};
 
 fn obj(v: Value) -> Row {
@@ -250,6 +250,8 @@ pub fn public_story(db: &Db, story: &Row) -> Result<Value> {
     m.insert("keep_alive".into(), js::t(story, "keep_alive").into());
     m.insert("lang".into(), or_empty(story, "lang"));
     m.insert("color".into(), js::or_null(story, "color"));
+    m.insert("type".into(), or_empty(story, "type"));
+    m.insert("module".into(), or_empty(story, "module"));
     m.insert("epic_key".into(), epic.as_ref().map(|e| js::or_null(e, "key")).unwrap_or(Value::Null));
     m.insert("epic_title".into(), epic.as_ref().map(|e| js::or_null(e, "title")).unwrap_or(Value::Null));
     m.insert("parent_key".into(), parent.as_ref().map(|e| js::or_null(e, "key")).unwrap_or(Value::Null));
@@ -436,9 +438,65 @@ pub fn story_view(db: &Db, id: i64) -> Result<Value> {
         "blocks": db.dependents_of(id)?.iter().map(dep_view).collect::<Vec<_>>(),
         "plan": or_empty(&story, "plan"),
         "log": log,
+        "tickets": db.tickets_of_story(id)?,
+        "uat": db.uat_summary(id)?,
         "sessions": db.list_sessions(id)?,
         "session": session_of(&story),
     }))
+}
+
+/// How many lines of the Log a brief carries: where the last session got to, not the whole tale.
+const BRIEF_LOG: usize = 12;
+
+/// Everything a session needs to start on a story, in one answer and nothing else: what is empty
+/// is left out, and so is what only the board draws. A skill reads it once, instead of the list of
+/// every story and then the story: each answer is read again by Claude with every step that follows.
+pub fn brief(db: &Db, id: i64) -> Result<Value> {
+    let whole = story_view(db, id)?;
+    let Some(story) = whole["story"].as_object() else { return Ok(Value::Null) };
+    let mut out = Map::new();
+    let mut put = |k: &str, v: Value| {
+        let empty = match &v {
+            Value::Null => true,
+            Value::String(s) => s.is_empty(),
+            Value::Array(a) => a.is_empty(),
+            _ => false,
+        };
+        if !empty {
+            out.insert(k.into(), v);
+        }
+    };
+    for k in ["id", "key", "title", "state", "state_reason", "project_path", "body", "prompt"] {
+        put(k, story.get(k).cloned().unwrap_or(Value::Null));
+    }
+    let few = |v: &Value, keys: &[&str]| -> Value {
+        Value::Object(keys.iter().filter(|k| !v[**k].is_null() && v[**k] != "").map(|k| (k.to_string(), v[*k].clone())).collect())
+    };
+    let list = |v: &Value, keys: &[&str]| -> Value { v.as_array().into_iter().flatten().map(|x| few(x, keys)).collect::<Vec<_>>().into() };
+    if whole["epic"].is_object() {
+        put("epic", few(&whole["epic"], &["id", "key", "title", "state"]));
+    }
+    put("plan", whole["plan"].clone());
+    // The ones still standing: what was superseded binds nobody.
+    let standing: Vec<Value> = whole["decisions"].as_array().into_iter().flatten().filter(|d| !js::truthy(&d["superseded_by"])).cloned().collect();
+    put("decisions", list(&Value::Array(standing), &["id", "label", "kind", "text", "later_key"]));
+    put("rounds", list(&whole["rounds"], &["n", "estimated_total", "question", "answer"]));
+    put("waits_on", db.dependencies_of(id)?.iter().map(|d| few(&dep_view(d), &["key", "title", "state"])).collect::<Vec<_>>().into());
+    put("checks", list(&whole["checks"], &["id", "n", "text", "state", "evidence"]));
+    put("latest_run", whole["latest_run"].clone());
+    put("runs", whole["runs"].clone());
+    put("violations", list(&whole["violations"], &["decision_id", "label", "text", "evidence"]));
+    let log: Vec<Value> = whole["log"].as_array().cloned().unwrap_or_default();
+    let from = log.len().saturating_sub(BRIEF_LOG);
+    put("log", list(&Value::Array(log[from..].to_vec()), &["at", "text"]));
+    if from > 0 {
+        put("log_before", from.into());
+    }
+    put("uat", whole["uat"].clone());
+    if whole["session"].is_object() {
+        put("session", whole["session"].clone());
+    }
+    Ok(Value::Object(out))
 }
 
 pub fn epic_view(db: &Db, id: i64) -> Result<Value> {
@@ -708,9 +766,41 @@ fn neighbour(d: &Row) -> Value {
     })
 }
 
+/// The key of the story that handed this one over, from its text: the `- From: <repository> ·
+/// <key> · session <name>` line of its `## Handover` part. None for a story nobody handed over, or
+/// one sent by a session that was on no story.
+pub fn handed_by(body: &str) -> Option<String> {
+    let mut lines = body.lines().map(str::trim).skip_while(|l| *l != "## Handover").skip(1);
+    let from = lines.by_ref().take_while(|l| !l.starts_with("## ")).find_map(|l| l.strip_prefix("- From:"))?;
+    // The repository comes first, and may itself be called like a key.
+    let key = from.split('·').skip(1).map(str::trim).find(|w| {
+        w.strip_prefix('K').is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+    })?;
+    Some(key.to_string())
+}
+
+/// Who handed this story over, and the stories it handed over itself, those still open first. Read
+/// from the stories' text and not from the arrows: an arrow may be taken away, and one between two
+/// repositories is not always a handover.
+fn handovers(db: &Db, story: &Row) -> Result<Value> {
+    let sid = js::i(story, "id").unwrap_or(0);
+    let from = match handed_by(js::s(story, "body").unwrap_or("")) {
+        Some(key) => story_anywhere(db, Some(&key.into()))?.filter(|s| js::i(s, "id") != Some(sid)),
+        None => None,
+    };
+    let mine = js::s(story, "key").unwrap_or("");
+    let mut to: Vec<Row> = db.handed_over()?;
+    to.retain(|s| js::i(s, "id") != Some(sid) && handed_by(js::s(s, "body").unwrap_or("")).as_deref() == Some(mine));
+    to.sort_by_key(|s| js::s(s, "state") == Some("Done") || is_parked(js::s(s, "state")));
+    Ok(json!({
+        "from": from.as_ref().map(neighbour),
+        "to": to.iter().map(neighbour).collect::<Vec<_>>(),
+    }))
+}
+
 /// `GET /api/backlog/story/:id/whereabouts`: where a story sits — its epic and how far that has
-/// got, the stories it waits on and the ones waiting on it (in any repository), and what its epic
-/// left out.
+/// got, the stories it waits on and the ones waiting on it (in any repository), who handed it over
+/// and what it handed over, and what its epic left out.
 pub fn whereabouts(db: &Db, id: i64) -> Result<Value> {
     let Some(story) = db.get_story(id)? else { return Ok(Value::Null) };
     let sid = js::i(&story, "id").unwrap_or(id);
@@ -747,7 +837,9 @@ pub fn whereabouts(db: &Db, id: i64) -> Result<Value> {
         "epic": its_epic,
         "before": db.dependencies_of(sid)?.iter().map(neighbour).collect::<Vec<_>>(),
         "after": db.dependents_of(sid)?.iter().map(neighbour).collect::<Vec<_>>(),
+        "handovers": handovers(db, &story)?,
         "out": out,
+        "uat": db.uat_summary(sid)?,
     }))
 }
 
@@ -798,9 +890,9 @@ pub fn next_step(db: &Db, story: &Row, decided: Option<bool>) -> Result<Value> {
 }
 
 /// `k0-ultracode` is Ultrawork's old name: a session that still says it is taken as Ultrawork.
-pub const COMMANDS: [&str; 11] = [
+pub const COMMANDS: [&str; 12] = [
     "k0-story", "k0-epic", "k0-discuss", "k0-split", "k0-plan", "k0-work", "k0-ultrawork", "k0-ultracode", "k0-verify", "k0-next",
-    "k0-order",
+    "k0-order", "k0-uat",
 ];
 
 /// `commandPrompt(raw, key)`: `(prompt, name)` or the refusal.

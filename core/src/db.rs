@@ -183,6 +183,8 @@ static SCHEMA: LazyLock<String> = LazyLock::new(|| {
     keep_alive      INTEGER NOT NULL DEFAULT 0,
     lang            TEXT NOT NULL DEFAULT '',
     color           TEXT NOT NULL DEFAULT 'yellow',
+    type            TEXT NOT NULL DEFAULT '',
+    module          TEXT NOT NULL DEFAULT '',
     sort_hint       INTEGER NOT NULL DEFAULT 0,
     completed_at    INTEGER,
     imported_at     INTEGER,
@@ -346,15 +348,104 @@ static SCHEMA: LazyLock<String> = LazyLock::new(|| {
     name       TEXT NOT NULL DEFAULT '',
     repos      TEXT NOT NULL DEFAULT '[]',
     modules    TEXT NOT NULL DEFAULT '[]',
+    types      TEXT NOT NULL DEFAULT '[]',
+    validate_days INTEGER,
     changed_at INTEGER NOT NULL DEFAULT 0
   );
-"
-    )
+
+  -- Tickets: what a client asked for, in a card of its own (tickets.rs). A ticket may point at the
+  -- story that does the work; a story that goes leaves its tickets where they are. Rows written by
+  -- a client arrive with no `settled_at`: this k0 applies the rules to them, then fills it in.
+  CREATE TABLE IF NOT EXISTS ticket (
+    id             INTEGER PRIMARY KEY,
+    key_num        INTEGER NOT NULL DEFAULT 0,
+    story_id       INTEGER REFERENCES story(id) ON DELETE SET NULL,
+    space_uid      TEXT,
+    project_path   TEXT,
+    status         TEXT NOT NULL DEFAULT 'New',
+    held_status    TEXT,
+    source         TEXT NOT NULL DEFAULT 'portal',
+    requester      TEXT NOT NULL DEFAULT '',
+    requester_id   TEXT,
+    title          TEXT NOT NULL DEFAULT '',
+    original       TEXT NOT NULL DEFAULT '',
+    type           TEXT NOT NULL DEFAULT '',
+    module         TEXT NOT NULL DEFAULT '',
+    blocking       INTEGER NOT NULL DEFAULT 0,
+    blocking_scope TEXT NOT NULL DEFAULT '',
+    requested_at   INTEGER NOT NULL DEFAULT 0,
+    created_at     INTEGER NOT NULL DEFAULT 0,
+    updated_at     INTEGER NOT NULL DEFAULT 0,
+    settled_at     INTEGER
+  );
+  CREATE TABLE IF NOT EXISTS ticket_comment (
+    id         INTEGER PRIMARY KEY,
+    ticket_id  INTEGER NOT NULL REFERENCES ticket(id) ON DELETE CASCADE,
+    voice      TEXT NOT NULL DEFAULT 'client',
+    author     TEXT NOT NULL DEFAULT '',
+    text       TEXT NOT NULL,
+    at         INTEGER NOT NULL,
+    settled_at INTEGER
+  );
+  CREATE TABLE IF NOT EXISTS ticket_link (
+    id        INTEGER PRIMARY KEY,
+    ticket_id INTEGER NOT NULL REFERENCES ticket(id) ON DELETE CASCADE,
+    url       TEXT NOT NULL,
+    label     TEXT NOT NULL DEFAULT '',
+    at        INTEGER NOT NULL
+  );
+  -- The last three columns are this machine's own: where its copy is, and how fetching it went.
+  CREATE TABLE IF NOT EXISTS ticket_attachment (
+    id           INTEGER PRIMARY KEY,
+    ticket_id    INTEGER NOT NULL REFERENCES ticket(id) ON DELETE CASCADE,
+    name         TEXT NOT NULL DEFAULT '',
+    mime         TEXT NOT NULL DEFAULT '',
+    size         INTEGER NOT NULL DEFAULT 0,
+    storage_path TEXT NOT NULL DEFAULT '',
+    at           INTEGER NOT NULL DEFAULT 0,
+    local_path   TEXT,
+    tried_at     INTEGER,
+    trouble      TEXT
+  );
+  CREATE TABLE IF NOT EXISTS ticket_event (
+    id         INTEGER PRIMARY KEY,
+    ticket_id  INTEGER NOT NULL REFERENCES ticket(id) ON DELETE CASCADE,
+    kind       TEXT NOT NULL DEFAULT 'status',
+    status     TEXT NOT NULL DEFAULT '',
+    by         TEXT NOT NULL DEFAULT 'k0',
+    at         INTEGER NOT NULL,
+    settled_at INTEGER,
+    -- The name of whoever did it, and for a correction its fields, as a JSON text.
+    who        TEXT NOT NULL DEFAULT '',
+    data       TEXT NOT NULL DEFAULT ''
+  );
+  -- Rows that came down from the cloud before what they point at, as they came: they wait here, on
+  -- disk, until that arrives (tickets.rs in the server). A ticket is written all the same, without
+  -- its story: its row here is the link that waits.
+  CREATE TABLE IF NOT EXISTS ticket_early (
+    kind   TEXT NOT NULL,
+    uid    TEXT NOT NULL,
+    seq    INTEGER NOT NULL DEFAULT 0,
+    record TEXT NOT NULL,
+    PRIMARY KEY (kind, uid)
+  );
+  CREATE INDEX IF NOT EXISTS idx_ticket_story       ON ticket(story_id);
+  CREATE INDEX IF NOT EXISTS idx_ticket_comment     ON ticket_comment(ticket_id, at);
+  CREATE INDEX IF NOT EXISTS idx_ticket_link        ON ticket_link(ticket_id);
+  CREATE INDEX IF NOT EXISTS idx_ticket_attachment  ON ticket_attachment(ticket_id);
+  CREATE INDEX IF NOT EXISTS idx_ticket_event       ON ticket_event(ticket_id, at);
+{}"
+    , crate::uat::SCHEMA)
 });
 
 /// The tables the cloud keeps a copy of.
-pub const SYNCED: [&str; 9] =
-    ["epic", "story", "session", "decision", "decision_check", "round", "check_item", "dependency", "story_log"];
+pub const SYNCED: [&str; 14] = [
+    "epic", "story", "session", "decision", "decision_check", "round", "check_item", "dependency", "story_log",
+    "ticket", "ticket_comment", "ticket_link", "ticket_attachment", "ticket_event",
+];
+
+/// Those of them a k0 Cloud older than tickets refuses.
+pub const TICKET_TABLES: [&str; 5] = ["ticket", "ticket_comment", "ticket_link", "ticket_attachment", "ticket_event"];
 
 const UUID: &str = "lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' ||
   substr(lower(hex(randomblob(2))), 2) || '-' || substr('89ab', 1 + (abs(random()) % 4), 1) ||
@@ -371,7 +462,7 @@ static STORY_COLUMNS: LazyLock<String> = LazyLock::new(|| {
         "
   s.id, s.uid, s.key_num, {} AS \"key\", s.project_path, s.epic_id, s.parent_story_id,
   s.title, s.description, s.body, s.prompt, s.plan, s.state, s.state_reason, s.starred, s.keep_alive, s.lang,
-  s.color, s.sort_hint, s.completed_at, s.imported_at, s.created_at, s.updated_at,
+  s.color, s.type, s.module, s.sort_hint, s.completed_at, s.imported_at, s.created_at, s.updated_at,
   v.id AS session_row_id, v.session_id, COALESCE(v.alive, 0) AS session_alive,
   v.status AS session_status, v.terminal_window_id, v.work_path, v.head_at_start,
   COALESCE(v.auto_send, 0) AS auto_send, COALESCE(v.auto_closed, 0) AS auto_closed,
@@ -511,10 +602,65 @@ pub fn decision_refusal(body: &Row) -> Option<String> {
     }
     None
 }
-const PATCHABLE: [&str; 13] = [
+const PATCHABLE: [&str; 15] = [
     "title", "description", "project_path", "prompt", "body", "plan", "starred", "keep_alive", "lang", "color",
-    "sort_hint", "epic_id", "parent_story_id",
+    "type", "module", "sort_hint", "epic_id", "parent_story_id",
 ];
+/// What kind of work a story is — the same list for everybody, in English, like an issue type.
+/// A project can add its own (`types_with`).
+pub const STORY_TYPES: [&str; 5] = ["Bug", "Feature", "Change", "Question", "Chore"];
+
+/// The types there are where a project adds `extra`: everybody's first, then its own, once each.
+pub fn types_with(extra: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = STORY_TYPES.iter().map(|t| t.to_string()).collect();
+    for t in extra.iter().map(|t| js::trim(t)).filter(|t| !t.is_empty()) {
+        if !out.iter().any(|x| x.to_lowercase() == t.to_lowercase()) {
+            out.push(t.to_string());
+        }
+    }
+    out
+}
+
+/// The types a project adds, as its row in `space` has them.
+pub fn extra_types(space: &Row) -> Vec<String> {
+    let list = space.get("types").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    list.iter().filter_map(|t| t.as_str().map(String::from)).collect()
+}
+
+/// How long a ticket that is Online or Answered waits for the client before it counts as
+/// validated, where its project does not say.
+pub const VALIDATE_DAYS: i64 = 7;
+
+/// Why `type` cannot be what was sent, if it cannot. `types` are those the story's project has.
+/// Empty means "none" and is always fine.
+pub fn type_refusal(types: &[String], v: &Value) -> Option<String> {
+    let t = match v {
+        Value::Null => return None,
+        Value::String(t) => t.as_str(),
+        _ => return Some("A story's type is a word, such as Bug or Feature.".into()),
+    };
+    if t.is_empty() || types.iter().any(|x| x == t) {
+        return None;
+    }
+    Some(format!("A story's type is one of {}, not \"{t}\".", types.join(", ")))
+}
+
+/// Why `module` cannot be what was sent, given the modules of the story's project. A module is
+/// only ever one of its project's; empty means "none".
+pub fn module_refusal(modules: &[String], v: &Value) -> Option<String> {
+    let m = match v {
+        Value::Null => return None,
+        Value::String(m) => m.as_str(),
+        _ => return Some("A story's module is the name of one of its project's modules.".into()),
+    };
+    if m.is_empty() || modules.iter().any(|x| x == m) {
+        return None;
+    }
+    if modules.is_empty() {
+        return Some(format!("This repository is in no project with modules, so a story here cannot have the module \"{m}\"."));
+    }
+    Some(format!("A story's module is one of its project's: {}, not \"{m}\".", modules.join(", ")))
+}
 const EPIC_PATCHABLE: [&str; 5] = ["title", "body", "state", "lang", "sort_hint"];
 const SESSION_PATCHABLE: [&str; 5] = ["terminal_window_id", "work_path", "head_at_start", "auto_send", "auto_closed"];
 const CHECK_PATCHABLE: [&str; 4] = ["state", "evidence", "by", "text"];
@@ -536,6 +682,8 @@ pub struct NewStory {
     pub body: Option<Value>,
     pub color: Option<Value>,
     pub lang: Option<Value>,
+    pub kind: Option<Value>,
+    pub module: Option<Value>,
     pub state: Option<String>,
     pub epic_id: Option<i64>,
     pub parent_story_id: Option<i64>,
@@ -657,6 +805,8 @@ impl Db {
                 ("imported_at", "INTEGER"),
                 ("keep_alive", "INTEGER NOT NULL DEFAULT 0"),
                 ("state_reason", "TEXT"),
+                ("type", "TEXT NOT NULL DEFAULT ''"),
+                ("module", "TEXT NOT NULL DEFAULT ''"),
             ],
         )?;
         self.add_columns("epic", &[("state_reason", "TEXT")])?;
@@ -686,6 +836,7 @@ impl Db {
                 ("later_story_id", "INTEGER REFERENCES story(id) ON DELETE SET NULL"),
             ],
         )?;
+        self.add_columns("space", &[("types", "TEXT NOT NULL DEFAULT '[]'"), ("validate_days", "INTEGER")])?;
         self.exec(
             "
   CREATE INDEX IF NOT EXISTS idx_decision_story ON decision(story_id, n);
@@ -694,6 +845,7 @@ impl Db {
   CREATE INDEX IF NOT EXISTS idx_round_epic     ON round(epic_id, n);
 ",
         )?;
+        self.add_columns("ticket_event", &[("who", "TEXT NOT NULL DEFAULT ''"), ("data", "TEXT NOT NULL DEFAULT ''")])?;
         self.split_sessions_out()?;
         self.exec("PRAGMA foreign_keys = ON")?;
         self.prepare_sync()?;
@@ -754,7 +906,7 @@ impl Db {
         Ok(self.get("SELECT 1 FROM pref WHERE \"key\" = ?", &[text(&format!("schema.{name}"))])?.is_some())
     }
 
-    fn atomically(&self, f: impl FnOnce() -> Result<()>) -> Result<()> {
+    pub(crate) fn atomically(&self, f: impl FnOnce() -> Result<()>) -> Result<()> {
         self.exec("BEGIN IMMEDIATE")?;
         match f() {
             Ok(()) => self.exec("COMMIT"),
@@ -974,11 +1126,11 @@ impl Db {
         self.cloud_keys.set(on);
     }
 
-    fn counter(&self, name: &str) -> Result<i64> {
+    pub(crate) fn counter(&self, name: &str) -> Result<i64> {
         Ok(self.get("SELECT next FROM key_seq WHERE project_path = ?", &[text(name)])?.and_then(|r| js::i(&r, "next")).unwrap_or(1))
     }
 
-    fn set_counter(&self, name: &str, next: i64) -> Result<()> {
+    pub(crate) fn set_counter(&self, name: &str, next: i64) -> Result<()> {
         self.run(
             "INSERT INTO key_seq (project_path, next) VALUES (?, ?)
      ON CONFLICT(project_path) DO UPDATE SET next = excluded.next",
@@ -1113,6 +1265,8 @@ impl Db {
             n.body.as_ref().map(|v| bind(v, 8)).transpose()?.unwrap_or(text("")),
             n.color.as_ref().map(|v| bind(v, 9)).transpose()?.unwrap_or(text("yellow")),
             n.lang.as_ref().map(|v| bind(v, 10)).transpose()?.unwrap_or(text("")),
+            n.kind.as_ref().filter(|v| !v.is_null()).map(|v| bind(v, 11)).transpose()?.unwrap_or(text("")),
+            n.module.as_ref().filter(|v| !v.is_null()).map(|v| bind(v, 12)).transpose()?.unwrap_or(text("")),
             text(n.state.as_deref().unwrap_or("Backlog")),
             int(n.sort_hint.unwrap_or(0)),
             int(t),
@@ -1121,8 +1275,8 @@ impl Db {
         let (_, id) = self.run(
             "
     INSERT INTO story (key_num, title, description, project_path, epic_id, parent_story_id, prompt, body,
-                       color, lang, state, sort_hint, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                       color, lang, type, module, state, sort_hint, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   ",
             &p,
         )?;
@@ -1200,7 +1354,18 @@ impl Db {
         if let Some(why) = current.as_ref().and_then(|c| reason_refusal("story", c, fields, &STATES)) {
             return err(why);
         }
+        if let (Some(v), Some(_)) = (fields.get("type"), &current) {
+            if let Some(why) = type_refusal(&self.all_types()?, v) {
+                return err(why);
+            }
+        }
         let mut wanted = fields.clone();
+        // "No type" and "no module" are the empty word, never NULL: the columns hold text.
+        for k in ["type", "module"] {
+            if wanted.get(k).is_some_and(Value::is_null) {
+                wanted.insert(k.into(), Value::String(String::new()));
+            }
+        }
         if let Some(p) = wanted.get("parent_story_id") {
             if !p.is_null() && self.would_cycle(id, js::to_number(p))? {
                 wanted.shift_remove("parent_story_id");
@@ -1267,6 +1432,7 @@ impl Db {
             &[text(state), opt_text(if parked { reason } else { None }), completed, int(js::now()), int(id)],
         )?;
         self.record_event(id, "state", state, None)?;
+        self.tickets_follow(id, state)?;
         self.get_story(id)
     }
 
@@ -2120,6 +2286,20 @@ impl Db {
         )
     }
 
+    /// The stories another repository handed over: those whose text has a `## Handover` part.
+    pub fn handed_over(&self) -> Result<Vec<Row>> {
+        self.all(
+            &format!(
+                "
+    SELECT s.id, s.key_num, {} AS \"key\", s.title, s.state, s.project_path, s.body
+    FROM story s WHERE s.body LIKE '%## Handover%' ORDER BY s.sort_hint, s.id
+  ",
+                key_text("s.key_num")
+            ),
+            &[],
+        )
+    }
+
     /// Every arrow as `(from, to)`, in table order.
     pub fn all_dependencies(&self) -> Result<Vec<(i64, i64)>> {
         Ok(self
@@ -2271,17 +2451,27 @@ impl Db {
     // ── Projects (spaces) ────────────────────────────────────────────────────
 
     /// A project as it came down from the cloud: `repos` are the cloud's uids for repositories,
-    /// `modules` the portal's list, both as JSON. A change older than the one kept is ignored.
-    pub fn put_space(&self, uid: &str, name: &str, repos: &Value, modules: &Value, changed_at: i64) -> Result<()> {
-        let list = |v: &Value| if v.is_array() { v.to_string() } else { "[]".to_string() };
+    /// `modules` the portal's list, `types` those it adds to everybody's, `validate_days` how long a
+    /// ticket waits for the client. A change older than the one kept is ignored.
+    pub fn put_space(&self, uid: &str, data: &Value, changed_at: i64) -> Result<()> {
+        let list = |k: &str| text(&data.get(k).filter(|v| v.is_array()).map(Value::to_string).unwrap_or_else(|| "[]".into()));
+        let days = data.get("validate_days").and_then(Value::as_i64).filter(|d| (1..=365).contains(d));
         self.run(
             "
-    INSERT INTO space (uid, name, repos, modules, changed_at) VALUES (?, ?, ?, ?, ?)
-    ON CONFLICT(uid) DO UPDATE SET name = excluded.name, repos = excluded.repos,
-      modules = excluded.modules, changed_at = excluded.changed_at
+    INSERT INTO space (uid, name, repos, modules, types, validate_days, changed_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(uid) DO UPDATE SET name = excluded.name, repos = excluded.repos, modules = excluded.modules,
+      types = excluded.types, validate_days = excluded.validate_days, changed_at = excluded.changed_at
     WHERE excluded.changed_at >= space.changed_at
   ",
-            &[text(uid), text(name), text(&list(repos)), text(&list(modules)), SqlV::Integer(changed_at)],
+            &[
+                text(uid),
+                text(&js::str_or_empty(data.get("name"))),
+                list("repos"),
+                list("modules"),
+                list("types"),
+                days.map(SqlV::Integer).unwrap_or(SqlV::Null),
+                SqlV::Integer(changed_at),
+            ],
         )?;
         Ok(())
     }
@@ -2291,11 +2481,22 @@ impl Db {
         Ok(())
     }
 
-    /// Every project, by name, with `repos` and `modules` parsed.
+    /// The types of every project together: what a story may have where its project is not known.
+    pub fn all_types(&self) -> Result<Vec<String>> {
+        Ok(types_with(&self.spaces()?.iter().flat_map(extra_types).collect::<Vec<_>>()))
+    }
+
+    /// How long a ticket of this project waits for the client, in milliseconds.
+    pub(crate) fn validate_after(&self, space_uid: Option<&str>) -> Result<i64> {
+        let row = self.get("SELECT validate_days FROM space WHERE uid = ?", &[text(space_uid.unwrap_or(""))])?;
+        Ok(row.and_then(|r| js::i(&r, "validate_days")).unwrap_or(VALIDATE_DAYS) * 86_400_000)
+    }
+
+    /// Every project, by name, with `repos`, `modules` and `types` parsed.
     pub fn spaces(&self) -> Result<Vec<Row>> {
-        let mut out = self.all("SELECT uid, name, repos, modules FROM space ORDER BY name COLLATE NOCASE, uid", &[])?;
+        let mut out = self.all("SELECT uid, name, repos, modules, types, validate_days FROM space ORDER BY name COLLATE NOCASE, uid", &[])?;
         for r in &mut out {
-            for k in ["repos", "modules"] {
+            for k in ["repos", "modules", "types"] {
                 let parsed = js::s(r, k).and_then(|t| serde_json::from_str::<Value>(t).ok()).filter(Value::is_array);
                 r.insert(k.into(), parsed.unwrap_or_else(|| Value::Array(vec![])));
             }

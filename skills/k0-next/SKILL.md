@@ -1,6 +1,6 @@
 ---
 name: k0-next
-description: Answers "what do I do now" from what the k0 server already knows — the order the stories are in, the star, the dependencies that are not done yet, what is open, and what has been sitting in Review waiting for somebody to look at it. One call and a sentence, not a round of reasoning. Use this skill when the user types "/k0-next" or says "what should I do now", "what's next", "pick the next story", "what do I pick up", "cosa faccio adesso", "cosa mi conviene fare", "qual è la prossima storia", "da dove riparto". Do not use it to decide priority — that is /k0-order — to discuss a story, or to guess an order the server has not been told.
+description: Says what to do now, from the order, stars and arrows of the k0 board. Use for "/k0-next", "what's next", "cosa faccio adesso", "da dove riparto". Does not decide priority (/k0-order).
 ---
 
 # /k0-next

@@ -1,5 +1,5 @@
 // The read-only board: everything the computer has sent to k0 Cloud, laid out the way k0 lays it out.
-import { api, el, gate, header, SignedOut } from './cloud.js'
+import { api, el, gate, header, SignedOut } from './cloud.js?v=2'
 
 const STATES = ['Backlog', 'Discussed', 'Planned', 'Working', 'Review', 'Done']
 const PAGE = 1000

@@ -1,10 +1,12 @@
-//! What can be typed after a `/`.
+//! What can be typed after a `/` or an `@`, wherever in the message it is.
 //!
 //! Claude Code answers the first message of every process with the commands it accepts there,
 //! each with a line saying what it does: the skills, and the built-in commands that work without
 //! a terminal. Everything else — `/help`, `/login`, `/resume` and the rest of the interactive
 //! ones — it answers with "isn't available in this environment". Three of those K0 Desk does
 //! itself, and they are added to the list here.
+
+use std::ops::Range;
 
 use serde_json::Value;
 
@@ -90,39 +92,152 @@ pub fn matching<'a>(all: &'a [Command], typed: &str) -> Vec<&'a Command> {
     starts
 }
 
-/// The part of the box a list is offered for: the command being typed, or the model after
-/// `/model `. None once the line has moved on to arguments.
+/// The commands whose values k0 can list.
+pub const VALUED: [&str; 3] = ["model", "effort", "autocompact"];
+
+/// What `/autocompact` is offered with. It takes any other size from 100k up, written by hand.
+pub const COMPACT_SIZES: [(&str, &str); 4] = [
+    ("auto", "The size Claude Code picks for the model"),
+    ("200k", "Summarises early: lighter, forgets sooner"),
+    ("500k", "Half of a million-token model"),
+    ("1M", "All a million-token model holds"),
+];
+
+/// `500k`, `1m`, `200000`, or `200` for 200k: a size as `/autocompact` reads it, in tokens.
+pub fn size(said: &str) -> Option<u64> {
+    let said = said.trim().to_lowercase();
+    let (digits, times) = match said.strip_suffix('k') {
+        Some(d) => (d, 1000.),
+        None => match said.strip_suffix('m') {
+            Some(d) => (d, 1_000_000.),
+            None => (said.as_str(), 1.),
+        },
+    };
+    if digits.is_empty() || !digits.chars().all(|c| c.is_ascii_digit() || c == '.') {
+        return None;
+    }
+    let n = digits.parse::<f64>().ok()? * times;
+    let n = if times == 1. && (100. ..=1000.).contains(&n) { n * 1000. } else { n };
+    (n >= 100_000.).then_some(n.round() as u64)
+}
+
+/// A message that is a command with a value: `/effort high` is `("effort", "high")`.
+pub fn value_of(text: &str) -> Option<(&'static str, &str)> {
+    let (name, value) = text.trim().strip_prefix('/')?.split_once(char::is_whitespace)?;
+    let name = VALUED.into_iter().find(|v| *v == name)?;
+    let value = value.trim();
+    (!value.is_empty() && !value.contains(char::is_whitespace)).then_some((name, value))
+}
+
+/// A command put after what the box already says, which stays: one clicked in the conversation, or
+/// the one a button sends. Already the last thing there, it is not written twice, and one written
+/// without its story takes it.
+pub fn joined(before: &str, command: &str) -> String {
+    let command = command.trim();
+    let name = command.split_whitespace().next().unwrap_or_default();
+    let written = before.trim_end();
+    let rest = [command, name].into_iter().find_map(|end| {
+        let rest = written.strip_suffix(end).filter(|_| !end.is_empty())?;
+        (rest.is_empty() || rest.ends_with(char::is_whitespace)).then_some(rest)
+    });
+    match rest.unwrap_or(before) {
+        rest if rest.trim().is_empty() => command.to_string(),
+        rest if rest.ends_with(char::is_whitespace) => format!("{rest}{command}"),
+        rest => format!("{rest} {command}"),
+    }
+}
+
+/// The k0 action a message ends with, with its story when it names one: `/k0-verify K42`.
+pub fn ending(text: &str) -> Option<&str> {
+    let text = text.trim_end();
+    let from = |end: &str| end.rfind(char::is_whitespace).map_or(0, |at| at + end[at..].chars().next().map_or(0, char::len_utf8));
+    let last = from(text);
+    let is_story = text[last..].strip_prefix('K').is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+    let start = if is_story { from(text[..last].trim_end()) } else { last };
+    let action = text[start..].strip_prefix("/k0-")?.split_whitespace().next()?;
+    action.bytes().all(|b| b.is_ascii_lowercase() || b == b'-').then_some(&text[start..])
+}
+
+/// Whether this message changes a setting k0 shows.
+pub fn sets_something(text: &str) -> bool {
+    text.trim().strip_prefix('/').and_then(|t| t.split_once(char::is_whitespace)).is_some_and(|(name, _)| VALUED.contains(&name))
+}
+
+/// The command just written, waiting for what goes after it: its hint stays in sight.
+pub fn waiting_for_more<'a>(all: &'a [Command], text: &str) -> Option<&'a Command> {
+    let name = text.strip_prefix('/')?.strip_suffix(' ')?;
+    all.iter().find(|c| c.name == name && !c.hint.is_empty() && !VALUED.contains(&name))
+}
+
+/// What a list is offered for: the command being typed, the value after `/model `, `/effort `
+/// and `/autocompact `, or the name of another session after an `@`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Typing {
     Command(String),
-    Model(String),
+    Value { command: &'static str, typed: String },
+    Session(String),
 }
 
-pub fn typing(text: &str) -> Option<Typing> {
-    if let Some(rest) = text.strip_prefix('/') {
-        if !rest.contains(char::is_whitespace) {
-            return Some(Typing::Command(rest.to_string()));
-        }
-        if let Some(model) = rest.strip_prefix("model ")
-            && !model.contains(char::is_whitespace)
-        {
-            return Some(Typing::Model(model.to_string()));
-        }
+/// What is being typed, and where in the text it is.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Typed {
+    pub what: Typing,
+    /// The bytes a line picked from the list takes the place of.
+    pub range: Range<usize>,
+    /// Nothing is written before it: here alone Claude Code — and k0 — run a command as such.
+    pub leads: bool,
+    /// It is the whole message.
+    pub alone: bool,
+}
+
+/// What a word can begin after.
+pub(crate) fn opens(c: char) -> bool {
+    c.is_whitespace() || matches!(c, '(' | '[' | '{' | '"' | '\'' | '`' | '«' | '“' | '‘')
+}
+
+/// What is being typed where the cursor is, at the start of the message or in the middle of it.
+/// A command is a `/` that begins a word, up to the cursor: `15/12`, `and/or` and a path are not.
+/// None once the word is over.
+pub fn typing(text: &str, cursor: usize) -> Option<Typed> {
+    let (before, after) = (text.get(..cursor)?, text.get(cursor..)?);
+    if after.is_empty()
+        && let Some((name, typed)) = before.strip_prefix('/').and_then(|t| t.split_once(' '))
+        && let Some(command) = VALUED.into_iter().find(|v| *v == name)
+        && !typed.contains(char::is_whitespace)
+    {
+        return Some(Typed { what: Typing::Value { command, typed: typed.into() }, range: 0..cursor, leads: true, alone: true });
     }
-    // `@` names nothing here: no list of files opens under it.
-    None
+    // Inside a word, or with the rest of a path after it, nothing is being finished.
+    if after.starts_with(|c: char| c.is_alphanumeric() || matches!(c, '-' | '_' | ':' | '/')) {
+        return None;
+    }
+    let start = before.char_indices().rev().find(|(_, c)| opens(*c)).map_or(0, |(i, c)| i + c.len_utf8());
+    let word = &before[start..];
+    let what = match word.strip_prefix('@') {
+        Some(name) if name.chars().all(crate::between::in_tag) => Typing::Session(name.to_string()),
+        Some(_) => return None,
+        None => Typing::Command(word.strip_prefix('/').filter(|n| !n.contains('/'))?.to_string()),
+    };
+    let leads = before[..start].trim().is_empty();
+    Some(Typed {
+        what,
+        range: start..cursor,
+        leads,
+        alone: leads && after.trim().is_empty(),
+    })
 }
 
 /// The files of a folder worth naming: what git tracks, or — outside a repository — a shallow
 /// look, so a home folder is never walked whole.
 pub fn files(cwd: &std::path::Path) -> Vec<String> {
     let mut git = std::process::Command::new("git");
-    git.args(["ls-files", "--cached", "--others", "--exclude-standard"]).current_dir(cwd);
+    // NUL-separated, or git writes an accented name as octal escapes between quotes.
+    git.args(["ls-files", "--cached", "--others", "--exclude-standard", "-z"]).current_dir(cwd);
     crate::launch::quiet(&mut git);
     if let Ok(out) = git.output()
         && out.status.success()
     {
-        return String::from_utf8_lossy(&out.stdout).lines().map(str::to_string).take(20000).collect();
+        return String::from_utf8_lossy(&out.stdout).split('\0').filter(|p| !p.is_empty()).map(str::to_string).take(20000).collect();
     }
     let mut found = Vec::new();
     walk(cwd, cwd, 0, &mut found);
@@ -203,14 +318,99 @@ mod tests {
     }
 
     #[test]
-    fn where_the_cursor_is() {
-        assert_eq!(typing("/k0"), Some(Typing::Command("k0".into())));
-        assert_eq!(typing("/"), Some(Typing::Command(String::new())));
-        assert_eq!(typing("/model op"), Some(Typing::Model("op".into())));
-        assert_eq!(typing("/k0-work K42"), None);
-        assert_eq!(typing("look at @src/ma"), None, "@ opens no list of files");
-        assert_eq!(typing("mail me@home"), None);
-        assert_eq!(typing("plain words"), None);
+    fn sizes_as_autocompact_reads_them() {
+        for (said, tokens) in [("500k", 500_000), ("1m", 1_000_000), ("1M", 1_000_000), ("1.5m", 1_500_000), ("200000", 200_000), ("200", 200_000)] {
+            assert_eq!(size(said), Some(tokens), "{said}");
+        }
+        for said in ["", "auto", "50k", "99", "k", "-5m", "1e9", "lots"] {
+            assert_eq!(size(said), None, "{said}");
+        }
+    }
+
+    #[test]
+    fn a_command_goes_after_what_is_written() {
+        assert_eq!(joined("", "/k0-done K4"), "/k0-done K4");
+        assert_eq!(joined("it works", "/k0-done K4"), "it works /k0-done K4");
+        assert_eq!(joined("/release ", "/k0-verify K4"), "/release /k0-verify K4");
+        assert_eq!(joined("> 5. Publish it\n\n", "/k0-done K4"), "> 5. Publish it\n\n/k0-done K4");
+        assert_eq!(joined("fine /k0-done K4 ", "/k0-done K4"), "fine /k0-done K4", "never twice");
+        assert_eq!(joined("fine /k0-done ", "/k0-done K4"), "fine /k0-done K4", "its story added");
+        assert_eq!(joined("see docs/k0-done", "/k0-done"), "see docs/k0-done /k0-done", "a path is not it");
+    }
+
+    #[test]
+    fn the_action_a_message_ends_with() {
+        assert_eq!(ending("it works\n\n/k0-verify K42 "), Some("/k0-verify K42"));
+        assert_eq!(ending("fine, /k0-done"), Some("/k0-done"));
+        assert_eq!(ending("/k0-plan\u{a0}K4"), Some("/k0-plan\u{a0}K4"));
+        for none in ["", "K42", "look at K42", "/k0-done when it is over", "docs/k0-done", "/release"] {
+            assert_eq!(ending(none), None, "{none}");
+        }
+    }
+
+    #[test]
+    fn a_command_and_its_value() {
+        assert_eq!(value_of("/effort high"), Some(("effort", "high")));
+        assert_eq!(value_of("/effort"), None);
+        assert_eq!(value_of("/effort ultracode on"), None, "Claude Code's to read");
+        assert_eq!(value_of("/k0-work K42"), None);
+        assert!(sets_something("/effort ultracode on") && !sets_something("set /effort high"));
+        let all = [Command { name: "k0-work".into(), description: String::new(), hint: "[K42]".into(), own: false }];
+        assert_eq!(waiting_for_more(&all, "/k0-work ").map(|c| c.hint.as_str()), Some("[K42]"));
+        assert!(waiting_for_more(&all, "/k0-work").is_none() && waiting_for_more(&all, "/k0-work K").is_none());
+    }
+
+    /// What is typed at the `|`, and the word it takes the place of.
+    fn at(marked: &str) -> Option<(Typing, String, bool, bool)> {
+        let cursor = marked.find('|').unwrap();
+        let text = marked.replacen('|', "", 1);
+        typing(&text, cursor).map(|t| (t.what, text[t.range].to_string(), t.leads, t.alone))
+    }
+
+    fn command(name: &str, leads: bool, alone: bool) -> Option<(Typing, String, bool, bool)> {
+        Some((Typing::Command(name.into()), format!("/{name}"), leads, alone))
+    }
+
+    #[test]
+    fn at_the_start_of_the_message() {
+        assert_eq!(at("/k0|"), command("k0", true, true));
+        assert_eq!(at("/|"), command("", true, true));
+        let value = |command, typed: &str, whole: &str| Some((Typing::Value { command, typed: typed.into() }, whole.to_string(), true, true));
+        assert_eq!(at("/model op|"), value("model", "op", "/model op"));
+        assert_eq!(at("/effort |"), value("effort", "", "/effort "));
+        assert_eq!(at("/autocompact 5|"), value("autocompact", "5", "/autocompact 5"));
+        assert_eq!(at("/effort ultracode on|"), None, "more than a value");
+        assert_eq!(at("/k0-work K42|"), None);
+        assert_eq!(at("/k0| and the rest"), command("k0", true, false), "gone back to it");
+    }
+
+    #[test]
+    fn in_the_middle_of_the_message() {
+        assert_eq!(at("fix this with /k0|"), command("k0", false, false));
+        assert_eq!(at("perché è così /|"), command("", false, false), "accents before it");
+        assert_eq!(at("first line\n/ver|\nlast"), command("ver", false, false));
+        assert_eq!(at("then (/k0|)"), command("k0", false, false));
+        assert_eq!(at("use /k0-work| now"), command("k0-work", false, false));
+        assert_eq!(at("use /model op|"), None, "a model only as a message of its own");
+    }
+
+    #[test]
+    fn another_session_after_an_at() {
+        let session = |name: &str, leads, alone| Some((Typing::Session(name.into()), format!("@{name}"), leads, alone));
+        assert_eq!(at("@|"), session("", true, true));
+        assert_eq!(at("chiedi a @K4|"), session("K4", false, false));
+        assert_eq!(at("chiedi (@perché|) ora"), session("perché", false, false));
+        for text in ["me@ho|", "@src/ma|", "@K42 |", "@K4|2"] {
+            assert_eq!(at(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn what_is_not_a_command() {
+        for text in ["15/12|", "and/or|", "open /Users/me|", "https://k0|", "look at @src/ma|", "mail me@home|", "plain words|", "/k0-|work", "/|Users", "|"] {
+            assert_eq!(at(text), None, "{text}");
+        }
+        assert_eq!(typing("è", 1), None, "a cursor inside a letter is nowhere");
     }
 
     #[test]

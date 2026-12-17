@@ -8,6 +8,7 @@
 use base64::Engine as _;
 use serde_json::{Value, json};
 
+use crate::commands::Command;
 use crate::conversation::{Change, Conversation};
 use crate::wire::{Mode, Picture};
 
@@ -19,6 +20,9 @@ pub const QUIET: std::time::Duration = std::time::Duration::from_secs(40);
 #[derive(Clone, Debug, PartialEq)]
 pub enum Op {
     Say { text: String, pictures: Vec<Picture> },
+    /// From another session, already written as Claude reads it (`between`). Not the person's: it
+    /// waits while a card is open, and is never the answer to one. Heard back as a `Say`.
+    Hear { text: String },
     Answer { id: String, answers: Vec<(String, String)> },
     Approve { id: String, remember: bool },
     Reject { id: String, why: String },
@@ -40,6 +44,7 @@ impl Op {
                     "data": base64::engine::general_purpose::STANDARD.encode(&p.bytes),
                 })).collect::<Vec<_>>(),
             }),
+            Op::Hear { text } => json!({"op": "hear", "text": text}),
             Op::Answer { id, answers } => json!({
                 "op": "answer", "id": id,
                 "answers": answers.iter().map(|(q, a)| json!([q, a])).collect::<Vec<_>>(),
@@ -71,6 +76,7 @@ impl Op {
                     })
                     .collect(),
             },
+            "hear" => Op::Hear { text: s("text")? },
             "answer" => Op::Answer {
                 id: s("id")?,
                 answers: v["answers"]
@@ -116,13 +122,24 @@ pub fn done(op: &Op) -> Value {
 }
 
 /// Where Claude stands, for an app that has just connected.
-pub fn phase(phase: crate::conversation::Phase, mode: Mode) -> Value {
-    json!({"k0": "phase", "phase": format!("{phase:?}"), "mode": mode.flag()})
+pub fn phase(talk: &Conversation) -> Value {
+    json!({"k0": "phase", "phase": format!("{:?}", talk.phase), "mode": talk.mode.flag(), "stopped": talk.stopped})
 }
 
-/// Claude Code ended.
-pub fn closed(code: Option<i32>, complaint: &str) -> Value {
-    json!({"k0": "closed", "code": code, "complaint": complaint})
+/// What can be typed after a `/` and the models there are, as the process here said when it
+/// started, with the model and the effort in force: an app that connects later never heard them.
+pub fn can(talk: &Conversation) -> Value {
+    json!({
+        "k0": "can",
+        "commands": talk.commands.iter().map(|c| json!([c.name, c.description, c.hint, c.own])).collect::<Vec<_>>(),
+        "models": talk.models.iter().map(|(id, name)| json!([id, name])).collect::<Vec<_>>(),
+        "model": talk.model, "effort": talk.effort,
+    })
+}
+
+/// Claude Code ended. `expected` when k0 itself let it go.
+pub fn closed(code: Option<i32>, complaint: &str, expected: bool) -> Value {
+    json!({"k0": "closed", "code": code, "complaint": complaint, "expected": expected})
 }
 
 /// What a listener does with an event: puts it into its own copy of the conversation.
@@ -141,11 +158,27 @@ pub fn mirror(talk: &mut Conversation, event: &Value) -> Vec<Change> {
             if let Some(mode) = event["mode"].as_str().and_then(Mode::parse) {
                 talk.mode = mode;
             }
+            talk.stopped = event["stopped"] == true;
+            vec![Change::Around]
+        }
+        "can" => {
+            let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
+            let list = |v: &Value| v.as_array().cloned().unwrap_or_default();
+            talk.commands = list(&event["commands"])
+                .iter()
+                .map(|c| Command { name: text(&c[0]), description: text(&c[1]), hint: text(&c[2]), own: c[3] == true })
+                .collect();
+            talk.models = list(&event["models"]).iter().map(|m| (text(&m[0]), text(&m[1]))).collect();
+            for (said, kept) in [(&event["model"], &mut talk.model), (&event["effort"], &mut talk.effort)] {
+                if let Some(said) = said.as_str().filter(|t| !t.is_empty()) {
+                    *kept = said.to_string();
+                }
+            }
             vec![Change::Around]
         }
         "closed" => {
             let code = event["code"].as_i64().map(|c| c as i32);
-            talk.closed(code, event["complaint"].as_str().unwrap_or_default(), false)
+            talk.closed(code, event["complaint"].as_str().unwrap_or_default(), event["expected"] == true)
         }
         "op" => {
             let n = event["op"]["pictures"].as_array().map_or(0, Vec::len);
@@ -166,13 +199,14 @@ pub fn mirror(talk: &mut Conversation, event: &Value) -> Vec<Change> {
                 }
                 Some(Op::Model(model)) => {
                     talk.model = model;
+                    talk.forget_window();
                     vec![Change::Around]
                 }
                 Some(Op::Effort(effort)) => {
                     talk.effort = effort;
                     vec![Change::Around]
                 }
-                Some(Op::Stop) | None => Vec::new(),
+                Some(Op::Hear { .. } | Op::Stop) | None => Vec::new(),
             }
         }
         _ => Vec::new(),
@@ -190,6 +224,7 @@ mod tests {
                 text: "hi".into(),
                 pictures: vec![Picture { media_type: "image/png".into(), bytes: vec![1, 2, 3] }],
             },
+            Op::Hear { text: "from another".into() },
             Op::Answer { id: "r1".into(), answers: vec![("Q?".into(), "A".into())] },
             Op::Approve { id: "r2".into(), remember: true },
             Op::Reject { id: "r3".into(), why: "no".into() },
@@ -213,8 +248,26 @@ mod tests {
         assert!(matches!(talk.items.last(), Some(crate::conversation::Item::You { text, .. }) if text == "hello"));
         mirror(&mut talk, &done(&Op::Mode(Mode::Ask)));
         assert_eq!(talk.mode, Mode::Ask);
-        mirror(&mut talk, &closed(Some(0), ""));
+        mirror(&mut talk, &closed(Some(0), "", true));
         assert_eq!(talk.phase, crate::conversation::Phase::Off);
+        assert!(!talk.stopped, "put to sleep by k0");
+        mirror(&mut talk, &said);
+        mirror(&mut talk, &closed(Some(143), "", false));
+        assert!(talk.stopped, "killed at work");
+        let mut late = Conversation::new(Mode::Plan);
+        mirror(&mut late, &phase(&talk));
+        assert!(late.stopped, "and one that connects later is told");
+    }
+
+    #[test]
+    fn a_listener_learns_what_can_be_typed() {
+        let mut here = Conversation::new(Mode::Plan);
+        here.commands = crate::commands::own();
+        here.models = vec![("opus".into(), "Opus".into())];
+        here.effort = "high".into();
+        let mut there = Conversation::new(Mode::Ask);
+        mirror(&mut there, &can(&here));
+        assert_eq!((there.commands, there.models, there.effort), (here.commands, here.models, here.effort));
     }
 
     #[test]

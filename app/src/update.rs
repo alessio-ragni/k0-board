@@ -20,7 +20,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_kit::*;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::memory::{self, Remembered};
 
@@ -189,6 +189,15 @@ pub fn staged(dir: &Path, seen: Option<&str>) -> Option<(PathBuf, String)> {
     Some((bundle_in(dir)?, stamp))
 }
 
+/// The version a bundle says it is, from its `Info.plist`.
+pub fn version_of(bundle: &Path) -> Option<String> {
+    let plist = std::fs::read_to_string(bundle.join("Contents/Info.plist")).ok()?;
+    let (_, after) = plist.split_once("<key>CFBundleShortVersionString</key>")?;
+    let (_, value) = after.split_once("<string>")?;
+    let (version, _) = value.split_once("</string>")?;
+    Some(version.trim().to_string()).filter(|v| !v.is_empty())
+}
+
 /// How often a build left by hand is looked for.
 pub const LOCAL_EVERY: Duration = Duration::from_secs(10);
 
@@ -310,10 +319,7 @@ fn tabs_file() -> PathBuf {
 
 /// The open tabs, written down before a restart.
 pub fn keep_tabs(tabs: &[Remembered]) -> std::io::Result<()> {
-    let rows: Vec<Value> = tabs
-        .iter()
-        .map(|r| json!({ "session_id": r.session_id, "cwd": r.cwd, "name": r.name, "mode": r.mode, "story": r.story }))
-        .collect();
+    let rows: Vec<Value> = tabs.iter().map(Remembered::written).collect();
     std::fs::create_dir_all(folder())?;
     std::fs::write(tabs_file(), Value::Array(rows).to_string())
 }
@@ -323,16 +329,9 @@ pub fn take_tabs() -> Vec<Remembered> {
     let file = tabs_file();
     let read = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok());
     let _ = std::fs::remove_file(&file);
-    let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
     read.iter()
         .flat_map(|v| v.as_array().into_iter().flatten())
-        .map(|v| Remembered {
-            session_id: text(&v["session_id"]),
-            cwd: PathBuf::from(text(&v["cwd"])),
-            name: text(&v["name"]),
-            mode: text(&v["mode"]),
-            story: v["story"].as_i64(),
-        })
+        .map(Remembered::read)
         .filter(|r| !r.session_id.is_empty())
         .collect()
 }
@@ -382,7 +381,11 @@ pub fn set(state: State, cx: &mut App) {
     };
     let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
     k0_server::services::update::tell(latest.as_deref(), ready, at);
+    let menu_changes = matches!(state, State::Ready { .. }) != matches!(cx.global::<Updating>().state, State::Ready { .. });
     cx.global_mut::<Updating>().state = state;
+    if menu_changes {
+        crate::desk::set_menus(cx);
+    }
     cx.refresh_windows();
 }
 
@@ -442,7 +445,7 @@ pub fn start(cx: &mut App) {
             };
             seen = Some(stamp);
             cx.update(|cx| match checked {
-                Ok(()) => set(State::Ready { version: "local build".into(), bundle }, cx),
+                Ok(()) => set(State::Ready { version: version_of(&bundle).unwrap_or_else(|| "local build".into()), bundle }, cx),
                 Err(why) => set(State::Failed(format!("The local build does not verify: {why}")), cx),
             });
         }
@@ -483,6 +486,31 @@ pub fn restart(force: bool, cx: &mut App) {
                 break;
             }
         }
+    })
+    .detach();
+}
+
+/// The menu's "Check for Updates…": an update ready is the same as pressing Update k0; otherwise
+/// k0 looks now, and says what it found beside Settings.
+pub fn check_now(cx: &mut App) {
+    ensure(cx);
+    match state(cx) {
+        State::Ready { .. } => return update_pressed(cx),
+        State::Waiting { .. } | State::Asking { .. } | State::Fetching(_) => return,
+        _ => {}
+    }
+    if cx.global::<Updating>().app.is_none() {
+        return set(State::Note("Only the installed k0 can update itself.".into()), cx);
+    }
+    set(State::Note("Looking for a newer k0…".into()), cx);
+    let fx = cx.global::<Updating>().fx.clone();
+    cx.spawn(async move |cx| {
+        let looked = cx.background_executor().spawn(async move { look(fx.as_ref(), &api(), &repo(), VERSION, &folder()) }).await;
+        cx.update(|cx| match looked {
+            State::Current => set(State::Note(format!("k0 {VERSION} is the latest.")), cx),
+            State::Failed(why) => set(State::Note(format!("Could not look for an update: {why}")), cx),
+            other => set(other, cx),
+        });
     })
     .detach();
 }
@@ -567,6 +595,7 @@ pub fn reopen_tabs(cx: &mut App) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[::core::prelude::v1::test]
     fn a_local_build_is_seen_once_per_stamp() {
@@ -577,6 +606,11 @@ mod tests {
         std::fs::write(dir.join("stamp"), "100\n").unwrap();
         assert_eq!(staged(&dir, None), Some((dir.join("k0.app"), "100".into())));
         assert_eq!(staged(&dir, Some("100")), None, "already offered");
+        assert_eq!(version_of(&dir.join("k0.app")), None, "no Info.plist, no version");
+        std::fs::create_dir_all(dir.join("k0.app/Contents")).unwrap();
+        let plist = "<dict>\n  <key>CFBundleName</key><string>k0</string>\n  <key>CFBundleShortVersionString</key><string>1.2.0</string>\n</dict>";
+        std::fs::write(dir.join("k0.app/Contents/Info.plist"), plist).unwrap();
+        assert_eq!(version_of(&dir.join("k0.app")).as_deref(), Some("1.2.0"), "the button says which one it brings");
         std::fs::remove_dir_all(dir.join("k0.app")).unwrap();
         std::fs::write(dir.join("stamp"), "200").unwrap();
         assert_eq!(staged(&dir, Some("100")), None, "gone into place: nothing more");
@@ -823,8 +857,8 @@ mod tests {
         // Only this test reads k0's folder in this binary.
         unsafe { std::env::set_var("K0_DESK_HOME", &home) };
         let tabs = vec![
-            Remembered { session_id: "s-1".into(), cwd: "/tmp/one".into(), name: "K1-One".into(), mode: "plan".into(), story: Some(1) },
-            Remembered { session_id: "s-2".into(), cwd: "/tmp/two".into(), name: "two".into(), mode: "acceptEdits".into(), story: None },
+            Remembered { session_id: "s-1".into(), cwd: "/tmp/one".into(), name: "K1-One".into(), mode: "plan".into(), story: Some(1), model: Some("opus".into()), effort: Some("xhigh".into()), stopped: true },
+            Remembered { session_id: "s-2".into(), cwd: "/tmp/two".into(), name: "two".into(), mode: "acceptEdits".into(), story: None, model: None, effort: None, stopped: false },
         ];
         keep_tabs(&tabs).unwrap();
         assert!(home.join("updates/tabs.json").is_file());

@@ -1,6 +1,6 @@
 ---
 name: k0-changelog
-description: Writes the summary of a stretch of work — what got committed, what is already online, what is still sitting on this machine — from the facts k0 hands over on standard input. k0 calls it by itself when somebody opens the ChangeLog page, and it is what turns a list of commits into something a person can read. Use this skill when the user types "/k0-changelog", or asks "what did I do yesterday", "write up my week", "summarise what I shipped". Do not use it to look the facts up: they arrive on standard input already, and this skill never runs git itself.
+description: Writes the summary k0 shows on its Changelog page, from facts given on standard input. k0 calls it. Use for "/k0-changelog" or "write up my week". Never runs git.
 ---
 
 # /k0-changelog

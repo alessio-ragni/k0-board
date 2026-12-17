@@ -7,6 +7,7 @@
 
 pub mod changelog;
 pub mod cloud;
+pub mod deposits;
 pub mod dictate;
 pub mod files;
 pub mod git;
@@ -23,9 +24,12 @@ pub mod run;
 pub mod servers;
 pub mod sessions;
 pub mod sync;
+pub mod talks;
+pub mod tickets;
 pub mod update;
 pub mod usage;
 pub mod watcher;
+pub mod weight;
 pub mod worktree;
 pub mod writer;
 
@@ -37,15 +41,19 @@ use serde_json::{Value, json};
 pub struct State {
     pub changelog: changelog::State,
     pub cloud: cloud::State,
+    pub deposits: deposits::State,
     pub dictate: dictate::State,
     pub git: git::State,
     pub launcher: launcher::State,
     pub machine: machine::State,
+    pub mobile: crate::mobile::State,
     pub mode: mode::State,
     pub names: names::State,
     pub pdf: pdf::State,
     pub servers: servers::State,
     pub sync: sync::State,
+    pub talks: talks::State,
+    pub tickets: tickets::State,
     pub update: update::State,
     pub usage: usage::State,
     pub watcher: watcher::State,
@@ -63,13 +71,17 @@ pub fn not_yet() -> (u16, Value) {
 pub fn startup(app: &App) {
     servers::reconcile(app);
     usage::start(app);
+    weight::start(app);
+    sync::learn_for_modules(app);
     sync::start(app);
     mode::start(app);
+    crate::mobile::startup(app);
 }
 
 /// What index.js does on SIGTERM/SIGINT/SIGHUP and at exit: release the power mode, stop the
 /// writer jobs, stop sync and the dictation engine.
 pub fn shutdown(app: &App) {
+    crate::mobile::stop(app, false);
     mode::stop_now(app);
     writer::stop(app);
     sync::stop(app);

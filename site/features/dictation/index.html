@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
   <link rel="stylesheet" href="/site.css">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Dictation that stays on your Mac","description":"Offline dictation on macOS 26 in place of Wispr Flow — hold Control, talk to Claude Code, let go. Nothing you say leaves the Mac.","url":"https://k0-board.com/features/dictation/","dateModified":"2026-11-02","isPartOf":{"@type":"WebSite","name":"k0","url":"https://k0-board.com/"},"about":{"@type":"SoftwareApplication","name":"k0","applicationCategory":"DeveloperApplication"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Dictation that stays on your Mac","description":"Offline dictation on macOS 26 in place of Wispr Flow — hold Control, talk to Claude Code, let go. Nothing you say leaves the Mac.","url":"https://k0-board.com/features/dictation/","dateModified":"2026-12-15","isPartOf":{"@type":"WebSite","name":"k0","url":"https://k0-board.com/"},"about":{"@type":"SoftwareApplication","name":"k0","applicationCategory":"DeveloperApplication"}}</script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -33,7 +33,7 @@
       <a href="https://github.com/alessio-ragni/k0-board">GitHub</a>
       <a href="/app/">Sign in</a>
     </nav>
-    <a class="btn" href="/#access">Get early access</a>
+    <a class="btn" href="/#download">Download</a>
   </header>
 
   <main id="main" class="wrap feature">
@@ -56,7 +56,7 @@
             <span>working it out</span>
           </div>
           <div class="screen light">
-            <div class="bar"><i></i><i></i><i></i><span>invoices — claude</span></div>
+            <div class="bar"><i></i><i></i><i></i><span>K412-Fix-The-CSV-Totals</span></div>
             <div class="body"><span class="dim">&gt;</span> the totals in the CSV export skip the last
   row when it has no VAT, can you find out why
   and fix it<span class="dim">▌</span></div>
@@ -68,8 +68,8 @@
     <article class="prose">
 <h2>Hold Control, speak, let go</h2>
 <p>k0 has a dictation of its own, offline, to replace Wispr Flow. Hold Control, say a phrase, let go,
-and the text is pasted wherever the cursor is — the terminal of a Claude Code session, a browser, a
-note. It needs macOS 26; anywhere else the page says so and the switch stays grey.</p>
+and the text is pasted wherever the cursor is — the box of a Claude Code session, a browser, a
+note. It comes inside the k0 app, and needs macOS 26.</p>
 <h2>Why it matters</h2>
 <p>Talking to Claude Code is quicker than typing to it, and most dictation does it by sending your
 voice to somebody else's server. This one does not. <strong>Nothing you say leaves the Mac</strong>: the
@@ -77,16 +77,12 @@ recording of a phrase is deleted once transcribed, and the last ten texts live i
 <code>~/.k0/dictate/history.json</code> — never in the board's database, which is synced to k0 Cloud.</p>
 <p>Nobody chooses a language either. Whisper hears which one you speak; Apple's engine listens in
 Italian and English at once and keeps the surer of the two.</p>
-<h2>Try it before you switch</h2>
-<p>Is an offline engine good enough, and which one? That is answered on your own Mac, with your own
-voice. Open <code>http://k0.localhost:4319/dictate.html</code> and dictate with Wispr as you always do: at the
-same moment k0 Dictate records the same microphone and gives it to both engines. Each phrase shows
-the three texts side by side, with how long each took from the instant you let go.</p>
-<table><thead><tr><th>Engine</th><th>What it needs</th></tr></thead><tbody><tr><td>Apple</td><td>nothing — macOS fetches its models by itself</td></tr><tr><td>Whisper</td><td><code>brew install whisper-cpp</code>, then a model of about 1.6 GB, once</td></tr></tbody></table>
+<h2>Two engines</h2>
+<table><thead><tr><th>Engine</th><th>What it needs</th></tr></thead><tbody><tr><td>Apple</td><td>nothing — macOS fetches its models by itself</td></tr><tr><td>Whisper</td><td><code>brew install whisper-cpp</code>, and the model <code>ggml-large-v3-turbo.bin</code>, about 1.6 GB, in <code>~/.k0/dictate/models/</code></td></tr></tbody></table>
 <p>macOS asks once for the <strong>Microphone</strong> and for <strong>Accessibility</strong> — the second is what lets k0
 Dictate notice Control being held.</p>
 <h2>How to use it</h2>
-<ul><li>On the trial page, press <strong>Keep Apple</strong> or <strong>Keep Whisper</strong>.</li><li><strong>Quit Wispr Flow</strong> — with both running, both paste.</li><li>Press <strong>Switch dictation on</strong>. k0 Dictate starts now and at every login.</li><li>Hold <strong>Control</strong> on its own for a phrase. <strong>Control+Space</strong>, or Control tapped twice, is hands-free; Control again finishes and pastes.</li></ul>
+<ul><li>It is off until you ask for it, and there is no switch in the window yet: in <code>~/.k0/config.json</code> set <code>&quot;dictation&quot;: true</code> and <code>&quot;dictationEngine&quot;</code> to <code>&quot;apple&quot;</code> or <code>&quot;whisper&quot;</code>.</li><li><strong>Quit Wispr Flow</strong> — with both running, both paste.</li><li>Quit k0 and open it again. k0 Dictate starts then, and at every login.</li><li>Hold <strong>Control</strong> on its own for a phrase. <strong>Control+Space</strong>, or Control tapped twice, is hands-free; Control again finishes and pastes.</li></ul>
 <p>Control with any other key — Control+C, Control+A — is a shortcut, and nothing happens. <strong>Escape</strong>
 drops the phrase.</p>
 <h2>The pill</h2>
@@ -103,13 +99,13 @@ clipboard, and whatever was on the clipboard is put back a moment later.</p>
       <h2 id="more-title">Keep reading</h2>
       <div class="grid">
         <a class="card feature-card" href="/features/terminal/">
-          <h3>The real terminal, one click away</h3>
-          <p>Every note is a real Claude Code session in its own terminal window. Double-click the note and that window is in front.</p>
+          <h3>The session, one tab away</h3>
+          <p>Every note is a real Claude Code session in a tab of the same window. Double-click the note and you are in it.</p>
           <span class="more" aria-hidden="true">Read more →</span>
         </a>
         <a class="card feature-card" href="/features/always-on/">
           <h3>Keep one session always on</h3>
-          <p>Mark a note always active and k0 never closes its terminal for sitting idle — for a session left watching a deploy.</p>
+          <p>Mark a note always active and k0 never closes it for sitting idle — for a session left watching a deploy.</p>
           <span class="more" aria-hidden="true">Read more →</span>
         </a>
         <a class="card feature-card" href="/features/statuses/">
@@ -119,15 +115,15 @@ clipboard, and whatever was on the clipboard is put back a moment later.</p>
         </a>
       </div>
       <p class="pager">
-        <a href="/features/whats-new/">← What changed, in your words</a>
+        <a href="/features/whats-new/">← What changed, after an update</a>
         <a class="btn btn-outline" href="/features/">All features</a>
         <a href="/features/usage/">Where your week went →</a>
       </p>
     </section>
 
-    <section class="cta" aria-label="Get early access">
-      <p>k0 is in early access. Leave your address and you will hear when your account is ready.</p>
-      <a class="btn" href="/#access">Get early access</a>
+    <section class="cta" aria-label="Download k0">
+      <p>k0 is free and runs on your Mac, with the Claude Code you already have. Windows is coming.</p>
+      <a class="btn" href="/#download">Download</a>
     </section>
   </main>
 

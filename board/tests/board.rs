@@ -20,6 +20,8 @@ const BOARD: &str = include_str!("fixtures/board.json");
 const STORY: &str = include_str!("fixtures/story.json");
 const EPIC: &str = include_str!("fixtures/epic.json");
 const ROADMAP: &str = include_str!("fixtures/roadmap.json");
+const TICKETS: &str = include_str!("fixtures/tickets.json");
+const TICKET: &str = include_str!("fixtures/ticket.json");
 const R: &str = "/tmp/k0-board-fixture/";
 
 #[derive(Default)]
@@ -70,11 +72,21 @@ fn stand_in() -> (u16, Arc<Mutex<Fake>>) {
                         f.asked.push((method.clone(), path.clone(), Value::Null));
                         serde_json::from_str(ROADMAP).unwrap()
                     }
+                    ("GET", "/api/tickets") => {
+                        f.asked.push((method.clone(), path.clone(), Value::Null));
+                        serde_json::from_str(TICKETS).unwrap()
+                    }
+                    ("GET", "/api/tickets/T12") => serde_json::from_str(TICKET).unwrap(),
                     ("GET", p) if p.starts_with("/api/backlog/story/") => serde_json::from_str(STORY).unwrap(),
                     ("GET", p) if p.starts_with("/api/backlog/epic/") && p.ends_with("/live") => json!({ "state": "Open", "round": { "n": 4, "estimated_total": 6 } }),
                     ("GET", p) if p.starts_with("/api/backlog/epic/") => serde_json::from_str(EPIC).unwrap(),
                     ("GET", "/api/backlog") => json!({ "stories": [{ "id": 1, "decisions_total": 5, "decisions_open": 4, "checks_total": 4, "checks_passed": 2, "violations_open": 1 }] }),
                     ("POST", "/api/story") => json!({ "id": 99, "key": "K99", "title": body["title"], "project_path": body["project_path"] }),
+                    // A change answers with the story it changed, as k0 does.
+                    ("PATCH", p) if p.strip_prefix("/api/story/").is_some_and(|id| id.parse::<i64>().is_ok()) => {
+                        f.asked.push((method.clone(), path.clone(), body.clone()));
+                        json!({ "id": p["/api/story/".len()..].parse::<i64>().unwrap(), "title": body["title"], "project_path": body["project_path"] })
+                    }
                     _ => {
                         f.asked.push((method.clone(), path.clone(), body.clone()));
                         json!({ "ok": true, "id": 99, "key": "K9", "done": [], "skipped": [], "closed": [] })
@@ -148,6 +160,16 @@ impl Rig {
             }
             assert!(Instant::now() < end, "never: {what}");
             std::thread::sleep(Duration::from_millis(15));
+        }
+    }
+
+    /// Draws until an element is there: what it shows comes from the server.
+    fn appears(&mut self, id: &'static str) {
+        let end = Instant::now() + Duration::from_secs(10);
+        while !self.has(id) {
+            assert!(Instant::now() < end, "never: {id}");
+            std::thread::sleep(Duration::from_millis(15));
+            self.frame();
         }
     }
 
@@ -496,6 +518,43 @@ fn the_roadmap(dark: bool) {
     assert!(!r.with(|v, _, _| v.is_roadmap()), "Kanban takes the road away");
 }
 
+fn the_tickets(dark: bool) {
+    let mut r = rig(dark);
+    r.click("tickets-view");
+    assert!(r.with(|v, _, _| v.is_tickets() && !v.is_list() && !v.is_roadmap()));
+    r.appears("ticket-T12");
+    assert!(r.has("ticket-T7"), "every ticket is a row");
+    assert!(r.has("link-T12-1") && r.has("ticket-story-row-T12"), "its links and its story are columns");
+    r.shot("tickets");
+    // The pills and the menu of the bar count here too.
+    r.click("type-filter-Bug");
+    assert!(!r.has("ticket-T12") && r.has("ticket-T10"));
+    r.click("type-filter-Bug");
+    r.with(|v, _, cx| v.show_tickets(&format!("{R}k0-desk"), cx));
+    r.appears("ticket-T12");
+    assert!(r.asked().iter().any(|(_, p, _)| p.starts_with("/api/tickets?repo=")), "one repository's, when one is chosen");
+
+    r.click("ticket-T12");
+    r.appears("ticket-panel");
+    assert!(r.has(("ticket-link", 1usize)), "the links are a list of their own");
+    r.shot("ticket");
+    assert!(r.asked().iter().all(|(m, _, _)| m == "GET"), "there is nothing to change here");
+    // To the story that does the work, and back to the ticket from there.
+    r.click("ticket-story-panel-T12");
+    r.appears("story-ticket-T12");
+    r.shot("story-tickets");
+    r.click("story-ticket-T12");
+    r.appears("ticket-panel");
+    r.on(|w, cx| w.press("escape", cx));
+    r.settle();
+    assert!(!r.has("ticket-panel"));
+    for (other, id) in [("roadmap", "roadmap"), ("list", "list"), ("kanban", "kanban")] {
+        r.click("tickets-view");
+        r.click(id);
+        assert!(!r.with(|v, _, _| v.is_tickets()), "{other} takes the tickets away");
+    }
+}
+
 fn the_finder() {
     let mut r = rig(false);
     r.frame();
@@ -511,7 +570,8 @@ fn the_finder() {
         r.events(),
         [BoardEvent::OpenStory { story_id: 9, session_id: Some("s-4".into()), project: PathBuf::from(format!("{R}site")) }]
     );
-    // The label on a column: its unfinished epics.
+    // The number on a column: its unfinished epics, and nothing where there are none.
+    assert!(!r.has(SharedString::from(format!("epics-{R}notes"))), "no epic, no number");
     r.click(SharedString::from(format!("epics-{R}site")));
     assert!(r.has("finder"));
     r.shot("finder-epics");
@@ -528,6 +588,101 @@ fn the_editor(dark: bool) {
     r.click("editor-save");
     let asked = r.asked();
     assert!(asked.iter().any(|(m, p, b)| m == "PATCH" && p == "/api/story/5" && b["title"] == "Menubar-Modes"), "{asked:?}");
+}
+
+/// A menu of the bar opens right under its own button, wherever the bar has put it.
+fn under(r: &mut Rig, button: &'static str, menu: &'static str) {
+    let (b, m) = (r.bounds(button), r.bounds(menu));
+    let gap = f32::from(m.top() - b.bottom());
+    assert!((0. ..12.).contains(&gap), "{menu} is {gap} px below {button}");
+    assert!(m.left() <= b.right() && m.right() >= b.left(), "{menu} is beside {button}");
+}
+
+/// K1273: a type and a module on the note, picked in the editor, filtered from the bar.
+fn types_and_modules(dark: bool) {
+    let mut r = rig(dark);
+    {
+        let mut f = r.fake.lock().unwrap();
+        f.board["types"] = json!(["Bug", "Feature", "Change", "Question", "Chore"]);
+        f.board["types"].as_array_mut().unwrap().push(json!("Content"));
+        f.board["columns"][0]["types"] = f.board["types"].clone();
+        f.board["columns"][0]["modules"] = json!(["Search", "Map"]);
+        let stories = f.board["stories"].as_array_mut().unwrap();
+        for s in stories.iter_mut() {
+            if s["id"] == json!(5) {
+                s["type"] = json!("Bug");
+                s["module"] = json!("Search");
+            }
+        }
+    }
+    r.with(|v, _, cx| v.redraw(cx));
+    r.until("labels", |v| v.board().is_some_and(|b| b.stories().iter().any(|s| s.kind == "Bug")));
+    r.frame();
+    assert!(r.has("type-5") && r.has("module-5"), "the note wears its type and its module");
+    assert!(!r.has("type-6"), "a note nobody labelled wears nothing");
+    r.shot("labels");
+
+    r.click("type-filter-Bug");
+    assert!(!r.has(note(5)) && r.has(note(6)), "the Bug pill takes the bugs off the board");
+    r.click("type-filter-none");
+    assert!(!r.has(note(6)), "None takes the stories with no type");
+    r.click("type-filter-Bug");
+    r.click("type-filter-none");
+    assert!(r.has(note(5)) && r.has(note(6)));
+
+    r.click("module-filter");
+    assert!(r.has("module-menu"));
+    under(&mut r, "module-filter", "module-menu");
+    r.shot("module-menu");
+    r.click(("module-row", 2usize));
+    assert!(r.has(note(5)) && !r.has(note(6)), "only the stories about Search");
+    r.click("module-filter");
+    r.click(("module-row", 0usize));
+    assert!(r.has(note(6)), "All modules again");
+    r.click("repo-filter");
+    under(&mut r, "repo-filter", "repo-menu");
+    r.click("repo-filter");
+
+    let at = r.bounds(note(5)).center();
+    r.on(|w, cx| w.pointer_move(at, None, cx));
+    r.settle();
+    r.click("corner-5");
+    assert!(r.has(("editor-type", 5usize)) && r.has(("editor-module", 1usize)), "the editor offers the types, the project's own last, and its modules");
+    r.shot("editor-labels");
+    r.click(("editor-type", 1usize));
+    r.click(("editor-module", 1usize));
+    r.click("editor-save");
+    let asked = r.asked();
+    assert!(
+        asked.iter().any(|(m, p, b)| m == "PATCH" && p == "/api/backlog/story/5" && b == &json!({ "type": "Feature", "module": "Map" })),
+        "{asked:?}"
+    );
+}
+
+/// A module picked for one repository does not follow a new story into another that lacks it.
+fn a_module_stays_in_its_repository() {
+    let mut r = rig(false);
+    {
+        let mut f = r.fake.lock().unwrap();
+        f.board["columns"][0]["modules"] = json!(["Search", "Map"]);
+        f.board["columns"][0]["types"] = json!(["Bug", "Feature", "Change", "Question", "Chore", "Content"]);
+    }
+    r.with(|v, _, cx| v.redraw(cx));
+    r.until("modules", |v| v.board().is_some_and(|b| !b.settled.columns[0].modules.is_empty()));
+    let projects = r.fake.lock().unwrap().board["projects"].clone();
+    let row = |name: &str| projects.as_array().unwrap().iter().position(|p| p["name"] == name).unwrap();
+    r.click(SharedString::from(format!("add-{R}k0-desk")));
+    r.on(|w, cx| w.input("Feed-Is-Broken", cx));
+    r.click(("editor-type", 0usize));
+    r.click(("editor-module", 1usize));
+    r.click("editor-repo");
+    r.click(("editor-repo-row", row("site")));
+    assert!(r.has(("editor-type", 4usize)) && !r.has(("editor-module", 0usize)), "site has no modules to offer");
+    assert!(!r.has(("editor-type", 5usize)), "nor the other project's own type");
+    r.asked();
+    r.click("editor-discuss");
+    let sent: Vec<Value> = r.asked().into_iter().filter(|(m, p, _)| m == "PATCH" && p == "/api/backlog/story/99").map(|(_, _, b)| b).collect();
+    assert_eq!(sent, vec![json!({ "type": "Bug" })], "the type is kept, the other repository's module is not sent");
 }
 
 fn the_bar_the_globe_and_new_things() {
@@ -554,9 +709,10 @@ fn the_bar_the_globe_and_new_things() {
         r.events(),
         [BoardEvent::RunCommand { story_id: None, project: PathBuf::from(format!("{R}payments")), command: "k0-epic".into(), line: "/k0-epic".into() }]
     );
-    // The git mark is the door to the files.
-    r.click(SharedString::from(format!("git-{R}k0-desk-1")));
-    assert_eq!(r.events(), [BoardEvent::OpenFiles { project: PathBuf::from(format!("{R}k0-desk")), story_id: Some(1) }]);
+    // The git mark of a repository is the door to its files; a note has none.
+    r.click(SharedString::from(format!("git-{R}k0-desk")));
+    assert_eq!(r.events(), [BoardEvent::OpenFiles { project: PathBuf::from(format!("{R}k0-desk")) }]);
+    assert!(!r.has(SharedString::from(format!("git-{R}k0-desk-1"))), "no git mark on a note");
     // A double click on a note's arrow handle takes all its arrows away.
     let at = r.bounds(note(3)).center();
     r.on(|w, cx| w.pointer_move(at, None, cx));
@@ -571,8 +727,32 @@ fn the_bar_the_globe_and_new_things() {
     r.shot("driving");
 }
 
+/// A repository's name is read whole over its column, however long: on a second line if it must.
+fn a_long_name_is_never_cut() {
+    let mut r = rig(false);
+    r.frame();
+    let id = SharedString::from(format!("name-{R}k0-desk"));
+    let short = r.bounds(id.clone());
+    let mut called = |name: &'static str| {
+        for c in r.fake.lock().unwrap().board["columns"].as_array_mut().unwrap() {
+            if c["path"] == format!("{R}k0-desk") {
+                c["name"] = json!(name);
+            }
+        }
+        r.with(|v, _, cx| v.redraw(cx));
+        r.until(name, |v| v.board().is_some_and(|b| b.settled.columns.iter().any(|c| c.name == name)));
+        r.frame();
+        r.bounds(id.clone())
+    };
+    let usual = called("shop-website.com");
+    assert_eq!(usual.size.height, short.size.height, "sixteen letters fit on one line, beside the epics, the mark and the globe");
+    let long = called("lennys-newsletterpodcastdata-all-of-it");
+    assert!(long.size.height > short.size.height * 1.5, "on two lines: {short:?} → {long:?}");
+    r.shot("a long name");
+}
+
 /// A real board has some forty repositories: the names in Old and Others are read down a long
-/// list, in the hand, and grow with the app's text (⌘+).
+/// list, and grow with the app's text (⌘+).
 fn forty_repositories_and_the_text_size(dark: bool) {
     let mut r = rig(dark);
     {
@@ -622,10 +802,15 @@ fn main() {
         ("the list, dark", Box::new(|| the_list_and_its_panel(true))),
         ("the roadmap", Box::new(|| the_roadmap(false))),
         ("the roadmap, dark", Box::new(|| the_roadmap(true))),
+        ("the tickets", Box::new(|| the_tickets(false))),
+        ("the tickets, dark", Box::new(|| the_tickets(true))),
         ("the finder", Box::new(the_finder)),
         ("the editor", Box::new(|| the_editor(false))),
         ("the bar, the globe and new things", Box::new(the_bar_the_globe_and_new_things)),
         ("the editor, dark", Box::new(|| the_editor(true))),
+        ("types and modules", Box::new(|| types_and_modules(false))),
+        ("a module stays in its repository", Box::new(a_module_stays_in_its_repository)),
+        ("a long name is never cut", Box::new(a_long_name_is_never_cut)),
         ("forty repositories and the text size", Box::new(|| forty_repositories_and_the_text_size(false))),
         ("forty repositories, dark", Box::new(|| forty_repositories_and_the_text_size(true))),
     ];

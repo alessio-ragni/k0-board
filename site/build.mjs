@@ -15,7 +15,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { matter, render, esc } from '../web/md.js'
+import { matter, render, esc } from './md.mjs'
 
 export const ORIGIN = 'https://k0-board.com'
 
@@ -125,7 +125,7 @@ export const header = () => `  <a class="skip" href="#main">Skip to content</a>
       <a href="https://github.com/alessio-ragni/k0-board">GitHub</a>
       <a href="/app/">Sign in</a>
     </nav>
-    <a class="btn" href="/#access">Get early access</a>
+    <a class="btn" href="/#download">Download</a>
   </header>`
 
 export const footer = () => `  <footer class="wrap site-footer">
@@ -215,9 +215,9 @@ ${picked.map((x) => card(x)).join('\n')}
       </p>
     </section>
 
-    <section class="cta" aria-label="Get early access">
-      <p>k0 is in early access. Leave your address and you will hear when your account is ready.</p>
-      <a class="btn" href="/#access">Get early access</a>
+    <section class="cta" aria-label="Download k0">
+      <p>k0 is free and runs on your Mac, with the Claude Code you already have. Windows is coming.</p>
+      <a class="btn" href="/#download">Download</a>
     </section>
   </main>
 

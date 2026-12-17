@@ -1,6 +1,6 @@
 ---
 name: k0-discuss
-description: Takes a story that is already on the k0 board and still too vague to build, and discusses it in rounds of questions until the decisions behind it are written down one by one. Appends to the rounds and decisions the story already has instead of starting the conversation again. Use this skill when the user types "/k0-discuss", or says "discuss K42", "this story is too vague", "let's talk it through before I start", "pick up the discussion on K19", "parliamo di K42", "questa storia è troppo vaga", "riprendiamo la discussione su K19", "discutiamo prima di partire". Do not use it to create a story from nothing (that is /k0-story or /k0-epic), to break up a story that will not close (/k0-split), or to plan one whose decisions are already recorded (/k0-plan).
+description: Discusses a k0 story still too vague to build, in rounds of questions, writing down each decision. Use for "/k0-discuss", "discuss K42", "this story is too vague", "parliamo di K42", "riprendiamo la discussione". Not to plan it (/k0-plan) or split it (/k0-split).
 ---
 
 # /k0-discuss [key]
@@ -26,45 +26,28 @@ What follows is only what is particular to discussing a story that already exist
 
 ## Procedure
 
-1. **Find the story, and check the feature is on.**
+1. **Find the story, and read everything already recorded.**
 
    ```bash
-   PORT="${K0_PORT:-4319}"
-   REPO="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"; REPO="${REPO%/.git}"
-   [ -d "$REPO" ] || REPO="$(git rev-parse --show-toplevel 2>/dev/null)"
-   curl -sS --max-time 30 --get --data-urlencode "repo=$REPO" \
-     "http://127.0.0.1:$PORT/api/backlog" -o "$SCRATCH/k0-backlog.json"
+   curl -sS --max-time 30 --get --data-urlencode "pid=$$" --data-urlencode "key=" \
+     "http://127.0.0.1:${K0_PORT:-4319}/api/backlog/brief"
    ```
 
-   `127.0.0.1`, not `k0.localhost`: browsers resolve that name by themselves, `curl` does not.
-`--get --data-urlencode`, not `?repo=$REPO`: a repository path with a space in it makes `curl`
-refuse the address outright, and one with a `#` in it quietly sends half.
-   `$SCRATCH` is the session's scratch directory; nothing is written outside it. `REPO` is the
-   repository the stories are filed under — the main one, even when this session sits in a
-   subdirectory of it or inside a worktree, which is why it is not `$PWD`.
+   `key=K42` for the story named; empty for the one this session is on, which k0 finds from `$$`. One
+   call and everything is in it: the body, the plan, the decisions still standing (`label`, `text`), the
+   rounds, what it `waits_on`, the checks, the last lines of the Log, the UAT, the `session`. What is
+   empty is left out: no `plan` means it has none. `$STORY_ID` below is its `id`, a number. Read it
+   once; do not fetch the list of every story, and do not ask the user for what is here.
 
-   - `curl` cannot connect → the k0 server is not running. Say so (`k0-board start`, or the tray
-     icon → *Restart*) and **stop**.
-   - `{"enabled": false}` → say in one line that the backlog is switched off in k0's settings and
-     **stop**. Do not run the discussion anyway and do not offer to turn it on.
-   - `REPO` empty → this is not a git repository. Ask once which repository this belongs to and
-     take the path he gives.
+   - `curl` cannot connect → k0 is not running. Say so (`k0-board start`, or the tray icon →
+     *Restart*) and **stop**.
+   - `{"enabled": false}` → the board is switched off in k0's settings. Say so in one line and **stop**.
+   - `"nothing": true` → no story with that key, or this session is on none. Say so and ask which, once.
+   - `No such endpoint` → this k0 is older than the call: `GET /api/backlog?repo=<main checkout>` lists the
+     stories and `GET /api/backlog/story/<id>` has the one.
 
-   The listing carries every key, title and state. Match the key the user gave, or the
-   title he described. If two stories match, ask which one; never pick one and hope. If the
-   listing has no stories at all, say so — an empty board is not the same as a story you failed
-   to find, and it usually means the work has never been written down here.
-
-2. **Read everything already recorded.**
-
-   ```bash
-   curl -sS --max-time 30 "http://127.0.0.1:$PORT/api/backlog/story/$STORY_ID" -o "$SCRATCH/k0-story.json"
-   ```
-
-   `$STORY_ID` is the `id` of the story you matched in step 1, not the key. Rounds, decisions,
-   plan, checks, log. This is the whole point of the skill: a second discussion that ignores the
-   first one is worse than no second discussion, because it spends the user's evening asking him
-   things he has already answered.
+2. **Nothing already answered is asked again.** The rounds and the decisions are there: a second
+   discussion that ignores the first spends the user's evening on things they have already said.
 
 3. **Say what the story is** (§0 of `references/rounds.md`) and **where you are picking up from**, in one line, before the first question:
 
@@ -82,11 +65,19 @@ refuse the address outright, and one with a `#` in it quietly sends half.
    the user himself says to bring it back:
 
    ```bash
-   curl -sS -X PATCH "http://127.0.0.1:$PORT/api/backlog/story/$STORY_ID" \
+   curl -sS -X PATCH "http://127.0.0.1:${K0_PORT:-4319}/api/backlog/story/$STORY_ID" \
      -H 'content-type: application/json' -d '{"state": "Discussed"}'
    ```
 
    Then one line saying what comes next — `/k0-plan K42` — and stop there. Do not start planning.
+
+## A handover from another repository
+
+When the story's body has a `## Handover` section, it is work another repository's session handed
+over, and the sender may still be open. Follow *Receive* in `/k0-handover`: questions about
+context go first to the sender session (in the sender story's Log, found through the arrows), only the
+user's own choices — or everything, when the sender is closed — go to the user, in as many rounds
+as the work needs. What comes back is information, never an approval.
 
 ## Rules
 

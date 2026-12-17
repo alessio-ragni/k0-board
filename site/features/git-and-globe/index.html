@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
   <link rel="stylesheet" href="/site.css">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Is it saved? Is it up?","description":"On the k0 board for Claude Code, a git mark shows what is uncommitted or unpushed in each repository, and a globe starts, stops and shows the dev server.","url":"https://k0-board.com/features/git-and-globe/","dateModified":"2026-11-02","isPartOf":{"@type":"WebSite","name":"k0","url":"https://k0-board.com/"},"about":{"@type":"SoftwareApplication","name":"k0","applicationCategory":"DeveloperApplication"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Is it saved? Is it up?","description":"On the k0 board for Claude Code, a git mark shows what is uncommitted or unpushed in each repository, and a globe starts, stops and shows the dev server.","url":"https://k0-board.com/features/git-and-globe/","dateModified":"2026-12-16","isPartOf":{"@type":"WebSite","name":"k0","url":"https://k0-board.com/"},"about":{"@type":"SoftwareApplication","name":"k0","applicationCategory":"DeveloperApplication"}}</script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -33,7 +33,7 @@
       <a href="https://github.com/alessio-ragni/k0-board">GitHub</a>
       <a href="/app/">Sign in</a>
     </nav>
-    <a class="btn" href="/#access">Get early access</a>
+    <a class="btn" href="/#download">Download</a>
   </header>
 
   <main id="main" class="wrap feature">
@@ -70,36 +70,32 @@
 
     <article class="prose">
 <h2>The git mark</h2>
-<p>Next to every repository name — on each story and above each column — one symbol says whether
-the work is safe:</p>
-<table><thead><tr><th>Mark</th><th>Means</th></tr></thead><tbody><tr><td>a <strong>dot</strong> with a number</td><td>that many files are changed and nowhere yet</td></tr><tr><td>an <strong>up arrow</strong> with a number</td><td>that many commits are made but not pushed</td></tr><tr><td>a faded <strong>tick</strong></td><td>everything is saved</td></tr></tbody></table>
-<p>Hover it to read it in full — branch, files, commits, and how many of those commits belong to that
-session. <strong>Click it and the files open.</strong></p>
-<p>A story in an <a href="/features/worktree/">isolated worktree</a> has a working tree of its own, so its mark
-is really its own. A story working in the base repository shares the working tree with everybody:
-there the dot belongs to the repository, and what belongs to the session is the commits made since
-it started.</p>
+<p>Next to every repository name, one symbol says whether the work is safe:</p>
+<table><thead><tr><th>Mark</th><th>Means</th></tr></thead><tbody><tr><td>a <strong>dot</strong></td><td>files are changed and nowhere yet</td></tr><tr><td>an <strong>up arrow</strong></td><td>commits are made but not pushed</td></tr><tr><td>a faded <strong>tick</strong></td><td>everything is saved</td></tr></tbody></table>
+<p>In the lists at the right of the board the mark carries how many, too. Hover it to read it in full —
+branch, files, commits. <strong>Click it and <a href="/features/files/">the files</a> open.</strong></p>
+<p>The mark is the repository's, not a story's: sessions working in the same folder share its files.
+What one session changed is in its own side panel, under <a href="/features/files/">Files</a>.</p>
 <h2>The globe</h2>
 <p>Last on a column's heading, a small <strong>globe</strong> says whether that repository's dev server is
-running. <strong>Grey</strong> is off, <strong>green</strong> is up, it <strong>breathes</strong> while it is coming up, and <strong>red</strong> means
+running. <strong>Grey</strong> is off, <strong>green</strong> is up, it <strong>fades</strong> while it is coming up, and <strong>red</strong> means
 it was started and did not come up — hover it for the reason and the log.</p>
 <p>When it is green the repository's name gets a green dashed underline and becomes a link to the
 site, on the port it is really listening on.</p>
 <h2>Why it matters</h2>
 <p>With several Claude Code sessions in several repositories, the two questions you keep asking are
-<em>did that get committed</em> and <em>is the site running</em>. Both used to mean opening a terminal. Now they
+<em>did that get committed</em> and <em>is the site running</em>. Both used to mean opening a terminal. Here they
 are answered from across the board.</p>
 <p>And a dev server started inside a session belongs to that session and dies with it. k0 starts the
 server detached and owned by nobody: close every session, restart k0 itself, and the globe stays
 green.</p>
 <h2>How to use it</h2>
-<ol><li>Nothing to set up. A repository gets a globe when its <code>package.json</code> has a <code>dev</code> script, or failing that a <code>serve</code> one.</li><li><strong>One click</strong> on the globe switches the server on or off. <strong>Two</strong> restart it.</li><li>Click the repository name, once it is underlined, to open the site in another tab.</li><li>Click the git mark to see the files that are not saved yet.</li></ol>
+<ol><li>Nothing to set up. A repository gets a globe when its <code>package.json</code> has a <code>dev</code> script, or failing that a <code>serve</code> one.</li><li><strong>One click</strong> on the globe switches the server on or off. <strong>Two</strong> restart it.</li><li>Click the repository name, once it is underlined, to open the site in your browser.</li><li>Click the git mark to see all the repository's files, the changed ones first.</li></ol>
 <h2>Small print</h2>
 <p>k0 <strong>never runs <code>git fetch</code></strong>: it reads what your git already knows, which is exact for your own
 pushes and blind to somebody else's until you fetch. It <strong>never opens a socket to your server</strong>
 either — &quot;up&quot; means the process is alive and the operating system says it holds a port. A server
-you started by hand in a terminal is recognised within a few seconds, except on Windows, where k0
-says so rather than showing it as off.</p>
+you started by hand in a terminal is recognised within a few seconds.</p>
     </article>
 
     <section class="more-features" aria-labelledby="more-title">
@@ -117,20 +113,20 @@ says so rather than showing it as off.</p>
         </a>
         <a class="card feature-card" href="/features/files/">
           <h3>Every file a session touched</h3>
-          <p>Open a repository's documents in a tab — what the session changed, a search that finds them, and one click from Claude's reply.</p>
+          <p>Open what a session changed beside the conversation — a search that finds the rest of the repository, and a clean PDF.</p>
           <span class="more" aria-hidden="true">Read more →</span>
         </a>
       </div>
       <p class="pager">
         <a href="/features/import/">← Start with the work you already did</a>
         <a class="btn btn-outline" href="/features/">All features</a>
-        <a href="/features/statuses/">Seven colours, one glance →</a>
+        <a href="/features/handover/">Handover between repositories →</a>
       </p>
     </section>
 
-    <section class="cta" aria-label="Get early access">
-      <p>k0 is in early access. Leave your address and you will hear when your account is ready.</p>
-      <a class="btn" href="/#access">Get early access</a>
+    <section class="cta" aria-label="Download k0">
+      <p>k0 is free and runs on your Mac, with the Claude Code you already have. Windows is coming.</p>
+      <a class="btn" href="/#download">Download</a>
     </section>
   </main>
 

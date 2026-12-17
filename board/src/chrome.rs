@@ -3,7 +3,6 @@
 //! the ⌘K finder, the house question, the menus, the toast. Here they are panels inside the
 //! view: nothing opens a window of its own.
 
-use std::path::PathBuf;
 
 use gpui_kit::base::input::{MoveDown, MoveUp};
 use gpui_kit::component::Sizable as _;
@@ -17,7 +16,7 @@ use gpui_kit::base::ObservedElement;
 use crate::glyph::{Glyph, glyph};
 use crate::logic;
 use crate::look::Look;
-use crate::model::{Decision, Said, Story};
+use crate::model::{Decision, Said};
 use crate::{BoardEvent, BoardView, Choice, Dismiss, Find, Side, ZoomIn, ZoomOut, ZoomReset};
 
 pub(crate) fn tip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
@@ -73,7 +72,7 @@ fn round_icon(id: impl Into<ElementId>, g: Glyph, size: f32, l: &Look) -> Observ
 }
 
 /// A section heading in the panel: small capitals, muted.
-fn h3(text: impl Into<SharedString>, l: &Look) -> Div {
+pub(crate) fn h3(text: impl Into<SharedString>, l: &Look) -> Div {
     div().mt(px(22.)).mb(px(10.)).text_size(l.t(12.)).font_weight(FontWeight::BOLD).text_color(l.muted).child(text.into())
 }
 
@@ -84,14 +83,34 @@ pub(crate) fn state_pill(state: &str, l: &Look) -> Div {
         .py(px(1.))
         .rounded_full()
         .bg(l.state(state))
-        .text_color(l.note_ink)
+        .text_color(crate::look::ink_on(l.state(state)))
         .text_size(l.t(12.5))
         .font_weight(FontWeight::SEMIBOLD)
         .whitespace_nowrap()
         .child(state.to_string())
 }
 
-fn when(t: i64) -> String {
+/// Where a story stands, with the colour and the word of its note. One put aside is its dot alone.
+pub(crate) fn story_pill(status: &str, l: &Look) -> AnyElement {
+    if logic::put_away(status) {
+        return crate::look::dot(status, 12. * l.scale, l.dark).into_any_element();
+    }
+    let colour = l.status(status);
+    div()
+        .flex_none()
+        .px(px(9.))
+        .py(px(1.))
+        .rounded_full()
+        .bg(colour)
+        .text_color(crate::look::ink_on(colour))
+        .text_size(l.t(12.5))
+        .font_weight(FontWeight::SEMIBOLD)
+        .whitespace_nowrap()
+        .child(logic::label(status))
+        .into_any_element()
+}
+
+pub(crate) fn when(t: i64) -> String {
     if t == 0 {
         return String::new();
     }
@@ -141,7 +160,9 @@ fn civil(z: i64) -> (i64, i64, i64) {
 impl Render for BoardView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let l = Look::of(cx);
-        let body = if self.is_roadmap() {
+        let body = if self.is_tickets() {
+            self.render_tickets(window, cx).into_any_element()
+        } else if self.is_roadmap() {
             self.render_roadmap(window, cx).into_any_element()
         } else if self.is_list() {
             self.render_list(window, cx).into_any_element()
@@ -196,6 +217,7 @@ impl Render for BoardView {
             )
             .when(self.new_menu, |d| d.child(self.new_menu_card(&l, cx)))
             .when(self.repo_menu, |d| d.child(self.repo_menu_card(&l, cx)))
+            .when(self.module_menu, |d| d.child(self.module_menu_card(&l, cx)))
             .when_some(self.epic_dialog.clone(), |d, chosen| d.child(self.epic_card(&chosen, &l, cx)))
             .when(self.finder.is_some(), |d| d.child(self.finder_card(&l, window, cx)))
             .when_some(self.arrow_menu, |d, (from, to, at)| d.child(self.arrow_menu_card(from, to, at, &l, cx)))
@@ -317,8 +339,39 @@ impl BoardView {
                             .on_click(cx.listener(move |this, _, _, cx| this.toggle_filter(&status, cx)))
                     })))
                     .when(backlog, |d| {
-                        let road = self.prefs.roadmap;
-                        let list = self.prefs.list && !road;
+                        let mut types: Vec<String> = self.board.as_ref().map(|b| b.settled.types.clone()).unwrap_or_default();
+                        // One switched off and then dropped by its project keeps its pill, or nothing would switch it on again.
+                        let mut gone: Vec<String> =
+                            self.prefs.hidden_types.iter().filter(|t| !t.is_empty() && !types.contains(t)).cloned().collect();
+                        gone.sort();
+                        types.extend(gone);
+                        let pills = types.into_iter().map(|t| (t.clone(), t)).chain(std::iter::once((String::new(), "None".to_string())));
+                        d.child(div().flex().flex_wrap().gap(px(4.)).children(pills.map(|(kind, label)| {
+                            let on = !self.prefs.hidden_types.contains(&kind);
+                            let id = if kind.is_empty() { "type-filter-none".to_string() } else { format!("type-filter-{kind}") };
+                            let tip_text = if kind.is_empty() { "Stories with no type".to_string() } else { format!("Stories of type {kind}") };
+                            div()
+                                .id(SharedString::from(id)).test_support()
+                                .px(px(9.))
+                                .py(px(4.))
+                                .rounded(px(6.))
+                                .border_1()
+                                .border_color(l.line)
+                                .bg(l.paper)
+                                .text_size(l.t(13.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .cursor_pointer()
+                                .when(!on, |d| d.opacity(0.38))
+                                .hover(|d| d.border_color(l.muted))
+                                .tooltip(tip(tip_text))
+                                .child(label)
+                                .on_click(cx.listener(move |this, _, _, cx| this.toggle_type(&kind, cx)))
+                        })))
+                    })
+                    .when(backlog, |d| {
+                        let tickets = self.prefs.tickets;
+                        let road = self.prefs.roadmap && !tickets;
+                        let list = self.prefs.list && !road && !tickets;
                         let half = |id: &'static str, label: &'static str, lit: bool| {
                             div()
                                 .id(id).test_support()
@@ -341,9 +394,10 @@ impl BoardView {
                                 .border_1()
                                 .border_color(l.line)
                                 .bg(l.paper)
-                                .child(half("kanban", "Kanban", !list && !road).on_click(cx.listener(|this, _, _, cx| this.set_list(false, cx))))
+                                .child(half("kanban", "Kanban", !list && !road && !tickets).on_click(cx.listener(|this, _, _, cx| this.set_list(false, cx))))
                                 .child(half("list", "List", list).on_click(cx.listener(|this, _, _, cx| this.set_list(true, cx))))
-                                .child(half("roadmap", "Roadmap", road).on_click(cx.listener(|this, _, _, cx| this.set_roadmap(true, cx)))),
+                                .child(half("roadmap", "Roadmap", road).on_click(cx.listener(|this, _, _, cx| this.set_roadmap(true, cx))))
+                                .child(half("tickets-view", "Tickets", tickets).on_click(cx.listener(|this, _, _, cx| this.set_tickets(true, cx)))),
                         )
                     })
                     .when(backlog && self.prefs.lane.is_none(), |d| {
@@ -351,6 +405,8 @@ impl BoardView {
                         d.child(
                             div()
                                 .id("repo-filter").test_support()
+                                .relative()
+                                .child(crate::kanban::record(self.geo.clone(), |g, b| g.repo_filter = Some(b)))
                                 .max_w(px(160.))
                                 .px(px(12.))
                                 .py(px(5.))
@@ -373,6 +429,37 @@ impl BoardView {
                                             s.focus(window, cx);
                                         });
                                     }
+                                    cx.notify();
+                                })),
+                        )
+                    })
+                    .when(backlog && (self.prefs.module.is_some() || self.board.as_ref().is_some_and(|b| !b.settled.all_modules().is_empty())), |d| {
+                        let label = match self.prefs.module.as_deref() {
+                            None => "All modules".to_string(),
+                            Some("") => "No module".to_string(),
+                            Some(m) => m.to_string(),
+                        };
+                        d.child(
+                            div()
+                                .id("module-filter").test_support()
+                                .relative()
+                                .child(crate::kanban::record(self.geo.clone(), |g, b| g.module_filter = Some(b)))
+                                .max_w(px(160.))
+                                .px(px(12.))
+                                .py(px(5.))
+                                .rounded_full()
+                                .border_1()
+                                .border_color(if self.module_menu { l.muted } else { l.line })
+                                .bg(if self.module_menu { l.bg } else { l.paper })
+                                .text_size(l.t(14.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .whitespace_nowrap()
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .cursor_pointer()
+                                .child(label)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.module_menu = !this.module_menu;
                                     cx.notify();
                                 })),
                         )
@@ -544,7 +631,7 @@ impl BoardView {
             .border_b_1()
             .border_color(if l.dark { hsla(h, 0.2, 0.28, 1.) } else { hsla(h, 0.34, 0.84, 1.) })
             .child(div().flex_none().font_family(l.mono()).font_weight(FontWeight::BOLD).text_size(l.t(13.5)).text_color(text).child(e.key.clone()))
-            .child(div().min_w_0().truncate().font_family(l.hand()).text_size(l.t(crate::look::HAND_COLUMN)).child(e.title.clone()))
+            .child(div().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).text_size(l.t(crate::look::COLUMN_NAME)).child(e.title.clone()))
             .child(div().flex_none().text_size(l.t(13.5)).text_color(l.muted).child(e.project_name.clone()))
             .child(
                 div()
@@ -615,9 +702,17 @@ impl BoardView {
             )
     }
 
+    /// Where a menu `width` wide goes: under its button, and never past the board's right edge.
+    fn under(&self, button: Option<Bounds<Pixels>>, width: f32) -> (Pixels, Pixels) {
+        let (Some(b), Some(root)) = (button, self.geo.borrow().root) else { return (px(22.), px(52.)) };
+        let left = (b.left() - root.left()).min(root.size.width - px(width + 12.)).max(px(12.));
+        (left, b.bottom() - root.top() + px(6.))
+    }
+
     fn repo_menu_card(&self, l: &Look, cx: &mut Context<Self>) -> impl IntoElement {
         let rows = self.repo_options(cx);
         let chosen = self.prefs.repo.clone();
+        let (left, top) = self.under(self.geo.borrow().repo_filter, 280.);
         div()
             .absolute()
             .inset_0()
@@ -630,8 +725,8 @@ impl BoardView {
                 Self::card(l)
                     .id("repo-menu").test_support()
                     .absolute()
-                    .top(px(52.))
-                    .left(px(820.))
+                    .top(top)
+                    .left(left)
                     .w(px(280.))
                     .occlude()
                     .child(div().mb(px(5.)).child(Input::new(&self.q_repo).small().font_family(l.sans.clone()).text_size(l.t(15.))))
@@ -658,6 +753,47 @@ impl BoardView {
                                 .collect()
                         }),
                     ),
+            )
+    }
+
+    fn module_menu_card(&self, l: &Look, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut rows: Vec<(Option<String>, String)> = vec![(None, "All modules".into()), (Some(String::new()), "No module".into())];
+        if let Some(b) = &self.board {
+            rows.extend(b.settled.all_modules().into_iter().map(|m| (Some(m.clone()), m)));
+        }
+        let chosen = self.prefs.module.clone();
+        let (left, top) = self.under(self.geo.borrow().module_filter, 240.);
+        div()
+            .absolute()
+            .inset_0()
+            .id("module-menu-scrim").test_support()
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.module_menu = false;
+                cx.notify();
+            }))
+            .child(
+                Self::card(l)
+                    .id("module-menu").test_support()
+                    .absolute()
+                    .top(top)
+                    .left(left)
+                    .w(px(240.))
+                    .occlude()
+                    .child(div().id("module-rows").test_support().max_h(px(320.)).overflow_y_scroll().children(
+                        rows.into_iter().enumerate().map(|(i, (value, name))| {
+                            let on = value == chosen;
+                            div()
+                                .id(("module-row", i)).test_support()
+                                .px(px(12.))
+                                .py(px(8.))
+                                .rounded(px(7.))
+                                .cursor_pointer()
+                                .when(on, |d| d.bg(l.hover))
+                                .hover(|d| d.bg(l.hover))
+                                .child(name)
+                                .on_click(cx.listener(move |this, _, _, cx| this.choose_module(value.clone(), cx)))
+                        }),
+                    )),
             )
     }
 
@@ -1062,12 +1198,12 @@ impl BoardView {
                 let meta = format!(
                     "{} · {}{}",
                     s.project_name,
-                    logic::label(&s.status),
+                    logic::label(s.shown()),
                     if s.session_alive && !done { " · terminal open" } else { "" }
                 );
                 let note = r.notes.then(|| logic::snippet(&s.description, q, 90)).filter(|n| !n.is_empty());
                 row.when(done, |d| d.opacity(0.55))
-                    .child(what(s.key.clone(), l.status(&s.status), l.note_ink, false))
+                    .child(what(s.key.clone(), l.status(s.shown()), crate::look::ink_on(l.status(s.shown())), false))
                     .child(body(title_with(&s.title), meta, note))
                     .child(
                         div()
@@ -1094,6 +1230,7 @@ impl BoardView {
             Side::Editor(ed) => self.editor_panel(ed, l, window, cx).into_any_element(),
             Side::Story(_) => self.story_panel(l, cx).into_any_element(),
             Side::Epic(_) => self.epic_panel(l, cx).into_any_element(),
+            Side::Ticket(_) => self.ticket_panel(l, cx).into_any_element(),
         };
         div()
             .id("side").test_support()
@@ -1128,6 +1265,23 @@ impl BoardView {
             .map(|b| b.settled.epics.iter().filter(|e| Some(&e.project_path) == ed.project.as_ref()).cloned().collect())
             .unwrap_or_default();
         let now = self.board.as_ref().map(|b| b.now).unwrap_or_default();
+        let mut types: Vec<String> =
+            self.board.as_ref().zip(ed.project.as_ref()).map(|(b, p)| b.settled.types_for(p)).unwrap_or_else(|| {
+                crate::model::STORY_TYPES.iter().map(|t| t.to_string()).collect()
+            });
+        // As with a module below: the story's own type is never hidden.
+        let kind = self.editor_kind(&ed);
+        if !kind.is_empty() && !types.contains(&kind) {
+            types.push(kind.clone());
+        }
+        let modules: Vec<String> =
+            self.board.as_ref().zip(ed.project.as_ref()).map(|(b, p)| b.settled.modules_for(p)).unwrap_or_default();
+        // A module the project dropped is still offered, so the story's own is never hidden.
+        let mut modules = modules;
+        let module = self.editor_module(&ed);
+        if !module.is_empty() && !modules.contains(&module) {
+            modules.push(module.clone());
+        }
         let st_delete = story.clone();
         let session_alive = story.as_ref().is_some_and(|s| s.session_alive);
         let has_session = story.as_ref().is_some_and(|s| s.session_id.is_some());
@@ -1259,6 +1413,44 @@ impl BoardView {
                     })))
                 })
             })
+            .when(backlog, |d| {
+                let chip = |group: &'static str, i: usize, text: String, on: bool| {
+                    div()
+                        .id((group, i)).test_support()
+                        .px(px(8.))
+                        .py(px(2.))
+                        .rounded(px(5.))
+                        .border_1()
+                        .border_color(if on { l.ink } else { l.line })
+                        .when(on, |d| d.bg(l.ink).text_color(l.bg))
+                        .text_size(l.t(12.5))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .cursor_pointer()
+                        .child(text)
+                };
+                d.child(label("Type")).child(div().flex().flex_wrap().gap(px(6.)).children(types.iter().enumerate().map(|(i, t)| {
+                    let t = t.clone();
+                    let on = kind == t;
+                    chip("editor-type", i, t.clone(), on).on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(Side::Editor(ed)) = &mut this.side {
+                            ed.kind = if ed.kind == t { String::new() } else { t.clone() };
+                        }
+                        cx.notify();
+                    }))
+                })))
+                .when(!modules.is_empty(), |d| {
+                    d.child(label("Module")).child(div().flex().flex_wrap().gap(px(6.)).children(modules.iter().enumerate().map(|(i, m)| {
+                        let m = m.clone();
+                        let on = module == m;
+                        chip("editor-module", i, m.clone(), on).on_click(cx.listener(move |this, _, _, cx| {
+                            if let Some(Side::Editor(ed)) = &mut this.side {
+                                ed.module = if ed.module == m { String::new() } else { m.clone() };
+                            }
+                            cx.notify();
+                        }))
+                    })))
+                })
+            })
             .child(
                 div()
                     .mt(px(22.))
@@ -1288,7 +1480,8 @@ impl BoardView {
             )
     }
 
-    fn live_line(&self, state: &str, round: Option<crate::model::Round>, session: Option<crate::model::Session>, l: &Look) -> Div {
+    /// An epic's state, or the colour and the word of a story's note (`story` is its id).
+    fn live_line(&self, story: Option<i64>, state: &str, round: Option<crate::model::Round>, session: Option<crate::model::Session>, l: &Look) -> Div {
         let (state, round, session) = match &self.live {
             Some(live) => (live.state.clone(), live.round.clone(), live.session.clone().or(session)),
             None => (state.to_string(), round, session),
@@ -1304,8 +1497,11 @@ impl BoardView {
                 let of = r.estimated_total.filter(|t| *t > 0).map(|t| format!(" of about {t}")).unwrap_or_default();
                 d.child(div().font_weight(FontWeight::BOLD).child(format!("Round {}{of}", r.n)))
             })
-            .child(state_pill(&state, l))
-            .when_some(session.filter(|s| !s.status.is_empty()), |d, s| {
+            .child(match story {
+                Some(id) => story_pill(self.status_of(id, &state), l),
+                None => state_pill(&state, l).into_any_element(),
+            })
+            .when_some(session.filter(|s| story.is_none() && !s.status.is_empty()), |d, s| {
                 d.child(
                     div()
                         .px(px(9.))
@@ -1319,6 +1515,11 @@ impl BoardView {
                         .child(format!("{}{}", s.status, if s.alive { "" } else { " · ended" })),
                 )
             })
+    }
+
+    /// The status a story's note shows; from its state, for one the board does not have.
+    pub(crate) fn status_of(&self, id: i64, state: &str) -> &'static str {
+        self.board.as_ref().and_then(|b| b.story(id)).map_or_else(|| logic::status_of_state(state), |s| s.shown())
     }
 
     fn rounds(&self, rounds: &[Said], dashed: bool, l: &Look, id: &str) -> Vec<AnyElement> {
@@ -1565,7 +1766,7 @@ impl BoardView {
                                 }),
                         )
                     })
-                    .child(self.live_line(&s.state, v.rounds.last().map(|r| crate::model::Round { n: r.n, estimated_total: r.estimated_total }), v.session.clone(), l))
+                    .child(self.live_line(Some(s.id), &s.state, v.rounds.last().map(|r| crate::model::Round { n: r.n, estimated_total: r.estimated_total }), v.session.clone(), l))
                     .child(
                         div()
                             .id("panel-close").test_support()
@@ -1584,6 +1785,7 @@ impl BoardView {
                     ),
             )
             .child(counter)
+            .when(!v.tickets.is_empty(), |d| d.child(self.tickets_of_story(&v.tickets, l, cx)))
             .when(!v.body.is_empty(), |d| d.child(h3("WHY", l)).child(TextView::markdown("story-why", v.body.clone())))
             .when(!v.rounds.is_empty() || !v.epic_rounds.is_empty(), |d| {
                 d.child(h3("DISCUSSION", l))
@@ -1662,6 +1864,11 @@ impl BoardView {
                         .child(div().flex_none().text_size(l.t(11.5)).text_color(l.muted).child(c.by.to_uppercase()))
                 }))
             })
+            .when(!v.uat.is_empty(), |d| {
+                d.child(h3("UAT", l)).child(div().id("story-uat").test_support().text_size(l.t(15.)).child(v.uat.clone())).child(
+                    div().text_size(l.t(13.)).text_color(l.muted).child("It opens from the story's session: Story, in the side panel."),
+                )
+            })
             .when(!v.log.is_empty() || !v.sessions.is_empty(), |d| {
                 d.child(h3("LOG", l))
                     .children(v.log.iter().enumerate().map(|(i, (at, sid, text))| {
@@ -1730,7 +1937,7 @@ impl BoardView {
                             .child(div().text_size(l.t(22.)).font_weight(FontWeight::SEMIBOLD).child(e.title.clone())),
                     )
                     .child(div().mt(px(6.)).text_size(l.t(14.)).text_color(l.muted).child(format!("{}  ·  {done} of {total} done", e.project_name)))
-                    .child(self.live_line(&e.state, e.round.clone(), None, l))
+                    .child(self.live_line(None, &e.state, e.round.clone(), None, l))
                     .child(
                         div()
                             .id("panel-close").test_support()
@@ -1792,7 +1999,7 @@ impl BoardView {
                     .cursor_pointer()
                     .child(div().flex_none().font_family(l.mono()).font_weight(FontWeight::SEMIBOLD).text_size(l.t(13.)).child(key))
                     .child(div().flex_1().min_w_0().truncate().text_size(l.t(15.)).hover(|d| d.underline()).child(title))
-                    .child(state_pill(&state, l))
+                    .child(story_pill(self.status_of(id, &state), l))
                     .on_click(cx.listener(move |this, _, _, cx| this.open_side_story(id, cx)))
             }))
             .into_any_element()
@@ -1819,13 +2026,4 @@ fn kbd(key: &'static str, what: &'static str, l: &Look) -> Div {
                 .child(key),
         )
         .child(what)
-}
-
-/// The note's files: its own worktree's while one exists, its repository's otherwise.
-pub(crate) fn files_of(s: &Story) -> PathBuf {
-    if s.git.as_ref().is_some_and(|g| g.own) && !s.work_path.is_empty() {
-        PathBuf::from(&s.work_path)
-    } else {
-        PathBuf::from(&s.project_path)
-    }
 }

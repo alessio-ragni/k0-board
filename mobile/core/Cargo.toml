@@ -1,0 +1,15 @@
+[package]
+name = "k0-mobile-core"
+version.workspace = true
+edition = "2024"
+publish = false
+
+# The part of a session the phone, the tablet, the browser and the car share with the window on the
+# Mac: what Claude says goes in, what to draw comes out. No network, no disk, no screen.
+[lib]
+name = "k0_mobile_core"
+crate-type = ["rlib", "staticlib", "cdylib"]
+
+[dependencies]
+k0-engine = { path = "../../engine" }
+serde_json = "1"
