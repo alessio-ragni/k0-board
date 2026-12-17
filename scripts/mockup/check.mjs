@@ -30,19 +30,25 @@ const waits = (id, done, what) => {
 
 // ── States ─────────────────────────────────────────────────────────────────
 const BOARD = { ask:'ASK', approve:'PLANNED', turn:'IDLE', work:'WORKING', planning:'PLANNING' }, PHASE = { stopped:'Stopped', ask:'Answer', approve:'Approval', turn:'Idle', work:'Working', off:'Off' }
-const status = part(boardLook, 'pub fn status', '\n    }', 'board/src/look.rs'), label = part(logic, 'pub fn label', '\n}', 'board/src/logic.rs')
-const state = part(look, 'pub fn state(', '\n}', 'app/src/look.rs'), stateName = part(look, 'pub fn state_name', '\n}', 'app/src/look.rs')
+const status = part(boardLook, 'pub fn status_colour(', '\n}', 'board/src/look.rs'), label = part(logic, 'pub fn label', '\n}', 'board/src/logic.rs')
+const stand = part(look, 'pub fn status(', '\n}', 'app/src/look.rs'), stateName = part(look, 'pub fn state_name', '\n}', 'app/src/look.rs')
+// One table of colours, the board's. `"POSTPONED" | "OUT" => 0x…`: a line may hold more than one.
+const colourOf = s => '#' + status.split('\n').find(l => l.includes(`"${s}"`) && l.includes('=> 0x'))?.match(/0x(\w{6})/)?.[1]
 for (const [k, s] of Object.entries(BOARD)) {
-  same(`the board's colour for ${s}`, '#' + status.match(new RegExp(`"${s}" => 0x(\\w{6})`))?.[1], K0.states[k].colour)
+  same(`the colour for ${s}`, colourOf(s), K0.states[k].colour)
   same(`the board's name for ${s}`, label.match(new RegExp(`"${s}" => "([^"]+)"`))?.[1], K0.states[k].name)
 }
+for (const [k, s] of Object.entries({ done:'COMPLETED', postponed:'POSTPONED', discarded:'DISCARDED' })) same(`the colour of a note ${k}`, colourOf(s), K0.notes[k])
+same('the colour of a session that stopped', colourOf('STOPPED'), K0.states.stopped.colour)
+same('the colour of a story nobody began', '#' + status.match(/_ => 0x(\w{6})/)?.[1], K0.states.off.colour)
 for (const [k, p] of Object.entries(PHASE)) {
-  same(`a session's colour when ${p}`, '#' + state.match(new RegExp(`Stand::${p} => rgb\\(0x(\\w{6})\\)`))?.[1], K0.states[k].colour)
+  const says = stand.split('\n').find(l => l.includes(`Stand::${p} `))?.match(/=> "(\w+)"/)?.[1]
+  same(`what a session's colour says when ${p}`, says, k === 'stopped' ? 'STOPPED' : k === 'off' ? 'BACKLOG' : BOARD[k])
   const name = stateName.match(new RegExp(`Stand::${p} => "([^"]+)"`))?.[1]
   if (k === 'ask') waits('needs-answer', name === K0.states.ask.name, 'one name for the red state')
   else if (k !== 'off') same(`a session's name when ${p}`, name, K0.states[k].name)
 }
-waits('approval-colour', look.includes(K0.states.approve.colour.slice(1)), 'orange for plans and permissions in a session')
+waits('approval-colour', colourOf('PLANNED') === K0.states.approve.colour, 'orange for plans and permissions in a session')
 
 // ── Paper, days, modes ─────────────────────────────────────────────────────
 const paint = part(look, 'pub fn paint', '\n}\n', 'app/src/look.rs').split('} else {'), hex = v => '0x' + v.slice(1)

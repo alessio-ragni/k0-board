@@ -253,7 +253,7 @@ fn derive_status_like_states_test() {
     let s = t.write(&[mode("plan")]);
     assert_eq!(t.derive(&story(Some(&s), json!({})), &live(&s, "waiting", QUESTION_DIALOG)).0, "ASK", "a question inside a plan");
     let s = t.write(&[mode("bypassPermissions")]);
-    assert_eq!(t.derive(&story(Some(&s), json!({})), &live(&s, "waiting", PLAN_DIALOG)).0, "ASK", "a permission to grant");
+    assert_eq!(t.derive(&story(Some(&s), json!({})), &live(&s, "waiting", PLAN_DIALOG)).0, "PLANNED", "a permission to grant is a yes to give, like a plan");
 
     let s = t.write(&[]);
     assert_eq!(t.derive(&story(Some(&s), json!({})), &live(&s, "idle", None)).0, "IDLE", "idle -> IDLE");

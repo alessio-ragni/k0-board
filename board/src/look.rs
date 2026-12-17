@@ -99,32 +99,19 @@ impl Look {
 
     /// The colour of a note in this status.
     pub fn status(&self, status: &str) -> Hsla {
-        let hex = match status {
-            "ASK" => 0xfbb4b4,
-            "PLANNED" => 0xfdd0a2,
-            "IDLE" => 0xfde68a,
-            "WORKING" => 0xa9c9f5,
-            "PLANNING" => 0xc9dbfb,
-            "COMPLETED" => 0xb7e8c4,
-            "OUT" => 0xdcd3ee,
-            _ => 0xe2dfd6,
-        };
-        let c: Hsla = rgb(hex).into();
-        if self.dark { Hsla { l: c.l * 0.9, s: c.s * 0.85, ..c } } else { c }
+        status_colour(status, self.dark)
     }
 
-    /// A story's state as a pill: the board's own colours.
+    /// The colour of an epic's state, as a pill.
     pub fn state(&self, state: &str) -> Hsla {
-        if state == "Postponed" || state == "Discarded" {
-            let c: Hsla = rgb(if state == "Postponed" { 0xd9cdf2 } else { 0xcfcac0 }).into();
-            return if self.dark { Hsla { l: c.l * 0.55, ..c } } else { c };
-        }
         self.status(match state {
             "Discussed" => "IDLE",
             "Planned" => "PLANNED",
             "Working" => "WORKING",
             "Review" => "ASK",
             "Done" => "COMPLETED",
+            "Postponed" => "POSTPONED",
+            "Discarded" => "DISCARDED",
             _ => "BACKLOG",
         })
     }
@@ -146,6 +133,44 @@ impl Look {
 
     pub fn mono(&self) -> SharedString {
         "Menlo".into()
+    }
+}
+
+/// The one table of the states' colours: a note's, and the dot, the tab, the bar and the pill of the
+/// same story anywhere in the window. A shade quieter in the dark.
+pub fn status_colour(status: &str, dark: bool) -> Hsla {
+    let hex = match status {
+        "STOPPED" => 0xf47c7c,
+        "ASK" => 0xfbb4b4,
+        "PLANNED" => 0xfdd0a2,
+        "IDLE" => 0xfde68a,
+        "WORKING" => 0xa9c9f5,
+        "PLANNING" => 0xc9dbfb,
+        "COMPLETED" => 0xb7e8c4,
+        "POSTPONED" | "OUT" => 0xc4a7f0,
+        "DISCARDED" => 0x1c1c1c,
+        _ => 0xe2dfd6,
+    };
+    let c: Hsla = rgb(hex).into();
+    if dark { Hsla { l: c.l * 0.9, s: c.s * 0.85, ..c } } else { c }
+}
+
+/// What is written on a state's colour: dark ink, but light on the black of what is not to be done.
+pub fn ink_on(colour: Hsla) -> Hsla {
+    if colour.l < 0.4 { rgb(0xf3f1ea).into() } else { rgb(0x2b2b2b).into() }
+}
+
+/// The edge that keeps a black dot in sight on dark paper. None where the colour is enough.
+pub fn rim(status: &str, dark: bool) -> Option<Hsla> {
+    (dark && status == "DISCARDED").then(|| rgb(0x8c96aa).into())
+}
+
+/// A story's dot.
+pub fn dot(status: &str, size: f32, dark: bool) -> Div {
+    let d = div().size(px(size)).flex_none().rounded_full().bg(status_colour(status, dark));
+    match rim(status, dark) {
+        Some(rim) => d.border_1().border_color(rim),
+        None => d,
     }
 }
 

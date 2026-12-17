@@ -265,7 +265,7 @@ impl UatView {
                         .p_3()
                         .rounded_md()
                         .border_1()
-                        .border_color(if accepted { cx.theme().border } else { look::state(look::Stand::Approval) })
+                        .border_color(if accepted { cx.theme().border } else { look::state(look::Stand::Approval, cx) })
                         .flex()
                         .flex_col()
                         .gap_2()
@@ -361,7 +361,7 @@ impl UatView {
             .py_2()
             .px_1()
             .rounded_md()
-            .when(doing, |d| d.bg(look::state(look::Stand::Working).opacity(0.35)))
+            .when(doing, |d| d.bg(look::state(look::Stand::Working, cx).opacity(0.35)))
             .child(
                 div()
                     .id(("uat-tick", ix))

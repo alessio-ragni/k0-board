@@ -21,8 +21,27 @@ pub fn label(status: &str) -> &'static str {
         "BACKLOG" => "Backlog",
         "COMPLETED" => "Done",
         "OUT" => "Out",
+        "STOPPED" => "Stopped",
+        "POSTPONED" => "Postponed",
+        "DISCARDED" => "Discarded",
         _ => "Backlog",
     }
+}
+
+/// The status of a story the board does not have, from where it stands in the backlog.
+pub fn status_of_state(state: &str) -> &'static str {
+    match state {
+        "Done" => "COMPLETED",
+        "Postponed" => "POSTPONED",
+        "Discarded" => "DISCARDED",
+        "Working" | "Review" => "IDLE",
+        _ => "BACKLOG",
+    }
+}
+
+/// Postponed or discarded: the colour says which, and no word is written beside it.
+pub fn put_away(status: &str) -> bool {
+    matches!(status, "POSTPONED" | "DISCARDED")
 }
 
 /// Somebody mid-thought.
@@ -41,7 +60,8 @@ pub fn freshness(s: &Story) -> i64 {
 
 /// Most urgent status first, and among equals whichever entered it last.
 pub fn by_attention(a: &Story, b: &Story) -> std::cmp::Ordering {
-    rank_of(&a.status).cmp(&rank_of(&b.status)).then(freshness(b).cmp(&freshness(a)))
+    let rank = |s: &Story| if s.stopped { 0 } else { rank_of(&s.status) };
+    rank(a).cmp(&rank(b)).then(freshness(b).cmp(&freshness(a)))
 }
 
 /// Coarse-grained time: to the second it was only noise.

@@ -67,7 +67,7 @@ class Strip extends StatelessWidget {
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      if (s != front) ...[Dot(s.stand.colour), const SizedBox(width: 6)],
+                      if (s != front) ...[Dot(s.colour), const SizedBox(width: 6)],
                       Text(
                         s.key,
                         style: TextStyle(
@@ -79,7 +79,7 @@ class Strip extends StatelessWidget {
                     ],
                   ),
                   on: s == front,
-                  fill: s.stand.colour,
+                  fill: s.colour,
                   tap: () => k0.go(Place.session, s.session),
                   says: '${s.name}, ${s.label}',
                 ),
@@ -155,7 +155,7 @@ class Note extends StatelessWidget {
           ],
         ),
         child: Material(
-          color: story.stand.colour,
+          color: story.colour,
           borderRadius: BorderRadius.circular(2),
           child: InkWell(
             onTap: () => _tap(context),

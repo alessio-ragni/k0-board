@@ -3,7 +3,7 @@
 // scripts/mockup-check.mjs reads this file and k0's own source, and fails when they part ways.
 
 const K0 = {
-  // app/src/look.rs `state`, board/src/look.rs `status`, board/src/logic.rs `label`
+  // board/src/look.rs `status_colour`, app/src/look.rs `status`, board/src/logic.rs `label`
   states: {
     stopped:  { name:'Stopped',        colour:'#f47c7c' },
     ask:      { name:'Needs answer',   colour:'#fbb4b4' },
@@ -13,6 +13,8 @@ const K0 = {
     planning: { name:'Planning',       colour:'#c9dbfb' },
     off:      { name:'Backlog',        colour:'#e2dfd6' },
   },
+  // The colours of the notes nobody works on any more, from the same table.
+  notes: { done:'#b7e8c4', postponed:'#c4a7f0', discarded:'#1c1c1c' },
   // app/src/look.rs `paint`
   paper: {
     light: { background:'#fffdf7', foreground:'#2b2b2b', muted:'#f3f1ea', muted_foreground:'#7d7869', border:'#ddd8cb', accent:'#efece2', title_bar:'#f1eee5', note:'#fdf0b4', note_edge:'#e0b300' },
@@ -37,7 +39,7 @@ const K0 = {
   ],
   // app/src/desk.rs `SHORTCUTS`: the key, and the word the mockup knows it by
   shortcuts: {
-    0:'board', 1:'session', 'alt-left':'before', 'alt-right':'after', k:'search', ',':'settings', f:'panel', enter:'send',
+    0:'board', 1:'session', 'alt-left':'back', 'alt-right':'forward', k:'search', ',':'settings', f:'panel', enter:'send',
     m:'mode', 'shift-m':'every mode', 'shift-s':'Discuss', 'shift-p':'Plan', 'shift-w':'Work', 'shift-u':'Ultrawork', 'shift-t':'UAT',
     'shift-v':'Verify', 'shift-d':'Done', '=':'bigger', '-':'smaller', v:'paste', c:'copy', z:'undo',
   },

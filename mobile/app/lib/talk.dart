@@ -646,6 +646,9 @@ class _TalkViewState extends State<TalkView> {
 
   // ── The bar ────────────────────────────────────────────────────────────────
 
+  /// Asleep, the colour of its story's note.
+  Color get _colour => stand == Stand.off || stand == Stand.none ? story.colour : stand.colour;
+
   String get _state {
     final label = stand == Stand.none ? Stand.off.label : stand.label;
     return stand == Stand.work && story.since > 0 ? '$label · ${clock(story.since, K0.now)}' : label;
@@ -665,14 +668,14 @@ class _TalkViewState extends State<TalkView> {
       child: Btn(
         x.name,
         act ? () => _step(x) : null,
-        fill: Color.alphaBlend(Colors.black.withValues(alpha: .16), stand.colour),
+        fill: Color.alphaBlend(Colors.black.withValues(alpha: .16), _colour),
         front: ink,
         tight: true,
       ),
     );
     return Container(
       width: double.infinity,
-      color: stand.colour,
+      color: _colour,
       padding: EdgeInsets.symmetric(horizontal: wide ? 20 : 16, vertical: wide ? 6 : 9),
       child: wide
           ? Row(
@@ -749,7 +752,7 @@ class _TalkViewState extends State<TalkView> {
 
     return [
       for (final s in k0.live)
-        if (s.id != story.id && fits(s.name)) {'name': s.name, 'hint': s.repo, 'about': s.label, 'dot': s.stand.colour},
+        if (s.id != story.id && fits(s.name)) {'name': s.name, 'hint': s.repo, 'about': s.label, 'dot': s.colour},
     ];
   }
 
@@ -1004,11 +1007,11 @@ class _TalkViewState extends State<TalkView> {
                 hintText: hint,
                 enabledBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(8),
-                  borderSide: BorderSide(color: stand.colour, width: 2),
+                  borderSide: BorderSide(color: _colour, width: 2),
                 ),
                 focusedBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(8),
-                  borderSide: BorderSide(color: stand.colour, width: 2),
+                  borderSide: BorderSide(color: _colour, width: 2),
                 ),
               ),
             ),
@@ -1110,7 +1113,7 @@ class _TalkViewState extends State<TalkView> {
           decoration: ask == null
               ? null
               : BoxDecoration(
-                  border: Border(top: BorderSide(color: stand.colour, width: 1.5)),
+                  border: Border(top: BorderSide(color: _colour, width: 1.5)),
                 ),
           padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
           child: Column(

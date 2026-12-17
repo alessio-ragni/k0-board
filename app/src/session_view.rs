@@ -1471,7 +1471,7 @@ impl SessionView {
                     .map(|n| {
                         let name = between::slug(&n.peer.name);
                         Suggestion {
-                            about: format!("{} · {}", n.repo, look::state_name(n.stand)),
+                            about: format!("{} · {}", n.repo, k0_board_view::logic::label(n.status)),
                             becomes: format!("@{name}{space}"),
                             label: name,
                             range: range.clone(),
@@ -1631,8 +1631,8 @@ impl SessionView {
                     .py_1()
                     .cursor_pointer()
                     .when(ix == chosen, |d| d.bg(cx.theme().accent))
-                    .when_some(s.near.as_ref().map(|n| n.stand), |d, stand| {
-                        d.items_center().child(div().size(px(10.)).flex_none().rounded_full().bg(look::state(stand)))
+                    .when_some(s.near.as_ref().map(|n| n.status), |d, status| {
+                        d.items_center().child(look::dot(status, 10., cx))
                     })
                     .when(valued, |d| d.child(div().w(px(14.)).flex_none().child(if s.picked { "✓" } else { "" })))
                     .child(div().flex_none().when(valued, |d| d.min_w(px(62.))).font_weight(FontWeight::MEDIUM).child(s.label))
@@ -2610,7 +2610,9 @@ impl SessionView {
         let talk = &self.session.talk;
         let off = self.cannot_say();
         let working_on = self.working_on();
-        let ink = look::ink();
+        // Asleep, it keeps the colour of its story's note.
+        let colour = look::colour(desk::status_of(talk, self.story, cx), cx);
+        let ink = look::ink_on(colour);
         let faint = ink.opacity(0.68);
         div()
             .id("session-header")
@@ -2622,7 +2624,7 @@ impl SessionView {
             .gap_y_1()
             .px_6()
             .py_2()
-            .bg(look::state(look::Stand::of(talk)))
+            .bg(colour)
             .text_color(ink)
             .child(div().id("state-name").font_weight(FontWeight::SEMIBOLD).child(match self.turn_started {
                 // How long Claude has been at it, next to what it is doing.
@@ -2659,9 +2661,9 @@ impl SessionView {
             .child(div().flex_1())
             .when(self.story.is_some(), |d| {
                 // Filled with the bar's colour, a shade darker: it changes as the bar does.
-                let fill = darker(look::state(look::Stand::of(talk)), 0.82);
+                let fill = darker(colour, 0.82);
                 let sends = |id: &'static str, label: String, text: &'static str, cx: &mut Context<Self>| {
-                    pill(id.into(), label, fill, look::ink(), look::ink().opacity(0.25), !off, cx.listener(move |this, _, window, cx| this.say(text, &[], window, cx)))
+                    pill(id.into(), label, fill, ink, ink.opacity(0.25), !off, cx.listener(move |this, _, window, cx| this.say(text, &[], window, cx)))
                 };
                 d.child(sends("verify", format!("Verify  {}", crate::desk::shown_key("shift-v")), VERIFY, cx))
                     .child(sends("done", format!("Done  {}", crate::desk::shown_key("shift-d")), DONE, cx))
@@ -3304,7 +3306,7 @@ impl SessionView {
     fn alive(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let said = self.liveness()?;
         let quiet = self.last_news.elapsed() >= self.patience;
-        let colour = if quiet { cx.theme().warning } else { look::state(Phase::Working) };
+        let colour = if quiet { cx.theme().warning } else { look::state(Phase::Working, cx) };
         Some(
             div()
                 .id("liveness")
@@ -3408,6 +3410,7 @@ impl SessionView {
         let talk = &self.session.talk;
         let phase = talk.phase;
         let stand = look::Stand::of(talk);
+        let colour = look::colour(desk::status_of(talk, self.story, cx), cx);
         let effort = if talk.effort.is_empty() { "Effort".to_string() } else { format!("Effort: {}", capitalised(&talk.effort)) };
         let model = if talk.model.is_empty() { "Model".to_string() } else { format!("Model: {}", model_name(&talk.model)) };
         let next = self.next_button(cx);
@@ -3418,7 +3421,7 @@ impl SessionView {
         let (family, size) = look::body(cx);
         div()
             .when_some(plan, |d, plan| {
-                d.border_t_1().border_color(look::state(stand)).child(div().id("pinned").test_support().pt_2().pb_2().child(plan))
+                d.border_t_1().border_color(colour).child(div().id("pinned").test_support().pt_2().pb_2().child(plan))
             })
             .px_6()
             .pt_2()
@@ -3462,7 +3465,7 @@ impl SessionView {
                         .gap_3()
                         .p_3()
                         .rounded_md()
-                        .bg(look::state(Phase::Waiting))
+                        .bg(look::state(Phase::Waiting, cx))
                         .text_color(rgb(0x2b2b2b))
                         .child(div().flex_1().child("Claude needs you to sign in again."))
                         .child(
@@ -3482,7 +3485,7 @@ impl SessionView {
                     .relative()
                     .rounded_lg()
                     .border_2()
-                    .border_color(look::state(stand))
+                    .border_color(colour)
                     // A file held over the session: this is where it will go.
                     .group_drag_over::<ExternalPaths>(SESSION, |s| s.border_color(cx.theme().foreground))
                     // The same over the box itself: without it gpui gives the box no place to look at.
@@ -3933,7 +3936,7 @@ fn picture_id(n: usize) -> String {
 
 fn step_mark(state: ToolState, cx: &App) -> (&'static str, Hsla) {
     match state {
-        ToolState::Running => ("●", look::state(Phase::Working)),
+        ToolState::Running => ("●", look::state(Phase::Working, cx)),
         ToolState::Done => ("✓", cx.theme().success),
         ToolState::Failed => ("✕", cx.theme().danger),
     }

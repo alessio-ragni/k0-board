@@ -238,7 +238,7 @@ fn a_session_stopped_halfway() {
     r.on(|w, cx| falls.update(cx, |v, cx| v.say("killed", &[], w, cx)));
     r.until("stopped", |v| Stand::of(&v.session().talk) == Stand::Stopped);
     assert_eq!(tab_titles(&mut r).iter().position(|t| t == "K32-Falls"), Some(0), "before the one with a question");
-    assert_ne!(state(Stand::Stopped), state(Stand::Answer));
+    assert!(r.cx.update(|cx| state(Stand::Stopped, cx) != state(Stand::Answer, cx)));
     assert_eq!(state_name(Stand::Stopped), "Stopped");
     assert!(falls.read_with(&r.cx, |v, _| v.remembered().stopped), "and it stays so across a restart");
     assert!(r.cx.update(|cx| falls.update(cx, |v, _| v.take_stop())), "the Mac is told");
@@ -729,6 +729,133 @@ fn a_handover_is_a_click_away() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+/// One colour for a story: its note's, on its tab, in Story, in a message, in ⌘K and under an `@`.
+fn one_colour_for_a_story() {
+    use k0_desk::look;
+    let root = std::env::temp_dir().join(format!("k0-desk-colours-{}", std::process::id()));
+    let k0 = old_k0(&root);
+    unsafe { std::env::set_var("K0_PORT", k0.port.to_string()) };
+    // The story, how the board has it, and what its colour has to say.
+    let all = [
+        (1, "ASK", "Working", "ASK"), (2, "PLANNED", "Planned", "PLANNED"), (5, "IDLE", "Working", "IDLE"), (4, "WORKING", "Working", "WORKING"),
+        (6, "PLANNING", "Working", "PLANNING"), (13, "BACKLOG", "Backlog", "BACKLOG"), (14, "BACKLOG", "Postponed", "POSTPONED"),
+        (15, "BACKLOG", "Discarded", "DISCARDED"), (8, "COMPLETED", "Done", "COMPLETED"), (12, "IDLE", "Working", "STOPPED"),
+    ];
+    let mut board: serde_json::Value = serde_json::from_str(BOARD_FIXTURE).unwrap();
+    let mut rows = Vec::new();
+    for s in board["stories"].as_array_mut().unwrap() {
+        let Some((id, status, state, _)) = all.iter().find(|(id, ..)| s["id"] == *id) else { continue };
+        (s["status"], s["state"]) = ((*status).into(), (*state).into());
+        if *id == 5 {
+            (s["session_id"], s["session_alive"]) = ("s-colours-5".into(), 0.into());
+        }
+        rows.push(serde_json::json!({ "id": id, "key": s["key"], "title": s["title"], "state": state, "project_path": "/tmp/here" }));
+    }
+    // One the board has never heard of: its state says it.
+    rows.push(serde_json::json!({ "id": 999, "key": "K999", "title": "Far-Away", "state": "Discarded", "project_path": "/tmp/far", "repo_name": "far" }));
+    let keys = rows.iter().map(|s| s["key"].as_str().unwrap().to_string()).collect::<Vec<_>>().join(", ");
+    {
+        let mut pages = k0.pages.lock().unwrap();
+        pages.insert("board".into(), board);
+        pages.insert("backlog/story/5/whereabouts".into(), serde_json::json!({ "story": { "project_path": "/tmp/here" }, "epic": null, "before": rows, "after": [], "out": [] }));
+    }
+    let mut past = Conversation::new(Mode::Ask);
+    past.items.push(Item::Claude { live: false, text: format!("All of them: {keys}.") });
+    past.phase = Phase::Off;
+    let mut o = opening(std::env::temp_dir(), stand_in(), past, true, "K17-Menubar-Modes");
+    o.launch.session_id = "s-colours-5".into();
+    o.story = Some(5);
+    let mut fell = Conversation::new(Mode::Ask);
+    (fell.phase, fell.stopped) = (Phase::Off, true);
+    let mut stopped = opening(std::env::temp_dir(), stand_in(), fell, true, "K2-Refund-Flow");
+    stopped.story = Some(12);
+    let mut r = desk_rig(vec![o, stopped]);
+    let d = desk_of(&mut r);
+    wait_for(&mut r, "the stories' colours", |r| r.cx.update(|cx| desk::story_status(12, "", cx) == "STOPPED" && desk::story_status(1, "", cx) == "ASK"));
+    let asleep = session_named(&mut r, "K17-Menubar-Modes");
+    r.on(|_, cx| d.update(cx, |d, cx| d.show(Page::Session(asleep.entity_id()), cx)));
+    r.view = asleep.clone();
+    for dark in [false, true] {
+        r.cx.update(|cx| {
+            k0_desk::settings::change(cx, |s| s.theme = if dark { k0_desk::settings::ThemeChoice::Dark } else { k0_desk::settings::ThemeChoice::Light });
+            look::apply(cx);
+        });
+        r.settle();
+        r.cx.update(|cx| {
+            let note = |id: i64| d.read(cx).board_view().read(cx).board().unwrap().story(id).unwrap().clone();
+            for (id, _, _, says) in all {
+                let s = note(id);
+                assert_eq!((s.shown(), desk::story_status(id, "", cx)), (says, says), "{} on its note and where it is named", s.key);
+                let (colour, ring) = look::written_dot(says, cx);
+                let named = desk::story_name(&s.key, cx).unwrap();
+                assert_eq!((named.status, named.colour, named.ring), (says, colour, ring), "{} in a message", s.key);
+                assert_eq!(ring, dark && says == "DISCARDED", "black on dark paper is an edge");
+            }
+            assert_eq!(desk::story_status(999, "Discarded", cx), "DISCARDED");
+            // Its tab, asleep: the yellow of its note, and its name still says it sleeps.
+            let yellow = k0_desk::desk::TabLook::Front(Some(look::colour("IDLE", cx)));
+            assert!(d.read(cx).tab_looks(cx).contains(&("K17-Menubar-Modes".to_string(), yellow)));
+            assert_eq!(look::Stand::of(&asleep.read(cx).session().talk), look::Stand::Off);
+            let near = k0_desk::peers::all(d.entity_id(), "", cx);
+            for (id, _, _, says) in all {
+                if let Some(n) = near.iter().find(|n| n.peer.story == Some(id)) {
+                    assert_eq!(n.status, says, "{} under an @", n.peer.name);
+                }
+            }
+        });
+        show_files(&mut r);
+        r.click("panel-story");
+        wait_for(&mut r, "every story", |r| shown(r, ("where-before", 10usize)));
+        r.shot(if dark { "every colour a story can have, in the dark" } else { "every colour a story can have" });
+    }
+    let said = r.cx.update(|cx| k0_desk::session_view::linkified(&keys, &std::env::temp_dir(), cx));
+    assert!(said.contains("[K17-Menubar-Modes ●](<k0:story/K17?IDLE#"), "{said}");
+    r.cx.update(|cx| k0_desk::settings::change(cx, |s| s.theme = k0_desk::settings::ThemeChoice::Light));
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// ⌘⌥← and ⌘⌥→, as a browser's back and forward: the board and the pages are places too.
+fn back_and_forward() {
+    let one = |name: &str| opening(std::env::temp_dir(), stand_in(), Conversation::new(Mode::Plan), true, name);
+    let mut r = desk_rig(vec![one("K1-First"), one("K2-Second"), one("K3-Third")]);
+    let d = desk_of(&mut r);
+    let [first, second, third] = ["K1-First", "K2-Second", "K3-Third"].map(|n| Page::Session(session_named(&mut r, n).entity_id()));
+    let go = |r: &mut Rig, to: Page| r.on(|_, cx| d.update(cx, |d, cx| d.show(to, cx)));
+    for to in [Page::Board, first, second] {
+        go(&mut r, to);
+    }
+    r.press("cmd-,");
+    assert_eq!(page(&mut r), Page::Settings);
+    for (key, at) in [("left", second), ("left", first), ("left", Page::Board), ("right", first), ("right", second), ("right", Page::Settings), ("right", Page::Settings)] {
+        r.press(&format!("cmd-alt-{key}"));
+        assert_eq!(page(&mut r), at, "{key}");
+    }
+    // Somewhere else after going back: what was ahead is left behind.
+    r.press("cmd-alt-left");
+    r.press("cmd-alt-left");
+    assert_eq!(page(&mut r), first);
+    go(&mut r, third);
+    r.press("cmd-alt-right");
+    assert_eq!(page(&mut r), third, "nothing ahead any more");
+    // A page comes back too, and the one gone to again and again is one place.
+    r.on(|_, cx| d.update(cx, |d, cx| d.open_page(k0_desk::pages::Kind::Usage, cx)));
+    go(&mut r, second);
+    go(&mut r, second);
+    r.press("cmd-alt-left");
+    assert_eq!(page(&mut r), Page::Other);
+    r.press("cmd-alt-left");
+    assert_eq!(page(&mut r), third);
+    // Closed, a tab is no place to go back to.
+    r.press("cmd-alt-left");
+    assert_eq!(page(&mut r), first);
+    r.press("cmd-alt-right");
+    r.press("cmd-alt-right");
+    r.click("tab-page-close");
+    assert_eq!(page(&mut r), Page::Board);
+    r.press("cmd-alt-left");
+    assert_eq!(page(&mut r), third, "the page is gone, the session before it is not");
+}
+
 /// Context in front, the next step beside Mode whatever the story's state, and no figures left
 /// anywhere else.
 fn context_and_the_next_step() {
@@ -744,7 +871,7 @@ fn context_and_the_next_step() {
     }
     let mut cx = app();
     let story = |state: &str| {
-        let one = k0_engine::links::StoryRef { name: "K42-Trial".into(), state: state.into(), id: 42 };
+        let one = k0_engine::links::StoryRef { name: "K42-Trial".into(), state: state.into(), id: 42, ..Default::default() };
         desk::StoryNames([("K42".to_string(), one)].into())
     };
     cx.update(|cx| cx.set_global(story("Working")));
@@ -855,7 +982,7 @@ fn the_uat_beside_the_conversation() {
     let url = format!("/api/backlog/story/{id}/uat");
 
     let mut cx = app();
-    let one = k0_engine::links::StoryRef { name: format!("{key}-Trial"), state: "Working".into(), id };
+    let one = k0_engine::links::StoryRef { name: format!("{key}-Trial"), state: "Working".into(), id, ..Default::default() };
     cx.update(|cx| cx.set_global(desk::StoryNames([(key.clone(), one)].into())));
     let mut past = Conversation::new(Mode::Edits);
     past.say("Build the shop.", 0);
@@ -1167,7 +1294,7 @@ fn drawn(r: &mut Rig, ix: usize) -> String {
 /// A story's dot and name in the messages already on screen are the ones the board has now.
 fn a_story_named_in_a_message_follows_the_board() {
     let board = |r: &mut Rig, title: &str, state: &str| {
-        let story = k0_engine::links::StoryRef { name: format!("K1751-{title}"), state: state.into(), id: 1 };
+        let story = k0_engine::links::StoryRef { name: format!("K1751-{title}"), state: state.into(), id: 1, ..Default::default() };
         r.cx.update(|cx| cx.set_global(desk::StoryNames([("K1751".to_string(), story)].into())));
         r.settle();
     };
@@ -1291,8 +1418,10 @@ fn the_tabs_are_tabs() {
     let mut r = desk_rig(vec![one, two]);
     let desk = desk_of(&mut r);
     let looks = |r: &mut Rig| r.cx.update(|cx| desk.read(cx).tab_looks(cx));
+    let filled = |r: &mut Rig, status: &str| TabLook::Front(Some(r.cx.update(|cx| k0_desk::look::colour(status, cx))));
     let asleep = looks(&mut r);
-    assert!(asleep.contains(&("K2-Behind".to_string(), TabLook::Front(Some(k0_desk::look::state(Phase::Off))))), "{asleep:?}");
+    let white = filled(&mut r, "BACKLOG");
+    assert!(asleep.contains(&("K2-Behind".to_string(), white)), "on no story, asleep is white: {asleep:?}");
     r.shot("tabs, a sleeping session in front");
     r.view = session_named(&mut r, "K1-Front");
     for ix in 1..=2usize {
@@ -1306,7 +1435,7 @@ fn the_tabs_are_tabs() {
     let front = looks(&mut r);
     let fronts: Vec<_> = front.iter().filter(|(_, l)| *l != TabLook::Plain).collect();
     assert_eq!(fronts.len(), 1, "{front:?}");
-    assert_eq!(fronts[0].1, TabLook::Front(Some(k0_desk::look::state(Phase::Idle))), "{front:?}");
+    assert_eq!(fronts[0].1, filled(&mut r, "IDLE"), "{front:?}");
     // And it reaches down to the bar it belongs to.
     let (tab, bar) = r.on(|w, cx| {
         w.render_frame(cx);
@@ -1321,14 +1450,15 @@ fn the_tabs_are_tabs() {
     r.on(|w, cx| view.update(cx, |v, cx| v.say("slow", &[], w, cx)));
     r.until("working", |v| v.session().talk.phase == Phase::Working);
     let now = looks(&mut r);
-    assert!(now.iter().any(|(_, l)| *l == TabLook::Front(Some(k0_desk::look::state(Phase::Working)))), "{now:?}");
+    let blue = filled(&mut r, "PLANNING");
+    assert!(now.iter().any(|(_, l)| *l == blue), "in Plan, the light blue of its note: {now:?}");
     r.shot("tabs, a working session in front");
     r.until("done", |v| v.session().talk.phase == Phase::Idle);
     // What it waits for has a colour of its own, as on the board: red for a question, orange for a
     // plan or a permission.
-    use k0_desk::look::{Stand, state, state_name};
+    use k0_desk::look::{Stand, state_name, status};
     assert_eq!((state_name(Stand::Answer), state_name(Stand::Approval)), ("Needs answer", "Needs approval"));
-    assert_ne!(state(Stand::Answer), state(Stand::Approval));
+    assert_ne!(filled(&mut r, "ASK"), filled(&mut r, "PLANNED"));
     for (asks, stand) in [("question", Stand::Answer), ("plan", Stand::Approval), ("permission", Stand::Approval)] {
         if asks == "permission" {
             // In Plan and in Don't ask nothing stops for a permission.
@@ -1338,7 +1468,8 @@ fn the_tabs_are_tabs() {
         r.on(|w, cx| view.update(cx, |v, cx| v.say(asks, &[], w, cx)));
         r.until(asks, |v| v.session().talk.phase == Phase::Waiting);
         let now = looks(&mut r);
-        assert!(now.iter().any(|(_, l)| *l == TabLook::Front(Some(state(stand)))), "{asks}: {now:?}");
+        let colour = filled(&mut r, status(stand));
+        assert!(now.iter().any(|(_, l)| *l == colour), "{asks}: {now:?}");
         if asks == "plan" {
             r.shot("tabs, a plan to approve in front");
         }
@@ -1389,11 +1520,16 @@ fn the_tabs_scroll() {
     let (_, later) = spans(&mut r);
     assert_eq!(after[0].left(), later[0].left(), "a redraw does not undo it");
     r.shot("tabs, scrolled with the wheel");
-    // The session in front gone to again, then the one before it, round to the last.
+    // The session in front gone to again, then the last one, and back to it.
     r.press("cmd-1");
     let (strip, tabs) = spans(&mut r);
     assert!(whole(&strip, &tabs[0]), "{strip:?} {tabs:?}");
+    let last = r.cx.update(|cx| desk.read(cx).tabs(cx)[11].entity_id());
+    r.on(|_, cx| desk.update(cx, |d, cx| d.show(Page::Session(last), cx)));
     r.press("cmd-alt-left");
+    let (strip, tabs) = spans(&mut r);
+    assert!(whole(&strip, &tabs[0]), "back, and in sight: {strip:?} {tabs:?}");
+    r.press("cmd-alt-right");
     let (strip, tabs) = spans(&mut r);
     assert!(whole(&strip, &tabs[11]), "{strip:?} {tabs:?}");
     // "+N more" beside them, inside the window, counting exactly those not whole.
@@ -1915,14 +2051,13 @@ fn tabs_and_keys() {
     assert_eq!(page(&mut r), Page::Session(asking.entity_id()));
     r.shot("tabs, the one asking first");
 
-    // ⌘⌥← and ⌘⌥→ go round the tabs in the order they are shown; ⌘⇧ and an arrow stay the box's.
+    // ⌘⌥← goes back to what was in front before and ⌘⌥→ forward again; ⌘⇧ and an arrow stay the box's.
     r.press("cmd-shift-left");
     assert_eq!(page(&mut r), Page::Session(asking.entity_id()), "⌘⇧← selects, and goes nowhere");
     r.press("cmd-alt-left");
-    let last = r.cx.update(|cx| d.read(cx).tabs(cx)[2].entity_id());
-    assert_eq!(page(&mut r), Page::Session(last), "before the first, the last");
+    assert_eq!(page(&mut r), Page::Session(second), "back to the one that was in front before");
     r.press("cmd-alt-right");
-    assert_eq!(page(&mut r), Page::Session(asking.entity_id()), "after the last, the first");
+    assert_eq!(page(&mut r), Page::Session(asking.entity_id()), "and forward again");
 
     // Answered: back in its place.
     r.press("enter");
@@ -3244,6 +3379,8 @@ fn main() {
             ("the files panel is dragged", the_files_panel_is_dragged),
             ("where it sits", where_it_sits),
             ("a handover is a click away", a_handover_is_a_click_away),
+            ("one colour for a story", one_colour_for_a_story),
+            ("back and forward", back_and_forward),
             ("context and the next step", context_and_the_next_step),
             ("the uat beside the conversation", the_uat_beside_the_conversation),
             ("your messages on the right", your_messages_on_the_right),

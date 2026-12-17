@@ -459,8 +459,8 @@ textarea{flex:1;min-width:0;width:100%;background:var(--background);border:1px s
 .trow{display:flex;align-items:center;gap:14px;width:100%;padding:9px 8px;border-bottom:1px solid var(--border);text-align:left}
 .trow:hover,.trow.on{background:var(--accent)}.trow code{width:42px;font-weight:700}.trow code.of{width:40px;font-weight:400}
 .trow .what{flex:1;min-width:0}.trow .what>*{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.trow .to{width:110px}
-.tpill{background:var(--c,#dcd3ee);color:#2b2b2b;border-radius:999px;padding:1px 9px;font-size:12.5px;font-weight:600;font-style:normal;white-space:nowrap}
-.tpill.n-done{--c:#b7e8c4}.tpill.n-out{--c:#dcd3ee}.trow .tpill{margin-right:auto;min-width:0}
+.tpill{background:var(--c);color:#2b2b2b;border-radius:999px;padding:1px 9px;font-size:12.5px;font-weight:600;font-style:normal;white-space:nowrap}
+.trow .tpill{margin-right:auto;min-width:0}
 .tside{position:relative;width:38%;padding:20px;background:var(--background);border-left:1px solid var(--border)}.tside .icon-b{position:absolute;top:10px;right:10px}
 .tside h4{margin:6px 0;font-size:20px}.tside .wrote{white-space:pre-wrap;overflow-wrap:anywhere}.tside p{margin:4px 0}
 .tsaid{border-top:1px solid var(--border);padding:8px 0}.tsaid small{float:right}.tpast{display:flex;gap:12px;align-items:center;padding:3px 0}

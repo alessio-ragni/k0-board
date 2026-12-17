@@ -9,7 +9,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 
-use crate::chrome::{state_pill, tip};
+use crate::chrome::{story_pill, tip};
 use crate::glyph::{Glyph, glyph};
 use crate::look::Look;
 use crate::model::Story;
@@ -244,7 +244,7 @@ impl BoardView {
                     .text_size(l.t(14.))
                     .child(s.title.clone()),
             )
-            .child(div().flex_none().w(px(95.)).child(state_pill(&s.state, l)))
+            .child(div().flex_none().w(px(120.)).child(story_pill(s.shown(), l)))
             .child(
                 div()
                     .id(SharedString::from(format!("labels-{id}"))).test_support()

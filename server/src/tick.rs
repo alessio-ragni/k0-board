@@ -106,7 +106,8 @@ pub fn derive_status(app: &App, story: &Row, live: &HashMap<String, Live>) -> (S
         "waiting" => {
             if session.waiting_for.as_deref() == Some("input needed") {
                 "ASK"
-            } else if plan_mode || pending_plan {
+            } else if plan_mode || pending_plan || session.waiting_for.as_deref().is_some_and(|w| w.contains("permission")) {
+                // A plan or a permission: something to say yes to.
                 "PLANNED"
             } else {
                 "ASK"

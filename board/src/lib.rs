@@ -8,7 +8,7 @@ mod glyph;
 mod kanban;
 mod list;
 pub mod logic;
-mod look;
+pub mod look;
 pub mod model;
 pub mod prefs;
 pub mod roadmap;
@@ -182,6 +182,8 @@ pub(crate) struct Finder {
 }
 
 pub struct BoardView {
+    /// The stories whose session stopped halfway (see `set_stopped`).
+    stopped: HashSet<i64>,
     pub api: BoardApi,
     pub(crate) client: Client,
     pub(crate) board: Option<Board>,
@@ -329,6 +331,7 @@ impl BoardView {
         ];
         let prefs = Prefs::load();
         let mut this = BoardView {
+            stopped: HashSet::new(),
             client: Client { port: api.port },
             api,
             board: None,
@@ -477,7 +480,7 @@ impl BoardView {
                     .filter(|s| !s.key.is_empty())
                     .map(|s| {
                         let name = format!("{}-{}", s.key, s.title.split_whitespace().collect::<Vec<_>>().join("-"));
-                        let story = k0_engine::links::StoryRef { name, state: s.state.clone(), id: s.id };
+                        let story = k0_engine::links::StoryRef { name, state: s.state.clone(), status: s.shown().into(), id: s.id, ..Default::default() };
                         (s.key.clone(), story)
                     })
                     .collect()
@@ -537,6 +540,21 @@ impl BoardView {
         self.board.as_ref().is_some_and(|b| b.mode == "driving")
     }
 
+    /// The stories whose session stopped halfway, which only the window that runs them knows.
+    pub fn set_stopped(&mut self, stopped: HashSet<i64>, cx: &mut Context<Self>) {
+        if self.stopped != stopped {
+            self.stopped = stopped;
+            self.mark_stopped();
+            cx.notify();
+        }
+    }
+
+    fn mark_stopped(&mut self) {
+        for s in self.board.iter_mut().flat_map(|b| &mut b.settled.stories) {
+            s.stopped = self.stopped.contains(&s.id);
+        }
+    }
+
     fn take(&mut self, board: Board, same: bool) {
         self.quiet = if same { self.quiet + 1 } else { 0 };
         // An epic that is no longer in the answer has been deleted: the way out is taken for you.
@@ -553,6 +571,7 @@ impl BoardView {
             self.prefs.save();
         }
         self.board = Some(board);
+        self.mark_stopped();
         self.trouble = None;
     }
 
