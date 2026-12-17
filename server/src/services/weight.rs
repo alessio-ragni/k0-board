@@ -44,8 +44,9 @@ const KEPT: usize = 400;
 const SHOWN: usize = 30;
 /// What k0 wants to weigh at most.
 pub const TARGET: f64 = 0.01;
-/// How many characters make a token, until the conversations have said it.
-const CHARS: f64 = 3.7;
+/// How many characters make a token, until the conversations have said it: between the 2.2 of what
+/// the board answers and the 2.8 of a skill, counted by Claude itself.
+const CHARS: f64 = 2.5;
 /// How many times a conversation has to have said it, and how long a text has to be to say it.
 const ENOUGH: usize = 20;
 const LONG: usize = 1000;
@@ -211,6 +212,10 @@ struct Round {
     /// What it was given of k0's own, in characters: the conversation as it was when it began.
     always: usize,
     carried: usize,
+    /// What k0 alone had added since the round before.
+    grown: usize,
+    /// The first one after `/k0-done`, which closes the story as it opens.
+    closing: bool,
 }
 
 /// A transcript, read from its beginning: what is carried along has to be known.
@@ -228,6 +233,7 @@ struct Reader {
     /// long a token is.
     before: Option<f64>,
     grown: usize,
+    closing: bool,
     out: Found,
 }
 
@@ -248,7 +254,7 @@ impl Found {
             return CHARS;
         }
         said.sort_by(f64::total_cmp);
-        said[said.len() / 2].clamp(2., 6.)
+        said[said.len() / 2].clamp(1.5, 6.)
     }
 
     fn days(self) -> Vec<Day> {
@@ -265,25 +271,24 @@ impl Found {
 impl Reader {
     fn close_round(&mut self) {
         let r = std::mem::take(&mut self.round);
+        let before = self.before.take();
         if r.id.is_empty() || r.at < self.since || !r.usage.is_object() || !self.seen.insert(r.id.clone()) {
             return;
         }
         let (whole, taken, tokens) = cost(&r.usage, &r.model);
         // Only k0 had added to the conversation since the round before: it says how long a token is.
-        let grown = std::mem::take(&mut self.grown);
-        if let Some(before) = self.before.take().filter(|_| grown >= LONG) {
-            if tokens > before {
-                self.out.said.push(grown as f64 / (tokens - before));
-            }
+        if let Some(before) = before.filter(|b| r.grown >= LONG && tokens > *b) {
+            self.out.said.push(r.grown as f64 / (tokens - before));
         }
-        let only_k0 = !r.for_k0.is_empty() && r.for_others == 0;
+        // With nothing left to ask, the goodbye is the round that closing costs.
+        let only_k0 = (!r.for_k0.is_empty() || r.closing) && r.for_others == 0;
         self.before = only_k0.then(|| tokens + r.usage["output_tokens"].as_f64().unwrap_or(0.));
         let day = self.out.days.entry(start_of_day(r.at)).or_default();
         day.0.all += whole;
         if only_k0 {
             // Several things at once are one round: it goes to the one it was most for.
             let order = [Part::Close, Part::Tree, Part::Write, Part::Skill, Part::Read, Part::Log];
-            let part = order.into_iter().find(|p| r.for_k0.contains(p)).unwrap_or(Part::Read);
+            let part = order.into_iter().find(|p| r.for_k0.contains(p)).unwrap_or(Part::Close);
             day.0.put(part, whole);
             return;
         }
@@ -328,6 +333,7 @@ impl Reader {
                         if text.starts_with("Base directory for this skill:") && text.lines().next().is_some_and(|l| l.contains("/skills/k0-")) {
                             self.carried += text.len();
                             self.grown += text.len();
+                            self.closing = text.lines().next().is_some_and(|l| l.contains("/skills/k0-done"));
                         }
                         if b["tool_use_id"].as_str().is_some_and(|id| self.asked.remove(id)) {
                             let long = length(&b["content"]);
@@ -344,6 +350,8 @@ impl Reader {
                     self.round.id = id.to_string();
                     self.round.always = self.skills + self.rule;
                     self.round.carried = self.carried;
+                    self.round.grown = std::mem::take(&mut self.grown);
+                    self.round.closing = std::mem::take(&mut self.closing);
                 }
                 self.round.at = o["timestamp"].as_str().and_then(js::parse_date).unwrap_or(0);
                 self.round.usage = o["message"]["usage"].clone();
@@ -380,6 +388,7 @@ fn read_file(file: &Path, since: i64, rule: usize, seen: &mut HashSet<String>, o
         seen: std::mem::take(seen),
         before: None,
         grown: 0,
+        closing: false,
         out: std::mem::take(out),
     };
     for line in std::io::BufReader::with_capacity(1 << 20, opened).split(b'\n').map_while(Result::ok) {
@@ -595,7 +604,7 @@ mod tests {
     #[test]
     fn what_is_always_there_and_what_is_opened() {
         let listing = json!({ "type": "attachment", "attachment": { "type": "skill_listing", "isInitial": true, "content": format!("- k0-done: {}\n- other: {}", "x".repeat(361), "y".repeat(999)) } }).to_string();
-        let skill = json!({ "type": "user", "message": { "role": "user", "content": [{ "type": "text", "text": format!("Base directory for this skill: /h/skills/k0-done\n{}", "z".repeat(322)) }] } }).to_string();
+        let skill = json!({ "type": "user", "message": { "role": "user", "content": [{ "type": "text", "text": format!("Base directory for this skill: /h/skills/k0-work\n{}", "z".repeat(322)) }] } }).to_string();
         let w = weigh(&[listing, round("r1", 1000, bash("t1", "ls")), skill, round("r2", 1000, json!([]))], 0);
         // 372 characters are about a hundred tokens, each a tenth: ten for each of the two rounds.
         assert!((w.of(Part::Always) - 2. * 372. / CHARS * 0.1).abs() < 1e-9, "{w:?}");
@@ -647,6 +656,15 @@ mod tests {
         }
         let w = weigh(&[round("r1", 1000, bash("t1", &format!("{url}/finish -X POST")))], 0);
         assert_eq!((w.of(Part::Close), w.k0()), (100., 100.));
+    }
+
+    #[test]
+    fn the_goodbye_after_a_done_is_what_closing_costs() {
+        let opened = |skill: &str| json!({ "type": "user", "message": { "role": "user", "content": [{ "type": "text", "text": format!("Base directory for this skill: /h/skills/{skill}\nClose it") }] } }).to_string();
+        let w = weigh(&[opened("k0-done"), round("r1", 1000, json!([])), round("r2", 1000, json!([]))], 0);
+        assert_eq!((w.of(Part::Close), w.all), (100., 200.), "the first one after it, and no other");
+        assert_eq!(weigh(&[opened("k0-work"), round("r1", 1000, json!([]))], 0).of(Part::Close), 0., "the others begin work of their own");
+        assert_eq!(weigh(&[opened("k0-done"), round("r1", 1000, bash("t", "git status"))], 0).of(Part::Close), 0.);
     }
 
     #[test]

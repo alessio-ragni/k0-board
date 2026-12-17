@@ -26,7 +26,7 @@ Nothing is counted twice. Work on k0's own repository is left out: that is makin
   tests). Only their talk with the board is here.
 - Rounds and the small model are what Claude Code wrote down, token by token. *Always there* and *opened* are
   worked out: the length of the text is known and its tokens are not. How many characters make a token is
-  taken from the same conversations, where only k0 had added to them (3.7 until they have said it twenty
+  taken from the same conversations, where only k0 had added to them (2.5 until they have said it twenty
   times), and the closing rule is counted on every conversation.
 - The What's New and ChangeLog summaries, written when somebody presses the button, are not in it.
 
@@ -48,6 +48,10 @@ On one person's week, all day in k0, with several sessions open:
 | **k0 itself** | **4.6%** |
 
 So 100 with Claude Code alone were about 105 with k0. The target is 1%.
+
+That first count took 3.7 characters to a token. Counted by Claude, a skill has 2.8 and an answer of the board
+2.2, so it was too kind: the same days, counted again as they are now, come to **5.4%** (always there 0.9,
+opened 1.3, rounds 3.2). This is the figure to compare the next ones with.
 
 Of the rounds, reading a story was 0.7, closing one 0.4 (always two calls), the Log 0.3, worktrees 0.2,
 arrows 0.1; the rest is many small ones.
@@ -75,13 +79,18 @@ Then (K1786):
   thousand tokens a step in a first trial, where a round reads the whole conversation again, 268,000 tokens in the middle case.
 - The worktree is asked for beside the list of steps, and not in a round of its own.
 
-Worked out, this should leave between 1.5 and 2%. Closing and the worktree still go through Claude, by choice.
+In a trial with a real Claude, a story with two steps went from `/k0-work` to the merge with no round made
+only for k0, and `/k0-done` was one answer. Worked out on the week above, this should leave between 3 and
+3.5%, not 1%. What stays, the heaviest first: the text of the skills and the answers, the rounds that write
+decisions, plans and checks (0.9), closing. Closing goes through Claude by choice, and costs most when the
+conversation has been still for over an hour: all of it is written to the cache again, and two such
+closings were 38% of what closing cost in that week.
 
 **To be measured**, seven days after the update that brings it:
 
 | | Share of the week |
 |---|---|
-| 17 December 2026, before | 4.6% |
+| 17 December 2026, before | 5.4% |
 | seven days after | |
 
 ## Measuring it

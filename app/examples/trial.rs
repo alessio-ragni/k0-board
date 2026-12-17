@@ -20,7 +20,7 @@
 //!                "look": [ { "id": "weekend-out", "says": "The count in force" } ], "note": "The other count is in force." } ] }
 //! ```
 //!
-//! An id is written as it is in the source; one with a number is `["week-day", 3]`. A click goes in the
+//! `{ "menu": "Usage" }` opens a page of the k0 menu. An id is written as it is in the source; one with a number is `["week-day", 3]`. A click goes in the
 //! middle of it, or where `at` says from its corner (`"at": [60, 10]`): a link in a line of text; `"times": 2` makes it a double one. `says` is looked
 //! for in what a screen reader would be told. `look` is what to look at in the picture, three things at
 //! most, each with a few words: the picture is cut close round them, and k0 draws a red number on each.
@@ -145,6 +145,14 @@ impl Trial {
                 self.settle();
                 std::thread::sleep(Duration::from_millis(50));
             }
+        } else if let Some(item) = what["menu"].as_str() {
+            let action: Box<dyn Action> = match item {
+                "Usage" => Box::new(desk::ShowUsage),
+                "Changelog" => Box::new(desk::ShowChangelog),
+                _ => return Err(format!("{item} is not in the k0 menu")),
+            };
+            self.cx.update(desk::bind_menu);
+            self.on(|w, cx| w.dispatch_action(action, cx));
         } else if let Some(story) = what["open"].as_str() {
             self.open(story)?;
         } else if let Some(wanted) = what.get("settings") {
