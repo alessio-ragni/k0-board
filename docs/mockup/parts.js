@@ -49,8 +49,13 @@ function steps(i, ix, s, d) {
   return `<div class="steps">${b('fold', `<span class="tri">${i.open ? '▾' : '▸'}</span>${row(last)}${n > 1 ? `<span>· ${n} steps</span>` : ''}`, {d, k:s.key, x:ix, c:'step', more:`aria-expanded="${!!i.open}"`})}${i.open ? `<div class="all">${i.steps.map(t => `<div class="step">${row(t, true)}</div>`).join('')}</div>` : ''}</div>`
 }
 
+// Folded, a message still shows the k0 action it ends with.
+function yours(i) {
+  const act = i.open ? null : (i.you.match(/(?:^|\s)(\/k0-[a-z-]+(?:\s+K\d+)?)\s*$/) || [])[1], words = act ? i.you.trimEnd().slice(0, -act.length).trimEnd() : i.you
+  return `<span class="yours">${words ? `<span class="said">${esc(words)}</span>` : ''}${act ? `<span class="sent">${esc(act)}</span>` : ''}</span>`
+}
 function talk(s, d) {
-  const item = (i, ix) => i.you !== undefined ? `<div class="you ${i.open ? 'open' : ''}"><span class="said">${esc(i.you)}</span>${b('fold', '💬', {d, k:s.key, x:ix, c:'bubble', aria:i.open ? 'Fold the message' : 'Open the message'})}</div>`
+  const item = (i, ix) => i.you !== undefined ? `<div class="you ${i.open ? 'open' : ''}">${yours(i)}${b('fold', '💬', {d, k:s.key, x:ix, c:'bubble', aria:i.open ? 'Fold the message' : 'Open the message'})}</div>`
     : i.from ? `<div class="you from ${i.open ? 'open' : ''}"><span class="quiet">From ${i.from}</span><span class="said">${esc(i.said)}</span>${b('fold', '💬', {d, k:s.key, x:ix, c:'bubble', aria:i.open ? 'Fold the message' : 'Open the message'})}</div>`
     : i.bad ? `<div class="red">${esc(i.bad)}</div>` : i.cl ? `<div class="cl">${claude(i.cl, s, d)}</div>` : i.steps ? steps(i, ix, s, d) : `<div class="card done">${i.done.map(l => `<div>${esc(l)}</div>`).join('')}</div>`
   return `<div class="scroll talk" data-s="${d}-${s.key}" data-talk>${s.items.map(item).join('') || '<div class="quiet">Say what you want done.</div>'}${s.ask ? card(s, d) : ''}</div>`

@@ -141,7 +141,13 @@ function go(d, v, k) { const n = nav[d]; n.v = v; n.sheet = n.voice = n.menu = n
 const open = (d, k) => { const s = get(k); if (!s) return; if (s.st === 'none') return void (nav[d].sheet = k); delete seen[`${d}-${k}`]; splits(d) && nav[d].v === 'stories' ? (nav[d].k = k, nav[d].menu = null) : go(d, splits(d) ? 'home' : 'session', k) }
 const toBox = (d, k) => setTimeout(() => { const t = $(`[data-f="${d}:${k}:draft"]`); if (t) { t.focus({preventScroll:true}); t.setSelectionRange(t.value.length, t.value.length) } })
 function compose(d) { const f = nav[d].form; f.title = /footer/i.test(f.text) ? 'Fix-Footer-Links' : f.text.replace(/[^\p{L}\p{N} ]/gu, '').split(/\s+/).filter(w => w.length > 2).slice(0, 6).map(w => w[0].toUpperCase() + w.slice(1)).join('-') || 'New-Story' }
-function doStep(d, k, x) { const s = get(k); nav[d].sheet = nav[d].menu = null; s.st === 'none' ? begin(s, x) : say(s, `/k0-${x.toLowerCase()} ${s.key}`); splits(d) ? go(d, nav[d].v === 'stories' ? 'stories' : 'home', k) : go(d, 'session', k); if (d === 'mac' && x === 'UAT') nav.mac.uat = true }
+// A command after what is written, which stays: never twice, and one without its story takes it.
+function joined(was, cmd) {
+  const end = [cmd, cmd.split(' ')[0]].find(c => was.trimEnd() === c || was.trimEnd().endsWith(c) && /\s$/.test(was.trimEnd().slice(0, -c.length)))
+  const rest = end ? was.trimEnd().slice(0, -end.length) : was
+  return rest.trim() ? rest + (/\s$/.test(rest) ? '' : ' ') + cmd : cmd
+}
+function doStep(d, k, x) { const s = get(k); nav[d].sheet = nav[d].menu = null; if (s.st === 'none') begin(s, x); else { const t = joined(draftOf(s, d), `/k0-${x.toLowerCase()} ${s.key}`); put(d, k, 'draft', ''); say(s, t) } splits(d) ? go(d, nav[d].v === 'stories' ? 'stories' : 'home', k) : go(d, 'session', k); if (d === 'mac' && x === 'UAT') nav.mac.uat = true }
 
 const ACT = {
   view:e => { view = e.x; location.hash = e.x; scrollTo(0, 0); const f = nav[view] && SHOWN(view).find(f => f.id === feature); if (f) scene(view, f.scene) }, theme:e => { theme = e.x }, awake:e => { awake = !!e.x; if (!awake) { hush(); car.play = false } }, wake:() => { awake = true },
@@ -160,7 +166,7 @@ const ACT = {
   utick:e => { const x = uatSteps(get(e.k)).find(x => x.n === e.x); x.st = x.st === 'pass' ? 'todo' : 'pass'; x.by = 'You'; delete x.note }, uwrong:e => { const x = uatSteps(get(e.k)).find(x => x.n === e.x); x.st = 'fail'; x.by = 'You'; ACT.quote({ d:'mac', k:e.k, x:`> ${x.n} ${x.does}` }) },
   udo:e => { doStep('mac', e.k, 'UAT') },
   fold:e => { const i = get(e.k).items[+e.x]; i.open = !i.open }, copy:(e, el) => { navigator.clipboard && navigator.clipboard.writeText(el.previousElementSibling.textContent).catch(() => {}); el.lastChild.textContent = ' Copied'; setTimeout(() => { if (el.isConnected) el.lastChild.textContent = ' Copy' }, 1200); return false },
-  cmd:(e, el, ev) => { const s = get(e.k); if (ev.metaKey || ev.ctrlKey) return say(s, e.x); put(e.d, e.k, 'draft', e.x + ' '); toBox(e.d, e.k) },
+  cmd:(e, el, ev) => { const s = get(e.k); if (ev.metaKey || ev.ctrlKey) return say(s, e.x); put(e.d, e.k, 'draft', joined(draftOf(s, e.d), e.x) + ' '); toBox(e.d, e.k) },
   pick:e => { const a = get(e.k).ask, q = a.qs[a.at], i = +e.x; if (q.many) q.picked = q.picked.includes(i) ? q.picked.filter(x => x !== i) : [...q.picked, i].sort(); else { q.picked = [i]; if (a.at < a.qs.length - 1) a.at++ } },
   q:e => { get(e.k).ask.at = +e.x }, show:e => { const c = $(`[data-s="${e.d}-${e.k}"] [data-card]`); if (c) c.scrollIntoView({block:'nearest'}); return false }, answer:e => answer(get(e.k)), plan:e => approvePlan(get(e.k), e.x), allow:e => { const s = get(e.k); permit(s, e.x, s.ask.words.trim()) },
   send:e => { const s = get(e.k), t = value(e.d, e.k, 'draft'); if (t.trim()) { put(e.d, e.k, 'draft', ''); say(s, t) } },

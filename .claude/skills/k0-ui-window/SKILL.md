@@ -137,7 +137,9 @@ There is no Done button anywhere: a page closes with its ×.
   four), on a story its **next step**, grey: *Next: Plan* until it has a plan, *Next: Work* after, *Next: UAT* while a UAT is ready to be done,
   and, in the same button past a line, a ▾ that lists every step in order (Discuss ⌘⇧S, Plan ⌘⇧P, Work ⌘⇧W, Ultrawork ⌘⇧U, UAT ⌘⇧T) and a
   line on each. It stays whatever the story's state, until it is closed or put aside. No buttons
-  for skills. Effort and Model on the right, filled in
+  for skills. **A button that sends** (Next, its list, Verify, Done, and their keys) sends what the box says with its
+  command at the end, as one message, and empties the box: nothing goes unseen, nothing is left behind. Folded,
+  a message of yours always shows the k0 action it ends with. Effort and Model on the right, filled in
   from the first frame. They are the session's own: a pick stays with it across restarts and is
   never shown on, or given to, another session.
 
@@ -194,7 +196,7 @@ go). The name written again right after the key (`K42 · Fix-It`, `K42 «Fix it�
 when it is the same name. A web address is a link wherever it is written, in code too and
 without its `https://` (`localhost:8084/admin`, `k0-board.com`); only a block of code is left alone.
 A `/command` the session knows is a link: a click puts it in
-the box with a space after it, ⌘-click sends it. `/` alone, or a path that names nothing, is never a link.
+the box after what is there, never in its place and never twice, with a space after it; ⌘-click sends it alone. `/` alone, or a path that names nothing, is never a link.
 
 **A line of a list** in Claude's answers is something to answer. At rest it looks like any list;
 with the pointer on the line, its number takes a button's grey fill (a bullet becomes ↩), darker on

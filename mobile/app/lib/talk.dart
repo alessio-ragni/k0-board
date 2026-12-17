@@ -9,6 +9,22 @@ import 'model.dart';
 import 'session.dart';
 import 'voice.dart';
 
+/// A command after what is already written, which stays; never twice, and one written without its
+/// story takes it. The Mac's is `joined` in `engine/src/commands.rs`.
+String withCommand(String before, String command) {
+  final written = before.trimRight();
+  var rest = before;
+  for (final end in [command, command.split(' ').first]) {
+    if (!written.endsWith(end)) continue;
+    final cut = written.substring(0, written.length - end.length);
+    if (cut.isNotEmpty && cut.trimRight() == cut) continue;
+    rest = cut;
+    break;
+  }
+  if (rest.trim().isEmpty) return command;
+  return rest.trimRight() == rest ? '$rest $command' : '$rest$command';
+}
+
 /// A step of a story, as the window lists them (`app/src/session_view.rs`).
 class StoryStep {
   const StoryStep(this.number, this.name, this.command, this.about, {this.optional = false});
@@ -244,7 +260,17 @@ class _TalkViewState extends State<TalkView> {
     }
   }
 
-  Future<void> _step(StoryStep x) => _op({'op': 'say', 'text': '/${x.command} ${story.key}'});
+  /// A step goes with what the box says, in one message.
+  Future<void> _step(StoryStep x) async {
+    if (_sending) return;
+    _fill(withCommand(_box.text, '/${x.command} ${story.key}'));
+    await _send();
+  }
+
+  void _fill(String text) {
+    _box.text = text;
+    _box.selection = TextSelection.collapsed(offset: text.length);
+  }
 
   Future<void> _every() async {
     final x = await pickStep(context, story, all: !wide);
@@ -270,8 +296,7 @@ class _TalkViewState extends State<TalkView> {
       if (x != null) await startStory(k0, s, x);
     },
     command: (c) {
-      _box.text = '$c ';
-      _box.selection = TextSelection.collapsed(offset: _box.text.length);
+      _fill('${withCommand(_box.text, c)} ');
       _focus.requestFocus();
     },
     address: (a) => launchUrl(Uri.parse(a), mode: LaunchMode.externalApplication),
@@ -323,6 +348,9 @@ class _TalkViewState extends State<TalkView> {
       item['text'] as String,
     ].join(' ').trim();
     final open = _open.contains(n);
+    // The k0 action it ends with is always in sight, however long the words before it.
+    final action = open ? null : RegExp(r'(?:^|\s)(/k0-[a-z-]+(?:\s+K\d+)?)\s*$').firstMatch(text)?[1];
+    final words = action == null ? text : text.substring(0, text.lastIndexOf(action)).trimRight();
     return Align(
       alignment: Alignment.centerRight,
       child: FractionallySizedBox(
@@ -338,7 +366,15 @@ class _TalkViewState extends State<TalkView> {
               onTap: () => setState(() => open ? _open.remove(n) : _open.add(n)),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
-                child: Text(text, maxLines: open ? null : 3, overflow: open ? null : TextOverflow.ellipsis),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (words.isNotEmpty)
+                      Text(words, maxLines: open ? null : 3, overflow: open ? null : TextOverflow.ellipsis),
+                    if (action != null) Text(action),
+                  ],
+                ),
               ),
             ),
           ),
