@@ -3033,6 +3033,7 @@ impl SessionView {
             );
         div().relative().h_full().flex_none().child(edge).child(div()
             .id("files-panel")
+            .test_support()
             .w(px(self.files_width))
             .h_full()
             .overflow_y_scroll()

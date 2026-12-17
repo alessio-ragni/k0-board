@@ -21,7 +21,7 @@
 //! An id is written as it is in the source; one with a number is `["week-day", 3]`. `says` is looked
 //! for in what a screen reader would be told. `shot` is the element to cut the picture around, or
 //! `true` for the whole window. With `uat`, each step is written down on that story's UAT: its
-//! state, its note and its picture. One line for each step comes out, and the exit code is how many
+//! state, its note and its picture (`uat_port` when it is on another k0 than the one tried). One line for each step comes out, and the exit code is how many
 //! went wrong.
 
 use std::path::PathBuf;
@@ -37,7 +37,7 @@ use serde_json::{Value, json};
 /// How long something is waited for before it is said not to be there.
 const PATIENCE: Duration = Duration::from_secs(15);
 /// The room left round an element in its picture, in points.
-const ROOM: f32 = 12.;
+const ROOM: f32 = 26.;
 /// No picture is wider than this.
 const WIDEST: u32 = 1400;
 
@@ -233,8 +233,10 @@ fn main() {
         std::env::set_var("K0_UPDATE_OFF", "1");
         std::env::set_var("K0_DESK_HOME", &home);
     }
+    // The k0 the UAT is on, when what is tried is another one's.
+    let book = spec["uat_port"].as_u64().map_or(port, |p| p as u16);
     // Where the story's UAT keeps its pictures, and the number each step is known by.
-    let uat = spec["uat"].as_i64().map(|story| k0(port, "GET", &format!("/api/backlog/story/{story}/uat"), None).expect("the story has a UAT"));
+    let uat = spec["uat"].as_i64().map(|story| k0(book, "GET", &format!("/api/backlog/story/{story}/uat"), None).expect("the story has a UAT"));
     let out = PathBuf::from(
         uat.as_ref().and_then(|u| u["pictures"].as_str()).or(spec["out"].as_str()).expect("`out` or `uat` says where the pictures go"),
     );
@@ -274,6 +276,13 @@ fn main() {
     };
     cx.simulate_window_scale_factor_change(window, 2.);
     let mut trial = Trial { cx, window };
+    if let Some([w, h]) = spec["size"].as_array().map(Vec::as_slice) {
+        let wanted = size(px(w.as_f64().unwrap_or(1440.) as f32), px(h.as_f64().unwrap_or(900.) as f32));
+        trial.on(|window, cx| {
+            window.resize(wanted);
+            window.bounds_changed(cx);
+        });
+    }
     if let Some(story) = spec["story"].as_str()
         && let Err(why) = trial.open(story)
     {
@@ -314,7 +323,7 @@ fn main() {
             if let Some(shot) = shot {
                 body["shot"] = shot.into();
             }
-            if let Err(why) = k0(port, "PATCH", &format!("/api/backlog/uat/step/{id}"), Some(body)) {
+            if let Err(why) = k0(book, "PATCH", &format!("/api/backlog/uat/step/{id}"), Some(body)) {
                 println!("{label}  not written down: {why}");
             }
         }
