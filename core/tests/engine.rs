@@ -1319,7 +1319,10 @@ fn a_uat_goes_into_the_file_of_its_story_and_comes_back() {
     let report = mirror::import_repo(&there, r);
     assert_eq!(report["skipped"], json!([]), "{report}");
     let back = id(&there.all("SELECT id FROM story", &[]).unwrap()[0]);
-    let (a, b) = (db.uat(sid).unwrap(), there.uat(back).unwrap());
+    let (mut a, b) = (db.uat(sid).unwrap(), there.uat(back).unwrap());
+    // The other computer has the steps and not the pictures, and says so.
+    assert_eq!((a["counts"]["pictures"].as_u64(), b["counts"]["pictures"].as_u64()), (Some(1), Some(0)));
+    a["counts"]["pictures"] = json!(0);
     for k in ["title", "intro", "risks", "restore", "state", "risks_accepted_at", "counts"] {
         assert_eq!(a[k], b[k], "{k}");
     }

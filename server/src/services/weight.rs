@@ -97,6 +97,9 @@ struct Round {
     for_others: usize,
     /// What it wrote to the board, in characters.
     written: usize,
+    /// What it was given of k0's own, in characters: the conversation as it was when it began.
+    always: usize,
+    carried: usize,
 }
 
 /// A transcript, read from its beginning: what is carried along has to be known.
@@ -141,8 +144,8 @@ impl Reader {
         }
         // What a token of this conversation weighed in this round, fresh or read again.
         let each = model * taken / tokens;
-        self.out.always += each * (self.skills + self.rule) as f64 / CHARS;
-        self.out.opened += each * self.carried as f64 / CHARS + model * 5. * r.written as f64 / CHARS;
+        self.out.always += each * r.always as f64 / CHARS;
+        self.out.opened += each * r.carried as f64 / CHARS + model * 5. * r.written as f64 / CHARS;
     }
 
     fn line(&mut self, line: &str) {
@@ -168,8 +171,8 @@ impl Reader {
         }
         let content = &o["message"]["content"];
         match o["type"].as_str() {
+            // It does not end the round: with several tools at once the answers come in between.
             Some("user") => {
-                self.close_round();
                 if let Value::Array(blocks) = content {
                     for b in blocks {
                         let text = b["text"].as_str().unwrap_or_default();
@@ -187,6 +190,8 @@ impl Reader {
                 if id != self.round.id {
                     self.close_round();
                     self.round.id = id.to_string();
+                    self.round.always = self.skills + self.rule;
+                    self.round.carried = self.carried;
                 }
                 self.round.at = o["timestamp"].as_str().and_then(js::parse_date).unwrap_or(0);
                 self.round.usage = o["message"]["usage"].clone();
@@ -369,6 +374,13 @@ mod tests {
         let mut both = bash("t1", ask);
         both.as_array_mut().unwrap().push(bash("t2", "cargo test")[0].clone());
         assert_eq!(weigh(&[round("r1", 1000, both)], 0).rounds, 0.);
+    }
+
+    #[test]
+    fn answers_in_the_middle_do_not_end_a_round() {
+        let lines = [round("r1", 1000, bash("t1", "k0-board done")), told("t1", "ok"), round("r1", 1000, bash("t2", "cargo test"))];
+        let w = weigh(&lines, 0);
+        assert_eq!((w.all, w.rounds), (100., 0.), "two tools at once, one of them not k0's");
     }
 
     #[test]

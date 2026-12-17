@@ -10,29 +10,25 @@ Closes a story. With no key, the story is the one this session is attached to.
 The same thing is a one-liner for any skill of any project that wants to end its round by closing
 the story — see *From a skill of your own*, below.
 
-## 1. Which story, and can it close
+## 1. Close it, if nothing stands in the way
 
 ```bash
-PORT="${K0_PORT:-4319}"
-curl -sS --max-time 30 -X POST "http://127.0.0.1:$PORT/api/backlog/finish" \
-  -H 'content-type: application/json' -d "{\"pid\": $$, \"dry\": true}"
+curl -sS --max-time 30 -X POST "http://127.0.0.1:${K0_PORT:-4319}/api/backlog/finish" \
+  -H 'content-type: application/json' -d "{\"pid\": $$, \"by\": \"/k0-done\", \"dry\": \"unless-ready\"}"
 ```
 
-With a key, send it with its repository instead of `pid` — `"key": "K42", "repo": "$REPO"` — where
-`REPO` is the main checkout: `git rev-parse --path-format=absolute --git-common-dir`, without the
-trailing `/.git`.
+With a key, `"key": "K42", "repo": "<the main checkout>"` instead of `pid`. k0 finds the session, and its
+story, from `$$`.
 
-`$$` is the number of the shell this command runs in, and that shell is a child of this session:
-k0 walks up from it to the session and from the session to its story. Nothing to look up by hand,
-and nothing to guess.
-
+- `"scheduled": true` → done, in one call: go to §3 for what to say. This is the ordinary case.
+- `"dry": true` → something has to be seen to first: what follows says what, then §3 closes it.
 - `curl` cannot connect → k0 is not running. Say so (`k0-board start`, or the tray icon →
   *Restart*) and **stop**.
 - `{"enabled": false}` → the backlog is switched off in k0's settings. Say so in one line and **stop**.
 - `"nothing": true` → this session is not on any story. Say so and **stop**; never close a story you
   picked yourself.
 - `"already": true` → it is already done. Say so and stop.
-- The story is `Postponed` or `Discarded` → it was put aside, not finished. Say so with its reason
+- `"state"` is `Postponed` or `Discarded` → it was put aside, not finished. Say so with its reason
   and ask once whether he really means to close it as done; that is the only question here.
 - `"ok": false` → k0 would refuse: its `error` says which decision a counter-check found broken.
   Say it in the user's words and offer to put it right — **do not try to close**.
@@ -51,13 +47,13 @@ decisions, or one checked and unchanged since, is closed without ceremony.
 
 ## The UAT, when there is one
 
-Read `uat` in the story (`GET /api/backlog/story/<id>`). With steps failed, waiting for the user or never
+It comes in the answer, as `uat`. With steps failed, waiting for the user or never
 tried, say so in one line with their number — *the UAT has 2 steps that failed and 5 not tried* — and
 close all the same: it warns, it never refuses. `null` → say nothing about it.
 
 ## Before closing a handover — tell the sender
 
-When the story's body has a `## Handover` section, report to the sender before closing, as
+With `"handover": true` in the answer, report to the sender before closing, as
 *Receive → At the end* in `/k0-handover` says: what was done, how to verify it from the sender's
 side, what is left — as one `[handover] from <THIS_KEY> · done: …` line in the
 **sender story's** Log, whether the sender's session is open (its watch wakes it) or closed.
@@ -65,7 +61,7 @@ side, what is left — as one `[handover] from <THIS_KEY> · done: …` line in 
 ## 3. Close it
 
 ```bash
-curl -sS --max-time 30 -X POST "http://127.0.0.1:$PORT/api/backlog/finish" \
+curl -sS --max-time 30 -X POST "http://127.0.0.1:${K0_PORT:-4319}/api/backlog/finish" \
   -H 'content-type: application/json' -d "{\"pid\": $$, \"by\": \"/k0-done\"}"
 ```
 

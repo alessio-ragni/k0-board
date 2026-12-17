@@ -102,10 +102,35 @@ fn a_story_in_one_call() {
     assert_eq!((b["decisions"][0]["label"].as_str(), b["decisions"][0]["text"].as_str()), (Some("D1"), Some("Cards only")));
     assert_eq!((b["log"].as_array().unwrap().len(), b["log"][11]["text"].as_str(), b["log_before"].as_i64()), (12, Some("line 14"), Some(3)));
     assert!(b.get("plan").is_none() && b.get("checks").is_none(), "what is empty is left out: {b}");
-    let whole = s.call("GET", &format!("/api/backlog/story/{sid}"), None).1.to_string().len() + s.call("GET", &format!("/api/backlog?repo={}", repo.display()), None).1.to_string().len();
+    let whole = s.call("GET", &format!("/api/backlog/story/{sid}"), None).1.to_string().len() + s.call("GET", &format!("/api/backlog?repo={repo}"), None).1.to_string().len();
     assert!(b.to_string().len() * 2 < whole, "less than half of the two it stands for");
     for wrong in ["key=K99999", "key=shop", "pid=1", ""] {
         let (code, v) = s.call("GET", &format!("/api/backlog/brief?{wrong}"), None);
         assert_eq!((code, v["nothing"].as_bool()), (404, Some(true)), "{wrong}: {v}");
     }
+}
+
+/// `/k0-done` in one call: closed when nothing stands in the way, only told when something does.
+#[test]
+fn closed_at_once_unless_something_stands_in_the_way() {
+    let s = scratch("unless-ready");
+    let repo = s.repo("repo");
+    let story = |title: &str, body: &str| {
+        s.call("POST", "/api/backlog/story", Some(json!({"project_path": repo, "title": title, "body": body}))).1
+    };
+    let finish = |key: &serde_json::Value| s.call("POST", "/api/backlog/finish", Some(json!({"key": key, "repo": repo, "dry": "unless-ready", "when": "now"})));
+    let plain = story("Plain", "");
+    let (code, v) = finish(&plain["key"]);
+    assert_eq!((code, v["done"].as_bool()), (200, Some(true)), "{v}");
+
+    let handed = story("Handed", "## Handover\n\n- From: api · K1 · session x");
+    let (_, v) = finish(&handed["key"]);
+    assert_eq!((v["dry"].as_bool(), v["handover"].as_bool(), v["done"].as_bool()), (Some(true), Some(true), None), "{v}");
+
+    let decided = story("Decided", "");
+    s.call("POST", &format!("/api/backlog/story/{}/decision", decided["id"]), Some(json!({"text": "Cards only", "source": "chat"})));
+    let (_, v) = finish(&decided["key"]);
+    assert_eq!((v["dry"].as_bool(), v["verified"].as_bool()), (Some(true), Some(false)), "never checked: {v}");
+    let (_, v) = s.call("GET", &format!("/api/backlog/story/{}", decided["id"]), None);
+    assert_ne!(v["story"]["state"], "Done");
 }

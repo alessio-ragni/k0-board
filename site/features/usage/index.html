@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
   <link rel="stylesheet" href="/site.css">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Where your week went","description":"See what your Claude Code sessions consumed — by day, model, effort and repository — and how much of the week's allowance is left, read from your own disk.","url":"https://k0-board.com/features/usage/","dateModified":"2026-12-16","isPartOf":{"@type":"WebSite","name":"k0","url":"https://k0-board.com/"},"about":{"@type":"SoftwareApplication","name":"k0","applicationCategory":"DeveloperApplication"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Where your week went","description":"See what your Claude Code sessions consumed — by day, model, effort and repository — and how much of the week's allowance is left, read from your own disk.","url":"https://k0-board.com/features/usage/","dateModified":"2026-12-17","isPartOf":{"@type":"WebSite","name":"k0","url":"https://k0-board.com/"},"about":{"@type":"SoftwareApplication","name":"k0","applicationCategory":"DeveloperApplication"}}</script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -77,10 +77,15 @@ answers <strong>where did the week go?</strong>, over the last 7, 30 or 90 days.
 <h2>How the week is going</h2>
 <p>How full your limits are is not on that page: it is beside the work. Open the side panel of any
 session with <strong>⌘F</strong> and <strong>Context</strong> says what is left of the week, with a square for each of its
-seven days — green for one well within its seventh, yellow for one close to it, red for one past it —
-and the moment it starts again. Above it, how full this conversation is, in
+seven days — green for one well within its share, yellow for one close to it, red for one past it —
+and the moment it starts again. The share is worked out every morning from what is left: <em>Today 0 of
+13%</em>. Count it <strong>with the weekend</strong> or <strong>without it</strong>, a click each. Above it, how full this conversation is, in
 tokens, measured on the size at which Claude summarises it. <em>Compacts at 1M</em>, under the bar, says that
 size, and a click changes it.</p>
+<h2>What k0 itself uses</h2>
+<p>k0 adds a little of its own to what Claude reads: the names of its skills, the story it works on, the
+lines it writes on the board. The page says how much, as a share of everything Claude used in the last
+seven days, and what it is made of. It is measured on your own transcripts, so the number is yours.</p>
 <h2>Why it costs nothing to find out</h2>
 <p>No model is asked and nothing goes over the network. Claude Code already writes every reply's token
 counts, model and effort into the transcripts on your disk, and k0 reads them as they grow — the

@@ -561,7 +561,7 @@ fn usage_like_usage_test() {
     let keys: Vec<&str> = r.as_object().unwrap().keys().map(String::as_str).collect();
     assert_eq!(
         keys,
-        ["from", "to", "account", "totals", "days", "models", "agents", "repos", "accounts", "known", "limits", "sessions", "tracking"],
+        ["from", "to", "account", "totals", "days", "models", "agents", "repos", "accounts", "known", "limits", "sessions", "k0", "tracking"],
         "the shape usage.js answers with"
     );
     assert_eq!(r["days"].as_array().unwrap().len(), 7);

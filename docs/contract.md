@@ -170,7 +170,7 @@ existing directory containing `.git` (file or folder). Else null.
 
 **Finish** (`finishRequest`): `check = verification(id, git.lastChange(repo))` (B: last change 0);
 every answer carries `verified` (fresh), `stale`, `key`, `title`. Already done → `{done:true,
-already:true,…}`. `dry` → `{dry:true, ok, id, error?}`. Violated → 409 `{error, violations,…}`.
+already:true,…}`. `dry` → `{dry:true, ok, id, state, handover, uat, error?}`; `dry: "unless-ready"` closes at once when the counter-check is fresh and the story is neither put aside nor a handover, and is a plain `dry` otherwise. Violated → 409 `{error, violations,…}`.
 `when` resolves with `whenToFinish`: `idle` needs a session (400 `This story has no session to wait
 for`) and writes `close_asked_at/by` → `{scheduled:true}`; otherwise closes the terminal (B), clears
 the ask, marks Done, logs `Closed by <by>.` when `by` was given → `{done:true}`.

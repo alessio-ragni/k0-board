@@ -4098,6 +4098,7 @@ dependencies = [
  "futures-channel",
  "futures-util",
  "gpui-kit",
+ "image",
  "k0-board-view",
  "k0-engine",
  "k0-mac",

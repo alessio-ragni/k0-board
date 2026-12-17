@@ -115,9 +115,9 @@ fn this_week(answer: Option<&Result<Week, String>>, cx: &App) -> AnyElement {
 
 /// One of the two ways of sharing the week out: the one in force is filled, the other a click away.
 /// On a Saturday there is nothing to choose: the days left are the weekend.
-fn choice(id: &'static str, said: String, on: bool, weekends: bool, cx: &App) -> Stateful<Div> {
+fn choice(id: &'static str, said: String, on: bool, weekends: bool, cx: &App) -> Div {
     let hover = cx.theme().accent;
-    div()
+    let line = div()
         .id(id)
         .role(Role::Button)
         .aria_label(said.clone())
@@ -130,7 +130,8 @@ fn choice(id: &'static str, said: String, on: bool, weekends: bool, cx: &App) ->
         .cursor_pointer()
         .map(|d| if on { d.bg(cx.theme().secondary) } else { d.text_color(cx.theme().muted_foreground).hover(move |s| s.bg(hover)) })
         .child(said)
-        .on_click(move |_, _, cx| crate::settings::change(cx, |s| s.weekends = weekends))
+        .on_click(move |_, _, cx| crate::settings::change(cx, |s| s.weekends = weekends));
+    div().child(line)
 }
 
 /// One square: green for a day well within its share of the week, yellow for one close to it, red

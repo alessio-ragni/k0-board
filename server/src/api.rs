@@ -876,7 +876,7 @@ fn backlog_api(app: &App, db: &Db, req: &Req, seg: &[&str]) -> Res {
         let Some(n) = backlog::key_number(Some(&key)) else {
             return send(404, json!({"error": format!("\"{}\" is not the key of a story", js::to_string(&key)), "nothing": true}));
         };
-        let mut found: Vec<Row> = db.list_stories().map_err(e)?.into_iter().filter(|s| js::i(s, "key_num") == Some(n)).collect();
+        let mut found: Vec<Row> = db.list_stories().map_err(e)?.into_iter().filter(|s| js::i(s, "key_num") == Some(n as i64)).collect();
         let here = req.param("repo").map(str::to_string).or(own.as_ref().and_then(|s| js::s(s, "project_path").map(str::to_string)));
         if found.len() > 1 {
             if let Some(i) = found.iter().position(|s| js::s(s, "project_path") == here.as_deref()) {
@@ -1416,8 +1416,13 @@ fn finish_request(app: &App, db: &Db, story: Row, body: &Row, asker: Option<&str
         return send(200, out(obj(json!({"done": true, "already": true}))));
     }
     let may = backlog::may_finish(db, id).map_err(e)?;
-    if body.get("dry").map(js::truthy).unwrap_or(false) {
-        let mut m = obj(json!({"dry": true, "ok": may["ok"], "id": id}));
+    // `"unless-ready"`: closed at once when nothing stands in the way, and only told otherwise.
+    // One round of Claude instead of two; a k0 that does not know the word takes it as a plain dry.
+    let handed = js::s(&story, "body").is_some_and(|b| b.contains("## Handover"));
+    let parked = matches!(js::s(&story, "state"), Some("Postponed" | "Discarded"));
+    let ready = body.get("dry").and_then(Value::as_str) == Some("unless-ready") && check == "fresh" && may["ok"] != false && !handed && !parked;
+    if body.get("dry").map(js::truthy).unwrap_or(false) && !ready {
+        let mut m = obj(json!({"dry": true, "ok": may["ok"], "id": id, "state": js::or_null(&story, "state"), "handover": handed, "uat": db.uat_summary(id).map_err(e)?}));
         if !may["why"].is_null() {
             m.insert("error".into(), may["why"].clone());
         }
@@ -1436,7 +1441,7 @@ fn finish_request(app: &App, db: &Db, story: Row, body: &Row, asker: Option<&str
         }
         db.ask_close(id, by.as_deref()).map_err(e)?;
         let note = mirror_story(app, db, id);
-        return wrote(out(obj(json!({"scheduled": true}))), note);
+        return wrote(out(obj(json!({"scheduled": true, "uat": db.uat_summary(id).map_err(e)?}))), note);
     }
     tick::finish_story(app, db, &story, true);
     if let Some(b) = &by {
