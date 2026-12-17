@@ -43,7 +43,7 @@ arrows 0.1; the rest is many small ones.
 
 ## What was done about it
 
-- The skills' descriptions went from about 12,600 characters to 4,700.
+- The skills' descriptions went from about 14,500 characters to 4,700.
 - `GET /api/backlog/brief` gives a story in one call, less than half the size of the two it replaces.
 - `/k0-done` closes in one call when nothing stands in the way.
 - The skills write to the Log along with the next piece of work, and not in a round of its own.
