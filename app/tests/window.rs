@@ -1629,6 +1629,14 @@ fn the_tabs_are_tabs() {
     assert!(line.size.width == wide && f32::from(line.size.height) <= 4., "{line:?}");
     assert!(board[1..].iter().all(|(_, l)| *l == TabLook::Plain), "{board:?}");
     r.shot("tabs, the board in front");
+    // Changelog and Usage are in the k0 menu: each opens its page, in a tab.
+    r.cx.update(k0_desk::desk::bind_menu);
+    for (action, title) in [(Box::new(k0_desk::desk::ShowChangelog) as Box<dyn Action>, "Changelog"), (Box::new(k0_desk::desk::ShowUsage), "Usage")] {
+        r.on(|w, cx| w.dispatch_action(action, cx));
+        let (page, open) = r.cx.update(|cx| (desk.read(cx).page(), desk.read(cx).extra().map(|p| p.read(cx).kind.title())));
+        assert_eq!((page, open.as_deref()), (Page::Other, Some(title)));
+        assert!(shown(&mut r, "tab-page") && !shown(&mut r, "board-line"));
+    }
 }
 
 /// A tab with a star stays beside the board's, in the order the stars were given, with ⌘1 … ⌘9.
