@@ -68,7 +68,14 @@ case "${1:-}" in
   ios)
     team
     core_ios aarch64-apple-ios device
-    (cd "$app" && flutter build ios --release && flutter install --release $(on "${2:-}"))
+    phone="${2:-$(xcrun xctrace list devices 2>/dev/null | sed -n '/^== Devices ==/,/^== /p' | sed -nE 's/^.*(iPhone|iPad).*\(([0-9A-Fa-f-]{20,})\)$/\2/p' | head -1)}"
+    [ -n "$phone" ] || { echo "error: no iPhone is connected to this Mac" >&2; exit 1; }
+    # By xcodebuild, not by Flutter: it also puts a phone never used before on the team's list, without
+    # which Apple signs nothing for it.
+    (cd "$app" && flutter build ios --release --config-only)
+    (cd "$app/ios" && xcodebuild -quiet -workspace Runner.xcworkspace -scheme Runner -configuration Release -destination "id=$phone" \
+      -allowProvisioningUpdates -allowProvisioningDeviceRegistration -derivedDataPath ../build/ios-device build)
+    xcrun devicectl device install app --device "$phone" "$app/build/ios-device/Build/Products/Release-iphoneos/Runner.app"
     ;;
   android)
     core_android
