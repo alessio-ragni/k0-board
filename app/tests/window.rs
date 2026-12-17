@@ -238,7 +238,7 @@ fn a_session_stopped_halfway() {
     r.on(|w, cx| falls.update(cx, |v, cx| v.say("killed", &[], w, cx)));
     r.until("stopped", |v| Stand::of(&v.session().talk) == Stand::Stopped);
     assert_eq!(tab_titles(&mut r).iter().position(|t| t == "K32-Falls"), Some(0), "before the one with a question");
-    assert_ne!(state(Stand::Stopped), state(Stand::Answer));
+    assert!(r.cx.update(|cx| state(Stand::Stopped, cx) != state(Stand::Answer, cx)));
     assert_eq!(state_name(Stand::Stopped), "Stopped");
     assert!(falls.read_with(&r.cx, |v, _| v.remembered().stopped), "and it stays so across a restart");
     assert!(r.cx.update(|cx| falls.update(cx, |v, _| v.take_stop())), "the Mac is told");
@@ -342,6 +342,78 @@ fn a_picture_is_pasted() {
     // The picture is named where it was pasted, and goes with its name.
     assert!(matches!(&r.items()[0], Item::You { text, pictures: 1 } if text == "[Image 1]"), "{:?}", r.items()[0]);
     assert_eq!(said(&r.items()), "new 1: pictures");
+}
+
+/// Files held over an element and let go there, as the Finder does it.
+fn drop_on(r: &mut Rig, id: impl Into<ElementId>, files: &[PathBuf]) {
+    let id = id.into();
+    let at = r.on(|w, cx| {
+        w.render_frame(cx);
+        w.find(id).bounds().center()
+    });
+    let paths = ExternalPaths(files.iter().cloned().collect());
+    r.on(|w, cx| w.dispatch_event(PlatformInput::FileDrop(FileDropEvent::Entered { position: at, paths }), cx));
+    r.on(|w, cx| w.render_frame(cx));
+    r.shot("a file held over the session");
+    r.on(|w, cx| w.dispatch_event(PlatformInput::FileDrop(FileDropEvent::Submit { position: at }), cx));
+    r.on(|w, cx| w.dispatch_event(PlatformInput::FileDrop(FileDropEvent::Exited), cx));
+}
+
+/// A folder of its own, with a PDF whose name has spaces and accents, and a picture.
+fn files_to_drop(name: &str) -> (PathBuf, PathBuf, PathBuf) {
+    let dir = std::env::temp_dir().join(format!("k0-drop-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (pdf, png) = (dir.join("245_PN Agenda Nord 2026-27 perché (inizio) corso_KET_153553.pdf"), dir.join("photo.png"));
+    std::fs::write(&pdf, "%PDF").unwrap();
+    std::fs::write(&png, include_bytes!("../../assets/icon.ico")).unwrap();
+    (dir, pdf, png)
+}
+
+fn a_file_is_dropped() {
+    let (dir, pdf, png) = files_to_drop("box");
+    let mut r = rig(std::env::temp_dir(), stand_in(), Conversation::new(Mode::Plan), false);
+    r.until("ready", |v| v.session().talk.phase == Phase::Idle);
+
+    // Anywhere on the session: its name in the box, and the next words go after it.
+    drop_on(&mut r, "session", std::slice::from_ref(&pdf));
+    r.write("read it");
+    r.shot("a file in the box");
+    let want = format!("[File: {}] read it", pdf.display());
+    assert_eq!(input(&mut r), want);
+    r.press("enter");
+    r.until("turn", |v| v.session().talk.phase == Phase::Idle && v.session().talk.items.len() == 2);
+    assert!(matches!(&r.items()[0], Item::You { text, pictures: 0 } if *text == want), "{:?}", r.items()[0]);
+    assert!(said(&r.items()).contains(&pdf.display().to_string()), "Claude reads where it is: {}", said(&r.items()));
+    r.shot("a file in a message sent");
+
+    // On the box itself: a file, a picture and a folder together.
+    drop_on(&mut r, "composer-box", &[pdf.clone(), png, dir.clone()]);
+    assert_eq!(input(&mut r), format!("[File: {}] [Image 1] [File: {}] ", pdf.display(), dir.display()));
+    r.press("enter");
+    r.until("turn", |v| v.session().talk.phase == Phase::Idle && v.session().talk.items.len() == 4);
+    assert!(matches!(&r.items()[2], Item::You { pictures: 1, .. }), "{:?}", r.items()[2]);
+
+    // Copied in the Finder and pasted. Deleted, the whole mark goes.
+    let copied = ClipboardItem { entries: vec![ClipboardEntry::ExternalPaths(ExternalPaths([pdf.clone()].into_iter().collect()))] };
+    r.cx.update(|cx| cx.write_to_clipboard(copied));
+    r.press(if cfg!(target_os = "macos") { "cmd-v" } else { "ctrl-v" });
+    assert_eq!(input(&mut r), format!("[File: {}] ", pdf.display()));
+    r.press("backspace");
+    r.press("backspace");
+    assert_eq!(input(&mut r), "");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+fn a_file_dropped_in_own_words() {
+    let (dir, pdf, _) = files_to_drop("words");
+    let mut r = rig(std::env::temp_dir(), stand_in(), Conversation::new(Mode::Plan), false);
+    r.turn("question");
+    drop_on(&mut r, ("own-words", 0usize), std::slice::from_ref(&pdf));
+    r.write("this");
+    let words = r.view.read_with(&r.cx, |v, cx| v.words_text("q1", 0, cx));
+    assert_eq!(words, Some(format!("[File: {}] this", pdf.display())));
+    assert_eq!(input(&mut r), "", "and not in the message box too");
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 fn a_window_reopened_sleeps_until_somebody_writes() {
@@ -514,8 +586,8 @@ fn whereabouts_k0() -> (u16, Arc<std::sync::atomic::AtomicUsize>) {
                     "after": [{ "id": 44, "key": "K44", "title": "Window", "state": "Planned", "project_path": "/tmp/k0-road" },
                               { "id": 50, "key": "K50", "title": "Checkout", "state": "Working", "project_path": "/tmp/shop", "repo_name": "shop" }],
                     "handovers": {
-                        "from": { "id": 50, "key": "K50", "title": "Checkout", "state": "Working", "project_path": "/tmp/shop", "repo_name": "shop", "tldr": "A customer pays without leaving the page." },
-                        "to": [{ "id": 51, "key": "K51", "title": "Rate-Limits-Migration", "state": "Backlog", "project_path": "/tmp/shop-api", "repo_name": "shop-api", "tldr": "Apply the migration that keeps one address from asking a thousand times a minute, already written and tried without saving." }]
+                        "from": { "id": 50, "key": "K50", "title": "Checkout", "state": "Working", "project_path": "/tmp/shop", "repo_name": "shop" },
+                        "to": [{ "id": 51, "key": "K51", "title": "Rate-Limits-Migration", "state": "Backlog", "project_path": "/tmp/shop-api", "repo_name": "shop-api" }]
                     },
                     "out": [{ "label": "K3·D5", "text": "No web view inside the app.", "later_key": "K47" }]
                 })
@@ -582,6 +654,10 @@ fn where_it_sits() {
     // Who handed it over and what it handed over, said once: not again among what comes after.
     assert!(shown(&mut r, ("where-handed-by", 0usize)) && shown(&mut r, ("where-handed-to", 0usize)));
     assert!(!shown(&mut r, ("where-after", 1usize)), "K50 is at the top already");
+    // The epic is named as a story is; what the board does not have has nowhere to go.
+    let epic = r.on(|w, _| w.find(("where-epic", 0usize)).label().map(|l| l.to_string()));
+    assert_eq!(epic.as_deref(), Some("K3-Rust-Port, 1 of 4 done"));
+    assert!(!shown(&mut r, ("where-later", 0usize)));
     r.shot("where it sits");
     r.click("panel-files");
     assert!(r.on(|w, cx| {
@@ -604,7 +680,7 @@ fn a_handover_is_a_click_away() {
     };
     let mut r = desk_rig(vec![on(5, "K17-Menubar-Modes"), on(6, "K18-Search-Everything")]);
     let end = |id: i64, key: &str, title: &str, state: &str| {
-        serde_json::json!({ "id": id, "key": key, "title": title, "state": state, "project_path": "/tmp/elsewhere", "repo_name": "elsewhere", "tldr": "What it is about." })
+        serde_json::json!({ "id": id, "key": key, "title": title, "state": state, "project_path": "/tmp/elsewhere", "repo_name": "elsewhere" })
     };
     let sits = |from: serde_json::Value, to: serde_json::Value| {
         serde_json::json!({ "story": { "project_path": "/tmp/here" }, "epic": null, "before": [], "after": [], "out": [], "handovers": { "from": from, "to": to } })
@@ -657,6 +733,189 @@ fn a_handover_is_a_click_away() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+/// One colour for a story: its note's, on its tab, in Story, in a message, in ⌘K and under an `@`.
+fn one_colour_for_a_story() {
+    use k0_desk::look;
+    let root = std::env::temp_dir().join(format!("k0-desk-colours-{}", std::process::id()));
+    let k0 = old_k0(&root);
+    unsafe { std::env::set_var("K0_PORT", k0.port.to_string()) };
+    // The story, how the board has it, and what its colour has to say.
+    let all = [
+        (1, "ASK", "Working", "ASK"), (2, "PLANNED", "Planned", "PLANNED"), (5, "IDLE", "Working", "IDLE"), (4, "WORKING", "Working", "WORKING"),
+        (6, "PLANNING", "Working", "PLANNING"), (13, "BACKLOG", "Backlog", "BACKLOG"), (14, "BACKLOG", "Postponed", "POSTPONED"),
+        (15, "BACKLOG", "Discarded", "DISCARDED"), (8, "COMPLETED", "Done", "COMPLETED"), (12, "IDLE", "Working", "STOPPED"),
+    ];
+    let mut board: serde_json::Value = serde_json::from_str(BOARD_FIXTURE).unwrap();
+    let mut rows = Vec::new();
+    for s in board["stories"].as_array_mut().unwrap() {
+        let Some((id, status, state, _)) = all.iter().find(|(id, ..)| s["id"] == *id) else { continue };
+        (s["status"], s["state"]) = ((*status).into(), (*state).into());
+        if *id == 5 {
+            (s["session_id"], s["session_alive"]) = ("s-colours-5".into(), 0.into());
+        }
+        rows.push(serde_json::json!({ "id": id, "key": s["key"], "title": s["title"], "state": state, "project_path": "/tmp/here" }));
+    }
+    // One the board has never heard of: its state says it.
+    rows.push(serde_json::json!({ "id": 999, "key": "K999", "title": "Far-Away", "state": "Discarded", "project_path": "/tmp/far", "repo_name": "far" }));
+    let keys = rows.iter().map(|s| s["key"].as_str().unwrap().to_string()).collect::<Vec<_>>().join(", ");
+    {
+        let mut pages = k0.pages.lock().unwrap();
+        pages.insert("board".into(), board);
+        pages.insert("backlog/story/5/whereabouts".into(), serde_json::json!({ "story": { "project_path": "/tmp/here" }, "epic": null, "before": rows, "after": [], "out": [] }));
+    }
+    let mut past = Conversation::new(Mode::Ask);
+    past.items.push(Item::Claude { live: false, text: format!("All of them: {keys}.") });
+    past.phase = Phase::Off;
+    let mut o = opening(std::env::temp_dir(), stand_in(), past, true, "K17-Menubar-Modes");
+    o.launch.session_id = "s-colours-5".into();
+    o.story = Some(5);
+    let mut fell = Conversation::new(Mode::Ask);
+    (fell.phase, fell.stopped) = (Phase::Off, true);
+    let mut stopped = opening(std::env::temp_dir(), stand_in(), fell, true, "K2-Refund-Flow");
+    stopped.story = Some(12);
+    let mut r = desk_rig(vec![o, stopped]);
+    let d = desk_of(&mut r);
+    wait_for(&mut r, "the stories' colours", |r| r.cx.update(|cx| desk::story_status(12, "", cx) == "STOPPED" && desk::story_status(1, "", cx) == "ASK"));
+    let asleep = session_named(&mut r, "K17-Menubar-Modes");
+    r.on(|_, cx| d.update(cx, |d, cx| d.show(Page::Session(asleep.entity_id()), cx)));
+    r.view = asleep.clone();
+    for dark in [false, true] {
+        r.cx.update(|cx| {
+            k0_desk::settings::change(cx, |s| s.theme = if dark { k0_desk::settings::ThemeChoice::Dark } else { k0_desk::settings::ThemeChoice::Light });
+            look::apply(cx);
+        });
+        r.settle();
+        r.cx.update(|cx| {
+            let note = |id: i64| d.read(cx).board_view().read(cx).board().unwrap().story(id).unwrap().clone();
+            for (id, _, _, says) in all {
+                let s = note(id);
+                assert_eq!((s.shown(), desk::story_status(id, "", cx)), (says, says), "{} on its note and where it is named", s.key);
+                let (colour, ring) = look::written_dot(says, cx);
+                let named = desk::story_name(&s.key, cx).unwrap();
+                assert_eq!((named.status, named.colour, named.ring), (says, colour, ring), "{} in a message", s.key);
+                assert_eq!(ring, dark && says == "DISCARDED", "black on dark paper is an edge");
+            }
+            assert_eq!(desk::story_status(999, "Discarded", cx), "DISCARDED");
+            // Its tab, asleep: the yellow of its note, and its name still says it sleeps.
+            let yellow = k0_desk::desk::TabLook::Front(Some(look::colour("IDLE", cx)));
+            assert!(d.read(cx).tab_looks(cx).contains(&("K17-Menubar-Modes".to_string(), yellow)));
+            assert_eq!(look::Stand::of(&asleep.read(cx).session().talk), look::Stand::Off);
+            let near = k0_desk::peers::all(d.entity_id(), "", cx);
+            for (id, _, _, says) in all {
+                if let Some(n) = near.iter().find(|n| n.peer.story == Some(id)) {
+                    assert_eq!(n.status, says, "{} under an @", n.peer.name);
+                }
+            }
+        });
+        show_files(&mut r);
+        r.click("panel-story");
+        wait_for(&mut r, "every story", |r| shown(r, ("where-before", 10usize)));
+        if dark {
+            r.shot("every colour a story can have, in the dark");
+        } else {
+            r.shot("every colour a story can have");
+        }
+    }
+    let said = r.cx.update(|cx| k0_desk::session_view::linkified(&keys, &std::env::temp_dir(), cx));
+    assert!(said.contains("[K17-Menubar-Modes ●](<k0:story/K17?IDLE#"), "{said}");
+    r.cx.update(|cx| k0_desk::settings::change(cx, |s| s.theme = k0_desk::settings::ThemeChoice::Light));
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// An epic is named as a story is, in Story and in a message, with the colour it has on the board; a
+/// click opens its panel there, and ⌘⌥← comes back.
+fn an_epic_is_named_like_a_story() {
+    use k0_desk::look;
+    let root = std::env::temp_dir().join(format!("k0-desk-epic-{}", std::process::id()));
+    let k0 = old_k0(&root);
+    unsafe { std::env::set_var("K0_PORT", k0.port.to_string()) };
+    let mut board: serde_json::Value = serde_json::from_str(BOARD_FIXTURE).unwrap();
+    (board["epics"][0]["key"], board["epics"][0]["title"]) = ("K90".into(), "Sellers-Live-And-Their-Script".into());
+    {
+        let mut pages = k0.pages.lock().unwrap();
+        pages.insert("board".into(), board);
+        pages.insert(
+            "backlog/story/5/whereabouts".into(),
+            serde_json::json!({ "story": { "project_path": "/tmp/here" }, "before": [], "after": [],
+                "epic": { "id": 1, "key": "K90", "title": "Sellers-Live-And-Their-Script", "progress": { "done": 3, "total": 15 } },
+                "out": [{ "label": "K90·D1", "text": "Not on the phone.", "later_key": "K8" }] }),
+        );
+    }
+    let mut past = Conversation::new(Mode::Ask);
+    past.items.push(Item::Claude { live: false, text: "It is part of K90, after K8.".into() });
+    past.phase = Phase::Idle;
+    let mut o = opening(std::env::temp_dir(), stand_in(), past, true, "K17-Menubar-Modes");
+    o.story = Some(5);
+    let mut r = desk_rig(vec![o]);
+    let d = desk_of(&mut r);
+    wait_for(&mut r, "the epic's name", |r| r.cx.update(|cx| desk::story_name("K90", cx).is_some()));
+    let session = Page::Session(r.view.entity_id());
+    r.on(|_, cx| d.update(cx, |d, cx| d.show(session, cx)));
+    for dark in [true, false] {
+        r.cx.update(|cx| {
+            k0_desk::settings::change(cx, |s| s.theme = if dark { k0_desk::settings::ThemeChoice::Dark } else { k0_desk::settings::ThemeChoice::Light });
+            look::apply(cx);
+            let named = desk::story_name("K90", cx).unwrap();
+            assert_eq!((named.name.as_str(), named.status, named.id), ("K90-Sellers-Live-And-Their-Script", "EPIC", 0));
+            assert_eq!(named.colour, look::hex(look::epic("K90", cx)), "its colour on the board, dark: {dark}");
+        });
+    }
+    assert!(drawn(&mut r, 0).contains("[K90-Sellers-Live-And-Their-Script ●](<k0:story/K90?EPIC#"), "{}", drawn(&mut r, 0));
+    show_files(&mut r);
+    r.click("panel-story");
+    wait_for(&mut r, "the epic", |r| shown(r, ("where-epic", 0usize)));
+    assert!(shown(&mut r, ("where-later", 0usize)), "what was left for later is a story to go to");
+    r.shot("an epic named like a story");
+    r.click(("where-epic", 0usize));
+    assert_eq!(page(&mut r), Page::Board);
+    wait_for(&mut r, "its panel", |r| shown(r, "panel-close"));
+    r.press("cmd-alt-left");
+    assert_eq!(page(&mut r), session, "and back");
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// ⌘⌥← and ⌘⌥→, as a browser's back and forward: the board and the pages are places too.
+fn back_and_forward() {
+    let one = |name: &str| opening(std::env::temp_dir(), stand_in(), Conversation::new(Mode::Plan), true, name);
+    let mut r = desk_rig(vec![one("K1-First"), one("K2-Second"), one("K3-Third")]);
+    let d = desk_of(&mut r);
+    let [first, second, third] = ["K1-First", "K2-Second", "K3-Third"].map(|n| Page::Session(session_named(&mut r, n).entity_id()));
+    let go = |r: &mut Rig, to: Page| r.on(|_, cx| d.update(cx, |d, cx| d.show(to, cx)));
+    for to in [Page::Board, first, second] {
+        go(&mut r, to);
+    }
+    r.press("cmd-,");
+    assert_eq!(page(&mut r), Page::Settings);
+    for (key, at) in [("left", second), ("left", first), ("left", Page::Board), ("right", first), ("right", second), ("right", Page::Settings), ("right", Page::Settings)] {
+        r.press(&format!("cmd-alt-{key}"));
+        assert_eq!(page(&mut r), at, "{key}");
+    }
+    // Somewhere else after going back: what was ahead is left behind.
+    r.press("cmd-alt-left");
+    r.press("cmd-alt-left");
+    assert_eq!(page(&mut r), first);
+    go(&mut r, third);
+    r.press("cmd-alt-right");
+    assert_eq!(page(&mut r), third, "nothing ahead any more");
+    // A page comes back too, and the one gone to again and again is one place.
+    r.on(|_, cx| d.update(cx, |d, cx| d.open_page(k0_desk::pages::Kind::Usage, cx)));
+    go(&mut r, second);
+    go(&mut r, second);
+    r.press("cmd-alt-left");
+    assert_eq!(page(&mut r), Page::Other);
+    r.press("cmd-alt-left");
+    assert_eq!(page(&mut r), third);
+    // Closed, a tab is no place to go back to.
+    r.press("cmd-alt-left");
+    assert_eq!(page(&mut r), first);
+    r.press("cmd-alt-right");
+    r.press("cmd-alt-right");
+    r.click("tab-page-close");
+    assert_eq!(page(&mut r), Page::Board);
+    r.press("cmd-alt-left");
+    assert_eq!(page(&mut r), third, "the page is gone, the session before it is not");
+}
+
 /// Context in front, the next step beside Mode whatever the story's state, and no figures left
 /// anywhere else.
 fn context_and_the_next_step() {
@@ -672,7 +931,7 @@ fn context_and_the_next_step() {
     }
     let mut cx = app();
     let story = |state: &str| {
-        let one = k0_engine::links::StoryRef { name: "K42-Trial".into(), state: state.into(), id: 42 };
+        let one = k0_engine::links::StoryRef { name: "K42-Trial".into(), state: state.into(), id: 42, ..Default::default() };
         desk::StoryNames([("K42".to_string(), one)].into())
     };
     cx.update(|cx| cx.set_global(story("Working")));
@@ -762,6 +1021,37 @@ fn context_and_the_next_step() {
     r.on(|w, cx| view.update(cx, |v, cx| v.command_clicked("/k0-work", false, w, cx)));
     assert_eq!(input(&mut r), "/k0-work ");
     assert!(!listed(&mut r));
+    // Another after it, and what was there stays.
+    r.on(|w, cx| view.update(cx, |v, cx| v.command_clicked("/k0-verify K42", false, w, cx)));
+    assert_eq!(input(&mut r), "/k0-work /k0-verify K42 ");
+    assert!(!listed(&mut r));
+    r.shot("two commands clicked");
+
+    // What a button sends is one message with what the box said, and the box is empty after.
+    r.cx.update(|cx| cx.set_global(story("Working")));
+    let yours = |r: &mut Rig| -> Vec<String> {
+        r.items().iter().filter_map(|i| if let Item::You { text, .. } = i { Some(text.clone()) } else { None }).collect()
+    };
+    let pressed = |r: &mut Rig, before: &str, id: &'static str, sent: &str| {
+        let had = yours(r).len();
+        r.on(|w, cx| view.update(cx, |v, cx| v.clear_input(w, cx)));
+        if !before.is_empty() {
+            r.on(|w, cx| view.update(cx, |v, cx| v.ordered(before, "", w, cx)));
+        }
+        r.click(id);
+        assert_eq!(input(r), "", "{id}: nothing is left behind");
+        r.until("sent", |v| v.session().talk.phase == Phase::Idle);
+        let all = yours(r);
+        assert_eq!(all[had..], [sent.to_string()], "{id}: one message, with all of it");
+        let ix = r.items().iter().rposition(|i| matches!(i, Item::You { .. })).unwrap();
+        assert!(shown(r, ("you-action", ix)), "{id}: what was sent is in sight");
+    };
+    pressed(&mut r, "", "verify", "/k0-verify K42");
+    pressed(&mut r, "", "done", "/k0-done K42");
+    pressed(&mut r, "It works.\nAll of it.", "done", "It works.\nAll of it. /k0-done K42");
+    r.shot("a button, with what was written");
+    pressed(&mut r, "/k0-verify K42 ", "verify", "/k0-verify K42");
+    pressed(&mut r, "only the first page", "next", "only the first page /k0-plan K42");
 }
 
 /// A story's UAT, on a server of its own: opened half the width at the first step left, ticked,
@@ -783,7 +1073,7 @@ fn the_uat_beside_the_conversation() {
     let url = format!("/api/backlog/story/{id}/uat");
 
     let mut cx = app();
-    let one = k0_engine::links::StoryRef { name: format!("{key}-Trial"), state: "Working".into(), id };
+    let one = k0_engine::links::StoryRef { name: format!("{key}-Trial"), state: "Working".into(), id, ..Default::default() };
     cx.update(|cx| cx.set_global(desk::StoryNames([(key.clone(), one)].into())));
     let mut past = Conversation::new(Mode::Edits);
     past.say("Build the shop.", 0);
@@ -876,6 +1166,48 @@ fn the_uat_beside_the_conversation() {
     ask("PATCH", &format!("/api/backlog/uat/step/{}", step(1, 12)), json!({ "state": "blocked", "note": "It wants a code sent to your phone." }));
     wait_for(&mut r, "one for you", |r| now(r)["counts"]["blocked"] == 1);
     assert_eq!(scrolled(&mut r), there, "where one reads does not move");
+
+    // Two pictures: small under their steps, and turned by hand, with what to look at in them.
+    assert!(!shown(&mut r, "uat-pictures"), "nothing to look at yet");
+    let folder = PathBuf::from(now(&mut r)["pictures"].as_str().unwrap());
+    std::fs::create_dir_all(&folder).unwrap();
+    for (n, shade) in [(0, 90u8), (1, 160)] {
+        image::RgbaImage::from_pixel(600, 320, image::Rgba([shade, 140, 200, 255])).save(folder.join(format!("2.{}.png", n + 1))).unwrap();
+        let look = json!({ "look": [{ "x": 60, "y": 60, "w": 200, "h": 40, "says": "The price" }, { "x": 60, "y": 200, "w": 120, "h": 40, "says": "The button" }] });
+        if n == 0 {
+            std::fs::write(folder.join("2.1.json"), look.to_string()).unwrap();
+        }
+        ask("PATCH", &format!("/api/backlog/uat/step/{}", step(1, n)), json!({ "state": "pass", "note": "There.", "shot": format!("2.{}.png", n + 1) }));
+    }
+    wait_for(&mut r, "the pictures", |r| shown(r, "uat-pictures"));
+    assert_eq!(now(&mut r)["counts"]["pictures"], 2);
+    let looking = |r: &mut Rig| {
+        let uat = r.view.read_with(&r.cx, |v, _| v.uat().cloned()).unwrap();
+        uat.read_with(&r.cx, |u, _| u.looking())
+    };
+    r.click("uat-pictures");
+    assert_eq!(looking(&mut r), Some((1, 2)));
+    let at = |r: &mut Rig, id: &'static str| r.on(|w, cx| {
+        w.render_frame(cx);
+        w.find(id).bounds().origin.x
+    });
+    assert!(at(&mut r, "show-back") < at(&mut r, "show-at") && at(&mut r, "show-at") < at(&mut r, "show-next"), "< 1/2 >");
+    assert!(shown(&mut r, ("show-mark", 0usize)) && shown(&mut r, ("show-mark", 1usize)), "what to look at, in words");
+    r.shot("the pictures of a uat, and where to look");
+    for _ in 0..200 {
+        r.settle();
+    }
+    assert_eq!(looking(&mut r), Some((1, 2)), "nothing turns by itself");
+    let next_at = at(&mut r, "show-next");
+    r.click("show-next");
+    assert_eq!((looking(&mut r), at(&mut r, "show-next")), (Some((2, 2)), next_at), "and the arrow stays under the pointer");
+    assert!(!shown(&mut r, ("show-mark", 0usize)), "no marks written, none drawn");
+    r.press("right");
+    assert_eq!(looking(&mut r), Some((2, 2)), "the last one is the last one");
+    r.press("left");
+    assert_eq!(looking(&mut r), Some((1, 2)));
+    r.press("escape");
+    assert_eq!(looking(&mut r), None, "back to the steps");
 
     // Closed and opened: where it was.
     r.click("uat-close");
@@ -1095,7 +1427,13 @@ fn drawn(r: &mut Rig, ix: usize) -> String {
 /// A story's dot and name in the messages already on screen are the ones the board has now.
 fn a_story_named_in_a_message_follows_the_board() {
     let board = |r: &mut Rig, title: &str, state: &str| {
-        let story = k0_engine::links::StoryRef { name: format!("K1751-{title}"), state: state.into(), id: 1 };
+        let (status, colour) = match state {
+            "Backlog" => ("BACKLOG", 0xe2dfd6),
+            "Working" => ("WORKING", 0xa9c9f5),
+            "Done" => ("COMPLETED", 0xb7e8c4),
+            _ => ("ASK", 0xfbb4b4),
+        };
+        let story = k0_engine::links::StoryRef { name: format!("K1751-{title}"), state: state.into(), id: 1, status, colour, ring: false };
         r.cx.update(|cx| cx.set_global(desk::StoryNames([("K1751".to_string(), story)].into())));
         r.settle();
     };
@@ -1108,19 +1446,19 @@ fn a_story_named_in_a_message_follows_the_board() {
     let mut r = desk_rig(vec![opening(std::env::temp_dir(), stand_in(), past, true, "K5-Following")]);
     board(&mut r, "Sellers", "Backlog");
     r.click(("fold", 1usize));
-    assert_eq!(drawn(&mut r, 0), "Made **[K1751-Sellers ⚪](<k0:story/K1751>)**, open it.");
-    assert_eq!(drawn(&mut r, 1), "And [K1751-Sellers ⚪](<k0:story/K1751>) then?\nTell me\n\n*1 picture*");
+    assert_eq!(drawn(&mut r, 0), "Made **[K1751-Sellers ●](<k0:story/K1751?BACKLOG#e2dfd6>)**, open it.");
+    assert_eq!(drawn(&mut r, 1), "And [K1751-Sellers ●](<k0:story/K1751?BACKLOG#e2dfd6>) then?\nTell me\n\n*1 picture*");
     r.shot("a story before it is worked on");
 
     board(&mut r, "Sellers", "Working");
-    assert_eq!(drawn(&mut r, 0), "Made **[K1751-Sellers 🔵](<k0:story/K1751>)**, open it.");
-    assert!(drawn(&mut r, 1).starts_with("And [K1751-Sellers 🔵]"), "your own message too");
+    assert_eq!(drawn(&mut r, 0), "Made **[K1751-Sellers ●](<k0:story/K1751?WORKING#a9c9f5>)**, open it.");
+    assert!(drawn(&mut r, 1).starts_with("And [K1751-Sellers ●](<k0:story/K1751?WORKING"), "your own message too");
     assert_eq!(drawn(&mut r, 2), "Nothing to open here.");
     assert_eq!(drawn(&mut r, 3), "Still writing of K1751", "an answer being written is left to finish");
     r.shot("the same story at work");
 
     board(&mut r, "Buyers", "Review");
-    assert_eq!(drawn(&mut r, 0), "Made **[K1751-Buyers 🔴](<k0:story/K1751>) · Sellers**, open it.", "renamed: what was written is another name now");
+    assert_eq!(drawn(&mut r, 0), "Made **[K1751-Buyers ●](<k0:story/K1751?ASK#fbb4b4>) · Sellers**, open it.", "renamed: what was written is another name now");
 
     // Selected, it keeps its words until the selection is gone.
     let copy = if cfg!(target_os = "macos") { "cmd-c" } else { "ctrl-c" };
@@ -1134,12 +1472,13 @@ fn a_story_named_in_a_message_follows_the_board() {
     r.press(copy);
     let copied = r.cx.update(|cx| cx.read_from_clipboard()).and_then(|c| c.text()).unwrap_or_default();
     assert!(copied.contains("K1751-Buyers"), "the first answer is selected: {copied:?}");
+    assert!(copied.contains("K1751-Buyers 🔴"), "copied, its dot is one anybody can see: {copied:?}");
     board(&mut r, "Buyers", "Done");
-    assert!(drawn(&mut r, 0).contains("K1751-Buyers 🔴"), "not under a selection");
-    assert!(drawn(&mut r, 1).contains("K1751-Buyers 🟢"), "the others at once");
+    assert!(drawn(&mut r, 0).contains("?ASK#"), "not under a selection");
+    assert!(drawn(&mut r, 1).contains("?COMPLETED#"), "the others at once");
     r.on(|w, cx| w.click("session-body", cx));
     let end = Instant::now() + Duration::from_secs(10);
-    while !drawn(&mut r, 0).contains("K1751-Buyers 🟢") {
+    while !drawn(&mut r, 0).contains("?COMPLETED#") {
         assert!(Instant::now() < end, "never brought up to date");
     }
 }
@@ -1159,7 +1498,7 @@ fn a_change_on_the_board_reaches_a_conversation() {
     r.view = r.cx.update(|cx| d.read(cx).sessions()[0].clone());
     let before = drawn(&mut r, 0);
     assert!(before.starts_with("See [K17-"), "{before}");
-    assert!(!before.contains('🟣'));
+    assert!(!before.contains("POSTPONED"));
     fn postpone(v: &mut serde_json::Value) {
         if v["key"] == "K17" && v["state"].is_string() {
             v["state"] = "Postponed".into();
@@ -1173,7 +1512,7 @@ fn a_change_on_the_board_reaches_a_conversation() {
     let mut board: serde_json::Value = serde_json::from_str(BOARD_FIXTURE).unwrap();
     postpone(&mut board);
     k0.pages.lock().unwrap().insert("board".into(), board);
-    wait_for(&mut r, "the dot of a story put aside", |r| drawn(r, 0).contains('🟣'));
+    wait_for(&mut r, "the dot of a story put aside", |r| drawn(r, 0).contains("?POSTPONED#"));
     let _ = std::fs::remove_dir_all(root);
 }
 
@@ -1219,8 +1558,10 @@ fn the_tabs_are_tabs() {
     let mut r = desk_rig(vec![one, two]);
     let desk = desk_of(&mut r);
     let looks = |r: &mut Rig| r.cx.update(|cx| desk.read(cx).tab_looks(cx));
+    let filled = |r: &mut Rig, status: &str| TabLook::Front(Some(r.cx.update(|cx| k0_desk::look::colour(status, cx))));
     let asleep = looks(&mut r);
-    assert!(asleep.contains(&("K2-Behind".to_string(), TabLook::Front(Some(k0_desk::look::state(Phase::Off))))), "{asleep:?}");
+    let white = filled(&mut r, "BACKLOG");
+    assert!(asleep.contains(&("K2-Behind".to_string(), white)), "on no story, asleep is white: {asleep:?}");
     r.shot("tabs, a sleeping session in front");
     r.view = session_named(&mut r, "K1-Front");
     for ix in 1..=2usize {
@@ -1234,7 +1575,7 @@ fn the_tabs_are_tabs() {
     let front = looks(&mut r);
     let fronts: Vec<_> = front.iter().filter(|(_, l)| *l != TabLook::Plain).collect();
     assert_eq!(fronts.len(), 1, "{front:?}");
-    assert_eq!(fronts[0].1, TabLook::Front(Some(k0_desk::look::state(Phase::Idle))), "{front:?}");
+    assert_eq!(fronts[0].1, filled(&mut r, "IDLE"), "{front:?}");
     // And it reaches down to the bar it belongs to.
     let (tab, bar) = r.on(|w, cx| {
         w.render_frame(cx);
@@ -1249,14 +1590,15 @@ fn the_tabs_are_tabs() {
     r.on(|w, cx| view.update(cx, |v, cx| v.say("slow", &[], w, cx)));
     r.until("working", |v| v.session().talk.phase == Phase::Working);
     let now = looks(&mut r);
-    assert!(now.iter().any(|(_, l)| *l == TabLook::Front(Some(k0_desk::look::state(Phase::Working)))), "{now:?}");
+    let blue = filled(&mut r, "PLANNING");
+    assert!(now.iter().any(|(_, l)| *l == blue), "in Plan, the light blue of its note: {now:?}");
     r.shot("tabs, a working session in front");
     r.until("done", |v| v.session().talk.phase == Phase::Idle);
     // What it waits for has a colour of its own, as on the board: red for a question, orange for a
     // plan or a permission.
-    use k0_desk::look::{Stand, state, state_name};
+    use k0_desk::look::{Stand, state_name, status};
     assert_eq!((state_name(Stand::Answer), state_name(Stand::Approval)), ("Needs answer", "Needs approval"));
-    assert_ne!(state(Stand::Answer), state(Stand::Approval));
+    assert_ne!(filled(&mut r, "ASK"), filled(&mut r, "PLANNED"));
     for (asks, stand) in [("question", Stand::Answer), ("plan", Stand::Approval), ("permission", Stand::Approval)] {
         if asks == "permission" {
             // In Plan and in Don't ask nothing stops for a permission.
@@ -1266,7 +1608,8 @@ fn the_tabs_are_tabs() {
         r.on(|w, cx| view.update(cx, |v, cx| v.say(asks, &[], w, cx)));
         r.until(asks, |v| v.session().talk.phase == Phase::Waiting);
         let now = looks(&mut r);
-        assert!(now.iter().any(|(_, l)| *l == TabLook::Front(Some(state(stand)))), "{asks}: {now:?}");
+        let colour = filled(&mut r, status(stand));
+        assert!(now.iter().any(|(_, l)| *l == colour), "{asks}: {now:?}");
         if asks == "plan" {
             r.shot("tabs, a plan to approve in front");
         }
@@ -1283,6 +1626,155 @@ fn the_tabs_are_tabs() {
     r.shot("tabs, the board in front");
 }
 
+/// A tab with a star stays beside the board's, in the order the stars were given, with ⌘1 … ⌘9.
+fn the_tabs_with_a_star() {
+    let names = ["K1-First", "K2-Second", "K3-Third", "K4-Fourth"];
+    let mut r = desk_rig(names.iter().map(|n| opening(std::env::temp_dir(), stand_in(), Conversation::new(Mode::Plan), false, n)).collect());
+    let d = desk_of(&mut r);
+    wait_for(&mut r, "all ready", |r| {
+        let d = desk_of(r);
+        r.cx.update(|cx| d.read(cx).sessions().iter().all(|s| s.read(cx).session().talk.phase == Phase::Idle))
+    });
+    assert_eq!(tab_titles(&mut r), names);
+    let id = |r: &mut Rig, name: &str| Page::Session(session_named(r, name).entity_id());
+    let marks = |r: &mut Rig| (1..=4usize).filter(|ix| shown(r, ("tab-starred-mark", *ix))).collect::<Vec<_>>();
+    // A tab shows a star only once it is in front, where it can be given.
+    r.press("cmd-0");
+    assert!(!shown(&mut r, "tab-star") && marks(&mut r).is_empty(), "the board in front: no star anywhere");
+    r.click(("tab", 3usize));
+    let star = r.on(|w, cx| {
+        w.render_frame(cx);
+        assert_eq!(w.find_all("tab-star").len(), 1, "the one in front, and no other");
+        w.hover("tab-star", cx);
+        (w.find(("tab", 3usize)).bounds(), w.find("tab-star").bounds())
+    });
+    assert!(star.0.left() <= star.1.left() && star.1.right() <= star.0.right(), "in its tab: {star:?}");
+    r.shot("tabs, a star under the pointer");
+    // The star of the third, then of the second: beside the board, the first given first.
+    r.click("tab-star");
+    assert_eq!(tab_titles(&mut r), ["K3-Third", "K1-First", "K2-Second", "K4-Fourth"]);
+    assert_eq!(page(&mut r), id(&mut r, "K3-Third"), "it stays in front");
+    r.click(("tab", 3usize));
+    assert_eq!(marks(&mut r), [1], "the star given is seen from the other tabs");
+    r.click("tab-star");
+    assert_eq!(tab_titles(&mut r), ["K3-Third", "K2-Second", "K1-First", "K4-Fourth"], "after the one that was there");
+    // Behind, a star is not a button: a click on it goes to the tab.
+    r.click(("tab-starred-mark", 1usize));
+    assert_eq!(page(&mut r), id(&mut r, "K3-Third"));
+    assert_eq!(tab_titles(&mut r), ["K3-Third", "K2-Second", "K1-First", "K4-Fourth"], "and takes nothing away");
+    // Only these have a key.
+    r.press("cmd-0");
+    r.press("cmd-3");
+    assert_eq!(page(&mut r), Page::Board, "the third tab has no star, and no key");
+    r.press("cmd-2");
+    assert_eq!(page(&mut r), id(&mut r, "K2-Second"));
+    r.press("cmd-1");
+    assert_eq!(page(&mut r), id(&mut r, "K3-Third"));
+    r.shot("tabs, a starred one in front");
+
+    // No colour moves them: one that asks, with no star, goes first among the others.
+    let asking = session_named(&mut r, "K4-Fourth");
+    r.on(|w, cx| asking.update(cx, |v, cx| v.say("question", &[], w, cx)));
+    r.view = asking;
+    r.until("the question", |v| v.session().talk.phase == Phase::Waiting);
+    assert_eq!(tab_titles(&mut r), ["K3-Third", "K2-Second", "K4-Fourth", "K1-First"]);
+    // Nor their own: the second with a star asks too, and stays second.
+    let starred = session_named(&mut r, "K2-Second");
+    r.on(|w, cx| starred.update(cx, |v, cx| v.say("question", &[], w, cx)));
+    r.view = starred;
+    r.until("its question", |v| v.session().talk.phase == Phase::Waiting);
+    assert_eq!(tab_titles(&mut r), ["K3-Third", "K2-Second", "K4-Fourth", "K1-First"]);
+    // Settings comes after them.
+    r.press("cmd-,");
+    let (board, stars, settings) = r.on(|w, cx| {
+        w.render_frame(cx);
+        (w.find("tab-board").bounds(), w.find("tab-starred").bounds(), w.find("tab-settings").bounds())
+    });
+    assert!(board.right() <= stars.left() && stars.right() <= settings.left(), "{board:?} {stars:?} {settings:?}");
+    r.click("tab-settings-close");
+    r.press("cmd-0");
+    r.shot("tabs, two starred");
+
+    // Opened again after a restart, in another order: the stars are as they were.
+    let written = |r: &mut Rig, name: &str| session_named(r, name).read_with(&r.cx, |v, _| v.session().launch.session_id.clone());
+    let ids: Vec<(&str, String)> = ["K1-First", "K2-Second", "K3-Third"].iter().map(|n| (*n, written(&mut r, n))).collect();
+    let again = |ids: &[(&str, String)]| {
+        desk_rig(
+            ids.iter()
+                .map(|(name, id)| {
+                    let mut one = opening(std::env::temp_dir(), None, Conversation::new(Mode::Plan), true, name);
+                    one.launch.session_id = id.clone();
+                    one
+                })
+                .collect(),
+        )
+    };
+    let mut later = again(&ids);
+    assert_eq!(tab_titles(&mut later), ["K3-Third", "K2-Second", "K1-First"]);
+
+    // Taken away: among the others again, and the next one moves up.
+    r.press("cmd-1");
+    r.click("tab-star");
+    r.press("cmd-1");
+    assert_eq!(page(&mut r), id(&mut r, "K2-Second"));
+    assert_eq!(tab_titles(&mut r), ["K2-Second", "K4-Fourth", "K1-First", "K3-Third"]);
+    let mut later = again(&ids);
+    assert_eq!(tab_titles(&mut later)[0], "K2-Second");
+    assert_eq!(later.cx.update(|cx| cx.windows().len()), 1);
+    // A tab closed loses its star.
+    let second = session_named(&mut r, "K2-Second");
+    r.on(|w, cx| second.update(cx, |v, cx| v.close_quietly(w, cx, |_| {})));
+    wait_for(&mut r, "closed", |r| tab_titles(r).len() == 3);
+    assert!(r.cx.update(|cx| d.read(cx).starred().is_empty()));
+    assert!(!k0_desk::memory::starred().contains(&ids[1].1), "not written down any more");
+    assert_eq!(page(&mut r), id(&mut r, "K4-Fourth"), "the one that needs the person most comes in front");
+}
+
+/// The tabs with a star stay in sight while the others scroll, and leave them room.
+fn the_starred_tabs_stay_in_sight() {
+    let name = |n: usize| format!("K{n}-A-Name-Long-Enough-To-Be-Read-Whole");
+    let mut r = desk_rig((1..=12).map(|n| opening(std::env::temp_dir(), None, Conversation::new(Mode::Plan), true, &name(n))).collect());
+    let d = desk_of(&mut r);
+    let star = |r: &mut Rig, ix: usize| r.on(|_, cx| {
+        d.update(cx, |d, cx| {
+            let id = d.tabs(cx)[ix].entity_id();
+            d.toggle_star(id, cx)
+        })
+    });
+    let spans = |r: &mut Rig| {
+        r.settle();
+        r.on(|w, cx| w.render_frame(cx));
+        r.on(|w, cx| {
+            w.render_frame(cx);
+            let tabs = (1..=12usize).map(|ix| w.find(("tab", ix)).bounds()).collect::<Vec<_>>();
+            (w.find("tab-starred").bounds(), w.find("tab-strip").bounds(), tabs, w.viewport_size().width)
+        })
+    };
+    let whole = |strip: &Bounds<Pixels>, tab: &Bounds<Pixels>| tab.left() >= strip.left() - px(1.) && tab.right() <= strip.right() + px(1.);
+    star(&mut r, 5);
+    // The first of the others in front: the strip is at its start, with room to scroll.
+    go_to_tab(&mut r, 1);
+    let (_, _, tabs, _) = spans(&mut r);
+    r.on(|w, cx| w.scroll("tab-strip", ScrollDelta::Pixels(point(px(0.), px(-300.))), cx));
+    let (stars, strip, after, _) = spans(&mut r);
+    assert_eq!(tabs[0].left(), after[0].left(), "the one with a star stays");
+    assert!(after[1].left() < tabs[1].left(), "the others scroll");
+    assert!(whole(&stars, &after[0]) && stars.right() <= strip.left(), "{stars:?} {strip:?}");
+    // Many of them: never more than their share, and the last one gone to is in sight.
+    for ix in 1..8 {
+        star(&mut r, ix);
+    }
+    r.press("cmd-8");
+    let (stars, strip, tabs, width) = spans(&mut r);
+    assert!(stars.size.width <= width * 0.6 + px(1.), "{stars:?} of {width:?}");
+    assert!(strip.size.width > px(100.), "room for the others: {strip:?}");
+    assert!(whole(&stars, &tabs[7]), "{stars:?} {tabs:?}");
+    let hidden = tabs[..8].iter().filter(|t| !whole(&stars, t)).count() + tabs[8..].iter().filter(|t| !whole(&strip, t)).count();
+    assert!(hidden > 0);
+    assert_eq!(r.cx.update(|cx| d.read(cx).strip_shown().hidden), hidden, "\"+N more\" counts both");
+    r.shot("tabs, many starred");
+}
+
 static QUITS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 /// Every tab as wide as its name; the wheel scrolls them, and going to one brings it into sight.
@@ -1293,7 +1785,7 @@ fn the_tabs_scroll() {
     // Counted by the window on its own, with no frame asked for from here.
     r.settle();
     assert!(r.cx.update(|cx| desk.read(cx).strip_shown()).overflows);
-    r.press("cmd-1");
+    go_to_tab(&mut r, 0);
     let spans = |r: &mut Rig| {
         r.settle();
         r.on(|w, cx| w.render_frame(cx));
@@ -1317,11 +1809,16 @@ fn the_tabs_scroll() {
     let (_, later) = spans(&mut r);
     assert_eq!(after[0].left(), later[0].left(), "a redraw does not undo it");
     r.shot("tabs, scrolled with the wheel");
-    // The session in front gone to again, then the one before it, round to the last.
-    r.press("cmd-1");
+    // The session in front gone to again, then the last one, and back to it.
+    go_to_tab(&mut r, 0);
     let (strip, tabs) = spans(&mut r);
     assert!(whole(&strip, &tabs[0]), "{strip:?} {tabs:?}");
+    let last = r.cx.update(|cx| desk.read(cx).tabs(cx)[11].entity_id());
+    r.on(|_, cx| desk.update(cx, |d, cx| d.show(Page::Session(last), cx)));
     r.press("cmd-alt-left");
+    let (strip, tabs) = spans(&mut r);
+    assert!(whole(&strip, &tabs[0]), "back, and in sight: {strip:?} {tabs:?}");
+    r.press("cmd-alt-right");
     let (strip, tabs) = spans(&mut r);
     assert!(whole(&strip, &tabs[11]), "{strip:?} {tabs:?}");
     // "+N more" beside them, inside the window, counting exactly those not whole.
@@ -1671,6 +2168,23 @@ fn sessions_write_to_each_other() {
     let wanted = from_asks.clone();
     r.until("passed on", move |v| v.session().talk.items.contains(&wanted) && v.session().talk.phase == Phase::Idle);
 
+    // At work: it gets there at once, in the middle of the turn.
+    r.on(|w, cx| login.update(cx, |v, cx| v.say("slow", &[], w, cx)));
+    let heard = hear("Still there?");
+    r.on(|w, cx| login.update(cx, |v, cx| v.obey(heard, w, cx))).unwrap();
+    r.cx.update(|cx| {
+        let v = login.read(cx);
+        assert!(v.is_busy() && v.queued().is_empty(), "nothing waits for the turn to end");
+        let there = Item::Session { name: "K51-Asks".into(), text: "Still there?".into() };
+        assert!(v.session().talk.items.contains(&there));
+    });
+    r.until("done with both", |v| v.session().talk.phase == Phase::Idle);
+    // A name written whole on the phone, which has no list: k0 knows it all the same.
+    let phone = Op::Say { text: "ask @K51-Asks from afar".into(), pictures: vec![] };
+    r.on(|w, cx| login.update(cx, |v, cx| v.obey(phone, w, cx))).unwrap();
+    r.until("from the phone", |v| v.session().talk.phase == Phase::Idle);
+    assert!(said(&r.items()).contains("/api/session/tell?pid=$$&to="), "{}", said(&r.items()));
+
     // Asleep: it wakes by itself.
     r.on(|w, cx| desk.update(cx, |d, cx| d.go_to(login.entity_id(), w, cx)));
     r.shot("a message from another session");
@@ -1726,61 +2240,37 @@ fn signing_in_again() {
     assert!(shown, "a Sign in button where the error was");
 }
 
-/// A process standing in for a Claude in a terminal: not a child of this one, so that once it is
-/// stopped it is gone, not left waiting to be reaped.
-fn somebody_in_a_terminal() -> u32 {
-    let out = std::process::Command::new("sh").args(["-c", "sleep 300 >/dev/null 2>&1 & echo $!"]).output().unwrap();
-    String::from_utf8_lossy(&out.stdout).trim().parse().unwrap()
-}
-
-fn running(pid: u32) -> bool {
-    std::process::Command::new("kill").args(["-0", &pid.to_string()]).status().is_ok_and(|s| s.success())
-}
-
-fn bringing_everything_here() {
-    if cfg!(windows) {
-        return;
-    }
-    let home = std::env::temp_dir().join(format!("k0-desk-claude-{}", std::process::id()));
-    let sessions = home.join("sessions");
-    std::fs::create_dir_all(&sessions).unwrap();
-    let file = |pid: u32, id: &str, name: &str, status: &str| {
-        let body = serde_json::json!({ "pid": pid, "sessionId": id, "cwd": std::env::temp_dir(), "name": name,
-            "status": status, "kind": "interactive", "entrypoint": "cli" });
-        std::fs::write(sessions.join(format!("{pid}.json")), body.to_string()).unwrap();
+/// ⌘K, a repository pressed: only its lines, and the box goes on being written in.
+fn the_search_by_repository() {
+    let scratch = std::env::temp_dir().join(format!("k0-desk-repos-{}", std::process::id()));
+    let (shop, api) = (scratch.join("shop"), scratch.join("api"));
+    std::fs::create_dir_all(&shop).unwrap();
+    std::fs::create_dir_all(&api).unwrap();
+    let opened = |dir: &PathBuf, name: &str| opening(dir.clone(), None, Conversation::new(Mode::Plan), false, name);
+    let mut r = desk_rig(vec![opened(&shop, "Cart"), opened(&api, "Login"), opened(&shop, "Totals")]);
+    let d = desk_of(&mut r);
+    r.press("cmd-k");
+    let search = r.cx.update(|cx| d.read(cx).search_view().unwrap());
+    let labels = |r: &mut Rig| r.cx.update(|cx| search.read(cx).repositories(cx).into_iter().map(|(_, l)| l).collect::<Vec<_>>());
+    let tabs = |r: &mut Rig| {
+        r.cx.update(|cx| {
+            let all = search.read(cx).entries(cx).into_iter();
+            all.filter_map(|e| match e { k0_desk::launcher::Entry::Open(_, name, ..) => Some(name), _ => None }).collect::<Vec<_>>()
+        })
     };
-    let (resting, working) = (somebody_in_a_terminal(), somebody_in_a_terminal());
-    file(resting, "loose-1", "Loose-One", "idle");
-    file(working, "loose-2", "Loose-Two", "busy");
-    unsafe { std::env::set_var("CLAUDE_CONFIG_DIR", &home) };
-
-    let mut r = rig(std::env::temp_dir(), None, Conversation::new(Mode::Plan), false);
-    r.cx.update(k0_desk::moving::bring_all);
-    let named = |r: &mut Rig, name: &str| {
-        r.cx.update(|cx| desk::windows(cx).iter().any(|(_, v)| v.read(cx).session().launch.name == name))
-    };
-    let end = Instant::now() + Duration::from_secs(30);
-    while !named(&mut r, "Loose-One") {
-        assert!(Instant::now() < end, "the idle one never moved");
-        r.settle();
-        std::thread::sleep(Duration::from_millis(30));
-    }
-    assert!(!running(resting), "its Claude was stopped in the terminal");
-    assert!(running(working), "the busy one is left alone");
-    assert!(!named(&mut r, "Loose-Two"));
-    let summary = r.cx.update(|cx| k0_desk::moving::summary(cx)).unwrap_or_default();
-    assert!(summary.contains("1 will follow"), "{summary}");
-
-    file(working, "loose-2", "Loose-Two", "idle");
-    let end = Instant::now() + Duration::from_secs(30);
-    while !named(&mut r, "Loose-Two") {
-        assert!(Instant::now() < end, "the busy one never followed once free");
-        r.settle();
-        std::thread::sleep(Duration::from_millis(30));
-    }
-    assert!(!running(working));
-    unsafe { std::env::remove_var("CLAUDE_CONFIG_DIR") };
-    let _ = std::fs::remove_dir_all(home);
+    assert_eq!(labels(&mut r), ["shop (2)", "api (1)"], "the one with the most first");
+    assert_eq!(tabs(&mut r).len(), 3);
+    r.click(("search-repo", 0usize));
+    assert_eq!(tabs(&mut r), ["Cart", "Totals"]);
+    r.shot("search, one repository");
+    r.write("tot");
+    assert_eq!(tabs(&mut r), ["Totals"], "the keyboard is still in the box");
+    assert_eq!(labels(&mut r), ["shop (2)", "api (1)"], "and the numbers stay");
+    r.click(("search-repo", 1usize));
+    assert!(tabs(&mut r).is_empty(), "one repository at a time");
+    r.click(("search-repo", 1usize));
+    assert_eq!(tabs(&mut r), ["Totals"], "pressed again, all of them");
+    let _ = std::fs::remove_dir_all(scratch);
 }
 
 fn no_claude_here() {
@@ -1807,6 +2297,17 @@ fn tab_titles(r: &mut Rig) -> Vec<String> {
 fn session_named(r: &mut Rig, name: &str) -> Entity<SessionView> {
     let d = desk_of(r);
     r.cx.update(|cx| d.read(cx).sessions().iter().find(|s| s.read(cx).title() == name).cloned()).expect(name)
+}
+
+/// The tab at that place gone to, as a click on it does, in sight or not.
+fn go_to_tab(r: &mut Rig, ix: usize) {
+    let d = desk_of(r);
+    r.on(|w, cx| {
+        d.update(cx, |d, cx| {
+            let id = d.tabs(cx)[ix].entity_id();
+            d.go_to(id, w, cx)
+        })
+    });
 }
 
 fn shown(r: &mut Rig, id: impl Into<ElementId>) -> bool {
@@ -1837,27 +2338,28 @@ fn tabs_and_keys() {
     r.shot("the board");
     let second = r.cx.update(|cx| d.read(cx).tabs(cx)[1].entity_id());
     r.press("cmd-2");
-    assert_eq!(page(&mut r), Page::Session(second), "⌘2 is the second tab");
+    assert_eq!(page(&mut r), Page::Board, "with no star, a number goes nowhere");
+    go_to_tab(&mut r, 1);
+    assert_eq!(page(&mut r), Page::Session(second));
     assert_eq!(tab_titles(&mut r), names, "the tabs stay in the order they were opened");
 
-    // A session that asks something goes next to ⌘0 and takes ⌘1; answered, it goes back.
+    // A session that asks something goes next to the board; answered, it goes back.
     let asking = session_named(&mut r, "K3-Third");
     r.on(|w, cx| asking.update(cx, |v, cx| v.say("question", &[], w, cx)));
     r.view = asking.clone();
     r.until("the question", |v| v.session().talk.phase == Phase::Waiting);
     assert_eq!(tab_titles(&mut r), ["K3-Third", "K1-First", "K2-Second"]);
-    r.press("cmd-1");
+    go_to_tab(&mut r, 0);
     assert_eq!(page(&mut r), Page::Session(asking.entity_id()));
     r.shot("tabs, the one asking first");
 
-    // ⌘⌥← and ⌘⌥→ go round the tabs in the order they are shown; ⌘⇧ and an arrow stay the box's.
+    // ⌘⌥← goes back to what was in front before and ⌘⌥→ forward again; ⌘⇧ and an arrow stay the box's.
     r.press("cmd-shift-left");
     assert_eq!(page(&mut r), Page::Session(asking.entity_id()), "⌘⇧← selects, and goes nowhere");
     r.press("cmd-alt-left");
-    let last = r.cx.update(|cx| d.read(cx).tabs(cx)[2].entity_id());
-    assert_eq!(page(&mut r), Page::Session(last), "before the first, the last");
+    assert_eq!(page(&mut r), Page::Session(second), "back to the one that was in front before");
     r.press("cmd-alt-right");
-    assert_eq!(page(&mut r), Page::Session(asking.entity_id()), "after the last, the first");
+    assert_eq!(page(&mut r), Page::Session(asking.entity_id()), "and forward again");
 
     // Answered: back in its place.
     r.press("enter");
@@ -1875,7 +2377,7 @@ fn tabs_and_keys() {
     assert_eq!(page(&mut r), Page::Settings, "⌘, is the settings");
     r.shot("settings");
     assert!(r.cx.update(|cx| d.read(cx).settings_open()), "Settings is a tab");
-    r.press("cmd-1");
+    go_to_tab(&mut r, 0);
     let first = page(&mut r);
     assert!(r.cx.update(|cx| d.read(cx).settings_open()), "which stays while another is in front");
     r.press("cmd-,");
@@ -1891,7 +2393,7 @@ fn tabs_and_keys() {
     r.view = session_named(&mut r, "K3-Third");
     r.write("going on");
     assert_eq!(input(&mut r), "going on");
-    r.press("cmd-1");
+    go_to_tab(&mut r, 0);
     r.view = session_named(&mut r, "K1-First");
     r.write("here too");
     assert_eq!(input(&mut r), "here too");
@@ -1924,6 +2426,88 @@ fn tabs_and_keys() {
         std::thread::sleep(Duration::from_millis(20));
     }
     assert_eq!(r.cx.update(|cx| cx.windows().len()), 1);
+}
+
+/// A double click on a tab changes its name, and only its name.
+fn a_tab_is_renamed() {
+    use serde_json::{Value, json};
+    let base = std::env::temp_dir().join(format!("k0-desk-rename-{}", std::process::id()));
+    let repo = base.join("home/shop");
+    std::fs::create_dir_all(repo.join(".git")).unwrap();
+    let server = k0_server::start_with(k0_server::Config::scratch(&base), k0_server::services::run::Fake::new()).unwrap();
+    unsafe { std::env::set_var("K0_PORT", server.port().to_string()) };
+    let client = k0_board_view::api::Client { port: server.port() };
+    let story = client.call("POST", "/api/backlog/story", Some(&json!({ "project_path": repo, "title": "Shop" }))).unwrap_or_else(|e| panic!("{}", e.said));
+    let (id, key) = (story["id"].as_i64().unwrap(), story["key"].as_str().unwrap().to_string());
+    let title = |client: &k0_board_view::api::Client| -> Value {
+        client.call("GET", &format!("/api/backlog/story/{id}"), None).unwrap_or_else(|e| panic!("{}", e.said))["story"]["title"].clone()
+    };
+    let mut of_story = opening(repo.clone(), stand_in(), Conversation::new(Mode::Plan), true, &format!("{key}-Shop"));
+    (of_story.story, of_story.attached) = (Some(id), true);
+    let alone = opening(repo, stand_in(), Conversation::new(Mode::Plan), true, "Just looking");
+    let mut r = desk_rig(vec![of_story, alone]);
+    let d = desk_of(&mut r);
+    let boxed = |r: &mut Rig| r.cx.update(|cx| d.read(cx).renaming(cx));
+    let twice = |r: &mut Rig, name: &str| {
+        let view = session_named(r, name);
+        r.on(|w, cx| d.update(cx, |d, cx| d.go_to(view.entity_id(), w, cx)));
+        let ix = tab_titles(r).iter().position(|t| t == name).unwrap() + 1;
+        r.on(|w, cx| {
+            w.render_frame(cx);
+            w.click_with_options(("tab", ix), gpui_kit::test::ClickOptions::new().with_count(2), cx);
+        });
+    };
+
+    // The key stays out of the box; what is written takes its place, dashes and capitals by themselves.
+    let was = format!("{key}-Shop");
+    twice(&mut r, &was);
+    assert_eq!(boxed(&mut r), Some((format!("{key}-"), "Shop".into(), None)));
+    r.shot("a tab being renamed");
+    r.write("new shop front");
+    assert_eq!(boxed(&mut r).unwrap().1, "New-Shop-Front", "all of it was selected");
+    r.press("escape");
+    assert_eq!((boxed(&mut r), tab_titles(&mut r).contains(&was)), (None, true), "Esc leaves it as it was");
+
+    twice(&mut r, &was);
+    r.write("new shop front");
+    r.press("enter");
+    let now = format!("{key}-New-Shop-Front");
+    wait_for(&mut r, "the new name", |r| tab_titles(r).contains(&now));
+    assert_eq!((boxed(&mut r), title(&client)), (None, json!("New-Shop-Front")), "and on the board");
+
+    // A click somewhere else keeps it too; nothing written changes nothing.
+    twice(&mut r, &now);
+    r.write("window");
+    let away = r.on(|w, cx| {
+        w.render_frame(cx);
+        w.find("session-body").bounds().center()
+    });
+    r.on(|w, cx| w.click_at("session-body", away - w.find("session-body").bounds().origin, cx));
+    let last = format!("{key}-Window");
+    wait_for(&mut r, "kept by a click away", |r| tab_titles(r).contains(&last));
+    twice(&mut r, &last);
+    r.press("backspace");
+    r.press("enter");
+    assert_eq!((boxed(&mut r), title(&client)), (None, json!("Window")));
+
+    // With no story there is no key, and the name is written as one likes.
+    twice(&mut r, "Just looking");
+    assert_eq!(boxed(&mut r), Some((String::new(), "Just looking".into(), None)));
+    r.write("Looking again");
+    r.press("enter");
+    assert!(tab_titles(&mut r).contains(&"Looking again".to_string()));
+
+    // k0 away: the words stay, with why.
+    unsafe { std::env::set_var("K0_PORT", "1") };
+    twice(&mut r, &last);
+    r.write("lost");
+    r.press("enter");
+    wait_for(&mut r, "why not", |r| shown(r, "tab-name-trouble"));
+    assert_eq!(boxed(&mut r).unwrap().1, "Lost");
+    r.press("escape");
+    assert!(tab_titles(&mut r).contains(&last));
+    server.shutdown();
+    let _ = std::fs::remove_dir_all(base);
 }
 
 fn the_header_and_its_buttons() {
@@ -2270,13 +2854,20 @@ fn two_real_claudes(folder: PathBuf) {
     .unwrap();
     unsafe { std::env::set_var("K0_PORT", port.to_string()) };
     let asks = opening(one, find_claude(), Conversation::new(Mode::Plan), false, "K91-Asks");
-    let mut knows = opening(two.clone(), find_claude(), Conversation::new(Mode::Free), false, "K92-Knows");
+    let mut knows = opening(two.clone(), find_claude(), Conversation::new(Mode::Free), false, "K1-Knows");
     knows.launch.mode = Mode::Free;
+    assert!(std::process::Command::new("git").args(["init", "-q"]).current_dir(&two).status().unwrap().success());
+    let made = k0_server::testing::call(&server.app, "POST", "/api/backlog/story", Some(serde_json::json!({"project_path": two, "title": "Knows"}))).1;
+    let story = made["id"].as_i64().expect("a story");
+    server.app.db.lock().unwrap().attach_session(story, &knows.launch.session_id, None).unwrap();
+    server.app.db.lock().unwrap().set_terminal_window(story, Some(&format!("desk:{}", knows.launch.session_id))).unwrap();
+    knows.story = Some(story);
+    knows.attached = true;
     let mut r = desk_rig(vec![asks, knows]);
     r.cx.update(k0_desk::link::start);
-    let (a, b) = (session_named(&mut r, "K91-Asks"), session_named(&mut r, "K92-Knows"));
+    let (a, b) = (session_named(&mut r, "K91-Asks"), session_named(&mut r, "K1-Knows"));
     let show = |r: &mut Rig| {
-        for (who, v) in [("K91", &a), ("K92", &b)] {
+        for (who, v) in [("K91", &a), ("K1", &b)] {
             let items = r.cx.update(|cx| v.read(cx).session().talk.items.clone());
             items.iter().for_each(|i| println!("{who} {i:?}"));
         }
@@ -2294,17 +2885,31 @@ fn two_real_claudes(folder: PathBuf) {
     let heard = |n: usize| move |v: &SessionView| {
         v.session().talk.phase == Phase::Idle && v.session().talk.items.iter().filter(|i| matches!(i, Item::Session { .. })).count() >= n
     };
-    r.write("Ask @K92-Knows which colour is written in the file colour.txt of its folder, then tell me the colour. ");
+    r.write("Ask @K1-Knows which colour is written in the file colour.txt of its folder, then tell me the colour. ");
     r.press("enter");
     r.until("an answer from the other", heard(1));
     show(&mut r);
     assert!(said(&r.items()).to_lowercase().contains("teal"), "{}", said(&r.items()));
-    r.write("Have @K92-Knows create a file done.txt in its folder with the word yes in it, and tell me when it is there. ");
+    r.write("Have @K1-Knows create a file done.txt in its folder with the word yes in it, and tell me when it is there. ");
     r.press("enter");
     r.until("the work done", heard(2));
     show(&mut r);
     assert_eq!(std::fs::read_to_string(two.join("done.txt")).unwrap().trim(), "yes");
     println!("two real Claudes: they talked, and one worked for the other");
+    let state = || k0_server::testing::call(&server.app, "GET", &format!("/api/backlog/story/{story}"), None).1["story"]["state"].clone();
+    assert_ne!(state(), "Done");
+    r.write("Now close @K1-Knows: its story is finished. ");
+    r.press("enter");
+    let end = Instant::now() + Duration::from_secs(300);
+    while state() != "Done" || r.cx.update(|cx| desk.read(cx).sessions().len()) > 1 {
+        if Instant::now() > end {
+            show(&mut r);
+            panic!("never closed: {}", state());
+        }
+        r.settle();
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    println!("and the other closed its story, and its tab, by itself");
     server.shutdown();
 }
 
@@ -3139,6 +3744,7 @@ fn main() {
         for (name, test) in [
             ("writing and sending", writing_and_sending as fn()),
             ("tabs and keys", tabs_and_keys),
+            ("a tab is renamed", a_tab_is_renamed),
             ("the header and its buttons", the_header_and_its_buttons),
             ("a session stopped halfway", a_session_stopped_halfway),
             ("alive while working", alive_while_working),
@@ -3149,6 +3755,8 @@ fn main() {
             ("a window reopened sleeps until somebody writes", a_window_reopened_sleeps_until_somebody_writes),
             ("answering with keys", answering_with_keys),
             ("a picture is pasted", a_picture_is_pasted),
+            ("a file is dropped", a_file_is_dropped),
+            ("a file dropped in own words", a_file_dropped_in_own_words),
             ("lists write themselves", lists_write_themselves),
             ("a picture in own words", a_picture_in_own_words),
             ("a message waits for the question", a_message_waits_for_the_question),
@@ -3156,6 +3764,9 @@ fn main() {
             ("the files panel is dragged", the_files_panel_is_dragged),
             ("where it sits", where_it_sits),
             ("a handover is a click away", a_handover_is_a_click_away),
+            ("one colour for a story", one_colour_for_a_story),
+            ("an epic is named like a story", an_epic_is_named_like_a_story),
+            ("back and forward", back_and_forward),
             ("context and the next step", context_and_the_next_step),
             ("the uat beside the conversation", the_uat_beside_the_conversation),
             ("your messages on the right", your_messages_on_the_right),
@@ -3167,12 +3778,14 @@ fn main() {
             ("one face and one size", one_face_and_one_size),
             ("the tabs are tabs", the_tabs_are_tabs),
             ("the tabs scroll", the_tabs_scroll),
+            ("the tabs with a star", the_tabs_with_a_star),
+            ("the starred tabs stay in sight", the_starred_tabs_stay_in_sight),
             ("updating and restarting", updating_and_restarting),
             ("the list under a slash", the_list_under_a_slash),
             ("sessions write to each other", sessions_write_to_each_other),
             ("the repository and the branch", the_repository_and_the_branch),
             ("signing in again", signing_in_again),
-            ("bringing everything here", bringing_everything_here),
+            ("the search by repository", the_search_by_repository),
             ("no claude here", no_claude_here),
             ("the gallery", the_gallery),
             ("the board in the window", || {

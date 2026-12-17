@@ -1,6 +1,6 @@
 ---
 name: k0-split
-description: Breaks a k0 story that will not close — too big, or open for weeks — into tasks that inherit the parent's decisions and context, so nothing has to be explained a second time. Reads what the story already holds, says plainly what it based the split on, proposes the tasks and creates them under the parent once the user agrees. Use this skill when the user types "/k0-split", or says "split K42", "this story is too big", "it has been open for weeks", "break it into pieces", "spezza K42", "questa storia è troppo grande", "dividila in task", "non si chiude mai". Do not use it to create unrelated stories (that is /k0-story), to discuss a story that is merely vague (/k0-discuss), or to decide what to work on next (/k0-next).
+description: Breaks a k0 story that is too big or never closes into tasks that inherit its decisions. Use for "/k0-split", "split K42", "this story is too big", "spezza K42", "dividila in task".
 ---
 
 # /k0-split [key]
@@ -65,8 +65,8 @@ that already apply to it — so the first thing a task does is not re-explain th
 4. **Propose the tasks.** Two to five. More than five and you are not splitting the story, you
    are rewriting the epic — say that instead and stop. For each one:
 
-   - a title of 2 to 4 short words in his language, with capitals and joined by dashes
-     (`Export-Retries`), 40 characters at most, no accents — the shape of every other note on
+   - a title of 2 to 6 short words in his language, with capitals and joined by dashes
+     (`Export-Retries`), 60 characters at most, no accents — the shape of every other note on
      the board;
    - one line saying what it finishes — a piece that can reach `Done` on its own;
    - **the decisions it inherits, by label**: `D1, D4, D7`. A superseded decision is never

@@ -8,7 +8,7 @@ mod glyph;
 mod kanban;
 mod list;
 pub mod logic;
-mod look;
+pub mod look;
 pub mod model;
 pub mod prefs;
 pub mod roadmap;
@@ -182,6 +182,8 @@ pub(crate) struct Finder {
 }
 
 pub struct BoardView {
+    /// The stories whose session stopped halfway (see `set_stopped`).
+    stopped: HashSet<i64>,
     pub api: BoardApi,
     pub(crate) client: Client,
     pub(crate) board: Option<Board>,
@@ -329,6 +331,7 @@ impl BoardView {
         ];
         let prefs = Prefs::load();
         let mut this = BoardView {
+            stopped: HashSet::new(),
             client: Client { port: api.port },
             api,
             board: None,
@@ -467,19 +470,23 @@ impl BoardView {
         cx.notify();
     }
 
-    /// Every story's whole name by its key: `K1700` → `K1700-Terminal-UI`, the name its sessions go by.
+    /// Every story's whole name by its key: `K1700` → `K1700-Terminal-UI`, the name its sessions go by;
+    /// and every epic's, with no id: an epic is found by its key.
     pub fn story_names(&self) -> HashMap<String, k0_engine::links::StoryRef> {
         self.board
             .as_ref()
             .map(|b| {
-                b.stories()
-                    .iter()
-                    .filter(|s| !s.key.is_empty())
-                    .map(|s| {
-                        let name = format!("{}-{}", s.key, s.title.split_whitespace().collect::<Vec<_>>().join("-"));
-                        let story = k0_engine::links::StoryRef { name, state: s.state.clone(), id: s.id };
+                let whole = |key: &str, title: &str| format!("{key}-{}", title.split_whitespace().collect::<Vec<_>>().join("-"));
+                let epics = b.settled.epics.iter().filter(|e| !e.key.is_empty()).map(|e| {
+                    let epic = k0_engine::links::StoryRef { name: whole(&e.key, &e.title), state: e.state.clone(), status: logic::EPIC, ..Default::default() };
+                    (e.key.clone(), epic)
+                });
+                epics
+                    .chain(b.stories().iter().filter(|s| !s.key.is_empty()).map(|s| {
+                        let name = whole(&s.key, &s.title);
+                        let story = k0_engine::links::StoryRef { name, state: s.state.clone(), status: s.shown().into(), id: s.id, ..Default::default() };
                         (s.key.clone(), story)
-                    })
+                    }))
                     .collect()
             })
             .unwrap_or_default()
@@ -492,11 +499,17 @@ impl BoardView {
 
     /// A story named by its key (`K1700`) taken to work as a click on it would: its tab if it has
     /// one, a new session if not. False when there is something to look at on the board instead: it
-    /// does not know the key, the story is done and its panel opens, or it waits on another and k0
+    /// does not know the key, it is an epic's and its panel opens, the story is done and its panel opens, or it waits on another and k0
     /// asks first.
     pub fn open_key(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let found = self.board.as_ref().and_then(|b| b.stories().iter().find(|s| s.key.eq_ignore_ascii_case(key)).cloned());
-        let Some(s) = found else { return false };
+        let Some(s) = found else {
+            let epic = self.board.as_ref().and_then(|b| b.settled.epics.iter().find(|e| e.key.eq_ignore_ascii_case(key)).map(|e| e.id));
+            if let Some(id) = epic {
+                self.open_side_epic(id, cx);
+            }
+            return false;
+        };
         let asks = s.session_id.is_none() && s.deps.iter().any(|d| d.state != "Done");
         self.act_on(logic::Found::Story(s.id), "terminal", window, cx);
         !s.done() && !asks
@@ -537,6 +550,21 @@ impl BoardView {
         self.board.as_ref().is_some_and(|b| b.mode == "driving")
     }
 
+    /// The stories whose session stopped halfway, which only the window that runs them knows.
+    pub fn set_stopped(&mut self, stopped: HashSet<i64>, cx: &mut Context<Self>) {
+        if self.stopped != stopped {
+            self.stopped = stopped;
+            self.mark_stopped();
+            cx.notify();
+        }
+    }
+
+    fn mark_stopped(&mut self) {
+        for s in self.board.iter_mut().flat_map(|b| &mut b.settled.stories) {
+            s.stopped = self.stopped.contains(&s.id);
+        }
+    }
+
     fn take(&mut self, board: Board, same: bool) {
         self.quiet = if same { self.quiet + 1 } else { 0 };
         // An epic that is no longer in the answer has been deleted: the way out is taken for you.
@@ -553,6 +581,7 @@ impl BoardView {
             self.prefs.save();
         }
         self.board = Some(board);
+        self.mark_stopped();
         self.trouble = None;
     }
 
@@ -1479,6 +1508,15 @@ impl BoardView {
         if own || listed { ed.module.clone() } else { String::new() }
     }
 
+    /// The type the editor stands on, by the same rule: a project's own does not follow a story into
+    /// a repository that lacks it.
+    pub(crate) fn editor_kind(&self, ed: &Editor) -> String {
+        let Some(path) = &ed.project else { return ed.kind.clone() };
+        let own = ed.story.as_ref().is_some_and(|s| s.project_path == *path && s.kind == ed.kind);
+        let listed = self.board.as_ref().is_none_or(|b| b.settled.types_for(path).contains(&ed.kind));
+        if own || listed { ed.kind.clone() } else { String::new() }
+    }
+
     /// Saves the story; `then` is Quick Start or Discuss, which go once it is written.
     pub(crate) fn save(&mut self, then: Option<&'static str>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(Side::Editor(ed)) = self.side.clone() else { return };
@@ -1507,8 +1545,9 @@ impl BoardView {
         let had_session = ed.story.as_ref().and_then(|s| s.session_id.clone());
         // Only what changed is sent: a module its project has since dropped stays as it was.
         let mut labels = serde_json::Map::new();
-        if backlog && ed.kind != ed.story.as_ref().map(|s| s.kind.clone()).unwrap_or_default() {
-            labels.insert("type".into(), json!(ed.kind));
+        let kind = self.editor_kind(&ed);
+        if backlog && kind != ed.story.as_ref().map(|s| s.kind.clone()).unwrap_or_default() {
+            labels.insert("type".into(), json!(kind));
         }
         let module = self.editor_module(&ed);
         if backlog && module != ed.story.as_ref().map(|s| s.module.clone()).unwrap_or_default() {

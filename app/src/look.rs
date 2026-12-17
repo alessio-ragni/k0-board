@@ -72,6 +72,7 @@ pub fn paint(cx: &mut App) {
         t.tokens.button_hover = over.into();
         t.tokens.button_active = down.into();
     });
+    crate::desk::paint_dots(cx);
     // Everything drawn again in the new size and face, the board included.
     cx.refresh_windows();
 }
@@ -79,6 +80,11 @@ pub fn paint(cx: &mut App) {
 /// Ink on a state colour: the state colours are light in both themes.
 pub fn ink() -> Hsla {
     rgb(0x1f2328).into()
+}
+
+/// Ink on any state's colour, the black of what is not to be done too.
+pub fn ink_on(colour: Hsla) -> Hsla {
+    if colour.l < 0.4 { k0_board_view::look::ink_on(colour) } else { ink() }
 }
 
 /// The yellow of a note: what the person wrote.
@@ -100,6 +106,8 @@ pub enum Stand {
     Starting,
     Idle,
     Working,
+    /// At work inside a plan.
+    Planning,
     Answer,
     Approval,
     Stopped,
@@ -113,6 +121,7 @@ impl Stand {
         }
         match talk.open_ask().map(|ix| &talk.items[ix]) {
             Some(k0_engine::conversation::Item::Ask(ask)) if talk.phase == Phase::Waiting => Stand::asked(&ask.kind),
+            _ if talk.phase == Phase::Working && talk.mode == k0_engine::wire::Mode::Plan => Stand::Planning,
             _ => talk.phase.into(),
         }
     }
@@ -137,17 +146,60 @@ impl From<Phase> for Stand {
     }
 }
 
-pub fn state(stand: impl Into<Stand>) -> Hsla {
+/// The board's word for where a session stands: what the colour of its story's note says.
+pub fn status(stand: impl Into<Stand>) -> &'static str {
     match stand.into() {
-        Stand::Off => rgb(0xe2dfd6),
-        Stand::Starting => rgb(0xc9dbfb),
-        Stand::Idle => rgb(0xfde68a),
-        Stand::Working => rgb(0xa9c9f5),
-        Stand::Answer => rgb(0xfbb4b4),
-        Stand::Approval => rgb(0xfdd0a2),
-        Stand::Stopped => rgb(0xf47c7c),
+        Stand::Off => "BACKLOG",
+        Stand::Starting | Stand::Planning => "PLANNING",
+        Stand::Idle => "IDLE",
+        Stand::Working => "WORKING",
+        Stand::Answer => "ASK",
+        Stand::Approval => "PLANNED",
+        Stand::Stopped => "STOPPED",
     }
-    .into()
+}
+
+/// A status's colour, from the board's one table (`board/src/look.rs`).
+pub fn colour(status: &str, cx: &App) -> Hsla {
+    k0_board_view::look::status_colour(status, dark(cx))
+}
+
+/// The colour of where a session stands.
+pub fn state(stand: impl Into<Stand>, cx: &App) -> Hsla {
+    colour(status(stand), cx)
+}
+
+/// A story's or a session's dot, in the colour of its note.
+pub fn dot(status: &str, size: f32, cx: &App) -> Div {
+    k0_board_view::look::dot(status, size, dark(cx))
+}
+
+fn dark(cx: &App) -> bool {
+    cx.try_global::<Theme>().is_some_and(|t| t.mode == ThemeMode::Dark)
+}
+
+/// A status's dot written in a text: its colour, and whether only its edge is drawn — black would
+/// be lost on dark paper.
+pub fn written_dot(status: &str, cx: &App) -> (u32, bool) {
+    let rim = k0_board_view::look::rim(status, dark(cx));
+    (hex(rim.unwrap_or_else(|| colour(status, cx))), rim.is_some())
+}
+
+/// `0xrrggbb`.
+pub fn hex(colour: Hsla) -> u32 {
+    let c = Rgba::from(colour);
+    let part = |v: f32| (v * 255.).round() as u32;
+    part(c.r) << 16 | part(c.g) << 8 | part(c.b)
+}
+
+/// An epic's own colour, the one it has on the board, by its key.
+pub fn epic(key: &str, cx: &App) -> Hsla {
+    k0_board_view::look::epic_colour(k0_board_view::logic::epic_hue(key), dark(cx))
+}
+
+/// An epic's dot.
+pub fn epic_dot(key: &str, size: f32, cx: &App) -> Div {
+    div().size(px(size)).flex_none().rounded_full().bg(epic(key, cx))
 }
 
 /// A permission mode's colour, as Claude Code paints it: plan teal, edits allowed purple, don't
@@ -207,6 +259,7 @@ pub fn state_name(stand: impl Into<Stand>) -> &'static str {
         Stand::Starting => "Waking up",
         Stand::Idle => "Your turn",
         Stand::Working => "Working",
+        Stand::Planning => "Planning",
         Stand::Answer => "Needs answer",
         Stand::Approval => "Needs approval",
         Stand::Stopped => "Stopped",

@@ -6,6 +6,7 @@
   "scripts": {
     "site": "node site/build.mjs",
     "site:check": "node site/build.mjs --check",
+    "site:test": "node --test \"site/tests/*.test.mjs\"",
     "site:deploy": "sh site/deploy.sh",
     "serve": "node site/build.mjs && node site/serve.mjs"
   }

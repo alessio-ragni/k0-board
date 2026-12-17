@@ -12,7 +12,7 @@ one thing: break one and the window starts to feel like several apps glued toget
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────────────────┐
-│ ● ● ●  [k0 ⌘0] [Settings ×] [What's New ×] [● K42-Name ⌘1] [● K7-Other ⌘2] +3 more   [Update k0] │  ← title bar = tab strip
+│ ● ● ●  [k0 ⌘0] [★● K42-Name ⌘1] [Settings ×] [What's New ×] [● K7-Other] +3 more   [Update k0 (1.2.3)] │  ← title bar = tab strip
 ├──────────────────────────────────────────────────────────────────────────────────────┤
 │ Your turn · repo/branch                                               [Verify ⌘⇧V] [Done ⌘⇧D] [▮] │  ← a session's bar (sessions only)
 │                                                                                      │
@@ -31,24 +31,67 @@ development version.
 
 - **It is the title bar.** One bar: no second row of tabs under it.
 - **The board** is always first, never closes, ⌘0.
-- **Pages** come next: Settings, then the page open (What's New, Changelog, Usage, Files). A page
+- **The tabs with a star** come next, in the order they were given it, and no colour moves them. **Only the
+  tab in front has a star to click**, on the left: an outline, full and dark under the pointer and once
+  given. Behind, a tab with a star shows it before its dot, as a mark and not a button (a click goes to
+  the tab); one without shows nothing, so that the names have the room. Only these have ⌘1…⌘9. They stay
+  in sight while the others scroll, take at most 60% of the bar and then scroll among themselves. The
+  star lasts across a restart, until the tab is closed. Tabs are never dragged.
+- **A double click on a session's tab** changes its name in the tab itself: the key stays outside the box. Enter or a
+  click elsewhere keeps it, Esc does not; what k0 refuses stays there with why.
+- **Pages** come after them: Settings, then the page open (What's New, Changelog, Usage, Files). A page
   is a **white tab with ×**. It stays open while other tabs are in front, until its × is pressed;
   closing it brings back the tab that was in front before.
-- **Sessions** follow, in the order of their colour (a strong red, *Stopped*, for one whose
-  Claude went away halfway, red a question, orange a plan or a permission, yellow, blue, white) and of opening
-  within one; each tab carries its state's dot, its whole name, and ⌘1…⌘9.
+- **The other sessions** follow, in the order of their colour (a strong red, *Stopped*, for one whose
+  Claude went away halfway, red a question, orange a plan or a permission, yellow, blue, white; one asleep has its note's) and of opening
+  within one; each tab carries its state's dot and its whole name, and no number.
 - **Every tab is as wide as its name**, which is cut only when it is wider than the whole strip.
 - **Every tab has the same shape**: rounded on top, the same height. The one in front is
   filled (with its session's state colour, or white for the board and pages) and has no dot, since
   it is all that colour; one behind shows its dot, and its outline only under the pointer — never
   the fill of a button.
 - **The tabs scroll sideways** when they do not all fit: the mouse wheel over them, or a swipe.
-  The board's tab stays still on the left, **+N more** and the update on the right. Going to a tab
+  The board's tab and those with a star stay still on the left, **+N more** and the update on the right. Going to a tab
   brings it into sight; after that it can be scrolled away, and no redraw brings it back.
 - **+N more** counts the sessions' tabs not wholly in sight and the live sessions that have no tab
   here, and opens the search.
 - **On the right, only the update**: the Update button when one is downloaded, or what it is
   doing. It never gets pushed out. Settings is not there: it is a page.
+
+## The search
+
+⌘K. Under the box, a button for each repository with sessions open — a tab, even asleep, or a Claude
+running elsewhere — with their number, `k0 (14)`, the most first, on more lines when they do not fit. One is picked at
+a time, filled dark; pressed again it lets go. It narrows every kind of line, together with the
+words written, and the cursor stays in the box. The numbers never follow what is written.
+
+## One colour for a story
+
+A story has **the colour of its note on the board, wherever it is named**: its tab and its bar, the dot
+in a message, in Story, in ⌘K and under an `@`, the pill in List, in Roadmap and in its panel.
+
+| Colour | Says |
+|---|---|
+| strong red | its session stopped halfway |
+| red | it asks something |
+| orange | it waits for a yes: a plan or a permission |
+| yellow | your turn |
+| blue, light blue | at work, planning |
+| grey | nobody has begun it |
+| green | done |
+| violet | postponed |
+| black | not to be done; on dark paper, with a light edge |
+
+- The colours are in one table, `status_colour` in `board/src/look.rs`; what a story shows is
+  `Story::shown`. Nothing else chooses a colour for a story.
+- **Where there is a dot the state is not written too**, not even under the pointer, which shows the
+  whole name. In Story the dot comes first and the name is a link as in a message, wavy line and all,
+  never a button with a fill. **An epic is named the same way**, there, in a message and in ⌘K, its dot in
+  the colour it has on the board (`look::epic`), which says which one it is and not how it stands; a click
+  opens its panel. Postponed and
+  discarded are never written beside their colour.
+- **Asleep, a session keeps the colour of its note**, and its bar says *Asleep*. White is only for a
+  session on no story.
 
 ## The board
 
@@ -60,11 +103,11 @@ development version.
   opens every file of the repository, and the globe.
 - **Tickets**, the last of the four switches, is only to read: no button there changes a ticket. Links
   are a column of their own. What a client wrote is plain text, never markdown, and only `http(s)`
-  addresses are opened. The panel beside takes the links' and the story's columns in a small window.
+  addresses are opened. The panel's history names who did what. The panel beside takes the links' and the story's columns in a small window.
 - **A note has no git mark.** Old and Others, at the right, keep the mark with its number.
 - **A note's type and module** are two small labels at its foot: the type outlined, the module
   filled, faint when its project no longer lists it. An empty one draws nothing. The bar filters by
-  them: a pill per type, and *None*, beside the states' pills, and one menu for the module, there
+  them: a pill per type (a project's own after the five; the editor offers those of the story's repository only), and *None*, beside the states' pills, and one menu for the module, there
   only when some repository has modules. The menu opens under its own button.
 
 ## The k0 menu
@@ -97,9 +140,16 @@ There is no Done button anywhere: a page closes with its ×.
   four), on a story its **next step**, grey: *Next: Plan* until it has a plan, *Next: Work* after, *Next: UAT* while a UAT is ready to be done,
   and, in the same button past a line, a ▾ that lists every step in order (Discuss ⌘⇧S, Plan ⌘⇧P, Work ⌘⇧W, Ultrawork ⌘⇧U, UAT ⌘⇧T) and a
   line on each. It stays whatever the story's state, until it is closed or put aside. No buttons
-  for skills. Effort and Model on the right, filled in
+  for skills. **A button that sends** (Next, its list, Verify, Done, and their keys) sends what the box says with its
+  command at the end, as one message, and empties the box: nothing goes unseen, nothing is left behind. Folded,
+  a message of yours always shows the k0 action it ends with. Effort and Model on the right, filled in
   from the first frame. They are the session's own: a pick stays with it across restarts and is
   never shown on, or given to, another session.
+
+- **A file** dropped anywhere on the session, or pasted, goes in the box at the cursor as a mark with its name, a
+  long one cut in the middle; what Claude gets is where it is, never a copy. A picture goes as a picture. While one is
+  held over the session, the box's edge turns the colour of the text. A question's own words take what is dropped on
+  them. Shown in the conversation it is its name, a link.
 
 - **The list under `/`** opens wherever in the message a `/` begins a word, and stands on that `/`,
   above its line. What is picked goes there and nothing else in the box moves; it is sent at once
@@ -124,30 +174,33 @@ There is no Done button anywhere: a page closes with its ×.
   Context holds every figure about the session — the tokens, the week day by day — and Claude's
   task list; none of them is repeated in the bar or by the box. It says things in as few words as they
   take, above all when there is nothing to say, and never a size that is a guess. The bar is
-  measured on where Claude compacts, and the line under it changes that. A day of the week is green
-  below 80% of a seventh, yellow from there to a seventh, red past it. It has to read well at its
+  measured on where Claude compacts, and the line under it changes that. A day of the week is measured on its
+  share: what was left that morning over the days from then to the reset. Green below 70% of it, yellow from there,
+  red past it; a day to come has its share in grey. Under *Resets*, two lines to count with the weekend or
+  without, the one in force in bold and nothing round it; without, a weekend nobody worked in is grey. It has to read well at its
   narrowest, 230 px.
 - **Story says a handover first**, on both stories: *HANDED OVER BY*, *HANDED OVER TO*, the open ones
-  first, with the repository, the state and two lines at most of what it is about. What is there is not
+  first, with the repository and nothing else. What is there is not
   said again under *BEFORE IT* and *AFTER IT*, where a story of another repository carries its name too.
 - **Beside the conversation** there is one thing at a time, half the width or the whole, with its name, *Full width* and
   *Close* on top: a file, or the story's **UAT**. A file opened over the UAT gives it back when closed. The UAT opens at
   the first step left and then where it was; what Claude writes in it never moves what is being read, a part that is over
-  closes, and the number of a step quotes it in the box as the number of a line does. It is the story's: it has a row in
+  closes, a picture is small under its step, **Pictures** shows them whole in the same place, turned by hand and by nothing else (`< 1/12 >`, ← →, Esc), with a red
+  number and a thin line on what to look at, three at most, and its words below, and the number of a step quotes it in the box as the number of a line does. It is the story's: it has a row in
   **Story**, and no tab of its own.
-- **Going to a session** — its tab, ⌘1…⌘9, ⌘⌥← ⌘⌥→ — puts the cursor in its box.
+- **Going to a session** — its tab, ⌘1…⌘9 for one with a star, ⌘⌥← ⌘⌥→ — puts the cursor in its box.
 
 ## Links and commands in the text
 
 Every link has the colour of the text and a faint line under it, and takes its colour only under
 the pointer. A story is one link — its whole name and the dot of its state — with a **wavy** line;
-everything else has a straight one. The dot is the story's state on the board, not its session's, and
+everything else has a straight one. The dot has the colour of the story's note, and
 follows it in the messages already on screen (one with something selected waits for the selection to
 go). The name written again right after the key (`K42 · Fix-It`, `K42 «Fix it»`) is shown once, only
 when it is the same name. A web address is a link wherever it is written, in code too and
 without its `https://` (`localhost:8084/admin`, `k0-board.com`); only a block of code is left alone.
 A `/command` the session knows is a link: a click puts it in
-the box with a space after it, ⌘-click sends it. `/` alone, or a path that names nothing, is never a link.
+the box after what is there, never in its place and never twice, with a space after it; ⌘-click sends it alone. `/` alone, or a path that names nothing, is never a link.
 
 **A line of a list** in Claude's answers is something to answer. At rest it looks like any list;
 with the pointer on the line, its number takes a button's grey fill (a bullet becomes ↩), darker on
@@ -163,8 +216,8 @@ of a block of code — goes as it is.
 ## Keys
 
 ⌘ + a letter is an action of the window (⌘F, ⌘K, ⌘M, ⌘,); ⌘⇧ + a letter is a k0 action on the
-story in front, by its first letter; ⌘ + a number is a place; ⌘⌥ + an arrow moves between
-sessions (⌘⇧ + an arrow is the box's own: it selects). Every key is listed in Settings → Shortcuts and in `docs/shortcuts.md`, from the same
+story in front, by its first letter; ⌘ + a number is a place; ⌘⌥ + an arrow goes back to
+where one was, and forward again (⌘⇧ + an arrow is the box's own: it selects). Every key is listed in Settings → Shortcuts and in `docs/shortcuts.md`, from the same
 table (`SHORTCUTS` in `app/src/desk.rs`).
 
 ## Golden rules
@@ -186,4 +239,4 @@ table (`SHORTCUTS` in `app/src/desk.rs`).
 - [ ] Is it in the README's description of the window?
 - [ ] Is it in the mockup (`docs/mockup`), on every device or with the reason why not? Does
       `node scripts/mockup/check.mjs` pass?
-- [ ] Was it tried in k0 Dev (`scripts/mac-app.sh --dev`)?
+- [ ] Was it tried, with a picture of each point (`app/examples/trial.rs`, and k0 Dev for what needs the real window)?

@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
   <link rel="stylesheet" href="/site.css">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Your board, on every machine","description":"k0 Cloud keeps a copy of your Claude Code board: read it in a browser, on your phone too, signed in with GitHub or Google — while files, diffs and commits never leave your machine.","url":"https://k0-board.com/features/cloud/","dateModified":"2026-12-15","isPartOf":{"@type":"WebSite","name":"k0","url":"https://k0-board.com/"},"about":{"@type":"SoftwareApplication","name":"k0","applicationCategory":"DeveloperApplication"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Your board, on every machine","description":"k0 Cloud keeps a copy of your Claude Code board: read it in a browser, on your phone too, signed in with GitHub or Google — while files, diffs and commits never leave your machine.","url":"https://k0-board.com/features/cloud/","dateModified":"2026-12-16","isPartOf":{"@type":"WebSite","name":"k0","url":"https://k0-board.com/"},"about":{"@type":"SoftwareApplication","name":"k0","applicationCategory":"DeveloperApplication"}}</script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -96,6 +96,14 @@ story to k0 Cloud and is told its K number at once. When k0 runs, the story is i
 repository it was meant for, and its Log says which key left it.</p>
 <p>A key only leaves stories: it cannot read your board or start a session, and you can revoke it at any
 time. <a href="https://github.com/alessio-ragni/k0-board/blob/main/docs/cloud-api.md" target="_blank" rel="noreferrer">How to send one</a>.</p>
+<h2>Your clients' requests, from your own programs</h2>
+<p>k0 sends no email and no message for you. Instead, each project has its own keys and webhooks, in
+<em>API &amp; webhooks</em> at <code>k0-board.com/app/projects.html</code>. With a key, a program of yours opens a client's
+request, reads it, comments, attaches files, corrects it and says that it is validated or closed. A
+webhook tells an address of yours, with a signature to check, when a request arrives, moves or gets a
+comment. From there the email, the chat message or the report is yours to write.</p>
+<p>A key reaches the requests of one project and never your stories.
+<a href="https://github.com/alessio-ragni/k0-board/blob/main/docs/tickets-api.md" target="_blank" rel="noreferrer">Every call, with a program to start from</a>.</p>
 <h2>Small print</h2>
 <p>The board needs no account: without one everything stays on this machine and works the same.
 <code>K0_CLOUD=off</code> in the environment k0 starts in switches the cloud off entirely.</p>
@@ -123,7 +131,7 @@ time. <a href="https://github.com/alessio-ragni/k0-board/blob/main/docs/cloud-ap
       <p class="pager">
         <a href="/features/ultrawork/">← A conductor for the whole epic</a>
         <a class="btn btn-outline" href="/features/">All features</a>
-        <a href="/features/import/">Start with the work you already did →</a>
+        <a href="/features/client-requests/">One page for what your client asks →</a>
       </p>
     </section>
 

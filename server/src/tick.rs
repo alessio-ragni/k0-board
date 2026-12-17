@@ -106,7 +106,8 @@ pub fn derive_status(app: &App, story: &Row, live: &HashMap<String, Live>) -> (S
         "waiting" => {
             if session.waiting_for.as_deref() == Some("input needed") {
                 "ASK"
-            } else if plan_mode || pending_plan {
+            } else if plan_mode || pending_plan || session.waiting_for.as_deref().is_some_and(|w| w.contains("permission")) {
+                // A plan or a permission: something to say yes to.
                 "PLANNED"
             } else {
                 "ASK"
@@ -209,6 +210,9 @@ pub fn tick_locked(app: &App, db: &Db) -> HashMap<String, Live> {
         idle::sweep(app, &live);
     }
     finish_waiting(app, db, &live);
+    if due(app, "pictures", 24 * HOUR) {
+        crate::api::forget_old_pictures(app, db);
+    }
     if due(app, "update", HOUR) {
         update::check(app);
     }

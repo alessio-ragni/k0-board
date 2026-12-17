@@ -758,7 +758,7 @@ fn a_handover_is_seen_from_both_sides() {
     let (db, _d) = fresh("handovers");
     let told = |title: &str, from: &str| {
         let body = format!("TLDR: {title}, please.\n\n## Handover\n- From: {from}\n- Why: it waits · K1 · on it\n\n## What is needed\n1. It");
-        db.create_story(NewStory { title: title.into(), project_path: "/tmp/b".into(), body: Some(body), ..Default::default() }).unwrap()
+        db.create_story(NewStory { title: title.into(), project_path: "/tmp/b".into(), body: Some(body.into()), ..Default::default() }).unwrap()
     };
     let sender = story(&db, "/tmp/a", "sender"); // K1
     let done = told("first", "a · K1 · session K1-Sender"); // K2
@@ -778,7 +778,7 @@ fn a_handover_is_seen_from_both_sides() {
     assert_eq!(keys(&w["handovers"]["to"]), ["K3", "K2"], "the open one first, with an arrow or without");
     assert_eq!(
         w["handovers"]["to"][0],
-        json!({"id": id(&open), "key": "K3", "title": "second", "state": "Backlog", "project_path": "/tmp/b", "repo_name": "b", "tldr": "second, please."})
+        json!({"id": id(&open), "key": "K3", "title": "second", "state": "Backlog", "project_path": "/tmp/b", "repo_name": "b"})
     );
     assert_eq!(keys(&w["before"]), ["K3"], "the arrows are said as they were");
     let w = backlog::whereabouts(&db, id(&done)).unwrap();
@@ -862,9 +862,13 @@ fn a_story_has_a_type_and_a_module() {
     assert!(refused.is_err(), "a type that is not in the list");
     assert_eq!(db.get_story(id(&s)).unwrap().unwrap()["type"], "", "and nothing was written");
 
-    assert_eq!(k0_core::db::type_refusal(&r, &json!("Feature")), None);
-    assert_eq!(k0_core::db::type_refusal(&r, &json!("")), None);
-    assert!(k0_core::db::type_refusal(&r, &json!("feature")).unwrap().contains("Bug, Feature, Change, Question, Chore"));
+    let types = k0_core::db::types_with(&[]);
+    assert_eq!(k0_core::db::type_refusal(&types, &json!("Feature")), None);
+    assert_eq!(k0_core::db::type_refusal(&types, &json!("")), None);
+    assert!(k0_core::db::type_refusal(&types, &json!("feature")).unwrap().contains("Bug, Feature, Change, Question, Chore"));
+    let more = k0_core::db::types_with(&[" Content ".into(), "bug".into(), "".into(), "content".into()]);
+    assert_eq!(more.last().map(String::as_str), Some("Content"), "its own come last, once, and never twice the same word");
+    assert_eq!(more.len(), 6);
     let modules = vec!["Billing".to_string(), "Maps".to_string()];
     assert_eq!(k0_core::db::module_refusal(&modules, &json!("Maps")), None);
     assert_eq!(k0_core::db::module_refusal(&modules, &json!("")), None);
@@ -1001,6 +1005,21 @@ fn a_ticket_nobody_answers_validates_itself_after_seven_days() {
     assert!(db.validate_quiet_tickets(now + 8 * DAY).unwrap().is_empty());
     assert_eq!(db.validate_quiet_tickets(now + 9 * DAY + 1000).unwrap(), [id(&s)]);
     assert_eq!(stands(&db, t), "Validated");
+    // A project says its own number of days.
+    db.put_space("a-project", &json!({"name": "Client", "validate_days": 2}), 1).unwrap();
+    db.put_space("another", &json!({"name": "Other", "validate_days": 0}), 1).unwrap();
+    let of = |uid: &str| {
+        let t = ticket(&db, None);
+        db.run("UPDATE ticket SET space_uid = ? WHERE id = ?", &[rusqlite::types::Value::Text(uid.into()), rusqlite::types::Value::Integer(t)]).unwrap();
+        db.patch_ticket(t, &row(json!({"status": "Answered"})), None).unwrap();
+        t
+    };
+    let (short, usual) = (of("a-project"), of("another"));
+    let now = js::now();
+    db.validate_quiet_tickets(now + DAY).unwrap();
+    assert_eq!(stands(&db, short), "Answered");
+    db.validate_quiet_tickets(now + 2 * DAY + 1000).unwrap();
+    assert_eq!((stands(&db, short).as_str(), stands(&db, usual).as_str()), ("Validated", "Answered"), "no days at all is not a number of days");
     let quiet = ticket(&db, None);
     assert!(db.validate_quiet_tickets(now + 99 * DAY).unwrap().is_empty() && stands(&db, quiet) == "New", "only what was answered");
 }
@@ -1031,6 +1050,86 @@ fn what_a_client_writes_is_settled_once() {
     db.settle_tickets().unwrap();
     assert_eq!(stands(&db, t), "New");
     assert!(db.ticket_view(t).unwrap()["times"]["closed"].is_null(), "open again, not over");
+}
+
+#[test]
+fn a_close_from_the_cloud_counts_until_the_work_starts_and_a_programs_always() {
+    let (db, _d) = fresh("ticket-close");
+    let says = |t: i64, by: &str| {
+        let sql = format!("INSERT INTO ticket_event (ticket_id, kind, by, who, at) VALUES (?, 'closed', '{by}', 'Anna', 2000)");
+        change(&db, t, &sql);
+        db.settle_tickets().unwrap();
+    };
+    for (from, by, to) in [
+        ("New", "client", "Closed"), ("Accepted", "owner", "Closed"), ("Blocked", "client", "Closed"),
+        ("In progress", "client", "In progress"), ("Online", "owner", "Online"), ("Online", "api", "Closed"),
+        ("In progress", "api", "Closed"), ("Validated", "api", "Validated"), ("Validated", "client", "Validated"),
+    ] {
+        let t = ticket(&db, None);
+        db.patch_ticket(t, &row(json!({"status": from})), None).unwrap();
+        says(t, by);
+        assert_eq!(stands(&db, t), to, "{from} closed by {by}");
+        let v = db.ticket_view(t).unwrap();
+        let last = v["events"].as_array().unwrap().iter().find(|e| e["status"] == "Closed");
+        assert_eq!(last.map(|e| (e["by"].as_str(), e["who"].as_str())), (to == "Closed").then_some((Some(by), Some("Anna"))));
+        if (from, to) == ("New", "Closed") {
+            assert!(v["times"]["first_reply"].is_null() && v["times"]["closed"].is_object(), "closing it oneself is no answer");
+        }
+        let refused = v["events"].as_array().unwrap().iter().filter(|e| e["kind"] == "close_refused" && e["who"] == "Anna").count();
+        assert_eq!(refused, (to != "Closed" && from != "Validated") as usize, "the history says it came too late: {from}, {by}");
+    }
+}
+
+#[test]
+fn a_ticket_blocked_halfway_through_the_work_is_not_the_clients_to_close() {
+    let (db, _d) = fresh("ticket-close-blocked");
+    for (before, by, to) in [("Accepted", "client", "Closed"), ("In progress", "client", "Blocked"), ("In progress", "owner", "Blocked"), ("In progress", "api", "Closed")] {
+        let t = ticket(&db, None);
+        db.patch_ticket(t, &row(json!({"status": before})), None).unwrap();
+        db.patch_ticket(t, &row(json!({"status": "Blocked"})), None).unwrap();
+        change(&db, t, &format!("INSERT INTO ticket_event (ticket_id, kind, by, who, at) VALUES (?, 'closed', '{by}', 'Anna', 2000)"));
+        db.settle_tickets().unwrap();
+        assert_eq!(stands(&db, t), to, "blocked after {before}, closed by {by}");
+    }
+}
+
+#[test]
+fn a_correction_from_the_cloud_is_written_once_and_only_where_it_may() {
+    let (db, _d) = fresh("ticket-edited");
+    db.run("INSERT INTO ticket (original, requested_at) VALUES ('Non va\nhttps://example.com/a https://example.com/b', 1000)", &[]).unwrap();
+    let t = 1;
+    let says = |data: &str, at: i64| {
+        db.run(
+            "INSERT INTO ticket_event (ticket_id, kind, by, who, data, at) VALUES (?, 'edited', 'api', 'Robot', ?, ?)",
+            &[rusqlite::types::Value::Integer(t), rusqlite::types::Value::Text(data.into()), rusqlite::types::Value::Integer(at)],
+        )
+        .unwrap();
+    };
+    // Both come down together, and the request still gets its first line of history.
+    says(r#"{"title":"Map is empty","type":"Their own","module":"Map","blocking":true,"blocking_scope":"everyone",
+        "links":["https://example.com/b","https://jam.dev/c/x.","javascript:alert(1)"],"status":"Closed","original":"no","story_id":9}"#, 2000);
+    db.run("INSERT INTO ticket_comment (ticket_id, voice, text, at) VALUES (1, 'client', 'https://example.com/later', 3000)", &[]).unwrap();
+    db.settle_tickets().unwrap();
+    let v = db.ticket_view(t).unwrap();
+    assert_eq!(
+        (v["title"].as_str(), v["type"].as_str(), v["module"].as_str(), v["blocking"].as_bool(), v["blocking_scope"].as_str()),
+        (Some("Map is empty"), Some("Their own"), Some("Map"), Some(true), Some("everyone"))
+    );
+    assert!(v["status"] == "New" && v["original"].as_str().unwrap().starts_with("Non va") && v["story"].is_null(), "{v}");
+    let urls = |v: &Value| v["links"].as_array().unwrap().iter().map(|l| l["url"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    assert_eq!(urls(&v), ["https://example.com/b", "https://jam.dev/c/x.", "https://example.com/later"], "as they were sent");
+    assert_eq!(v["events"].as_array().unwrap().iter().filter(|e| e["kind"] == "status" && e["status"] == "New").count(), 1);
+
+    db.patch_ticket(t, &row(json!({"title": "Changed here"})), None).unwrap();
+    db.settle_tickets().unwrap();
+    assert_eq!(db.ticket_view(t).unwrap()["title"], "Changed here", "already read");
+    for junk in ["", "[1]", "not json", r#"{"blocking":"yes","title":"x"}"#] {
+        says(junk, 4000);
+    }
+    says(r#"{"blocking":false}"#, 5000);
+    db.settle_tickets().unwrap();
+    let v = db.ticket_view(t).unwrap();
+    assert_eq!((v["title"].as_str(), v["blocking"].as_bool(), v["blocking_scope"].as_str()), (Some("Changed here"), Some(false), Some("")));
 }
 
 #[test]
@@ -1220,7 +1319,10 @@ fn a_uat_goes_into_the_file_of_its_story_and_comes_back() {
     let report = mirror::import_repo(&there, r);
     assert_eq!(report["skipped"], json!([]), "{report}");
     let back = id(&there.all("SELECT id FROM story", &[]).unwrap()[0]);
-    let (a, b) = (db.uat(sid).unwrap(), there.uat(back).unwrap());
+    let (mut a, b) = (db.uat(sid).unwrap(), there.uat(back).unwrap());
+    // The other computer has the steps and not the pictures, and says so.
+    assert_eq!((a["counts"]["pictures"].as_u64(), b["counts"]["pictures"].as_u64()), (Some(1), Some(0)));
+    a["counts"]["pictures"] = json!(0);
     for k in ["title", "intro", "risks", "restore", "state", "risks_accepted_at", "counts"] {
         assert_eq!(a[k], b[k], "{k}");
     }

@@ -181,6 +181,8 @@ pub struct Story {
     pub blocked: bool,
     pub next_step: Option<NextStep>,
     pub load: Option<Load>,
+    /// Its session stopped halfway: said by the window that ran it, never by k0's server.
+    pub stopped: bool,
 }
 
 impl Story {
@@ -225,6 +227,7 @@ impl Story {
                 why: text(&step["why"]),
             }),
             load: None,
+            stopped: false,
         }
         .put_away()
     }
@@ -240,6 +243,28 @@ impl Story {
 
     pub fn done(&self) -> bool {
         self.completed_at.is_some()
+    }
+
+    /// What the colour of its note says, which is its colour everywhere a story is named: the status,
+    /// with the two ways of being out of the way told apart, and the session that stopped halfway.
+    pub fn shown(&self) -> &'static str {
+        if self.done() {
+            return "COMPLETED";
+        }
+        if self.stopped {
+            return "STOPPED";
+        }
+        match self.status.as_str() {
+            "ASK" => "ASK",
+            "PLANNED" => "PLANNED",
+            "IDLE" => "IDLE",
+            "WORKING" => "WORKING",
+            "PLANNING" => "PLANNING",
+            "COMPLETED" => "COMPLETED",
+            "OUT" if self.state == "Discarded" => "DISCARDED",
+            "OUT" => "POSTPONED",
+            _ => "BACKLOG",
+        }
     }
 
     /// A session that is open, on a story that is not finished.
@@ -265,6 +290,8 @@ pub struct Column {
     pub server: Option<Server>,
     /// The modules of the project this repository is in; empty when it is in none.
     pub modules: Vec<String>,
+    /// The types a story here may have: everybody's, then its project's own.
+    pub types: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -274,6 +301,7 @@ pub struct Project {
     pub last_used: i64,
     pub git: Option<Git>,
     pub modules: Vec<String>,
+    pub types: Vec<String>,
 }
 
 impl Project {
@@ -284,6 +312,7 @@ impl Project {
             last_used: num(&v["last_used"]),
             git: Git::read(&v["git"]),
             modules: list(&v["modules"], text),
+            types: list(&v["types"], text),
         }
     }
 }
@@ -433,6 +462,7 @@ impl Settled {
                 git: Git::read(&c["git"]),
                 server: Server::read(&c["server"]),
                 modules: list(&c["modules"], text),
+                types: list(&c["types"], text),
             }),
             stories: list(&v["stories"], Story::read),
             projects: list(&v["projects"], Project::read),
@@ -455,6 +485,13 @@ impl Settled {
             .map(|c| c.modules.clone())
             .or_else(|| self.projects.iter().find(|p| p.path == path).map(|p| p.modules.clone()))
             .unwrap_or_default()
+    }
+
+    /// The types a story in this repository can have.
+    pub fn types_for(&self, path: &str) -> Vec<String> {
+        let column = self.columns.iter().find(|c| c.path == path).map(|c| &c.types);
+        let own = column.filter(|t| !t.is_empty()).or_else(|| self.projects.iter().find(|p| p.path == path).map(|p| &p.types));
+        own.filter(|t| !t.is_empty()).cloned().unwrap_or_else(|| STORY_TYPES.iter().map(|x| x.to_string()).collect())
     }
 
     /// Every module of every repository on the board, once each, in the order first met.

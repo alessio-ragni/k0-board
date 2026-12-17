@@ -1,6 +1,6 @@
 ---
 name: k0-order
-description: Reorders the k0 backlog from an instruction said out loud — what goes to the top, what waits on what, what is starred. Resolves the keys to stories itself, applies the change through the API and answers in one line. Use this skill when the user types "/k0-order", or says "K51 to the top", "K42 depends on K37", "star K19", "move K7 below K12", "put the login one last", "unstar K3", "K51 in cima", "K42 dipende da K37", "metti la stella su K19", "sposta K7 sotto K12", "questa prima di quella". Do not use it to decide what to work on next (that is /k0-next), to change a story's state or title (/k0-story), or to break one up (/k0-split).
+description: Reorders the k0 board as told — what goes on top, what waits on what, what is starred. Use for "/k0-order", "K51 to the top", "star K19", "K51 in cima", "K42 dipende da K37".
 ---
 
 # /k0-order <what to move, what waits on what, what to star>

@@ -39,6 +39,9 @@ use crate::viewer::Viewer;
 use crate::whereabouts;
 use crate::{lists, look, terminal};
 
+/// The whole of a conversation, as the box knows it when a file is held over it.
+const SESSION: &str = "session";
+
 /// What a conversation tells the window it is in.
 #[derive(Clone, Debug, PartialEq)]
 pub enum SessionEvent {
@@ -901,13 +904,15 @@ impl SessionView {
         cx.notify();
     }
 
-    /// A command clicked in the conversation: put in the box to be read and sent, or sent at once.
+    /// A command clicked in the conversation: put in the box after what is there, to be read and
+    /// sent, or sent at once.
     pub fn command_clicked(&mut self, command: &str, send: bool, window: &mut Window, cx: &mut Context<Self>) {
         if send {
             return self.say(command, &[], window, cx);
         }
         // The space after it says the name is whole: the list under `/` stays shut.
-        put(&self.input, &format!("{} ", command.trim_end()), window, cx);
+        let text = commands::joined(&self.input_text(cx), command);
+        put(&self.input, &format!("{text} "), window, cx);
         self.input.update(cx, |input, cx| input.focus(window, cx));
         cx.notify();
     }
@@ -1468,7 +1473,7 @@ impl SessionView {
                     .map(|n| {
                         let name = between::slug(&n.peer.name);
                         Suggestion {
-                            about: format!("{} · {}", n.repo, look::state_name(n.stand)),
+                            about: format!("{} · {}", n.repo, k0_board_view::logic::label(n.status)),
                             becomes: format!("@{name}{space}"),
                             label: name,
                             range: range.clone(),
@@ -1628,8 +1633,8 @@ impl SessionView {
                     .py_1()
                     .cursor_pointer()
                     .when(ix == chosen, |d| d.bg(cx.theme().accent))
-                    .when_some(s.near.as_ref().map(|n| n.stand), |d, stand| {
-                        d.items_center().child(div().size(px(10.)).flex_none().rounded_full().bg(look::state(stand)))
+                    .when_some(s.near.as_ref().map(|n| n.status), |d, status| {
+                        d.items_center().child(look::dot(status, 10., cx))
                     })
                     .when(valued, |d| d.child(div().w(px(14.)).flex_none().child(if s.picked { "✓" } else { "" })))
                     .child(div().flex_none().when(valued, |d| d.min_w(px(62.))).font_weight(FontWeight::MEDIUM).child(s.label))
@@ -1688,7 +1693,8 @@ impl SessionView {
 
     /// Claude is sent to do the UAT: it opens, to be followed.
     fn uat_asked(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if text.split_whitespace().next() == Some("/k0-uat") && self.uat().is_none() {
+        let starts = |text: &str| text.split_whitespace().next() == Some("/k0-uat");
+        if (starts(text) || commands::ending(text).is_some_and(starts)) && self.uat().is_none() {
             self.open_uat(window, cx);
         }
     }
@@ -1787,7 +1793,6 @@ impl SessionView {
                 self._subscriptions.push(cx.subscribe_in(&uat, window, |this, _, event, window, cx| match event {
                     UatEvent::Quote(quote) => this.quote_line(quote, window, cx),
                     UatEvent::Start => this.k0_action("k0-uat", window, cx),
-                    UatEvent::Open(path) => this.open_file(path.clone(), cx),
                 }));
                 // Ready, or ticked to the end: the next step says so at once.
                 self._subscriptions.push(cx.observe(&uat, |this, uat, cx| {
@@ -1802,6 +1807,14 @@ impl SessionView {
         }
         self.uat_shown = true;
         cx.notify();
+    }
+
+    /// The pictures of the UAT, beside the conversation.
+    pub fn look_at_uat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_uat(window, cx);
+        if let Some(uat) = self.uat.clone() {
+            uat.update(cx, |u, cx| u.look(window, cx));
+        }
     }
 
     fn close_uat(&mut self, cx: &mut Context<Self>) {
@@ -1981,49 +1994,39 @@ impl SessionView {
         .detach();
     }
 
-    /// A picture pasted goes in the text where the cursor is, as `[Image n]`, and stays beside
-    /// the box as a thumbnail with the same number.
+    /// What is pasted or dropped goes in the text where the cursor is: a picture as `[Image n]`,
+    /// with a thumbnail of the same number beside the box; any other file by its name, which
+    /// stands for where it is.
     fn paste(&mut self, item: &ClipboardItem, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let fresh = pictures_in(item);
-        if fresh.is_empty() {
-            return false;
-        }
-        let numbers: Vec<usize> = fresh
+        let marks: Vec<InlineToken> = brought(item)
             .into_iter()
-            .map(|picture| {
-                let n = self.next_picture;
-                self.next_picture += 1;
-                self.pictures.push((n, picture));
-                n
+            .map(|one| match one {
+                Brought::Picture(picture) => {
+                    let n = self.next_picture;
+                    self.next_picture += 1;
+                    self.pictures.push((n, picture));
+                    InlineToken::new(picture_id(n), wire::picture_mark(n))
+                }
+                Brought::File(path) => file_token(&path),
             })
             .collect();
-        // The box may be the one handing the paste over: it is written in once it is done.
-        cx.defer_in(window, move |this, window, cx| {
-            this.input.update(cx, |input, cx| {
-                for n in numbers {
-                    let token = InlineToken::new(picture_id(n), wire::picture_mark(n));
-                    if input.replace_with_token(token, window, cx).is_ok() {
-                        input.insert(" ", window, cx);
-                    }
-                }
-            });
-            cx.notify();
-        });
-        cx.notify();
-        true
+        self.put_marks(self.input.clone(), marks, window, cx)
     }
 
-    /// A picture pasted in one's own words on a card. An answer to a card is words only, so the
-    /// picture is kept as a file and the words say where it is, for Claude to look at; the box
-    /// shows it as `[Image n]`, like the message box.
+    /// The same in one's own words on a card. An answer to a card is words only, so a picture is
+    /// kept as a file and the words say where it is, for Claude to look at; the box shows it as
+    /// `[Image n]`, like the message box.
     pub fn paste_in_words(&mut self, words: Entity<TextareaState>, item: &ClipboardItem, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let fresh = pictures_in(item);
-        if fresh.is_empty() {
-            return false;
-        }
         let dir = memory::folder().join("pictures");
         let mut marks = Vec::new();
-        for picture in fresh {
+        for one in brought(item) {
+            let picture = match one {
+                Brought::Picture(picture) => picture,
+                Brought::File(path) => {
+                    marks.push(file_token(&path));
+                    continue;
+                }
+            };
             let n = self.next_picture;
             self.next_picture += 1;
             let ext = match picture.format {
@@ -2034,21 +2037,47 @@ impl SessionView {
             };
             let file = dir.join(format!("{}.{ext}", uuid::Uuid::new_v4()));
             if std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&file, &picture.bytes)).is_ok() {
-                marks.push((n, format!("[Image: {}]", file.display())));
+                marks.push(InlineToken::new(picture_id(n), format!("[Image: {}]", file.display())).with_label(wire::picture_mark(n)));
             }
         }
+        self.put_marks(words, marks, window, cx)
+    }
+
+    /// Writes the marks in a box where its cursor is, a space after each. False with none.
+    fn put_marks(&mut self, words: Entity<TextareaState>, marks: Vec<InlineToken>, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if marks.is_empty() {
+            return false;
+        }
+        // The box may be the one handing the paste over: it is written in once it is done.
         cx.defer_in(window, move |_, window, cx| {
             words.update(cx, |input, cx| {
-                for (n, mark) in marks {
-                    let token = InlineToken::new(picture_id(n), mark).with_label(wire::picture_mark(n));
-                    if input.replace_with_token(token, window, cx).is_ok() {
-                        input.insert(" ", window, cx);
+                for mark in marks {
+                    let text = mark.text().clone();
+                    if input.replace_with_token(mark, window, cx).is_err() {
+                        // A name with a line break in it: as plain text, on one line.
+                        input.insert(text.replace(char::is_control, " "), window, cx);
                     }
+                    input.insert(" ", window, cx);
                 }
             });
             cx.notify();
         });
+        cx.notify();
         true
+    }
+
+    /// Files let go anywhere on the session go in the message box, ready to be written after.
+    fn dropped(&mut self, paths: &ExternalPaths, window: &mut Window, cx: &mut Context<Self>) {
+        // A file read at full width hides the box: it comes back.
+        self.viewer_wide = false;
+        self.paste(&carried(paths), window, cx);
+        self.focus_input(window, cx);
+    }
+
+    /// Files let go on the box for one's own words on a card stay in that box.
+    pub fn dropped_in_words(&mut self, words: Entity<TextareaState>, paths: &ExternalPaths, window: &mut Window, cx: &mut Context<Self>) {
+        self.paste_in_words(words.clone(), &carried(paths), window, cx);
+        words.update(cx, |input, cx| input.focus(window, cx));
     }
 
     /// The pictures whose `[Image n]` is still in the text, in the order the text names them.
@@ -2386,8 +2415,16 @@ impl SessionView {
         let body = match item {
             // What you wrote, you know: one line, opened with a click when it is wanted again.
             Item::You { text, pictures } if !self.rows[ix].unfolded => {
-                let first = first_line(&text).to_string();
-                let more = text.trim().lines().count() > 1;
+                // The k0 action it ends with is always in sight, however long the words before it.
+                let (first, action) = match commands::ending(&text) {
+                    Some(action) => {
+                        let words = &text[..text.trim_end().len() - action.len()];
+                        (said_first(words), Some(action.to_string()))
+                    }
+                    None => (said_first(&text), None),
+                };
+                let words = text.trim().lines().filter(|l| action.as_deref() != Some(l.trim()) && !l.trim().is_empty()).count();
+                let more = words > 1;
                 let count = match pictures {
                     0 => String::new(),
                     1 => "1 picture".into(),
@@ -2417,7 +2454,8 @@ impl SessionView {
                             .py_1()
                             .rounded_lg()
                             .bg(look::note(cx))
-                            .child(div().min_w_0().truncate().child(line))
+                            .when(!line.is_empty(), |d| d.child(div().min_w_0().truncate().child(line)))
+                            .when_some(action, |d, action| d.child(div().id(("you-action", ix)).test_support().flex_none().child(action)))
                             .child(fold_button(ix, "Open your message", cx, cx.listener(move |this, _, _, cx| {
                                 this.rows[ix].unfolded = true;
                                 this.scroll.update(cx, |s, cx| s.remeasure_items(ix..ix + 1, cx));
@@ -2490,7 +2528,7 @@ impl SessionView {
                     frame.items_start().child(div().min_w_0().flex_1().flex().flex_col().gap_1().child(who).child(words)).child(fold)
                 } else {
                     let more = if text.trim().lines().count() > 1 { " …" } else { "" };
-                    let line = format!("{}{more}", first_line(&text));
+                    let line = format!("{}{more}", said_first(&text));
                     frame.items_center().child(who).child(div().min_w_0().truncate().child(line)).child(fold)
                 };
                 div().flex().child(frame).into_any_element()
@@ -2591,7 +2629,9 @@ impl SessionView {
         let talk = &self.session.talk;
         let off = self.cannot_say();
         let working_on = self.working_on();
-        let ink = look::ink();
+        // Asleep, it keeps the colour of its story's note.
+        let colour = look::colour(desk::status_of(talk, self.story, cx), cx);
+        let ink = look::ink_on(colour);
         let faint = ink.opacity(0.68);
         div()
             .id("session-header")
@@ -2603,7 +2643,7 @@ impl SessionView {
             .gap_y_1()
             .px_6()
             .py_2()
-            .bg(look::state(look::Stand::of(talk)))
+            .bg(colour)
             .text_color(ink)
             .child(div().id("state-name").font_weight(FontWeight::SEMIBOLD).child(match self.turn_started {
                 // How long Claude has been at it, next to what it is doing.
@@ -2640,9 +2680,9 @@ impl SessionView {
             .child(div().flex_1())
             .when(self.story.is_some(), |d| {
                 // Filled with the bar's colour, a shade darker: it changes as the bar does.
-                let fill = darker(look::state(look::Stand::of(talk)), 0.82);
+                let fill = darker(colour, 0.82);
                 let sends = |id: &'static str, label: String, text: &'static str, cx: &mut Context<Self>| {
-                    pill(id.into(), label, fill, look::ink(), look::ink().opacity(0.25), !off, cx.listener(move |this, _, window, cx| this.say(text, &[], window, cx)))
+                    pill(id.into(), label, fill, ink, ink.opacity(0.25), !off, cx.listener(move |this, _, window, cx| this.press_closing(text, window, cx)))
                 };
                 d.child(sends("verify", format!("Verify  {}", crate::desk::shown_key("shift-v")), VERIFY, cx))
                     .child(sends("done", format!("Done  {}", crate::desk::shown_key("shift-d")), DONE, cx))
@@ -2771,18 +2811,38 @@ impl SessionView {
         cx.notify();
     }
 
-    /// The story's Verify, from the keyboard: only when there is a story and Claude can be told.
-    pub fn verify(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.story.is_some() && !self.cannot_say() {
-            self.say(VERIFY, &[], window, cx);
-        }
+    /// What a button sends: the command after what the box says, all of it in one message that
+    /// goes as if Send had been pressed. Nothing written is left behind, and what went is in sight.
+    fn press(&mut self, command: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let text = commands::joined(&self.input_text(cx), command);
+        put(&self.input, &text, window, cx);
+        self.send(window, cx);
+        cx.notify();
     }
 
-    /// The story's Done, from the keyboard.
-    pub fn done(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.story.is_some() && !self.cannot_say() {
-            self.say(DONE, &[], window, cx);
+    /// The key of the session's story, as the board has it: `K42`.
+    fn story_key(&self, cx: &App) -> Option<String> {
+        desk::story_by_id(self.story?, cx)?.name.split('-').next().map(str::to_string)
+    }
+
+    /// Verify or Done, with the story's key when the board has said it.
+    fn press_closing(&mut self, command: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.story.is_none() || self.cannot_say() {
+            return;
         }
+        let command = self.story_key(cx).map_or(command.to_string(), |key| format!("{command} {key}"));
+        self.press(&command, window, cx);
+    }
+
+    /// The story's Verify, from its button or the keyboard: only when there is a story and Claude
+    /// can be told.
+    pub fn verify(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.press_closing(VERIFY, window, cx);
+    }
+
+    /// The story's Done, from its button or the keyboard.
+    pub fn done(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.press_closing(DONE, window, cx);
     }
 
     /// Whether the story has a plan, asked of k0 away from the window.
@@ -2827,10 +2887,8 @@ impl SessionView {
         if self.cannot_say() || self.next_step(cx).is_none() {
             return cx.notify();
         }
-        let Some(key) = self.story.and_then(|id| desk::story_by_id(id, cx)).and_then(|s| s.name.split('-').next().map(str::to_string)) else {
-            return;
-        };
-        self.say(&format!("/{command} {key}"), &[], window, cx);
+        let Some(key) = self.story_key(cx) else { return };
+        self.press(&format!("/{command} {key}"), window, cx);
     }
 
     /// The button of the story's next step, beside Mode: a click does it, the arrow on its right
@@ -3004,6 +3062,7 @@ impl SessionView {
             );
         div().relative().h_full().flex_none().child(edge).child(div()
             .id("files-panel")
+            .test_support()
             .w(px(self.files_width))
             .h_full()
             .overflow_y_scroll()
@@ -3015,7 +3074,7 @@ impl SessionView {
             .gap_1()
             .child(self.panel_tabs(cx))
             .when(self.panel_tab == whereabouts::PanelTab::Context, |d| d.child(crate::context_panel::body(&self.session.talk, self.week.as_ref(), self.compacts(cx), cx)))
-            .when(self.panel_tab == whereabouts::PanelTab::Story, |d| d.child(whereabouts::body(self.sits.as_ref(), cx.listener(|this, _, window, cx| this.open_uat(window, cx)), cx)))
+            .when(self.panel_tab == whereabouts::PanelTab::Story, |d| d.child(whereabouts::body(self.sits.as_ref(), cx.listener(|this, _, window, cx| this.open_uat(window, cx)), cx.listener(|this, _, window, cx| this.look_at_uat(window, cx)), cx)))
             .when(self.panel_tab == whereabouts::PanelTab::Files, |d| d.child(self.files_list(cx))))
     }
 
@@ -3285,7 +3344,7 @@ impl SessionView {
     fn alive(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let said = self.liveness()?;
         let quiet = self.last_news.elapsed() >= self.patience;
-        let colour = if quiet { cx.theme().warning } else { look::state(Phase::Working) };
+        let colour = if quiet { cx.theme().warning } else { look::state(Phase::Working, cx) };
         Some(
             div()
                 .id("liveness")
@@ -3353,8 +3412,8 @@ impl SessionView {
                 .gap_1()
                 .children(self.queued.iter().enumerate().map(|(ix, (text, pictures))| {
                     let (first, tip) = match between::read(text) {
-                        Read::From { name, text } => (format!("From {name}: {}", first_line(text)), "Does not pass it on"),
-                        Read::Yours(text) => (first_line(text).to_string(), "Does not send it, and puts it back in the box"),
+                        Read::From { name, text } => (format!("From {name}: {}", said_first(text)), "Does not pass it on"),
+                        Read::Yours(text) => (said_first(text), "Does not send it, and puts it back in the box"),
                     };
                     let first = if pictures.is_empty() { first } else { format!("{first} · {} picture(s)", pictures.len()) };
                     div()
@@ -3389,6 +3448,7 @@ impl SessionView {
         let talk = &self.session.talk;
         let phase = talk.phase;
         let stand = look::Stand::of(talk);
+        let colour = look::colour(desk::status_of(talk, self.story, cx), cx);
         let effort = if talk.effort.is_empty() { "Effort".to_string() } else { format!("Effort: {}", capitalised(&talk.effort)) };
         let model = if talk.model.is_empty() { "Model".to_string() } else { format!("Model: {}", model_name(&talk.model)) };
         let next = self.next_button(cx);
@@ -3399,7 +3459,7 @@ impl SessionView {
         let (family, size) = look::body(cx);
         div()
             .when_some(plan, |d, plan| {
-                d.border_t_1().border_color(look::state(stand)).child(div().id("pinned").test_support().pt_2().pb_2().child(plan))
+                d.border_t_1().border_color(colour).child(div().id("pinned").test_support().pt_2().pb_2().child(plan))
             })
             .px_6()
             .pt_2()
@@ -3443,7 +3503,7 @@ impl SessionView {
                         .gap_3()
                         .p_3()
                         .rounded_md()
-                        .bg(look::state(Phase::Waiting))
+                        .bg(look::state(Phase::Waiting, cx))
                         .text_color(rgb(0x2b2b2b))
                         .child(div().flex_1().child("Claude needs you to sign in again."))
                         .child(
@@ -3463,7 +3523,11 @@ impl SessionView {
                     .relative()
                     .rounded_lg()
                     .border_2()
-                    .border_color(look::state(stand))
+                    .border_color(colour)
+                    // A file held over the session: this is where it will go.
+                    .group_drag_over::<ExternalPaths>(SESSION, |s| s.border_color(cx.theme().foreground))
+                    // The same over the box itself: without it gpui gives the box no place to look at.
+                    .drag_over::<ExternalPaths>(|s, _, _, cx| s.border_color(cx.theme().foreground))
                     .child(canvas(move |bounds, _, _| drawn.set(bounds), |_, _, _, _| {}).absolute().top_0().left_0().size_full())
                     .child(
                         Textarea::new(&self.input)
@@ -3595,6 +3659,12 @@ impl Render for SessionView {
             })
             .child(self.composer(cx));
         div()
+            .id("session")
+            .test_support()
+            .group(SESSION)
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| this.dropped(paths, window, cx)))
+            .relative()
+            .child(canvas(|_, _, _| {}, |_, _, window, _| drag_after_typing(window)).absolute().size_0())
             .size_full()
             .flex()
             .flex_col()
@@ -3813,6 +3883,11 @@ fn first_line(text: &str) -> &str {
     lines().find(|l| !l.starts_with('>')).or_else(|| lines().next()).unwrap_or_default()
 }
 
+/// The same line as it is shown: a file in it by its name, not by where it is.
+fn said_first(text: &str) -> String {
+    links::files_by_name(first_line(text))
+}
+
 /// Fills the box and leaves the cursor at the end, where the next word goes.
 fn put(input: &Entity<TextareaState>, text: &str, window: &mut Window, cx: &mut App) {
     let line = text.matches('\n').count() as u32;
@@ -3823,30 +3898,74 @@ fn put(input: &Entity<TextareaState>, text: &str, window: &mut Window, cx: &mut 
     });
 }
 
-/// The pictures on the clipboard: copied as pictures, or as picture files.
-fn pictures_in(item: &ClipboardItem) -> Vec<Arc<Image>> {
-    let mut fresh = Vec::new();
+/// Something pasted, or dropped from outside the window.
+enum Brought {
+    Picture(Arc<Image>),
+    /// A file that is not a picture Claude can be shown, or a folder: it is named, never read.
+    File(PathBuf),
+}
+
+/// What is on the clipboard besides words: pictures, copied as such or as files, and other files.
+fn brought(item: &ClipboardItem) -> Vec<Brought> {
+    let mut all = Vec::new();
     for entry in &item.entries {
         match entry {
-            ClipboardEntry::Image(image) => fresh.push(Arc::new(image.clone())),
-            ClipboardEntry::ExternalPaths(paths) => {
-                for path in paths.paths() {
-                    let format = match path.extension().and_then(|e| e.to_str()).map(str::to_lowercase).as_deref() {
-                        Some("png") => ImageFormat::Png,
-                        Some("jpg" | "jpeg") => ImageFormat::Jpeg,
-                        Some("gif") => ImageFormat::Gif,
-                        Some("webp") => ImageFormat::Webp,
-                        _ => continue,
-                    };
-                    if let Ok(bytes) = std::fs::read(path) {
-                        fresh.push(Arc::new(Image::from_bytes(format, bytes)));
-                    }
+            ClipboardEntry::Image(image) => all.push(Brought::Picture(Arc::new(image.clone()))),
+            ClipboardEntry::ExternalPaths(paths) => all.extend(paths.paths().iter().map(|path| {
+                let format = match path.extension().and_then(|e| e.to_str()).map(str::to_lowercase).as_deref() {
+                    Some("png") => Some(ImageFormat::Png),
+                    Some("jpg" | "jpeg") => Some(ImageFormat::Jpeg),
+                    Some("gif") => Some(ImageFormat::Gif),
+                    Some("webp") => Some(ImageFormat::Webp),
+                    _ => None,
+                };
+                match format.and_then(|format| Some((format, std::fs::read(path).ok()?))) {
+                    Some((format, bytes)) => Brought::Picture(Arc::new(Image::from_bytes(format, bytes))),
+                    None => Brought::File(path.clone()),
                 }
-            }
+            })),
             ClipboardEntry::String(_) => {}
         }
     }
-    fresh
+    all
+}
+
+/// While the last thing done in the window was typing, gpui takes nothing to be under the pointer,
+/// and a file dragged in does not count as the mouse moving: it would be let go on nothing. The
+/// same move, said again as the mouse's own, puts that right.
+fn drag_after_typing(window: &mut Window) {
+    window.on_mouse_event(|e: &MouseMoveEvent, phase, window, cx| {
+        if phase == DispatchPhase::Capture && cx.has_active_drag() && window.last_input_was_keyboard() {
+            let moved = e.clone();
+            window.defer(cx, move |window, cx| {
+                window.dispatch_event(PlatformInput::MouseMove(moved), cx);
+            });
+        }
+    });
+}
+
+/// Files dragged in, as if they had been copied and pasted.
+fn carried(paths: &ExternalPaths) -> ClipboardItem {
+    ClipboardItem { entries: vec![ClipboardEntry::ExternalPaths(paths.clone())] }
+}
+
+/// A file in a box: its name is what is seen, where it is is what Claude reads.
+fn file_token(path: &std::path::Path) -> InlineToken {
+    let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
+    InlineToken::new(format!("file-{}", path.display()), links::file_mark(path)).with_label(format!("[{}]", short_name(&name)))
+}
+
+/// A long name cut in the middle, so that how it begins and what kind of file it is both stay.
+fn short_name(name: &str) -> String {
+    const LONGEST: usize = 40;
+    const END: usize = 12;
+    let letters: Vec<char> = name.chars().collect();
+    if letters.len() <= LONGEST {
+        return name.to_string();
+    }
+    let start: String = letters[..LONGEST - END - 1].iter().collect();
+    let end: String = letters[letters.len() - END..].iter().collect();
+    format!("{}…{}", start.trim_end(), end.trim_start())
 }
 
 fn picture_id(n: usize) -> String {
@@ -3855,7 +3974,7 @@ fn picture_id(n: usize) -> String {
 
 fn step_mark(state: ToolState, cx: &App) -> (&'static str, Hsla) {
     match state {
-        ToolState::Running => ("●", look::state(Phase::Working)),
+        ToolState::Running => ("●", look::state(Phase::Working, cx)),
         ToolState::Done => ("✓", cx.theme().success),
         ToolState::Failed => ("✕", cx.theme().danger),
     }
@@ -3898,6 +4017,14 @@ mod tests {
         assert_eq!(super::clock(Duration::from_secs(34)), "34s");
         assert_eq!(super::clock(Duration::from_secs(72)), "1m 12s");
         assert_eq!(super::clock(Duration::from_secs(3780)), "1h 03m");
+    }
+
+    #[test]
+    fn a_long_file_name_keeps_its_ends() {
+        assert_eq!(super::short_name("notes.pdf"), "notes.pdf");
+        let long = "245_PN Agenda Nord 2026-27 INIZIO corso_KET_venerd_261216_153553.pdf";
+        assert_eq!(super::short_name(long), "245_PN Agenda Nord 2026-27…6_153553.pdf");
+        assert!(super::short_name(&"è".repeat(90)).chars().count() <= 40);
     }
 
     #[test]

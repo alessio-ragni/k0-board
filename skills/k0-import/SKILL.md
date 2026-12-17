@@ -1,6 +1,6 @@
 ---
 name: k0-import
-description: Fills the k0 board with Claude Code sessions that have already happened, one card per session, working out a title and a description by reading the conversation. Takes at most the 10 most recent sessions per repository from the last 14 days, skips automated runs and anything already imported, and asks for the go-ahead before creating any cards. Use this skill when the user types "/k0-import" or says "import my sessions", "load my old sessions into k0", "fill the board with what I have already done", "pick up the sessions I opened outside k0". Do not use it to create a card for new work: that is what the + on the dashboard is for.
+description: Fills the k0 board with Claude Code sessions that already happened, one card each, after asking. Use for "/k0-import", "import my sessions", "importa le mie sessioni". Not for new work.
 ---
 
 # /k0-import [days] [max per repo]
@@ -42,7 +42,7 @@ and a description saying what it was about and where it got to.
 4. **Write a title and a description for each session**, by reading the digest — not by
    copying the first prompt.
 
-   - `title` — 2 to 4 words, saying what it is about. Write it
+   - `title` — 2 to 6 words, saying what it is about. Write it
      readably ("Reply to the vendor"): the server normalises it into the shape k0 uses for
      session names. If the digest is not enough to make sense of it, use `title_hint`.
    - `description` — one or two lines: what the session was about and where it got to.

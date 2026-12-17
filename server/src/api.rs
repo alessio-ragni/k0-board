@@ -59,7 +59,7 @@ fn closing(body: &Row) -> bool {
 
 /// `!x?.trim()` for a title: `Ok(Some(trimmed))`, `Ok(None)` for a missing or blank one, and the
 /// TypeError a value that is not a string throws.
-/// A title in the body, put the way every title is kept (`Fix-The-Login`, four words at most):
+/// A title in the body, put the way every title is kept (`Fix-The-Login`, six words at most):
 /// `Err` holds the 400 that says why it cannot be.
 fn fix_title(body: &mut Row) -> Result<(), Reply> {
     let Some(Value::String(raw)) = body.get("title") else { return Ok(()) };
@@ -267,11 +267,11 @@ fn board(app: &App, db: &Db, since: Option<&str>) -> Res {
         }
     }
     servers::touch(app, &paths);
-    let modules = services::sync::modules_by_repo(app, db);
-    let modules_of = |p: &str| json!(modules.get(p).cloned().unwrap_or_default());
+    let labels = services::sync::labels_by_repo(app, db);
+    let labels_of = |p: &str| labels.get(p).cloned().unwrap_or_default();
     let mut columns: Vec<(String, Value)> = paths
         .iter()
-        .map(|p| (project_name(p), json!({"path": p, "name": project_name(p), "git": git::state_of(app, p), "server": servers::state_of(app, db, p), "modules": modules_of(p.as_str())})))
+        .map(|p| (project_name(p), json!({"path": p, "name": project_name(p), "git": git::state_of(app, p), "server": servers::state_of(app, db, p), "modules": labels_of(p).modules, "types": labels_of(p).types()})))
         .collect();
     columns.sort_by(|a, b| locale_compare(&a.0, &b.0));
     let projects: Vec<Value> = app
@@ -283,7 +283,9 @@ fn board(app: &App, db: &Db, since: Option<&str>) -> Res {
         .map(|p| {
             let mut m = p.to_json();
             m.insert("git".into(), git::state_of(app, &p.path));
-            m.insert("modules".into(), modules_of(p.path.as_str()));
+            let labels = labels_of(p.path.as_str());
+            m.insert("modules".into(), json!(labels.modules));
+            m.insert("types".into(), json!(labels.types()));
             Value::Object(m)
         })
         .collect();
@@ -304,7 +306,7 @@ fn board(app: &App, db: &Db, since: Option<&str>) -> Res {
         "update": update::board_part(app, db),
         "backlog": on,
         "epics": epics,
-        "types": k0_core::db::STORY_TYPES,
+        "types": db.all_types().map_err(e)?,
     });
     let stamp = {
         let mut h = sha1_smol::Sha1::new();
@@ -850,6 +852,44 @@ fn backlog_api(app: &App, db: &Db, req: &Req, seg: &[&str]) -> Res {
         return finish_request(app, db, story, &body, asker.as_deref());
     }
 
+    // One call instead of two or three: the story this session is on, or the one named.
+    if kind == Some("brief") && second.is_none() && get {
+        let on_it = match req.param("pid").map(js::str_to_number).filter(|p| *p > 0.0) {
+            Some(pid) => k0_core::finish::session_of_pid(pid as i64, &services::machine::parents(app), &tick::live_sessions(app))
+                .map(|sid| db.story_of_session(&sid).map_err(e))
+                .transpose()?
+                .flatten(),
+            None => None,
+        };
+        let own = match on_it {
+            Some(id) => db.get_story(id).map_err(e)?,
+            None => None,
+        };
+        let key = req.param("key").filter(|k| !k.is_empty()).map(Value::from);
+        let Some(key) = key else {
+            return match own {
+                Some(s) => send(200, backlog::brief(db, js::i(&s, "id").unwrap_or(0)).map_err(e)?),
+                None => send(404, json!({"error": "This session is not on any story of the board: name one, with `key`.", "nothing": true})),
+            };
+        };
+        // The same number is in one repository only, as a rule; when it is not, this session's wins.
+        let Some(n) = backlog::key_number(Some(&key)) else {
+            return send(404, json!({"error": format!("\"{}\" is not the key of a story", js::to_string(&key)), "nothing": true}));
+        };
+        let mut found: Vec<Row> = db.list_stories().map_err(e)?.into_iter().filter(|s| js::i(s, "key_num") == Some(n as i64)).collect();
+        let here = req.param("repo").map(str::to_string).or(own.as_ref().and_then(|s| js::s(s, "project_path").map(str::to_string)));
+        if found.len() > 1 {
+            if let Some(i) = found.iter().position(|s| js::s(s, "project_path") == here.as_deref()) {
+                found = vec![found.swap_remove(i)];
+            }
+        }
+        return match found.as_slice() {
+            [one] => send(200, backlog::brief(db, js::i(one, "id").unwrap_or(0)).map_err(e)?),
+            [] => send(404, json!({"error": format!("There is no {} on the board", js::to_string(&key)), "nothing": true})),
+            many => send(409, json!({"error": "More than one repository has that key: send `repo` too.", "repos": many.iter().map(|s| js::or_null(s, "project_path")).collect::<Vec<_>>()})),
+        };
+    }
+
     if kind == Some("next") && get {
         let Some(repo) = backlog::backlog_repo(db, req.param("repo").map(Value::from).as_ref()).map_err(e)? else {
             return no_repo();
@@ -1207,6 +1247,21 @@ fn uat_pictures(app: &App, story: i64) -> std::path::PathBuf {
     app.cfg.k0_home.join("cache").join("uat").join(story.to_string())
 }
 
+/// How long the pictures of a UAT outlive the story they were taken for.
+const PICTURES_KEPT: i64 = 30 * 86_400_000;
+
+/// The pictures of the stories closed long ago go, and with them what nobody would look at again.
+/// The UAT stays, with how every step went.
+pub fn forget_old_pictures(app: &App, db: &Db) {
+    for story in db.uats_with_old_pictures(js::now() - PICTURES_KEPT).unwrap_or_default() {
+        let folder = uat_pictures(app, story);
+        // Forgotten only once they are gone: a folder that would not go is tried again tomorrow.
+        if !folder.exists() || std::fs::remove_dir_all(&folder).is_ok() {
+            let _ = db.forget_uat_pictures(story);
+        }
+    }
+}
+
 /// A picture that really is in that folder, by its whole path; anything else is refused.
 fn uat_picture(app: &App, story: i64, shot: &str) -> Option<String> {
     let folder = uat_pictures(app, story).canonicalize().ok()?;
@@ -1361,8 +1416,13 @@ fn finish_request(app: &App, db: &Db, story: Row, body: &Row, asker: Option<&str
         return send(200, out(obj(json!({"done": true, "already": true}))));
     }
     let may = backlog::may_finish(db, id).map_err(e)?;
-    if body.get("dry").map(js::truthy).unwrap_or(false) {
-        let mut m = obj(json!({"dry": true, "ok": may["ok"], "id": id}));
+    // `"unless-ready"`: closed at once when nothing stands in the way, and only told otherwise.
+    // One round of Claude instead of two; a k0 that does not know the word takes it as a plain dry.
+    let handed = js::s(&story, "body").is_some_and(|b| b.contains("## Handover"));
+    let parked = matches!(js::s(&story, "state"), Some("Postponed" | "Discarded"));
+    let ready = body.get("dry").and_then(Value::as_str) == Some("unless-ready") && check == "fresh" && may["ok"] != false && !handed && !parked;
+    if body.get("dry").map(js::truthy).unwrap_or(false) && !ready {
+        let mut m = obj(json!({"dry": true, "ok": may["ok"], "id": id, "state": js::or_null(&story, "state"), "handover": handed, "uat": db.uat_summary(id).map_err(e)?}));
         if !may["why"].is_null() {
             m.insert("error".into(), may["why"].clone());
         }
@@ -1381,7 +1441,7 @@ fn finish_request(app: &App, db: &Db, story: Row, body: &Row, asker: Option<&str
         }
         db.ask_close(id, by.as_deref()).map_err(e)?;
         let note = mirror_story(app, db, id);
-        return wrote(out(obj(json!({"scheduled": true}))), note);
+        return wrote(out(obj(json!({"scheduled": true, "uat": db.uat_summary(id).map_err(e)?}))), note);
     }
     tick::finish_story(app, db, &story, true);
     if let Some(b) = &by {

@@ -83,11 +83,31 @@ pub(crate) fn state_pill(state: &str, l: &Look) -> Div {
         .py(px(1.))
         .rounded_full()
         .bg(l.state(state))
-        .text_color(l.note_ink)
+        .text_color(crate::look::ink_on(l.state(state)))
         .text_size(l.t(12.5))
         .font_weight(FontWeight::SEMIBOLD)
         .whitespace_nowrap()
         .child(state.to_string())
+}
+
+/// Where a story stands, with the colour and the word of its note. One put aside is its dot alone.
+pub(crate) fn story_pill(status: &str, l: &Look) -> AnyElement {
+    if logic::put_away(status) {
+        return crate::look::dot(status, 12. * l.scale, l.dark).into_any_element();
+    }
+    let colour = l.status(status);
+    div()
+        .flex_none()
+        .px(px(9.))
+        .py(px(1.))
+        .rounded_full()
+        .bg(colour)
+        .text_color(crate::look::ink_on(colour))
+        .text_size(l.t(12.5))
+        .font_weight(FontWeight::SEMIBOLD)
+        .whitespace_nowrap()
+        .child(logic::label(status))
+        .into_any_element()
 }
 
 pub(crate) fn when(t: i64) -> String {
@@ -319,7 +339,12 @@ impl BoardView {
                             .on_click(cx.listener(move |this, _, _, cx| this.toggle_filter(&status, cx)))
                     })))
                     .when(backlog, |d| {
-                        let types: Vec<String> = self.board.as_ref().map(|b| b.settled.types.clone()).unwrap_or_default();
+                        let mut types: Vec<String> = self.board.as_ref().map(|b| b.settled.types.clone()).unwrap_or_default();
+                        // One switched off and then dropped by its project keeps its pill, or nothing would switch it on again.
+                        let mut gone: Vec<String> =
+                            self.prefs.hidden_types.iter().filter(|t| !t.is_empty() && !types.contains(t)).cloned().collect();
+                        gone.sort();
+                        types.extend(gone);
                         let pills = types.into_iter().map(|t| (t.clone(), t)).chain(std::iter::once((String::new(), "None".to_string())));
                         d.child(div().flex().flex_wrap().gap(px(4.)).children(pills.map(|(kind, label)| {
                             let on = !self.prefs.hidden_types.contains(&kind);
@@ -1173,12 +1198,12 @@ impl BoardView {
                 let meta = format!(
                     "{} · {}{}",
                     s.project_name,
-                    logic::label(&s.status),
+                    logic::label(s.shown()),
                     if s.session_alive && !done { " · terminal open" } else { "" }
                 );
                 let note = r.notes.then(|| logic::snippet(&s.description, q, 90)).filter(|n| !n.is_empty());
                 row.when(done, |d| d.opacity(0.55))
-                    .child(what(s.key.clone(), l.status(&s.status), l.note_ink, false))
+                    .child(what(s.key.clone(), l.status(s.shown()), crate::look::ink_on(l.status(s.shown())), false))
                     .child(body(title_with(&s.title), meta, note))
                     .child(
                         div()
@@ -1240,7 +1265,15 @@ impl BoardView {
             .map(|b| b.settled.epics.iter().filter(|e| Some(&e.project_path) == ed.project.as_ref()).cloned().collect())
             .unwrap_or_default();
         let now = self.board.as_ref().map(|b| b.now).unwrap_or_default();
-        let types: Vec<String> = self.board.as_ref().map(|b| b.settled.types.clone()).unwrap_or_default();
+        let mut types: Vec<String> =
+            self.board.as_ref().zip(ed.project.as_ref()).map(|(b, p)| b.settled.types_for(p)).unwrap_or_else(|| {
+                crate::model::STORY_TYPES.iter().map(|t| t.to_string()).collect()
+            });
+        // As with a module below: the story's own type is never hidden.
+        let kind = self.editor_kind(&ed);
+        if !kind.is_empty() && !types.contains(&kind) {
+            types.push(kind.clone());
+        }
         let modules: Vec<String> =
             self.board.as_ref().zip(ed.project.as_ref()).map(|(b, p)| b.settled.modules_for(p)).unwrap_or_default();
         // A module the project dropped is still offered, so the story's own is never hidden.
@@ -1397,7 +1430,7 @@ impl BoardView {
                 };
                 d.child(label("Type")).child(div().flex().flex_wrap().gap(px(6.)).children(types.iter().enumerate().map(|(i, t)| {
                     let t = t.clone();
-                    let on = ed.kind == t;
+                    let on = kind == t;
                     chip("editor-type", i, t.clone(), on).on_click(cx.listener(move |this, _, _, cx| {
                         if let Some(Side::Editor(ed)) = &mut this.side {
                             ed.kind = if ed.kind == t { String::new() } else { t.clone() };
@@ -1447,7 +1480,8 @@ impl BoardView {
             )
     }
 
-    fn live_line(&self, state: &str, round: Option<crate::model::Round>, session: Option<crate::model::Session>, l: &Look) -> Div {
+    /// An epic's state, or the colour and the word of a story's note (`story` is its id).
+    fn live_line(&self, story: Option<i64>, state: &str, round: Option<crate::model::Round>, session: Option<crate::model::Session>, l: &Look) -> Div {
         let (state, round, session) = match &self.live {
             Some(live) => (live.state.clone(), live.round.clone(), live.session.clone().or(session)),
             None => (state.to_string(), round, session),
@@ -1463,8 +1497,11 @@ impl BoardView {
                 let of = r.estimated_total.filter(|t| *t > 0).map(|t| format!(" of about {t}")).unwrap_or_default();
                 d.child(div().font_weight(FontWeight::BOLD).child(format!("Round {}{of}", r.n)))
             })
-            .child(state_pill(&state, l))
-            .when_some(session.filter(|s| !s.status.is_empty()), |d, s| {
+            .child(match story {
+                Some(id) => story_pill(self.status_of(id, &state), l),
+                None => state_pill(&state, l).into_any_element(),
+            })
+            .when_some(session.filter(|s| story.is_none() && !s.status.is_empty()), |d, s| {
                 d.child(
                     div()
                         .px(px(9.))
@@ -1478,6 +1515,11 @@ impl BoardView {
                         .child(format!("{}{}", s.status, if s.alive { "" } else { " · ended" })),
                 )
             })
+    }
+
+    /// The status a story's note shows; from its state, for one the board does not have.
+    pub(crate) fn status_of(&self, id: i64, state: &str) -> &'static str {
+        self.board.as_ref().and_then(|b| b.story(id)).map_or_else(|| logic::status_of_state(state), |s| s.shown())
     }
 
     fn rounds(&self, rounds: &[Said], dashed: bool, l: &Look, id: &str) -> Vec<AnyElement> {
@@ -1724,7 +1766,7 @@ impl BoardView {
                                 }),
                         )
                     })
-                    .child(self.live_line(&s.state, v.rounds.last().map(|r| crate::model::Round { n: r.n, estimated_total: r.estimated_total }), v.session.clone(), l))
+                    .child(self.live_line(Some(s.id), &s.state, v.rounds.last().map(|r| crate::model::Round { n: r.n, estimated_total: r.estimated_total }), v.session.clone(), l))
                     .child(
                         div()
                             .id("panel-close").test_support()
@@ -1895,7 +1937,7 @@ impl BoardView {
                             .child(div().text_size(l.t(22.)).font_weight(FontWeight::SEMIBOLD).child(e.title.clone())),
                     )
                     .child(div().mt(px(6.)).text_size(l.t(14.)).text_color(l.muted).child(format!("{}  ·  {done} of {total} done", e.project_name)))
-                    .child(self.live_line(&e.state, e.round.clone(), None, l))
+                    .child(self.live_line(None, &e.state, e.round.clone(), None, l))
                     .child(
                         div()
                             .id("panel-close").test_support()
@@ -1957,7 +1999,7 @@ impl BoardView {
                     .cursor_pointer()
                     .child(div().flex_none().font_family(l.mono()).font_weight(FontWeight::SEMIBOLD).text_size(l.t(13.)).child(key))
                     .child(div().flex_1().min_w_0().truncate().text_size(l.t(15.)).hover(|d| d.underline()).child(title))
-                    .child(state_pill(&state, l))
+                    .child(story_pill(self.status_of(id, &state), l))
                     .on_click(cx.listener(move |this, _, _, cx| this.open_side_story(id, cx)))
             }))
             .into_any_element()

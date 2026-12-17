@@ -176,7 +176,7 @@ pub fn card(ix: usize, ask: &Ask, draft: Option<&Draft>, cwd: &Path, cx: &mut Co
         .p_4()
         .rounded_lg()
         .border_1()
-        .border_color(if open { look::state(look::Stand::asked(&ask.kind)) } else { cx.theme().border })
+        .border_color(if open { look::state(look::Stand::asked(&ask.kind), cx) } else { cx.theme().border })
         // Written on: the same red as "Needs answer", only stronger.
         .when(open && outlined(ask, draft, cx), |d| d.border_2())
         .bg(cx.theme().background);
@@ -401,7 +401,7 @@ fn question_block(
             .rounded_md()
             .border_1()
             .border_color(if own { cx.theme().link } else { gpui_kit::transparent_black() })
-            .child(words_box(&draft.written[q], cx)),
+            .child(words_box(&draft.written[q], q, cx)),
     );
     // With many answers allowed a click cannot mean "done": this does.
     if question.many && q + 1 < count {
@@ -482,13 +482,19 @@ fn actions(ix: usize, ask: &Ask, draft: &Draft, id: &str, cx: &mut Context<Sessi
     }
 }
 
-/// A box for one's own words on a card: pictures can be pasted in it, as in the message box.
-fn words_box(input: &Entity<TextareaState>, cx: &mut Context<SessionView>) -> Textarea {
-    let (view, words) = (cx.weak_entity(), input.clone());
+/// A box for one's own words on a card: pictures and files can be pasted in it or dropped on it, as
+/// in the message box.
+fn words_box(input: &Entity<TextareaState>, n: usize, cx: &mut Context<SessionView>) -> impl IntoElement + use<> {
+    let (view, words, under) = (cx.weak_entity(), input.clone(), input.clone());
     let (family, size) = look::body(cx);
-    Textarea::new(input).font_family(family).text_size(size).on_paste(move |item, window, cx| {
-        view.update(cx, |this, cx| this.paste_in_words(words.clone(), item, window, cx)).unwrap_or(false)
-    })
+    div()
+        .id(("own-words", n))
+        .test_support()
+        .w_full()
+        .on_drop(cx.listener(move |this, paths: &ExternalPaths, window, cx| this.dropped_in_words(under.clone(), paths, window, cx)))
+        .child(Textarea::new(input).font_family(family).text_size(size).on_paste(move |item, window, cx| {
+            view.update(cx, |this, cx| this.paste_in_words(words.clone(), item, window, cx)).unwrap_or(false)
+        }))
 }
 
 fn written_no(
@@ -498,7 +504,7 @@ fn written_no(
     id: String,
     cx: &mut Context<SessionView>,
 ) -> Div {
-    div().flex().items_end().gap_2().child(div().flex_1().child(words_box(input, cx))).child(
+    div().flex().items_end().gap_2().child(div().flex_1().child(words_box(input, 0, cx))).child(
         Button::new(key).label(label).on_click(cx.listener(move |this, _, window, cx| this.reject(&id, window, cx))),
     )
 }

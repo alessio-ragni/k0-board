@@ -96,7 +96,7 @@ fn write(app: &App, d: &Value, path: &str) -> k0_core::Result<()> {
     Ok(())
 }
 
-/// The title it came with, or the first words of its text: at most four, like any title.
+/// The title it came with, or the first words of its text: no more than any title has.
 pub fn title(given: &str, body: &str, prompt: &str) -> String {
     if let Ok(t) = names::story_title(given) {
         if !t.is_empty() {
@@ -122,10 +122,10 @@ mod tests {
     #[test]
     fn a_title_is_kept_or_made_from_the_first_words() {
         assert_eq!(title("fix the login", "Something else", ""), "Fix-The-Login", "the one it came with");
-        assert_eq!(title("", "TLDR: Perché il login è lento?\nAltro", ""), "Perche-Il-Login-E");
+        assert_eq!(title("", "TLDR: Perché il login è lento?\nAltro", ""), "Perche-Il-Login-E-Lento");
         assert_eq!(title(" ", "\n---\n## Più veloce\n", "no"), "Piu-Veloce", "the first line with words in it");
         assert_eq!(title("", "", "check the map"), "Check-The-Map", "the prompt when there is no text");
-        assert_eq!(title("one two three four five", "Short text", ""), "Short-Text", "a title k0 refuses is not cut");
+        assert_eq!(title("one two three four five six seven", "Short text", ""), "Short-Text", "a title k0 refuses is not cut");
         assert_eq!(title("", "…", "!"), "Untitled");
     }
 }

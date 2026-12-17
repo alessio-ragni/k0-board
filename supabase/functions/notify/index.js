@@ -1,7 +1,9 @@
 // ── The emails k0 Cloud sends ────────────────────────────────────────────────
-// Two moments, and nothing else: somebody leaves their address on k0-board.com, and somebody signs
-// in to k0 and waits to be let in. The first gets a line saying they are on the list; the person
-// who runs k0 gets told about both, so nobody waits for an approval nobody knows is pending.
+// Three moments, and nothing else: somebody leaves their address on k0-board.com, somebody opens k0
+// and waits to be let in, and somebody comes into a project with an invite. The first gets a line
+// saying they are on the list; the person who runs k0 gets told about the first two, so nobody waits
+// for an approval nobody knows is pending. The third goes to the owner of that project, and asks
+// nothing of them. A client is never written to.
 //
 // The database calls this (see the migration that adds `k0_notify`) with a shared secret, so it is
 // deployed without JWT verification and checks that secret instead. The address that receives the
@@ -28,7 +30,7 @@ const page = (body) => `<div style="font-family:system-ui,sans-serif;font-size:1
 Deno.serve(async (req) => {
   if (req.method !== 'POST') return new Response('POST only', { status: 405 })
   if (req.headers.get('x-k0-hook') !== Deno.env.get('K0_HOOK_SECRET')) return new Response('no', { status: 401 })
-  const { kind, email, note, name, provider } = await req.json().catch(() => ({}))
+  const { kind, email, note, name, provider, project, owner: projectOwner } = await req.json().catch(() => ({}))
   const owner = Deno.env.get('K0_NOTIFY_EMAIL')
   try {
     if (kind === 'access_request' && email) {
@@ -46,6 +48,11 @@ Deno.serve(async (req) => {
       await send(owner, `k0: ${email || name} signed in and is waiting to be let in`,
         `${name || ''} <${email}> signed in with ${provider || 'a provider'} and is waiting for approval.\n\nhttps://k0-board.com/app/admin.html`,
         page(`<p><strong>${escape(name)}</strong> &lt;${escape(email)}&gt; signed in with ${escape(provider)} and is waiting for approval.</p><p><a href="https://k0-board.com/app/admin.html">Approve on the admin page</a></p>`))
+    } else if (kind === 'joined' && projectOwner) {
+      const who = name || email
+      await send(projectOwner, `k0: ${who} joined ${project}`,
+        `${name || ''} <${email}> joined the project ${project} with your invite link.\n\nhttps://k0-board.com/app/projects.html`,
+        page(`<p><strong>${escape(name)}</strong> &lt;${escape(email)}&gt; joined the project <strong>${escape(project)}</strong> with your invite link.</p><p><a href="https://k0-board.com/app/projects.html">See who is in it</a></p>`))
     }
     return new Response('ok')
   } catch (err) {

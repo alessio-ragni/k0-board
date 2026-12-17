@@ -49,10 +49,10 @@ is "an id never sent is unknown" "$(call k0_deposit_status '{"external_id":"zz"}
 no() { is "$1" "$(call k0_deposit_story "$2" | field status)" refused; }
 no "an unknown repository is refused" '{"external_id":"n2","repository":"nope","body":"x"}'
 no "a name two repositories share is refused" '{"external_id":"n2","repository":"twin","body":"x"}'
-no "a title of five words is refused" '{"external_id":"n2","repository":"shop","title":"one two three four five","body":"x"}'
+no "a title of seven words is refused" '{"external_id":"n2","repository":"shop","title":"one two three four five six seven","body":"x"}'
 no "a story with no text is refused" '{"external_id":"n2","repository":"shop","title":"Empty"}'
 no "a story with no id is refused" '{"repository":"shop","body":"x"}'
-is "a refusal uses no number and is not kept" "$(call k0_deposit_story '{"external_id":"n2","repository":"github.com/b/twin","title":"È già così","body":"x"}' | field key)" K2
+is "a refusal uses no number and is not kept" "$(call k0_deposit_story '{"external_id":"n2","repository":"github.com/b/twin","title":"È già così, con sei parole","body":"x"}' | field key)" K2
 
 is "a key cannot read the board" "$(curl -sS "$API_URL/rest/v1/records?select=uid" -H "apikey: $ANON_KEY" -H "x-k0-key: $KEY" | grep -c 2222 || true)" 0
 is "nor the stories waiting" "$(curl -sS "$API_URL/rest/v1/story_deposits?select=body" -H "apikey: $ANON_KEY" -H "x-k0-key: $KEY" | grep -c Book || true)" 0

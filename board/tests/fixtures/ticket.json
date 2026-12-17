@@ -73,25 +73,36 @@
    "kind": "status",
    "status": "New",
    "by": "client",
-   "at": 1796947200000
+   "at": 1796947200000,
+   "who": "Giulia"
   },
   {
    "kind": "status",
    "status": "In evaluation",
    "by": "ai",
-   "at": 1796950800000
+   "at": 1796950800000,
+   "who": ""
   },
   {
    "kind": "status",
    "status": "Accepted",
    "by": "k0",
-   "at": 1797033600000
+   "at": 1797033600000,
+   "who": ""
   },
   {
    "kind": "status",
    "status": "In progress",
    "by": "k0",
-   "at": 1797037200000
+   "at": 1797037200000,
+   "who": ""
+  },
+  {
+   "kind": "close_refused",
+   "status": "",
+   "by": "k0",
+   "who": "Giulia",
+   "at": 1797037260000
   }
  ],
  "times": {

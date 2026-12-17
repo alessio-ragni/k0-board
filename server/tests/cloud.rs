@@ -158,6 +158,10 @@ fn answer(sb: &Mutex<Sb>, r: &HttpReq) -> Option<Result<HttpResp, String>> {
             reply(400, Some(json!({"message": "violates check constraint \"records_kind_check\""})))
         }
         ("POST", "/rest/v1/records") => {
+            let mut once = std::collections::HashSet::new();
+            if !body.as_array().unwrap().iter().all(|r| once.insert((r["kind"].to_string(), r["uid"].to_string()))) {
+                return reply(500, Some(json!({"message": "ON CONFLICT DO UPDATE command cannot affect row a second time"})));
+            }
             for r in body.as_array().unwrap() {
                 s.seq += 1;
                 let mut doc = r.as_object().unwrap().clone();
@@ -613,7 +617,7 @@ fn projects_are_made_on_the_portal_and_come_down() {
     // Renamed on the portal; then an older copy arriving late changes nothing.
     portal_writes(&w, uid, json!({"name": "Anna Rossi", "repos": [mine.uid], "modules": []}), false, 200);
     sync::round(app);
-    app.db.lock().unwrap().put_space(uid, "Stale", &json!([]), &json!([]), 150).unwrap();
+    app.db.lock().unwrap().put_space(uid, &json!({"name": "Stale"}), 150).unwrap();
     let (_, list) = k0_server::testing::call(app, "GET", "/api/spaces", None);
     assert_eq!(list[0]["name"], "Anna Rossi", "the later change is kept");
     assert_eq!(list[0]["repos"].as_array().unwrap().len(), 1);
@@ -682,7 +686,7 @@ fn stories_left_from_outside_land_in_backlog() {
     w.sb.lock().unwrap().deposits.as_mut().unwrap().push(deposit(c, 1802, &mine, "", "TLDR: Controllare la mappa delle aste online", ""));
     sync::round(app);
     assert_eq!(stories().len(), 2);
-    assert_eq!(w.get(id(&stories()[1]))["title"], "Controllare-La-Mappa-Delle", "k0 writes the title");
+    assert_eq!(w.get(id(&stories()[1]))["title"], "Controllare-La-Mappa-Delle-Aste-Online", "k0 writes the title");
 
     // They go up to the cloud's copy of the board like any story, under the same uid.
     sync::round(app);
@@ -741,9 +745,23 @@ fn a_story_takes_its_module_from_its_project() {
     let story = board["stories"].as_array().unwrap().iter().find(|s| s["id"] == json!(id)).cloned().unwrap();
     assert_eq!((story["type"].clone(), story["module"].clone()), (json!("Change"), json!("")));
 
+    // The project adds a type of its own.
+    portal_writes(&w, uid, json!({"name": "Client", "repos": [mine.uid], "modules": [], "types": ["Content"], "validate_days": 3}), false, 200);
+    sync::round(app);
+    let (code, after) = call("PATCH", &format!("/api/backlog/story/{id}"), json!({"type": "Content"}));
+    assert_eq!((code, after["type"].clone()), (200, json!("Content")), "{after}");
+    let (code, ticket) = call("POST", "/api/tickets", json!({"project_path": w.repo, "original": "New words", "type": "Content"}));
+    assert_eq!((code, ticket["type"].clone()), (200, json!("Content")), "{ticket}");
+    let (_, board) = k0_server::testing::call(app, "GET", "/api/board", None);
+    let all = json!(["Bug", "Feature", "Change", "Question", "Chore", "Content"]);
+    let column = board["columns"].as_array().unwrap().iter().find(|c| c["path"] == json!(w.repo)).cloned().unwrap();
+    assert_eq!((column["types"].clone(), board["types"].clone()), (all.clone(), all));
+
     let elsewhere = w.dir.join("home/other");
     std::fs::create_dir_all(elsewhere.join(".git")).unwrap();
     let other = elsewhere.to_string_lossy().into_owned();
+    let (code, why) = call("POST", "/api/story", json!({"project_path": other, "title": "Y", "type": "Content"}));
+    assert_eq!(code, 400, "another repository has not got it: {why}");
     let (code, why) = call("POST", "/api/story", json!({"project_path": other, "title": "Y", "module": "Map"}));
     assert_eq!(code, 400, "a repository in no project has no modules");
     assert!(why["error"].as_str().unwrap().contains("in no project"), "{why}");
@@ -922,6 +940,109 @@ fn what_a_client_does_on_the_web_reaches_the_ticket() {
     assert_eq!(w.outbox(), 0);
     let row = w.sb.lock().unwrap().record(&format!("ticket:{}", uid(1))).cloned().unwrap();
     assert_eq!(row["data"]["status"], "New", "and the client sees it");
+}
+
+/// Links taken off and put on while this machine was off: the cloud ends up with the same list.
+#[test]
+fn links_corrected_from_outside_are_the_same_here_and_in_the_cloud() {
+    let w = world("tickets-links");
+    w.sb.lock().unwrap().next_ticket = Some(5);
+    w.sign_in();
+    w.from_client("ticket", 1, json!({"key_num": 4, "original": "Vuota https://example.com/a", "requested_at": 1000}));
+    w.round();
+    w.round();
+    let mut n = 10;
+    let mut links = |lists: &[&[&str]]| {
+        for l in lists {
+            n += 1;
+            let data = json!({"links": l.iter().map(|x| format!("https://example.com/{x}")).collect::<Vec<_>>()}).to_string();
+            w.from_client("ticket_event", n, json!({"ticket_id_uid": uid(1), "kind": "edited", "by": "api", "who": "Robot", "data": data, "at": n as i64 * 1000}));
+        }
+        w.round();
+        w.round();
+        let mut here: Vec<String> =
+            w.call("GET", "/api/tickets/T4", None).1["links"].as_array().unwrap().iter().map(|l| l["url"].as_str().unwrap().into()).collect();
+        let sb = w.sb.lock().unwrap();
+        let mut there: Vec<String> = sb
+            .records
+            .iter()
+            .filter(|(k, r)| k.starts_with("ticket_link:") && r["deleted"] != true)
+            .map(|(_, r)| r["data"]["url"].as_str().unwrap().into())
+            .collect();
+        here.sort();
+        there.sort();
+        assert_eq!(here, there, "after {lists:?}");
+        here.iter().map(|u| u.rsplit_once('/').unwrap().1.to_string()).collect::<Vec<_>>().join("")
+    };
+    assert_eq!(links(&[&["b"]]), "b", "one for another");
+    assert_eq!(links(&[&[], &["b", "c"]]), "bc", "gone and back before anybody looked");
+    assert_eq!(links(&[&["c"], &["c", "d"], &["d"]]), "d");
+    assert_eq!(links(&[&[]]), "");
+    assert_eq!(w.outbox(), 0);
+}
+
+#[test]
+fn what_a_client_did_while_this_machine_was_off_is_read_in_order_and_once() {
+    let w = world("tickets-off");
+    w.sb.lock().unwrap().next_ticket = Some(5);
+    w.sign_in();
+    // As k0_client_ask writes it (supabase/migrations/20261216150000_k0_people.sql).
+    let ticket = json!({"key_num": 4, "space_uid": uid(9), "status": "New", "source": "portal", "requester": "Anna", "requester_id": uid(8),
+        "title": "", "original": "La mappa è vuota", "type": "", "module": "Map", "blocking": 1, "blocking_scope": "everyone",
+        "requested_at": 1000, "created_at": 1000, "updated_at": 1000});
+    w.from_client("ticket", 1, ticket);
+    w.round();
+    let (_, t) = w.call("GET", "/api/tickets/T4", None);
+    assert_eq!((t["status"].as_str(), t["blocking"].as_bool(), t["space_uid"].as_str()), (Some("New"), Some(true), Some(uid(9).as_str())), "{t}");
+    w.call("PATCH", "/api/tickets/T4", Some(json!({"status": "Online"})));
+    w.round();
+
+    let event = |n: u32, kind: &str, at: i64| w.from_client("ticket_event", n, json!({"ticket_id_uid": uid(1), "kind": kind, "status": "", "by": "client", "at": at}));
+    // It works, then it does not, and only then does this machine wake up.
+    event(2, "validated", 5000);
+    event(3, "reopened", 6000);
+    w.from_client("ticket_comment", 4, json!({"ticket_id_uid": uid(1), "voice": "client", "author": "Anna", "text": "Di nuovo vuota", "at": 6000}));
+    w.round();
+    let (_, t) = w.call("GET", "/api/tickets/T4", None);
+    assert_eq!((t["status"].as_str(), t["last_comment"]["text"].as_str()), (Some("New"), Some("Di nuovo vuota")), "{t}");
+
+    // Read once: back Online, and everything asked for again from the start, it stays there.
+    w.call("PATCH", "/api/tickets/T4", Some(json!({"status": "Online"})));
+    w.round();
+    cloud::set_pulled_to(&w.app, &json!(0));
+    w.round();
+    w.round();
+    assert_eq!(w.call("GET", "/api/tickets/T4", None).1["status"], "Online");
+    let row = w.sb.lock().unwrap().record(&format!("ticket_event:{}", uid(3))).cloned().unwrap();
+    assert!(row["data"]["settled_at"].is_i64(), "the cloud hears that it was read: {row}");
+
+    // A program corrects it and closes it while nobody looks: read in order, once, and the cloud
+    // hears who it was.
+    w.from_client("ticket_event", 6, json!({"ticket_id_uid": uid(1), "kind": "edited", "status": "", "by": "api", "who": "Robot",
+        "data": "{\"title\":\"Empty map\",\"links\":[\"https://jam.dev/c/a\"]}", "at": 6400}));
+    w.from_client("ticket_event", 7, json!({"ticket_id_uid": uid(1), "kind": "closed", "status": "", "by": "api", "who": "Robot", "at": 6500}));
+    w.round();
+    let (_, t) = w.call("GET", "/api/tickets/T4", None);
+    assert_eq!(
+        (t["status"].as_str(), t["title"].as_str(), t["links"][0]["label"].as_str()),
+        (Some("Closed"), Some("Empty map"), Some("Jam")),
+        "{t}"
+    );
+    w.call("PATCH", "/api/tickets/T4", Some(json!({"title": "Map, empty", "status": "Online"})));
+    w.round();
+    cloud::set_pulled_to(&w.app, &json!(0));
+    w.round();
+    let (_, t) = w.call("GET", "/api/tickets/T4", None);
+    assert_eq!((t["status"].as_str(), t["title"].as_str()), (Some("Online"), Some("Map, empty")), "{t}");
+    let row = w.sb.lock().unwrap().record(&format!("ticket_event:{}", uid(6))).cloned().unwrap();
+    assert!(row["data"]["settled_at"].is_i64() && row["data"]["who"] == "Robot" && row["data"]["data"].is_string(), "{row}");
+
+    // One that was closed can be taken up again.
+    w.call("PATCH", "/api/tickets/T4", Some(json!({"status": "Closed"})));
+    w.round();
+    event(5, "reopened", 7000);
+    w.round();
+    assert_eq!(w.call("GET", "/api/tickets/T4", None).1["status"], "New");
 }
 
 #[test]

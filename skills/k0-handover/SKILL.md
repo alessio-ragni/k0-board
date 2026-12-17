@@ -1,6 +1,6 @@
 ---
 name: k0-handover
-description: Hands work over to another repository as a k0 story — never as a file. The session that finds work belonging to another repository creates the story on that repository's board with all the context, draws the arrow from its own story to the new one, and answers with the story itself; the session that later works the story asks its questions to the sender session first, and tells it what was done at the end. Use it the moment a session realises that something has to happen in another repository (a migration to apply, a change to an API, a key to rotate), whether or not the user asked for it, and when the user says "/k0-handover", "hand this over to the api", "pass it to the website", "this needs a change in X", "fai un handover a X", "passa a X", "serve una modifica in X", "manda a X questa cosa". The receiving side is read by /k0-discuss, /k0-plan, /k0-work and /k0-done when the story they are on carries a `## Handover` section. A handover is never written as a file.
+description: Hands work that belongs to another repository over as a k0 story on its board, never as a file, and reads one handed over here. Use it as soon as something has to happen in another repository (a migration, an API, a key), asked or not, and for "/k0-handover", "hand this over to X", "passa a X", "serve una modifica in X".
 ---
 
 # /k0-handover [repository] [what]
@@ -93,7 +93,7 @@ The story has to stand on its own: the session that opens it may know nothing el
 may be closed by then. **Everything goes in.** A thin handover makes the other side guess, and a
 guess made in another repository costs twice.
 
-- **`title`**: 2 to 4 words, capitalised, joined by dashes: `Rate-Limits-Migration`.
+- **`title`**: 2 to 6 words, capitalised, joined by dashes: `Rate-Limits-Migration`.
 - **`lang`**: the user's language (`it`, `en`…).
 - **`type`** — one of `Bug`, `Feature`, `Change`, `Question`, `Chore` — always, and **`module`**
   when `TARGET` is in a project that has modules (`GET /api/spaces`, the project whose `repos` have

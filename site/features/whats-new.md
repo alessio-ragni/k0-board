@@ -5,7 +5,7 @@ summary: k0 finds its own updates and installs them when you say so; a What's Ne
 kicker: after an update
 order: 80
 since: 0.5.0
-updated: 2026-12-15
+updated: 2026-12-17
 related: changelog, usage
 ---
 
@@ -19,7 +19,7 @@ New page closes that gap.
 ## How an update arrives
 
 k0 looks for a newer release when it starts and every hour after, downloads it, checks it, and puts
-**Update k0** at the end of the tab bar. Nothing happens until you press it. With no session at work
+**Update k0** at the end of the tab bar, with the version it brings: *Update k0 (1.2.3)*. Nothing happens until you press it. With no session at work
 it updates at once; with some, it asks: **Wait** until they finish, or **Update now**. Either way k0
 comes back with every tab that was open, each on its conversation, and the version before is kept
 aside.

@@ -92,6 +92,15 @@ pub struct Held {
     pub updated_at: i64,
 }
 
+/// What is said to whatever tries to change something while only looking.
+pub const ONLY_LOOKING: &str = "this is a trial: it only looks";
+
+/// A trial (`app/examples/trial.rs`) shows the window over the k0 somebody is working in: it reads
+/// everything and changes nothing, whatever is pressed in it.
+pub fn only_looking() -> bool {
+    std::env::var_os("K0_ONLY_LOOKS").is_some_and(|v| v == "1")
+}
+
 #[derive(Clone, Debug)]
 pub struct Board {
     port: u16,
@@ -257,6 +266,9 @@ impl Board {
     }
 
     fn call(&self, method: &str, path: &str, body: Option<&Value>, patience: Duration) -> Result<Value, String> {
+        if method != "GET" && only_looking() {
+            return Err(ONLY_LOOKING.into());
+        }
         let addr = SocketAddr::from(([127, 0, 0, 1], self.port));
         let mut stream = TcpStream::connect_timeout(&addr, Duration::from_millis(800))
             .map_err(|_| "k0 is not running on this computer".to_string())?;

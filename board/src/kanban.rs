@@ -571,8 +571,9 @@ impl BoardView {
         let l = &paper;
         let backlog = b.settled.backlog;
         let open = self.opened.contains(&s.id);
-        let ink = l.note_ink;
-        let soft = l.note_soft;
+        let colour = l.status(s.shown());
+        let ink = crate::look::ink_on(colour);
+        let soft = if colour.l < 0.4 { ink.opacity(0.7) } else { l.note_soft };
         let dead = s.dead();
         let id = s.id;
         let group: SharedString = format!("note-{id}").into();
@@ -679,7 +680,7 @@ impl BoardView {
             .max_h(u(if self.driving() { 340. } else { 268. }))
             .overflow_hidden()
             .rounded(u(2.))
-            .bg(l.status(&s.status))
+            .bg(colour)
             .text_color(ink)
             .when(s.status == "COMPLETED", |d| d.opacity(0.6))
             .shadow(vec![BoxShadow {
@@ -729,7 +730,7 @@ impl BoardView {
                                 .font_family(l.mono())
                                 .text_size(u(12.2))
                                 .font_weight(FontWeight::BOLD)
-                                .text_color(if flagged { warn } else { hsla(0., 0., 0., 0.6) })
+                                .text_color(if flagged { warn } else if colour.l < 0.4 { soft } else { hsla(0., 0., 0., 0.6) })
                                 .child(s.key.clone()),
                         )
                     })

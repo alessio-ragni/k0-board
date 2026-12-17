@@ -29,6 +29,7 @@ pub mod tickets;
 pub mod update;
 pub mod usage;
 pub mod watcher;
+pub mod weight;
 pub mod worktree;
 pub mod writer;
 
@@ -70,6 +71,7 @@ pub fn not_yet() -> (u16, Value) {
 pub fn startup(app: &App) {
     servers::reconcile(app);
     usage::start(app);
+    weight::start(app);
     sync::learn_for_modules(app);
     sync::start(app);
     mode::start(app);

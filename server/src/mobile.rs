@@ -387,6 +387,14 @@ fn stand(alive: bool, status: &str) -> &'static str {
     }
 }
 
+/// The colour of a story's note with no session there: what the last one left, or nothing begun.
+fn note(status: &str) -> &'static str {
+    match status {
+        "ASK" | "PLANNED" | "IDLE" => stand(true, status),
+        _ => "none",
+    }
+}
+
 fn home(app: &App, since: Option<&str>) -> Res {
     *app.pace.last_board.lock().unwrap() = js::now();
     tick::wake(app, tick::BUSY);
@@ -431,6 +439,8 @@ fn home(app: &App, since: Option<&str>) -> Res {
                 "id": js::i(s, "id"), "key": text("key"), "title": text("title"), "name": names::session_name(s),
                 "repo": project_name(text("project_path")), "repo_path": text("project_path"),
                 "state": text("state"), "stand": stands,
+                // The colour of its note, which is its colour wherever it is named: kept while the session sleeps.
+                "note": if alive { stands } else { note(text("status")) },
                 "planned": js::t(s, "plan"), "since": js::or_null(s, "status_since"),
                 "session": alive.then(|| text("session_id")), "here": reachable(app, s),
                 "wants": wants.said, "about": backlog::tldr(text("body")),

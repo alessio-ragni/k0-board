@@ -14,7 +14,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use serde_json::Value;
 
-use crate::chrome::state_pill;
+use crate::chrome::story_pill;
 use crate::look::Look;
 use crate::{BoardView, Side, logic};
 
@@ -466,7 +466,7 @@ impl BoardView {
                     .items_center()
                     .gap(px(6.))
                     .child(div().font_family(l.mono()).text_size(l.t(12.)).text_color(l.muted).child(b.key.clone()))
-                    .child(div().ml_auto().child(state_pill(&b.state, l))),
+                    .child(div().ml_auto().child(story_pill(self.status_of(b.id, &b.state), l))),
             )
             .child(div().mt(px(4.)).font_weight(FontWeight::SEMIBOLD).text_size(l.t(15.)).child(b.title.clone()))
             .when(!b.tldr.is_empty(), |d| d.child(div().mt(px(3.)).text_size(l.t(13.)).text_color(l.muted).child(first_lines(&b.tldr, 3))))
@@ -513,7 +513,7 @@ impl BoardView {
                             .gap(px(6.))
                             .child(div().font_family(l.mono()).text_size(l.t(12.)).text_color(l.muted).child(x.key.clone()))
                             .when(is_epic, |d| d.child(div().text_size(l.t(12.)).text_color(l.muted).child("epic")))
-                            .child(div().ml_auto().child(state_pill(&x.state, l))),
+                            .child(div().ml_auto().child(story_pill(if is_epic { crate::logic::status_of_state(&x.state) } else { self.status_of(x.id, &x.state) }, l))),
                     )
                     .child(div().mt(px(4.)).font_weight(FontWeight::SEMIBOLD).text_size(l.t(15.)).child(x.title.clone()))
                     .when(!x.reason.is_empty(), |d| d.child(div().mt(px(3.)).text_size(l.t(13.)).text_color(l.muted).child(x.reason.clone())))

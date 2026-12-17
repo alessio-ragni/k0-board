@@ -1,5 +1,5 @@
 // Who has signed up, who has asked to, and the switch that lets them in.
-import { api, el, gate, header } from './cloud.js'
+import { api, el, gate, header } from './cloud.js?v=2'
 
 const root = document.getElementById('root')
 let person = null
@@ -25,20 +25,24 @@ async function setApproved(account, yes, button) {
 }
 
 async function load() {
-  const [accounts, requests] = await Promise.all([
+  const [accounts, requests, clients] = await Promise.all([
     api('/rest/v1/accounts?select=id,email,name,provider,approved,created_at,approved_at&order=created_at.desc'),
-    api('/rest/v1/access_requests?select=email,note,created_at&order=created_at.desc')
+    api('/rest/v1/access_requests?select=email,note,created_at&order=created_at.desc'),
+    api('/rest/v1/rpc/k0_clients', { method: 'POST', body: {} })
   ])
-  // Pending first: they are the ones waiting for somebody to do something.
-  accounts.sort((a, b) => Number(a.approved) - Number(b.approved))
+  // Pending first: they are the ones waiting for somebody to do something. Somebody's client is not
+  // one of them: they came in with an invite, and have no use for a board.
+  const projects = a => (!a.approved && clients[a.id]) || null
+  const rank = a => (a.approved ? 2 : projects(a) ? 1 : 0)
+  accounts.sort((a, b) => rank(a) - rank(b))
 
   const accountRows = accounts.map(a => {
-    const button = el('button', { type: 'button', class: a.approved ? 'danger' : 'primary' },
+    const button = el('button', { type: 'button', class: ['primary', null, 'danger'][rank(a)] },
       a.approved ? 'Revoke' : 'Approve')
     button.addEventListener('click', () => setApproved(a.id, !a.approved, button))
     return el('tr', {},
-      el('td', {}, el('span', { class: 'tag ' + (a.approved ? 'approved' : 'pending') },
-        a.approved ? 'Approved' : 'Pending')),
+      el('td', {}, el('span', { class: 'tag ' + ['pending', 'client', 'approved'][rank(a)] },
+        ['Pending', 'Client · ' + (projects(a) || []).join(', '), 'Approved'][rank(a)])),
       el('td', {}, a.email || ''),
       el('td', {}, a.name || ''),
       el('td', {}, a.provider || ''),
@@ -48,7 +52,7 @@ async function load() {
   const requestRows = requests.map(r => el('tr', {},
     el('td', {}, r.email || ''), el('td', {}, r.note || ''), el('td', {}, day(r.created_at))))
 
-  const pending = accounts.filter(a => !a.approved).length
+  const pending = accounts.filter(a => rank(a) === 0).length
   root.replaceChildren(header(person), el('main', { class: 'admin' },
     el('h2', {}, 'Accounts · ' + accounts.length + (pending ? ' · ' + pending + ' pending' : '')),
     table(['Status', 'Email', 'Name', 'Provider', 'Dates', ''], accountRows, 'No accounts yet.'),

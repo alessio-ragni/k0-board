@@ -580,9 +580,8 @@ fn apply_spaces(db: &Db, records: &[Value]) -> k0_core::Result<usize> {
             db.drop_space(&uid)?;
         } else {
             let data = r.get("data").cloned().unwrap_or(Value::Null);
-            let name = js::str_or_empty(data.get("name"));
             let changed = r.get("changed_at").map(js::to_number).filter(|n| n.is_finite()).unwrap_or(0.0) as i64;
-            db.put_space(&uid, &name, data.get("repos").unwrap_or(&Value::Null), data.get("modules").unwrap_or(&Value::Null), changed)?;
+            db.put_space(&uid, &data, changed)?;
         }
         n += 1;
     }
@@ -949,10 +948,24 @@ pub fn spaces(app: &App) -> k0_core::Result<Value> {
     Ok(Value::Array(list))
 }
 
-/// The modules of every repository this machine knows to be in a project, by local path, by
-/// name. Only what the sync has already learnt about the repositories is used: it never runs
+/// What the project a repository is in has for its stories: the names of its modules, and the
+/// types it adds to everybody's.
+#[derive(Clone, Debug, Default)]
+pub struct Labels {
+    pub modules: Vec<String>,
+    pub extra_types: Vec<String>,
+}
+
+impl Labels {
+    /// Every type a story there may have.
+    pub fn types(&self) -> Vec<String> {
+        k0_core::db::types_with(&self.extra_types)
+    }
+}
+
+/// The labels of every repository this machine knows to be in a project, by local path. Only what the sync has already learnt about the repositories is used: it never runs
 /// `git`, so it is safe with the database held. A repository in no project is not in the map.
-pub fn modules_by_repo(app: &App, db: &k0_core::db::Db) -> std::collections::HashMap<String, Vec<String>> {
+pub fn labels_by_repo(app: &App, db: &k0_core::db::Db) -> std::collections::HashMap<String, Labels> {
     let paths: Vec<(String, String)> =
         app.svc.sync.project_ids.lock().unwrap().iter().map(|(path, p)| (p.uid.clone(), path.clone())).collect();
     let mut out = std::collections::HashMap::new();
@@ -969,11 +982,12 @@ pub fn modules_by_repo(app: &App, db: &k0_core::db::Db) -> std::collections::Has
                     .collect()
             })
             .unwrap_or_default();
+        let labels = Labels { modules: names, extra_types: k0_core::db::extra_types(&space) };
         for u in space.get("repos").and_then(Value::as_array).cloned().unwrap_or_default() {
             let uid = js::str_or_empty(Some(&u));
             // Every clone of it: two folders with the same origin are one repository to the cloud.
             for (_, path) in paths.iter().filter(|(id, _)| *id == uid) {
-                out.insert(path.clone(), names.clone());
+                out.insert(path.clone(), labels.clone());
             }
         }
     }
@@ -998,19 +1012,27 @@ pub fn known_uid(app: &App, project_path: &str) -> Option<String> {
     app.svc.sync.project_ids.lock().unwrap().iter().find(|(p, _)| p == project_path).map(|(_, p)| p.uid.clone())
 }
 
+/// What a story in this repository may have: its project's, or only everybody's types.
+pub fn labels_of(app: &App, db: &k0_core::db::Db, project_path: &str) -> Labels {
+    labels_by_repo(app, db).remove(project_path).unwrap_or_default()
+}
+
 /// The modules a story in this repository may have: its project's, or none.
 pub fn modules_of(app: &App, db: &k0_core::db::Db, project_path: &str) -> Vec<String> {
-    modules_by_repo(app, db).remove(project_path).unwrap_or_default()
+    labels_of(app, db, project_path).modules
 }
 
 /// Why the `type` or `module` in a request cannot be taken for a story that is, or is about to
 /// be, in `project_path`. A module is checked only when one is sent.
 pub fn labels_refusal(app: &App, db: &k0_core::db::Db, project_path: &str, body: &js::Row) -> Option<String> {
-    if let Some(why) = body.get("type").and_then(|v| k0_core::db::type_refusal(project_path, v)) {
+    if body.get("type").is_none() && body.get("module").is_none() {
+        return None;
+    }
+    let labels = labels_of(app, db, project_path);
+    if let Some(why) = body.get("type").and_then(|v| k0_core::db::type_refusal(&labels.types(), v)) {
         return Some(why);
     }
-    let m = body.get("module")?;
-    k0_core::db::module_refusal(&modules_of(app, db, project_path), m)
+    k0_core::db::module_refusal(&labels.modules, body.get("module")?)
 }
 
 /// `bringDown()`: what other machines changed, five hundred rows at a time. Whether that was all of

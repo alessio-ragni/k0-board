@@ -35,7 +35,7 @@ const seed = () => [
   { key:'K2', title:'Refund-Flow', repo:'payments', st:'approve', ago:'5 min', mode:'ask', planned:true, effort:'medium', model:'Opus 5.5', used:610, compacts:'1M',
     wants:'Wants to run the migration on staging.', tldr:'A refund can be made from the order page.',
     epic:['K1', 'Payments', 2, 5], before:[], after:[['K8', 'Split-Invoice-Lines', 'Backlog']], not:['No partial refunds for now.'],
-    handedTo:[['K4', 'Pricing-Page', 'Working', 'site', 'The site says what k0 costs.']],
+    handedTo:[['K4', 'Pricing-Page', 'Working', 'site']],
     tasks:[['done', 'Write the migration'], ['now', 'Run it on staging'], ['todo', 'The button on the order page']],
     files:[['0042_refunds.sql', 'migrations', 'new'], ['orders.ts', 'src', 'changed']],
     items:[ {you:'Go on with the refunds.'}, {steps:[['Read', 'src/orders.ts', '240 lines'], ['Write', 'migrations/0042_refunds.sql', '18 lines']]},
@@ -43,8 +43,8 @@ const seed = () => [
     ask:{ type:'permission', tool:'Bash', about:'Run the new migration on the staging database', cmd:'npm run migrate -- --env staging', words:'' } },
   { key:'K4', title:'Pricing-Page', repo:'site', branch:'pricing', st:'turn', ago:'20 min', mem:'310 MB', mode:'free', planned:true, effort:'medium', model:'Opus 5.5', used:96, compacts:'1M',
     wants:'The three plans are on the page. Say go and it publishes the preview.', tldr:'The site says what k0 costs.',
-    epic:['K7', 'Public-Site', 3, 5], before:[], after:[['K5', 'Blog-Rss', 'Planned']], not:['No prices before the launch.'],
-    handedBy:[['K2', 'Refund-Flow', 'Working', 'payments', 'A refund can be made from the order page.']],
+    epic:['K7', 'Public-Site', 3, 5], before:[], after:[['K5', 'Blog-Rss', 'Planned'], ['K9', 'Dark-Footer', 'Postponed'], ['K11', 'Popup-Banner', 'Discarded']], not:['No prices before the launch.'],
+    handedBy:[['K2', 'Refund-Flow', 'Working', 'payments']],
     tasks:[['done', 'The three plans'], ['done', 'Get early access on each'], ['todo', 'Publish the preview']],
     files:[['index.html', 'site', 'changed'], ['site.css', 'site', 'changed'], ['pricing.md', 'site/features', 'new']],
     items:[ {you:'Put the three plans on the page, with no prices yet.'}, {steps:[['Read', 'site/index.html', '310 lines'], ['Edit', 'site/index.html', '+64 −2'], ['Edit', 'site/site.css', '+31'], ['Bash', 'npm run -s site:check', 'all pages are true']]},
@@ -54,12 +54,12 @@ const seed = () => [
     items:[ {you:'/k0-work K16'}, {cl:'<p>The helper builds. Now I am putting it inside the app.</p>'}, {steps:[['Bash', 'cargo build', 'Finished'], ['Read', 'mac/src/dictate.rs', '301 lines'], ['Edit', 'mac/src/dictate.rs', '']], live:true} ] },
   { key:'K6', title:'Fix-Footer', repo:'site', st:'work', ago:'3 min', mode:'plan', doing:'Reading footer.html', since:Date.now() - 171e3, effort:'low', model:'Haiku 5.5', used:31, compacts:'300k', wants:'', tldr:'The footer fits on a phone.',
     epic:['K7', 'Public-Site', 3, 5], before:[], after:[], not:[], tasks:[], files:[], items:[ {you:'/k0-plan K6'}, {steps:[['Read', 'site/footer.html', '']], live:true} ] },
-  { key:'K17', title:'Menubar-Modes', repo:'k0-desk', st:'off', ago:'3 h', mode:'plan', planned:true, effort:'medium', model:'Opus 5.5', used:120, compacts:'1M', wants:'', tldr:'The power modes are in the menu bar.',
+  { key:'K17', title:'Menubar-Modes', repo:'k0-desk', st:'off', left:'turn', ago:'3 h', mode:'plan', planned:true, effort:'medium', model:'Opus 5.5', used:120, compacts:'1M', wants:'', tldr:'The power modes are in the menu bar.',
     epic:null, before:[], after:[], not:[], tasks:[], files:[['tray.rs', 'mac/src', 'changed']],
     items:[ {you:'Where had we got to?'}, {cl:'<h5>What I did</h5><ol><li>Put the four modes in the menu.</li><li>Wrote the test for each.</li></ol><h5>What’s left for you</h5><ol start="3"><li>Choose how big the text is in Driving.</li><li>Say whether Away also keeps the screen on.</li></ol>'} ] },
-  { key:'K19', title:'File-Viewer', repo:'k0-desk', st:'off', board:'Review', ago:'8 h', mode:'plan', planned:true, effort:'medium', model:'Opus 5.5', used:44, compacts:'1M', wants:'', tldr:'A file opens beside the conversation.', epic:null, before:[], after:[], not:[], tasks:[], files:[],
+  { key:'K19', title:'File-Viewer', repo:'k0-desk', st:'off', left:'turn', board:'Review', ago:'8 h', mode:'plan', planned:true, effort:'medium', model:'Opus 5.5', used:44, compacts:'1M', wants:'', tldr:'A file opens beside the conversation.', epic:null, before:[], after:[], not:[], tasks:[], files:[],
     uat:{ title:'Files beside the conversation', risks:'It writes one PDF in Downloads. Nobody else sees anything.', ok:false, parts:[
-      { title:'Opening a file', steps:[{ does:'Click a file in the panel', sees:'It opens on the right, half the width', st:'pass', by:'Claude' }, { does:'Press Full width', sees:'The conversation makes room', st:'pass', by:'You' }] },
+      { title:'Opening a file', steps:[{ does:'Click a file in the panel', sees:'It opens on the right, half the width', st:'pass', by:'Claude', shot:[[8, 16, 60, 20, 'The file, open on the right']], note:'It opened beside the conversation.' }, { does:'Press Full width', sees:'The conversation makes room', st:'pass', by:'Claude', shot:[[8, 16, 84, 20, 'The file, as wide as the window'], [8, 66, 40, 20, 'Full width, pressed']] }] },
       { title:'Making a PDF', steps:[{ does:'Press Export PDF', sees:'The PDF is in Downloads', st:'todo', test:true }, { does:'Open it on your phone', sees:'The page fits the screen', st:'blocked', note:'It needs your phone.' }, { does:'Close the file', sees:'The panel is back', st:'todo' }] }] },
     items:[ {you:'Open the files beside the conversation.'}, {cl:'<p>Done. A file opens on the right, or over the whole width.</p>'},
       {from:'K4-Pricing-Page', said:'Which command opens a file from the page?'}, {cl:'<p>I told K4: a click on its name is enough, no command is needed.</p>'} ] },
@@ -73,8 +73,8 @@ const TICKETS = [
   { key:'T12', title:'The map does not open on the phone', st:'In progress', who:'Giulia', when:'11 Dec, 09:20', type:'Bug', module:'Pages', repo:'site', blocks:'Blocking, for everyone', story:'K4', links:[['Jam', 'https://jam.dev/c/abc'], ['Page', 'https://example.com/map']],
     wrote:'It stays white and then closes. I recorded it: https://jam.dev/c/abc\nThe page is https://example.com/map', files:['screen of the phone.png'], said:[['AI', '12 Dec, 10:05', 'We found it, and we are on it.'], ['Client  ·  Giulia', '12 Dec, 11:40', 'Thank you. It happens on the tablet too.']],
     past:[['New', '11 Dec, 09:20  ·  Client'], ['Accepted', '12 Dec, 10:00  ·  k0'], ['In progress', '12 Dec, 10:30  ·  k0']], times:'First reply in 24 h  ·  Taken on in 25 h' },
-  { key:'T11', title:'Export the list to a spreadsheet', st:'In evaluation', who:'Marco', when:'10 Dec, 17:02', type:'Feature', module:'', repo:'payments', links:[], wrote:'With the notes too, please.', files:[], said:[], past:[['New', '10 Dec, 17:02  ·  Client'], ['In evaluation', '10 Dec, 17:04  ·  AI']], times:'First reply in 2 min' },
-  { key:'T10', title:'How do I change a price?', st:'Answered', who:'Giulia', when:'8 Dec, 15:31', type:'Question', module:'', repo:'payments', links:[], wrote:'How do I change a price?', files:[], said:[['AI', '8 Dec, 15:33', 'From the order, with the pencil beside it.']], past:[['New', '8 Dec, 15:31  ·  Client'], ['Answered', '8 Dec, 15:33  ·  AI']], times:'First reply in 2 min' },
+  { key:'T11', title:'Export the list to a spreadsheet', st:'In evaluation', who:'Marco', when:'10 Dec, 17:02', type:'Feature', module:'', repo:'payments', links:[], wrote:'With the notes too, please.', files:[], said:[], past:[['New', '10 Dec, 17:02  ·  Client  ·  Marco'], ['In evaluation', '10 Dec, 17:04  ·  AI']], times:'First reply in 2 min' },
+  { key:'T10', title:'How do I change a price?', st:'Validated', who:'Giulia', when:'8 Dec, 15:31', type:'Question', module:'', repo:'payments', links:[], wrote:'How do I change a price?', files:[], said:[['AI', '8 Dec, 15:33', 'From the order, with the pencil beside it.']], past:[['New', '8 Dec, 15:31  ·  Client'], ['Answered', '8 Dec, 15:33  ·  AI'], ['Validated', '8 Dec, 16:02  ·  Client  ·  Giulia']], times:'First reply in 2 min  ·  Closed in 31 min' },
 ]
 
 const COMMANDS = [
@@ -98,10 +98,10 @@ const name = s => `${s.key}-${s.title}`
 const spoken = s => s.title.replace(/-/g, ' ')
 const live = () => S.filter(s => s.st !== 'none').sort((a, b) => ORDER.indexOf(a.st) - ORDER.indexOf(b.st))
 const waiting = () => live().filter(s => ['stopped', 'ask', 'approve', 'turn'].includes(s.st))
-const onBoard = s => s.st === 'none' ? 'off' : s.st === 'work' && s.mode === 'plan' ? 'planning' : s.st
-// The Mac's board does not know that a session stopped halfway: its note is as it was left.
-const onMacBoard = s => s.st === 'stopped' ? 'turn' : onBoard(s)
-const stateOf = s => s.st === 'none' ? s.board : s.st === 'off' ? 'Asleep' : K0.states[s.st].name
+// The colour of a story's note, which is its colour wherever it is named. Asleep, a session keeps
+// the one it was left in.
+const onBoard = s => s.st === 'none' ? 'off' : s.st === 'off' ? s.left || 'off' : s.st === 'work' && s.mode === 'plan' ? 'planning' : s.st
+const stateOf = s => s.st === 'none' ? s.board : s.st === 'off' ? 'Asleep' : K0.states[onBoard(s)].name
 const wantsOf = s => s.st === 'work' ? s.doing : s.st === 'off' ? 'Wakes when you write to it' : s.st === 'none' ? s.tldr : s.wants
 const nextOf = s => s.uat && uatLeft(s).length ? 'UAT' : s.planned ? 'Work' : 'Plan'
 // A UAT: its parts, each step with what to do, what has to be seen, and how it went.
@@ -136,9 +136,10 @@ function say(s, text) {
   }
   if (s.ask) { s.queue = text; return }
   s.items.push({you:text})
-  if (text.startsWith('/k0-done')) return works(s, 'Closing the story', 3000, () => shut(s))
-  if (text.startsWith('/k0-verify')) return works(s, 'Checking the decisions', 4200, () => turn(s, '<p>All the decisions are kept. You can press <b>Done</b>.</p>', 'Everything checks out. It can be closed.'))
-  if (text.startsWith('/k0-plan') || text.startsWith('/k0-discuss')) return works(s, 'Reading the story', 4200, () => {
+  const step = (text.match(/(?:^|\s)(\/k0-[a-z-]+)(?:\s+K\d+)?$/) || [])[1] || cmd   // the last thing said, after words of one's own
+  if (step === '/k0-done') return works(s, 'Closing the story', 3000, () => shut(s))
+  if (step === '/k0-verify') return works(s, 'Checking the decisions', 4200, () => turn(s, '<p>All the decisions are kept. You can press <b>Done</b>.</p>', 'Everything checks out. It can be closed.'))
+  if (step === '/k0-plan' || step === '/k0-discuss') return works(s, 'Reading the story', 4200, () => {
     s.st = 'ask'; s.wants = 'Has one question before it writes the plan.'
     s.items.push({cl:'<p>I have read the story and the code. One thing only you can say.</p>'})
     s.ask = { type:'questions', at:0, qs:[{ q:'How far should this go?', many:false, picked:[], words:'', choices:[['Only what you described (Recommended)', 'Quicker, and the rest stays as it is.'], ['The whole area', 'Also tidies up what is around it, and takes longer.']] }] }

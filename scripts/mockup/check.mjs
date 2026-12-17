@@ -30,19 +30,25 @@ const waits = (id, done, what) => {
 
 // ── States ─────────────────────────────────────────────────────────────────
 const BOARD = { ask:'ASK', approve:'PLANNED', turn:'IDLE', work:'WORKING', planning:'PLANNING' }, PHASE = { stopped:'Stopped', ask:'Answer', approve:'Approval', turn:'Idle', work:'Working', off:'Off' }
-const status = part(boardLook, 'pub fn status', '\n    }', 'board/src/look.rs'), label = part(logic, 'pub fn label', '\n}', 'board/src/logic.rs')
-const state = part(look, 'pub fn state(', '\n}', 'app/src/look.rs'), stateName = part(look, 'pub fn state_name', '\n}', 'app/src/look.rs')
+const status = part(boardLook, 'pub fn status_colour(', '\n}', 'board/src/look.rs'), label = part(logic, 'pub fn label', '\n}', 'board/src/logic.rs')
+const stand = part(look, 'pub fn status(', '\n}', 'app/src/look.rs'), stateName = part(look, 'pub fn state_name', '\n}', 'app/src/look.rs')
+// One table of colours, the board's. `"POSTPONED" | "OUT" => 0x…`: a line may hold more than one.
+const colourOf = s => '#' + status.split('\n').find(l => l.includes(`"${s}"`) && l.includes('=> 0x'))?.match(/0x(\w{6})/)?.[1]
 for (const [k, s] of Object.entries(BOARD)) {
-  same(`the board's colour for ${s}`, '#' + status.match(new RegExp(`"${s}" => 0x(\\w{6})`))?.[1], K0.states[k].colour)
+  same(`the colour for ${s}`, colourOf(s), K0.states[k].colour)
   same(`the board's name for ${s}`, label.match(new RegExp(`"${s}" => "([^"]+)"`))?.[1], K0.states[k].name)
 }
+for (const [k, s] of Object.entries({ done:'COMPLETED', postponed:'POSTPONED', discarded:'DISCARDED' })) same(`the colour of a note ${k}`, colourOf(s), K0.notes[k])
+same('the colour of a session that stopped', colourOf('STOPPED'), K0.states.stopped.colour)
+same('the colour of a story nobody began', '#' + status.match(/_ => 0x(\w{6})/)?.[1], K0.states.off.colour)
 for (const [k, p] of Object.entries(PHASE)) {
-  same(`a session's colour when ${p}`, '#' + state.match(new RegExp(`Stand::${p} => rgb\\(0x(\\w{6})\\)`))?.[1], K0.states[k].colour)
+  const says = stand.split('\n').find(l => l.includes(`Stand::${p} `))?.match(/=> "(\w+)"/)?.[1]
+  same(`what a session's colour says when ${p}`, says, k === 'stopped' ? 'STOPPED' : k === 'off' ? 'BACKLOG' : BOARD[k])
   const name = stateName.match(new RegExp(`Stand::${p} => "([^"]+)"`))?.[1]
   if (k === 'ask') waits('needs-answer', name === K0.states.ask.name, 'one name for the red state')
   else if (k !== 'off') same(`a session's name when ${p}`, name, K0.states[k].name)
 }
-waits('approval-colour', look.includes(K0.states.approve.colour.slice(1)), 'orange for plans and permissions in a session')
+waits('approval-colour', colourOf('PLANNED') === K0.states.approve.colour, 'orange for plans and permissions in a session')
 
 // ── Paper, days, modes ─────────────────────────────────────────────────────
 const paint = part(look, 'pub fn paint', '\n}\n', 'app/src/look.rs').split('} else {'), hex = v => '0x' + v.slice(1)
@@ -63,6 +69,14 @@ same('the types of a story', [...part(read('core/src/db.rs'), 'pub const STORY_T
 const tcolour = Object.fromEntries(Object.entries({ ...BOARD, done:'COMPLETED', out:'OUT' }).map(([k, v]) => [v, k])), pills = part(read('board/src/tickets.rs'), 'fn pill(', '};', 'board/src/tickets.rs')
 const rest = tcolour[pills.match(/_ => "(\w+)"/)?.[1]], coloured = Object.fromEntries([...pills.matchAll(/^\s+("[^=]+) => "(\w+)"/gm)].flatMap(m => [...m[1].matchAll(/"([^"]+)"/g)].map(x => [x[1], tcolour[m[2]]])))
 same('the states of a ticket', [...part(read('core/src/tickets.rs'), 'pub const STATUSES', ';\n', 'core/src/tickets.rs').replace(/^[^=]*=/, '').matchAll(/"([^"]+)"/g)].map(m => [m[1], coloured[m[1]] ?? rest]).sort(), Object.entries(K0.tickets).sort())
+// How many words a title has, wherever it is counted.
+const words = +read('core/src/names.rs').match(/TITLE_WORDS: usize = (\d+)/)?.[1]
+for (const [where, n] of Object.entries({
+  'board/src/logic.rs': read('board/src/logic.rs').match(/TITLE_WORDS: usize = (\d+)/)?.[1],
+  'mobile/app/lib/home.dart': read('mobile/app/lib/home.dart').match(/words\.take\((\d+)\)/)?.[1],
+  'docs/mockup/page.js': read('docs/mockup/page.js').match(/\.slice\(0, (\d+)\)\.map\(w => w\[0\]/)?.[1],
+  'docs/cloud-api.md': read('docs/cloud-api.md').match(/at most (\d+) words/)?.[1],
+})) same(`the words of a title in ${where}`, words, +n)
 same('the efforts', [...part(wire, 'pub const EFFORTS', ';\n', 'engine/src/wire.rs').replace(/^[^=]*=/, '').matchAll(/"(\w+)"/g)].map(m => m[1]), [...K0.efforts])
 
 // ── Steps, keys, words ─────────────────────────────────────────────────────

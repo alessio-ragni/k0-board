@@ -11,6 +11,7 @@ import 'package:k0_mobile/look.dart';
 import 'package:k0_mobile/main.dart';
 import 'package:k0_mobile/model.dart';
 import 'package:k0_mobile/net.dart';
+import 'package:k0_mobile/talk.dart' show withCommand;
 import 'package:material_ui/material_ui.dart';
 
 const address = String.fromEnvironment('K0_ADDRESS'), code = String.fromEnvironment('K0_CODE');
@@ -135,6 +136,18 @@ void main() {
     await shot('11-plan');
     await tap(find.text('Go, edits allowed'));
     await until(find.text('Mode: Edits allowed'));
+
+    // A step goes with the words in the box, in one message, and leaves the box empty.
+    expect(withCommand('/release ', '/k0-verify K4'), '/release /k0-verify K4');
+    expect(withCommand('/release /k0-verify K4 ', '/k0-verify K4'), '/release /k0-verify K4', reason: 'never twice');
+    await t.enterText(find.byType(TextField).first, 'Only the first page');
+    await settle();
+    if (!wide) await tap(find.byIcon(Icons.expand_more));
+    await tap(find.text('Verify'));
+    await until(find.text('Only the first page'));
+    await until(find.textContaining('/k0-verify K'));
+    expect(t.widget<TextField>(find.byType(TextField).first).controller!.text, '');
+    await shot('11-step-with-words');
 
     // Every story, and a new one.
     await home();

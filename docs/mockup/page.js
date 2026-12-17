@@ -8,11 +8,11 @@ const DEVICE = { mac:'Mac', phone:'Phone', tablet:'Tablet', web:'Web', car:'Car'
 // The colours, from k0.js and nowhere else.
 const css = (o, p = '') => Object.entries(o).map(([k, v]) => `--${p}${k.replace(/_/g, '-')}:${v}`).join(';')
 const stateCss = Object.entries(K0.states).map(([k, v]) => `--${k}:${v.colour}`).join(';')
-document.head.insertAdjacentHTML('beforeend', `<style>:root{${stateCss};${css(K0.paper.light)};${css(K0.days, 'day-')}}:root[data-theme=dark]{${css(K0.paper.dark)}}${Object.keys(K0.states).map(k => `.st-${k}{--c:var(--${k})}.n-${k}{--c:var(--${k})}:root[data-theme=dark] .n-${k}{--c:hsl(from var(--${k}) h calc(s * .85) calc(l * .9))}`).join('')}.st-none,.n-none{--c:var(--off)}</style>`)
+document.head.insertAdjacentHTML('beforeend', `<style>:root{${stateCss};${css(K0.paper.light)};${css(K0.days, 'day-')}}:root[data-theme=dark]{${css(K0.paper.dark)}}${Object.keys(K0.states).map(k => `.st-${k},.n-${k}{--c:var(--${k})}:root[data-theme=dark] :is(.st-${k},.n-${k}){--c:hsl(from var(--${k}) h calc(s * .85) calc(l * .9))}`).join('')}.st-none,.n-none{--c:var(--off)}.n-done{--c:${K0.notes.done}}.n-postponed,.n-out{--c:${K0.notes.postponed}}.n-discarded{--c:${K0.notes.discarded}}:root[data-theme=dark] .dot.n-discarded{box-shadow:inset 0 0 0 1px var(--muted-foreground)}</style>`)
 
 // ── Where a feature is shown, on each device ───────────────────────────────
-const KEY = { ask:'K12', plan:'K14', permission:'K2', turn:'K4', working:'K16', stopped:'K16', list:'K17', queue:'K12', commands:'K4', mates:'K19', effort:'K4', steps:'K4', context:'K4', story:'K12', files:'K4', uat:'K19' }
-const ONLY_MAC = ['context', 'story', 'files', 'uat', 'board', 'labels', 'tickets', 'search']
+const KEY = { ask:'K12', plan:'K14', permission:'K2', turn:'K4', working:'K16', stopped:'K16', list:'K17', queue:'K12', commands:'K4', drop:'K4', mates:'K19', effort:'K4', steps:'K4', context:'K4', story:'K12', files:'K4', uat:'K19', stars:'K4' }
+const ONLY_MAC = ['stars', 'drop', 'context', 'story', 'files', 'uat', 'board', 'labels', 'tickets', 'search']
 function scene(d, x) {
   const n = nav[d], k = KEY[x]
   if (d !== 'mac' && ONLY_MAC.includes(x)) x = x === 'board' || x === 'labels' || x === 'tickets' ? 'stories' : 'waiting'
@@ -26,13 +26,15 @@ function scene(d, x) {
     if (x === 'queue') s.queue = 'Run the tests too.'; else if (x === 'ask') s.queue = null
     if (x === 'commands') put(d, k, 'draft', '/'); else if (/^\/[\w-]*\s?$/.test(draftOf(s, d))) put(d, k, 'draft', '')
     if (x === 'mates') put(d, k, 'draft', 'Ask @'); else if (/^Ask @[\w-]*$/.test(draftOf(s, d))) put(d, k, 'draft', '')
+    if (x === 'drop') put(d, k, 'draft', '[Agenda.pdf] '); else if (draftOf(s, d) === '[Agenda.pdf] ') put(d, k, 'draft', '')
     if (x === 'effort') big(d) ? n.menu = 'effort' : put(d, k, 'draft', '/effort ')
     if (x === 'steps') big(d) ? n.menu = 'steps' : n.sheet = k
     if (d === 'mac' && ['context', 'story', 'files'].includes(x)) { n.panel = true; n.tab = x }
     if (d === 'mac') n.uat = x === 'uat'
+    if (x === 'stars') n.stars = ['K4', 'K19']
     return
   }
-  if (d === 'mac') { if (x === 'search') { n.find = ''; return } if (x === 'pair') return; go('mac', 'home'); n.tickets = x === 'tickets'; n.ticket = n.tickets ? 'T12' : null; if (x === 'labels') n.menu = 'module'; return }
+  if (d === 'mac') { if (x === 'search') { n.find = ''; n.find_repo = null; return } if (x === 'pair') return; go('mac', 'home'); n.tickets = x === 'tickets'; n.ticket = n.tickets ? 'T12' : null; if (x === 'labels') n.menu = 'module'; return }
   if (x === 'pair') n.paired = false
   if (x === 'screen') n.paired = true
   go(d, { waiting:'home', screen:'pair' }[x] || x)
@@ -95,15 +97,16 @@ function draw() {
   tabs()
 }
 const grow = e => { e.style.height = 'auto'; e.style.height = Math.min(e.scrollHeight + 4, 260) + 'px'; e.style.overflowY = e.scrollHeight > 256 ? 'auto' : 'hidden'; e.scrollTop = e.scrollHeight }
-// +N more: the tabs not wholly in sight. The one in front is brought into sight when it changes.
+// +N more: the tabs not wholly in sight, with a star or without. The one in front is brought into
+// sight when it changes.
 function tabs() {
-  const t = $('[data-tabs]'), out = $('[data-more]'); if (!t) return
-  const front = $('.tab.front', t), k = nav.mac.v === 'session' ? nav.mac.k : '', moved = seen.tab !== k
-  const count = () => { const n = [...t.children].filter(e => { const l = e.offsetLeft - t.scrollLeft; return l < -1 || l + e.offsetWidth > t.clientWidth + 1 }).length; out.textContent = n ? `+${n} more` : ''; out.parentElement.hidden = !n }
+  const all = [...document.querySelectorAll('[data-tabs]')], out = $('[data-more]'); if (!all.length) return
+  const k = nav.mac.v === 'session' ? nav.mac.k : '', moved = seen.tab !== k
+  const count = () => { const n = all.flatMap(t => [...t.children].filter(e => { const l = e.offsetLeft - t.scrollLeft; return l < -1 || l + e.offsetWidth > t.clientWidth + 1 })).length; out.textContent = n ? `+${n} more` : ''; out.parentElement.hidden = !n }
   count()                                          // first, because its own width takes room from the tabs
-  if (front && moved) { const l = front.offsetLeft; if (l < t.scrollLeft || l + front.offsetWidth > t.scrollLeft + t.clientWidth) t.scrollLeft = l + front.offsetWidth - t.clientWidth; count() }
+  if (moved) for (const t of all) { const front = $('.tab.front', t); if (!front) continue; const l = front.offsetLeft; if (l < t.scrollLeft || l + front.offsetWidth > t.scrollLeft + t.clientWidth) t.scrollLeft = l + front.offsetWidth - t.clientWidth; count() }
   seen.tab = k
-  t.onscroll = count
+  all.forEach(t => { t.onscroll = count })
 }
 function fit() {
   document.querySelectorAll('textarea[rows="1"]').forEach(grow)
@@ -134,28 +137,36 @@ function put(d, k, x, text) {                      // where what was written or 
   else (s.draft = s.draft || {})[d] = text
 }
 const value = (d, k, x) => { if (k === 'new') return nav[d].form.text; const s = get(k); return x === 'words' ? s.ask.qs[s.ask.at].words : x === 'no' ? s.ask.words : draftOf(s, d) }
-function go(d, v, k) { const n = nav[d]; n.v = v; n.sheet = n.voice = n.menu = n.file = null; if (d === 'mac') n.uat = false; if (k !== undefined) n.k = k; if (v === 'new') n.form = { text:'', title:'', repo:'site' } }
+function go(d, v, k) { const n = nav[d]; n.v = v; n.sheet = n.voice = n.menu = n.file = null; if (d === 'mac') { n.uat = false; n.look = null } if (k !== undefined) n.k = k; if (v === 'new') n.form = { text:'', title:'', repo:'site' } }
 const open = (d, k) => { const s = get(k); if (!s) return; if (s.st === 'none') return void (nav[d].sheet = k); delete seen[`${d}-${k}`]; splits(d) && nav[d].v === 'stories' ? (nav[d].k = k, nav[d].menu = null) : go(d, splits(d) ? 'home' : 'session', k) }
 const toBox = (d, k) => setTimeout(() => { const t = $(`[data-f="${d}:${k}:draft"]`); if (t) { t.focus({preventScroll:true}); t.setSelectionRange(t.value.length, t.value.length) } })
-function compose(d) { const f = nav[d].form; f.title = /footer/i.test(f.text) ? 'Fix-Footer-Links' : f.text.replace(/[^\p{L}\p{N} ]/gu, '').split(/\s+/).filter(w => w.length > 2).slice(0, 4).map(w => w[0].toUpperCase() + w.slice(1)).join('-') || 'New-Story' }
-function doStep(d, k, x) { const s = get(k); nav[d].sheet = nav[d].menu = null; s.st === 'none' ? begin(s, x) : say(s, `/k0-${x.toLowerCase()} ${s.key}`); splits(d) ? go(d, nav[d].v === 'stories' ? 'stories' : 'home', k) : go(d, 'session', k); if (d === 'mac' && x === 'UAT') nav.mac.uat = true }
+function compose(d) { const f = nav[d].form; f.title = /footer/i.test(f.text) ? 'Fix-Footer-Links' : f.text.replace(/[^\p{L}\p{N} ]/gu, '').split(/\s+/).filter(w => w.length > 2).slice(0, 6).map(w => w[0].toUpperCase() + w.slice(1)).join('-') || 'New-Story' }
+// A command after what is written, which stays: never twice, and one without its story takes it.
+function joined(was, cmd) {
+  const end = [cmd, cmd.split(' ')[0]].find(c => was.trimEnd() === c || was.trimEnd().endsWith(c) && /\s$/.test(was.trimEnd().slice(0, -c.length)))
+  const rest = end ? was.trimEnd().slice(0, -end.length) : was
+  return rest.trim() ? rest + (/\s$/.test(rest) ? '' : ' ') + cmd : cmd
+}
+function doStep(d, k, x) { const s = get(k); nav[d].sheet = nav[d].menu = null; if (s.st === 'none') begin(s, x); else { const t = joined(draftOf(s, d), `/k0-${x.toLowerCase()} ${s.key}`); put(d, k, 'draft', ''); say(s, t) } splits(d) ? go(d, nav[d].v === 'stories' ? 'stories' : 'home', k) : go(d, 'session', k); if (d === 'mac' && x === 'UAT') nav.mac.uat = true }
 
 const ACT = {
   view:e => { view = e.x; location.hash = e.x; scrollTo(0, 0); const f = nav[view] && SHOWN(view).find(f => f.id === feature); if (f) scene(view, f.scene) }, theme:e => { theme = e.x }, awake:e => { awake = !!e.x; if (!awake) { hush(); car.play = false } }, wake:() => { awake = true },
   reset:() => { Object.values(timers).forEach(clearTimeout); clearInterval(hearing); hush(); for (const k in seen) delete seen[k]; S = seed(); const w = nav.web.wide; nav = fresh(); nav.web.wide = w; awake = true; seq = 20; car = parked(); for (const k in LABELS) if (!S.some(s => s.key === k)) delete LABELS[k]; feature = null },
   feature:e => { feature = e.x; scene(e.d, FEATURES.find(f => f.id === e.x).scene) }, see:e => { view = e.d; location.hash = e.d; scrollTo(0, 0); ACT.feature(e) }, none:() => false, 'web-wide':e => { nav.web.wide = !!e.x; if (!nav.web.k) nav.web.k = (live()[0] || {}).key; if (['home', 'session'].includes(nav.web.v)) nav.web.v = e.x ? 'home' : 'session' },
   home:e => go(e.d, 'home'), stories:e => go(e.d, 'stories'), new:e => go(e.d, 'new'), pair:e => go(e.d, 'pair'), unpair:e => { nav[e.d].paired = false }, paired:e => { nav[e.d].paired = true; go(e.d, 'home') },
-  open:e => open(e.d, e.k), link:e => open(e.d, e.k), untab:() => go('mac', 'home'),
-  find:() => { nav.mac.find = '' }, unfind:() => { nav.mac.find = null }, hit:e => { nav.mac.find = null; open('mac', e.k) },
+  open:e => open(e.d, e.k), link:e => open(e.d, e.k), untab:() => { nav.mac.stars = nav.mac.stars.filter(k => k !== nav.mac.k); go('mac', 'home') },
+  star:e => { const l = nav.mac.stars; nav.mac.stars = l.includes(e.k) ? l.filter(k => k !== e.k) : [...l, e.k] },
+  find:() => { nav.mac.find = ''; nav.mac.find_repo = null }, 'find-repo':e => { nav.mac.find_repo = nav.mac.find_repo === e.x ? null : e.x }, unfind:() => { nav.mac.find = null }, hit:e => { nav.mac.find = null; open('mac', e.k) },
   filter:e => { const o = nav.mac.off; nav.mac.off = o.includes(e.x) ? o.filter(x => x !== e.x) : [...o, e.x] },
   type:e => { const o = nav.mac.types; nav.mac.types = o.includes(e.x) ? o.filter(x => x !== e.x) : [...o, e.x] }, module:e => { nav.mac.module = e.x ? e.x.slice(1) : null; nav.mac.menu = null },
   tickets:e => { nav.mac.tickets = !!e.x; nav.mac.ticket = null }, ticket:e => { nav.mac.ticket = nav.mac.ticket === e.x ? null : e.x },
   panel:() => { nav.mac.panel = !nav.mac.panel }, ptab:e => { nav.mac.tab = e.x; nav.mac.menu = null }, only:() => { nav.mac.all = !nav.mac.all }, docs:() => { nav.mac.docs = !nav.mac.docs }, file:e => { nav.mac.file = e.x || null },
-  uat:e => { nav.mac.uat = !!e.x }, uyes:e => { get(e.k).uat.ok = true }, ufold:e => { const p = get(e.k).uat.parts[+e.x]; p.open = !(p.open ?? !p.steps.every(x => x.st === 'pass')) },
+  weekends:e => { nav.mac.weekends = !!e.x },
+  ulook:e => { nav.mac.uat = true; nav.mac.look = e.x === '' ? null : e.x }, uat:e => { nav.mac.uat = !!e.x; nav.mac.look = null }, uyes:e => { get(e.k).uat.ok = true }, ufold:e => { const p = get(e.k).uat.parts[+e.x]; p.open = !(p.open ?? !p.steps.every(x => x.st === 'pass')) },
   utick:e => { const x = uatSteps(get(e.k)).find(x => x.n === e.x); x.st = x.st === 'pass' ? 'todo' : 'pass'; x.by = 'You'; delete x.note }, uwrong:e => { const x = uatSteps(get(e.k)).find(x => x.n === e.x); x.st = 'fail'; x.by = 'You'; ACT.quote({ d:'mac', k:e.k, x:`> ${x.n} ${x.does}` }) },
   udo:e => { doStep('mac', e.k, 'UAT') },
   fold:e => { const i = get(e.k).items[+e.x]; i.open = !i.open }, copy:(e, el) => { navigator.clipboard && navigator.clipboard.writeText(el.previousElementSibling.textContent).catch(() => {}); el.lastChild.textContent = ' Copied'; setTimeout(() => { if (el.isConnected) el.lastChild.textContent = ' Copy' }, 1200); return false },
-  cmd:(e, el, ev) => { const s = get(e.k); if (ev.metaKey || ev.ctrlKey) return say(s, e.x); put(e.d, e.k, 'draft', e.x + ' '); toBox(e.d, e.k) },
+  cmd:(e, el, ev) => { const s = get(e.k); if (ev.metaKey || ev.ctrlKey) return say(s, e.x); put(e.d, e.k, 'draft', joined(draftOf(s, e.d), e.x) + ' '); toBox(e.d, e.k) },
   pick:e => { const a = get(e.k).ask, q = a.qs[a.at], i = +e.x; if (q.many) q.picked = q.picked.includes(i) ? q.picked.filter(x => x !== i) : [...q.picked, i].sort(); else { q.picked = [i]; if (a.at < a.qs.length - 1) a.at++ } },
   q:e => { get(e.k).ask.at = +e.x }, show:e => { const c = $(`[data-s="${e.d}-${e.k}"] [data-card]`); if (c) c.scrollIntoView({block:'nearest'}); return false }, answer:e => answer(get(e.k)), plan:e => approvePlan(get(e.k), e.x), allow:e => { const s = get(e.k); permit(s, e.x, s.ask.words.trim()) },
   send:e => { const s = get(e.k), t = value(e.d, e.k, 'draft'); if (t.trim()) { put(e.d, e.k, 'draft', ''); say(s, t) } },
@@ -184,6 +195,17 @@ const ACT = {
 
 const MOVES = ['open', 'link', 'home', 'stories', 'new', 'pair', 'find', 'unfind', 'hit', 'untab', 'tickets', 'step', 'create', 'paired', 'answer', 'plan', 'allow', 'send']
 document.addEventListener('click', ev => { const el = ev.target.closest('[data-a]'); if (!el || el.disabled) return; if (MOVES.includes(el.dataset.a)) feature = null; if (ACT[el.dataset.a]({ d:el.dataset.d, k:el.dataset.k, x:el.dataset.x }, el, ev) !== false) draw() })
+// A double click on a tab: its name is changed there, and the key stays out of it.
+const naming = () => $('[data-rename]')
+function named(keep) {
+  const box = naming(), s = box && get(box.dataset.rename); if (!nav.mac.renaming) return
+  nav.mac.renaming = null
+  const t = s && box.value.trim().split(/[\s-]+/).filter(Boolean).map(w => w[0].toUpperCase() + w.slice(1)).join('-')
+  if (keep && t) s.title = t
+  draw()
+}
+document.addEventListener('dblclick', ev => { const el = ev.target.closest('.mac .tab [data-a=open]'); if (!el) return; nav.mac.renaming = el.dataset.k; draw(); naming().focus(); naming().select() })
+document.addEventListener('focusout', ev => { if (ev.target.dataset && ev.target.dataset.rename) setTimeout(() => named(true)) })
 document.addEventListener('input', ev => {
   const f = ev.target.dataset.f; if (!f) return
   const [d, k, x] = f.split(':'), had = x === 'draft' && ready(value(d, k, x))
@@ -195,7 +217,19 @@ document.addEventListener('input', ev => {
   else if (x === 'words') document.querySelectorAll('[data-answer]').forEach(e => e.disabled = !answerable(get(k)))
   else if (x === 'draft') { nav[d].menu = null; if (d !== 'mac' && had !== ready(ev.target.value)) draw(); else { const p = $(`[data-pop="${d}"]`); if (p) p.innerHTML = popup(get(k), d) } }
 })
+// A file dragged in, on the Mac: let go anywhere on the session, its name goes in the box.
+const held = ev => { const at = ev.target.closest?.('.mac'), box = at?.querySelector('textarea[data-f$=":draft"]'); return ev.dataTransfer?.types.includes('Files') && box ? box : null }
+const letGo = () => document.querySelectorAll('.held').forEach(x => x.classList.remove('held'))
+document.addEventListener('dragover', ev => { const box = held(ev); letGo(); if (box) { ev.preventDefault(); box.classList.add('held') } })
+document.addEventListener('dragleave', letGo)
+document.addEventListener('drop', ev => {
+  const box = held(ev); letGo(); if (!box) return
+  ev.preventDefault()
+  box.setRangeText([...ev.dataTransfer.files].map(f => `[${f.name}] `).join(''), box.selectionStart, box.selectionEnd, 'end')
+  box.dispatchEvent(new Event('input', { bubbles:true })); box.focus()
+})
 document.addEventListener('keydown', ev => {
+  if (ev.target.dataset && ev.target.dataset.rename && (ev.key === 'Enter' || ev.key === 'Escape')) return named(ev.key === 'Enter')
   const f = ev.target.dataset && ev.target.dataset.f
   if (f && ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) { const [d, k, x] = f.split(':'); if (x === 'draft') { ACT.send({d, k}); draw() } }
   if (ev.key === 'Enter' && ev.target.matches('.lines-of [data-a],a[data-a]')) { ev.preventDefault(); ev.target.click() }

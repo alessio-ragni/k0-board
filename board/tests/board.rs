@@ -604,6 +604,8 @@ fn types_and_modules(dark: bool) {
     {
         let mut f = r.fake.lock().unwrap();
         f.board["types"] = json!(["Bug", "Feature", "Change", "Question", "Chore"]);
+        f.board["types"].as_array_mut().unwrap().push(json!("Content"));
+        f.board["columns"][0]["types"] = f.board["types"].clone();
         f.board["columns"][0]["modules"] = json!(["Search", "Map"]);
         let stories = f.board["stories"].as_array_mut().unwrap();
         for s in stories.iter_mut() {
@@ -645,7 +647,7 @@ fn types_and_modules(dark: bool) {
     r.on(|w, cx| w.pointer_move(at, None, cx));
     r.settle();
     r.click("corner-5");
-    assert!(r.has(("editor-type", 0usize)) && r.has(("editor-module", 1usize)), "the editor offers the types and the project's modules");
+    assert!(r.has(("editor-type", 5usize)) && r.has(("editor-module", 1usize)), "the editor offers the types, the project's own last, and its modules");
     r.shot("editor-labels");
     r.click(("editor-type", 1usize));
     r.click(("editor-module", 1usize));
@@ -660,7 +662,11 @@ fn types_and_modules(dark: bool) {
 /// A module picked for one repository does not follow a new story into another that lacks it.
 fn a_module_stays_in_its_repository() {
     let mut r = rig(false);
-    r.fake.lock().unwrap().board["columns"][0]["modules"] = json!(["Search", "Map"]);
+    {
+        let mut f = r.fake.lock().unwrap();
+        f.board["columns"][0]["modules"] = json!(["Search", "Map"]);
+        f.board["columns"][0]["types"] = json!(["Bug", "Feature", "Change", "Question", "Chore", "Content"]);
+    }
     r.with(|v, _, cx| v.redraw(cx));
     r.until("modules", |v| v.board().is_some_and(|b| !b.settled.columns[0].modules.is_empty()));
     let projects = r.fake.lock().unwrap().board["projects"].clone();
@@ -671,7 +677,8 @@ fn a_module_stays_in_its_repository() {
     r.click(("editor-module", 1usize));
     r.click("editor-repo");
     r.click(("editor-repo-row", row("site")));
-    assert!(r.has(("editor-type", 0usize)) && !r.has(("editor-module", 0usize)), "site has no modules to offer");
+    assert!(r.has(("editor-type", 4usize)) && !r.has(("editor-module", 0usize)), "site has no modules to offer");
+    assert!(!r.has(("editor-type", 5usize)), "nor the other project's own type");
     r.asked();
     r.click("editor-discuss");
     let sent: Vec<Value> = r.asked().into_iter().filter(|(m, p, _)| m == "PATCH" && p == "/api/backlog/story/99").map(|(_, _, b)| b).collect();

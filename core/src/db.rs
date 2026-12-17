@@ -348,6 +348,8 @@ static SCHEMA: LazyLock<String> = LazyLock::new(|| {
     name       TEXT NOT NULL DEFAULT '',
     repos      TEXT NOT NULL DEFAULT '[]',
     modules    TEXT NOT NULL DEFAULT '[]',
+    types      TEXT NOT NULL DEFAULT '[]',
+    validate_days INTEGER,
     changed_at INTEGER NOT NULL DEFAULT 0
   );
 
@@ -412,7 +414,10 @@ static SCHEMA: LazyLock<String> = LazyLock::new(|| {
     status     TEXT NOT NULL DEFAULT '',
     by         TEXT NOT NULL DEFAULT 'k0',
     at         INTEGER NOT NULL,
-    settled_at INTEGER
+    settled_at INTEGER,
+    -- The name of whoever did it, and for a correction its fields, as a JSON text.
+    who        TEXT NOT NULL DEFAULT '',
+    data       TEXT NOT NULL DEFAULT ''
   );
   -- Rows that came down from the cloud before what they point at, as they came: they wait here, on
   -- disk, until that arrives (tickets.rs in the server). A ticket is written all the same, without
@@ -602,23 +607,38 @@ const PATCHABLE: [&str; 15] = [
     "type", "module", "sort_hint", "epic_id", "parent_story_id",
 ];
 /// What kind of work a story is — the same list for everybody, in English, like an issue type.
-/// A project will be able to add its own; until one does, these are all there is.
+/// A project can add its own (`types_with`).
 pub const STORY_TYPES: [&str; 5] = ["Bug", "Feature", "Change", "Question", "Chore"];
 
-/// The types a story in this repository may have. The one place the list is read from, so a
-/// project's own types can join it without anything else changing.
-pub fn types_for(_project_path: &str) -> Vec<String> {
-    STORY_TYPES.iter().map(|t| t.to_string()).collect()
+/// The types there are where a project adds `extra`: everybody's first, then its own, once each.
+pub fn types_with(extra: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = STORY_TYPES.iter().map(|t| t.to_string()).collect();
+    for t in extra.iter().map(|t| js::trim(t)).filter(|t| !t.is_empty()) {
+        if !out.iter().any(|x| x.to_lowercase() == t.to_lowercase()) {
+            out.push(t.to_string());
+        }
+    }
+    out
 }
 
-/// Why `type` cannot be what was sent, if it cannot. Empty means "none" and is always fine.
-pub fn type_refusal(project_path: &str, v: &Value) -> Option<String> {
+/// The types a project adds, as its row in `space` has them.
+pub fn extra_types(space: &Row) -> Vec<String> {
+    let list = space.get("types").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    list.iter().filter_map(|t| t.as_str().map(String::from)).collect()
+}
+
+/// How long a ticket that is Online or Answered waits for the client before it counts as
+/// validated, where its project does not say.
+pub const VALIDATE_DAYS: i64 = 7;
+
+/// Why `type` cannot be what was sent, if it cannot. `types` are those the story's project has.
+/// Empty means "none" and is always fine.
+pub fn type_refusal(types: &[String], v: &Value) -> Option<String> {
     let t = match v {
         Value::Null => return None,
         Value::String(t) => t.as_str(),
         _ => return Some("A story's type is a word, such as Bug or Feature.".into()),
     };
-    let types = types_for(project_path);
     if t.is_empty() || types.iter().any(|x| x == t) {
         return None;
     }
@@ -816,6 +836,7 @@ impl Db {
                 ("later_story_id", "INTEGER REFERENCES story(id) ON DELETE SET NULL"),
             ],
         )?;
+        self.add_columns("space", &[("types", "TEXT NOT NULL DEFAULT '[]'"), ("validate_days", "INTEGER")])?;
         self.exec(
             "
   CREATE INDEX IF NOT EXISTS idx_decision_story ON decision(story_id, n);
@@ -824,6 +845,7 @@ impl Db {
   CREATE INDEX IF NOT EXISTS idx_round_epic     ON round(epic_id, n);
 ",
         )?;
+        self.add_columns("ticket_event", &[("who", "TEXT NOT NULL DEFAULT ''"), ("data", "TEXT NOT NULL DEFAULT ''")])?;
         self.split_sessions_out()?;
         self.exec("PRAGMA foreign_keys = ON")?;
         self.prepare_sync()?;
@@ -1332,9 +1354,8 @@ impl Db {
         if let Some(why) = current.as_ref().and_then(|c| reason_refusal("story", c, fields, &STATES)) {
             return err(why);
         }
-        if let (Some(v), Some(c)) = (fields.get("type"), &current) {
-            let path = js::s(c, "project_path").unwrap_or("").to_string();
-            if let Some(why) = type_refusal(&path, v) {
+        if let (Some(v), Some(_)) = (fields.get("type"), &current) {
+            if let Some(why) = type_refusal(&self.all_types()?, v) {
                 return err(why);
             }
         }
@@ -2430,17 +2451,27 @@ impl Db {
     // ── Projects (spaces) ────────────────────────────────────────────────────
 
     /// A project as it came down from the cloud: `repos` are the cloud's uids for repositories,
-    /// `modules` the portal's list, both as JSON. A change older than the one kept is ignored.
-    pub fn put_space(&self, uid: &str, name: &str, repos: &Value, modules: &Value, changed_at: i64) -> Result<()> {
-        let list = |v: &Value| if v.is_array() { v.to_string() } else { "[]".to_string() };
+    /// `modules` the portal's list, `types` those it adds to everybody's, `validate_days` how long a
+    /// ticket waits for the client. A change older than the one kept is ignored.
+    pub fn put_space(&self, uid: &str, data: &Value, changed_at: i64) -> Result<()> {
+        let list = |k: &str| text(&data.get(k).filter(|v| v.is_array()).map(Value::to_string).unwrap_or_else(|| "[]".into()));
+        let days = data.get("validate_days").and_then(Value::as_i64).filter(|d| (1..=365).contains(d));
         self.run(
             "
-    INSERT INTO space (uid, name, repos, modules, changed_at) VALUES (?, ?, ?, ?, ?)
-    ON CONFLICT(uid) DO UPDATE SET name = excluded.name, repos = excluded.repos,
-      modules = excluded.modules, changed_at = excluded.changed_at
+    INSERT INTO space (uid, name, repos, modules, types, validate_days, changed_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(uid) DO UPDATE SET name = excluded.name, repos = excluded.repos, modules = excluded.modules,
+      types = excluded.types, validate_days = excluded.validate_days, changed_at = excluded.changed_at
     WHERE excluded.changed_at >= space.changed_at
   ",
-            &[text(uid), text(name), text(&list(repos)), text(&list(modules)), SqlV::Integer(changed_at)],
+            &[
+                text(uid),
+                text(&js::str_or_empty(data.get("name"))),
+                list("repos"),
+                list("modules"),
+                list("types"),
+                days.map(SqlV::Integer).unwrap_or(SqlV::Null),
+                SqlV::Integer(changed_at),
+            ],
         )?;
         Ok(())
     }
@@ -2450,11 +2481,22 @@ impl Db {
         Ok(())
     }
 
-    /// Every project, by name, with `repos` and `modules` parsed.
+    /// The types of every project together: what a story may have where its project is not known.
+    pub fn all_types(&self) -> Result<Vec<String>> {
+        Ok(types_with(&self.spaces()?.iter().flat_map(extra_types).collect::<Vec<_>>()))
+    }
+
+    /// How long a ticket of this project waits for the client, in milliseconds.
+    pub(crate) fn validate_after(&self, space_uid: Option<&str>) -> Result<i64> {
+        let row = self.get("SELECT validate_days FROM space WHERE uid = ?", &[text(space_uid.unwrap_or(""))])?;
+        Ok(row.and_then(|r| js::i(&r, "validate_days")).unwrap_or(VALIDATE_DAYS) * 86_400_000)
+    }
+
+    /// Every project, by name, with `repos`, `modules` and `types` parsed.
     pub fn spaces(&self) -> Result<Vec<Row>> {
-        let mut out = self.all("SELECT uid, name, repos, modules FROM space ORDER BY name COLLATE NOCASE, uid", &[])?;
+        let mut out = self.all("SELECT uid, name, repos, modules, types, validate_days FROM space ORDER BY name COLLATE NOCASE, uid", &[])?;
         for r in &mut out {
-            for k in ["repos", "modules"] {
+            for k in ["repos", "modules", "types"] {
                 let parsed = js::s(r, k).and_then(|t| serde_json::from_str::<Value>(t).ok()).filter(Value::is_array);
                 r.insert(k.into(), parsed.unwrap_or_else(|| Value::Array(vec![])));
             }

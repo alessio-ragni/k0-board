@@ -5,12 +5,14 @@
 //! "Open roadmap" shows the whole road on the board. Read from
 //! `GET /api/backlog/story/:id/whereabouts`; nothing is written from here.
 
-use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::button::Button;
+use gpui_kit::component::{ActiveTheme as _, Sizable as _};
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use serde_json::Value;
 
-use crate::desk;
+use crate::{desk, look};
 
 /// The tabs of the side panel, in their order. It always opens on Context.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -40,31 +42,87 @@ fn text(v: &Value) -> String {
     v.as_str().unwrap_or_default().to_string()
 }
 
-/// One story named in the panel: key, title, its repository when it is not `here`, its state and,
-/// for a handover, what it is about. Opened with a click.
+/// A story's name as a link, the same as in a message: the whole name over a faint wavy line, taking
+/// the colour of a link only with the pointer on `group`.
+fn story_link(name: String, group: SharedString, cx: &App) -> Div {
+    let hover = cx.theme().link_hover;
+    div()
+        .min_w_0()
+        .truncate()
+        .text_color(cx.theme().link)
+        .underline()
+        .text_decoration_wavy()
+        .text_decoration_color(cx.theme().link.opacity(0.3))
+        .group_hover(group, move |s| s.text_color(hover))
+        .child(name)
+}
+
+/// A name in the panel: first its dot, which is what counts most, then the name as a link. Cut short,
+/// the whole name is under the pointer. `says` is for who cannot see the colour.
+fn named(id: (&'static str, usize), dot: Div, name: String, says: &str, cx: &App) -> Stateful<Div> {
+    let whole: SharedString = name.clone().into();
+    let group: SharedString = format!("{}-{}", id.0, id.1).into();
+    div()
+        .id(id)
+        .group(group.clone())
+        .aria_label(format!("{name}, {says}"))
+        .p_2()
+        .cursor_pointer()
+        .tooltip(move |window, cx| Tooltip::new(whole.clone()).build(window, cx))
+        .child(div().flex().items_center().gap_2().child(dot).child(story_link(name, group, cx)))
+}
+
+/// `K42-Fix-It`, for one the board does not have.
+fn joined(key: &str, title: &str) -> String {
+    format!("{key}-{}", title.split_whitespace().collect::<Vec<_>>().join("-"))
+}
+
+/// One story: its name with the dot in the colour of its note, and its repository when it is not
+/// `here`. Opened with a click.
 fn story_row(id: (&'static str, usize), v: &Value, here: &str, cx: &App) -> impl IntoElement + use<> {
     let key = text(&v["key"]);
     let elsewhere = if v["project_path"].as_str() == Some(here) { String::new() } else { text(&v["repo_name"]) };
-    let state = [elsewhere, text(&v["state"])].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
-    let about = text(&v["tldr"]);
-    let (open, story) = (key.clone(), v["id"].as_i64().unwrap_or(0));
-    div()
-        .id(id)
+    let story = v["id"].as_i64().unwrap_or(0);
+    let status = desk::story_status(story, v["state"].as_str().unwrap_or_default(), cx);
+    let name = desk::story_name(&key, cx).map_or_else(|| joined(&key, &text(&v["title"])), |s| s.name);
+    named(id, look::dot(status, 9., cx), name, k0_board_view::logic::label(status), cx)
         .test_support()
-        .p_2()
-        .rounded_md()
-        .cursor_pointer()
-        .hover(|s| s.bg(cx.theme().accent))
+        .when(!elsewhere.is_empty(), |d| d.child(div().text_sm().text_color(cx.theme().muted_foreground).child(elsewhere)))
+        .on_click(move |_, _, cx| desk::open_story_beside(key.clone(), story, cx))
+}
+
+/// The epic, named as a story is, with the colour it has on the board, and how far it has come. Its
+/// panel opens with a click.
+fn epic_row(epic: &Value, cx: &App) -> impl IntoElement + use<> {
+    let key = text(&epic["key"]);
+    let done = epic["progress"]["done"].as_i64().unwrap_or(0);
+    let total = epic["progress"]["total"].as_i64().unwrap_or(0);
+    let pct = if total > 0 { done as f32 / total as f32 } else { 0. };
+    let said = format!("{done} of {total} done");
+    named(("where-epic", 0), look::epic_dot(&key, 9., cx), joined(&key, &text(&epic["title"])), &said, cx)
+        .test_support()
+        .child(div().mt_1().text_sm().text_color(cx.theme().muted_foreground).child(said))
+        .child(div().mt_1().h(px(4.)).rounded_full().bg(cx.theme().border).overflow_hidden().child(div().h_full().w(relative(pct)).bg(cx.theme().success)))
+        .on_click(move |_, _, cx| desk::open_story_key(key.clone(), cx))
+}
+
+/// The story something not done now was left to: named like the others when the board has it.
+fn later_row(ix: usize, key: String, cx: &App) -> AnyElement {
+    let muted = cx.theme().muted_foreground;
+    let Some(story) = desk::story_name(&key, cx) else {
+        return div().text_color(muted).child(format!("later in {key}")).into_any_element();
+    };
+    div()
+        .flex()
+        .items_center()
+        .child(div().flex_none().text_color(muted).child("later in"))
         .child(
-            div()
-                .flex()
-                .gap_2()
-                .child(div().flex_none().text_sm().font_family("Menlo").text_color(cx.theme().muted_foreground).child(key))
-                .child(div().min_w_0().truncate().child(text(&v["title"]))),
+            named(("where-later", ix), look::dot(story.status, 9., cx), story.name, k0_board_view::logic::label(story.status), cx)
+                .test_support()
+                .min_w_0()
+                .on_click(move |_, _, cx| desk::open_story_beside(key.clone(), story.id, cx)),
         )
-        .when(!state.is_empty(), |d| d.child(div().text_sm().text_color(cx.theme().muted_foreground).child(state)))
-        .when(!about.is_empty(), |d| d.child(div().mt_1().text_sm().line_clamp(2).child(about)))
-        .on_click(move |_, _, cx| desk::open_story_beside(open.clone(), story, cx))
+        .into_any_element()
 }
 
 pub fn heading(label: &'static str, cx: &App) -> Div {
@@ -72,7 +130,7 @@ pub fn heading(label: &'static str, cx: &App) -> Div {
 }
 
 /// The tab's body, from what k0 answered — or what to say while there is no answer.
-pub fn body(answer: Option<&Result<Value, String>>, open_uat: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static, cx: &App) -> AnyElement {
+pub fn body(answer: Option<&Result<Value, String>>, open_uat: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static, look_at: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static, cx: &App) -> AnyElement {
     let muted = cx.theme().muted_foreground;
     let Some(answer) = answer else {
         return div().text_sm().text_color(muted).child("Reading where it sits…").into_any_element();
@@ -114,6 +172,16 @@ pub fn body(answer: Option<&Result<Value, String>>, open_uat: impl Fn(&ClickEven
                 }))
                 .on_click(open_uat),
         );
+        let pictures = v["uat"]["pictures"].as_i64().unwrap_or(0);
+        if pictures > 0 {
+            d = d.child(div().px_2().flex().child(
+                Button::new("uat-look")
+                    .label(if pictures == 1 { "1 picture".to_string() } else { format!("{pictures} pictures") })
+                    .small()
+                    .tooltip("What was tried, a picture for each step, with what to look at")
+                    .on_click(look_at),
+            ));
+        }
     }
     for (label, id, ends) in [("HANDED OVER BY", "where-handed-by", &handed_by), ("HANDED OVER TO", "where-handed-to", &handed_to)] {
         if !ends.is_empty() {
@@ -121,22 +189,7 @@ pub fn body(answer: Option<&Result<Value, String>>, open_uat: impl Fn(&ClickEven
         }
     }
     if epic.is_object() {
-        let done = epic["progress"]["done"].as_i64().unwrap_or(0);
-        let total = epic["progress"]["total"].as_i64().unwrap_or(0);
-        let pct = if total > 0 { done as f32 / total as f32 } else { 0. };
-        d = d.child(heading("EPIC", cx)).child(
-            div()
-                .p_2()
-                .child(
-                    div()
-                        .flex()
-                        .gap_2()
-                        .child(div().flex_none().text_sm().font_family("Menlo").text_color(muted).child(text(&epic["key"])))
-                        .child(div().min_w_0().font_weight(FontWeight::SEMIBOLD).child(text(&epic["title"]))),
-                )
-                .child(div().mt_1().text_sm().text_color(muted).child(format!("{done} of {total} done")))
-                .child(div().mt_1().h(px(4.)).rounded_full().bg(cx.theme().border).overflow_hidden().child(div().h_full().w(relative(pct)).bg(cx.theme().success))),
-        );
+        d = d.child(heading("EPIC", cx)).child(epic_row(epic, cx));
     } else {
         d = d.child(div().pt_2().text_sm().text_color(muted).child("This story belongs to no epic."));
     }
@@ -155,33 +208,22 @@ pub fn body(answer: Option<&Result<Value, String>>, open_uat: impl Fn(&ClickEven
     }
     d = d.children(other_after.iter().enumerate().map(|(i, s)| story_row(("where-after", i), s, &repo, cx)));
     if !out.is_empty() {
-        d = d.child(heading("NOT DOING", cx)).children(out.iter().map(|o| {
+        d = d.child(heading("NOT DOING", cx)).children(out.iter().enumerate().map(|(ix, o)| {
             let later = o["later_key"].as_str().map(str::to_string);
             div()
                 .px_2()
                 .py_1()
                 .text_sm()
                 .child(div().text_color(muted).line_through().child(text(&o["text"])))
-                .when_some(later, |d, key| d.child(div().text_color(muted).child(format!("later in {key}"))))
+                .when_some(later, |d, key| d.child(later_row(ix, key, cx)))
         }));
     }
     if !repo.is_empty() {
         d = d.child(
-            div()
-                .id("open-roadmap")
-                .test_support()
-                .mt_4()
-                .px_3()
-                .py_2()
-                .rounded_md()
-                .border_1()
-                .border_color(cx.theme().border)
-                .cursor_pointer()
-                .bg(cx.theme().secondary)
-                .hover(|s| s.bg(cx.theme().secondary_hover))
-                .font_weight(FontWeight::SEMIBOLD)
-                .child("Open roadmap")
-                .on_click(move |_, _, cx| desk::open_roadmap(repo.clone(), cx)),
+            // As wide as its words, like every other button.
+            div().mt_4().flex().child(
+                Button::new("open-roadmap").label("Open roadmap").small().on_click(move |_, _, cx| desk::open_roadmap(repo.clone(), cx)),
+            ),
         );
     }
     d.into_any_element()

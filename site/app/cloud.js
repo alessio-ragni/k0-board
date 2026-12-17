@@ -99,7 +99,23 @@ export async function token() {
   return refreshing
 }
 
+// The email of whoever is signed in, as their own token says it: k0 Cloud is not asked, because asking
+// who somebody is (`me`) is also how they ask to be let in.
+export function emailIn(t) {
+  try {
+    const body = atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))
+    return JSON.parse(new TextDecoder().decode(Uint8Array.from(body, c => c.charCodeAt(0)))).email || ''
+  } catch { return '' }
+}
+
+// What somebody was writing and has not sent yet, kept in this tab: whoever signs out takes it along.
+export const DRAFTS = 'k0.cloud.draft.'
+function forgetDrafts() {
+  try { for (const k of Object.keys(sessionStorage)) if (k.startsWith(DRAFTS)) sessionStorage.removeItem(k) } catch {}
+}
+
 export async function signOut() {
+  forgetDrafts()
   const t = await token()
   if (t) await authFetch('/auth/v1/logout', {}, t).catch(() => {})
   clearSession()
@@ -123,6 +139,40 @@ export async function api(path, { method = 'GET', body } = {}) {
   return data
 }
 
+// ── Files of a request ──────────────────────────────────────────────────────
+const BUCKET = URL_BASE + '/storage/v1/object/'
+
+// Sends a file up. One that is there already went up the time before, when the answer got lost.
+export async function upload(path, file, type) {
+  const t = await token()
+  if (!t) throw new SignedOut('Signed out')
+  const res = await fetch(BUCKET + 'ticket-attachments/' + path,
+    { method: 'POST', headers: { apikey: KEY, Authorization: 'Bearer ' + t, 'Content-Type': type }, body: file })
+  if (res.ok) return
+  const data = await res.json().catch(() => ({}))
+  if (data.error === 'Duplicate' || String(data.statusCode) === '409') return
+  throw new Error(data.message || 'HTTP ' + res.status)
+}
+
+// A file of a request, as an address this page alone can use.
+export async function fileAt(path) {
+  const t = await token()
+  if (!t) throw new SignedOut('Signed out')
+  const res = await fetch(BUCKET + 'authenticated/ticket-attachments/' + path, { headers: { apikey: KEY, Authorization: 'Bearer ' + t } })
+  if (!res.ok) throw new Error('HTTP ' + res.status)
+  return URL.createObjectURL(await res.blob())
+}
+
+// The one thing a page asks before anybody signs in: what an invite link opens.
+export async function invitation(code) {
+  const res = await fetch(URL_BASE + '/rest/v1/rpc/k0_invite', {
+    method: 'POST', headers: { apikey: KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ code })
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(data.message || 'HTTP ' + res.status)
+  return data
+}
+
 export function me() { return api('/rest/v1/rpc/k0_me', { method: 'POST', body: {} }) }
 
 // ── DOM helpers shared by both pages ────────────────────────────────────────
@@ -143,7 +193,10 @@ export function el(tag, attrs, ...children) {
   return node
 }
 
-const LABELS = { github: 'Sign in with GitHub', google: 'Sign in with Google' }
+// Where somebody's client goes: they have no board, only their requests.
+export const REQUESTS = 'requests.html'
+
+export const LABELS = { github: 'Sign in with GitHub', google: 'Sign in with Google' }
 
 // The header: the name on the left, the person on the right once there is one.
 export function header(person, extra) {
@@ -157,7 +210,7 @@ export function header(person, extra) {
       el('button', { onclick: signOut }, 'Sign out'))
   }
   // The pages a signed-in person can go to; the admin page only for admins.
-  const pages = [['./', 'Board'], ['projects.html', 'Projects'], ['keys.html', 'Keys']]
+  const pages = [['./', 'Board'], ['projects.html', 'Projects'], [REQUESTS, 'Requests'], ['keys.html', 'Keys']]
   if (person && person.is_admin) pages.push(['admin.html', 'Admin'])
   const page = location.pathname.split('/').pop() || './'
   const nav = person && person.approved
@@ -165,12 +218,13 @@ export function header(person, extra) {
       el('a', { href, class: (href === page || (href === './' && page === 'index.html')) ? 'here' : null }, label)))
     : null
   return el('header', { class: 'top' },
-    el('a', { class: 'brand', href: './' }, 'k0', el('span', {}, ' Cloud')), nav, extra || null, right)
+    el('a', { class: 'brand', href: person && !person.approved ? REQUESTS : './' }, 'k0', el('span', {}, ' Cloud')), nav, extra || null, right)
 }
 
-// Sign-in gate shared by both pages. Resolves to the person when signed in and approved;
-// otherwise renders the right message into `root` and resolves to null.
-export async function gate(root) {
+// Sign-in gate shared by the pages. Resolves to the person when signed in and approved; otherwise
+// renders the right message into `root` and resolves to null. Somebody's client is let into the one
+// page that is theirs (`clients`), and sent there from any other.
+export async function gate(root, { clients = false, about = 'Your board, as your computer last sent it.' } = {}) {
   const problem = await handleReturn()
   const show = (person, ...body) => root.replaceChildren(header(person), el('main', { class: 'gate' }, ...body))
 
@@ -178,6 +232,11 @@ export async function gate(root) {
     try {
       const person = await me()
       if (person && person.approved) return person
+      if (person && person.projects && person.projects.length) {
+        if (clients) return person
+        location.replace(REQUESTS)
+        return null
+      }
       show(person, el('h1', {}, 'You are on the list'),
         el('p', {}, 'You are on the list — your account opens when it has been approved.'))
       return null
@@ -193,10 +252,12 @@ export async function gate(root) {
   if (problem) body.push(el('p', { class: 'error' }, problem))
   try {
     const list = await providers()
+    // Whoever came in with an invite did it with Google: another account would not be in the project.
+    if (clients) list.sort((a, b) => (b === 'google') - (a === 'google'))
     if (list.length) {
-      body.push(el('p', {}, 'Your board, as your computer last sent it.'),
-        el('div', { class: 'providers' }, list.map(p =>
-          el('button', { class: 'primary', onclick: () => signIn(p) }, LABELS[p]))))
+      body.push(el('p', {}, about),
+        el('div', { class: 'providers' }, list.map((p, i) =>
+          el('button', { class: clients && i ? null : 'primary', onclick: () => signIn(p) }, LABELS[p]))))
     } else {
       body.push(el('p', {}, 'Sign-in is not open yet. Come back soon.'))
     }

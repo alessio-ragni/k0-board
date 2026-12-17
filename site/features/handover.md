@@ -6,7 +6,7 @@ kicker: this belongs over there
 home: yes
 order: 900
 since: 1.2.0
-updated: 2026-12-16
+updated: 2026-12-17
 related: arrows, backlog, statuses
 ---
 
@@ -43,6 +43,6 @@ and writes it in the sender's story, so the answer is there even if nobody was l
 - The arrow shows the sender as waiting until the handover is done, and a release finds every open
   handover by following its arrows.
 - In the side panel, **Story** shows the handover on both sides: who handed the work over, and what
-  was handed over to whom, with its repository and its state. A click goes to the other session, and
+  was handed over to whom, with its repository and the colour of its note. A click goes to the other session, and
   a click comes back.
 - k0 has to be running: without it a session stops and says so, instead of leaving a note somewhere.

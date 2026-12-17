@@ -6,7 +6,7 @@ kicker: double-click, you're there
 home: yes
 order: 60
 since: 0.1.0
-updated: 2026-12-16
+updated: 2026-12-17
 related: statuses, files, dictation
 ---
 
@@ -14,7 +14,9 @@ related: statuses, files, dictation
 
 k0 does not replace Claude Code. It starts the `claude` already installed on your computer, signed
 in as you are, in the right repository and under the story's name, and shows the conversation in a
-tab next to the board. There is one window: ⌘0 is the board, ⌘1 to ⌘9 are the sessions.
+tab next to the board. There is one window: ⌘0 is the board. Click the star on the
+tab in front and it stays next to the board, on ⌘1 to ⌘9, while the others move as their state
+changes. To let it go, go back to that tab and click the star again.
 
 A new session is born in **Plan**. **Mode**, beside the box, goes between Plan and Don't ask with a
 click or ⌘M; ⌘⇧M goes through all four. The effort and the model are on the right, and **each session
@@ -31,26 +33,46 @@ is applied at once. Any other command that takes something says what, until you 
 
 With ten sessions open the hard part is not the work, it is *which one is which*. The note tells
 you which one needs you; a double click on it brings that tab to the front. The tabs tell you the
-same thing: red first, then yellow, then blue, then white, the ones asleep.
+same thing: red for a question first, then orange for a plan or a permission, then yellow, then blue.
+One asleep keeps the colour it had, after those awake. Before them all, in a stronger red, goes one that says **Stopped**: its
+Claude was closed halfway through the work. **Resume**, by the box, has Claude check what was left
+half done and carry on.
+
+**⌘⌥←** goes back to where you were — another session, the board, a page — and **⌘⌥→** forward
+again, as in a browser.
 
 ## How to use it
 
 - Press **+** next to a repository, give it a title, **Quick Start**.
 - **Double-click** a note to go to its session, or to pick the conversation up where it was.
+- **Double-click the name on a tab** to change it: write, Enter. The number stays, the board follows, and
+  Claude goes on working. Esc leaves it as it was.
 - **Enter** sends, and so does ⌘↵. **Shift+Enter** starts a new line.
-- **⌘V** pastes text and pictures alike.
+- **⌘V** pastes text, pictures and files copied in the Finder.
+- **Drag a file** anywhere on the conversation: its name goes in the box, you go on writing, and Claude
+  opens it by itself. It is not copied, so leave it where it is until Claude has read it.
 - **Close** stops the session and gives the memory back while the story stays; **Resume** reopens
   the same conversation; **Done** closes the work and its session.
 
 ## Questions, plans and permissions
 
-They are cards with buttons, edged in red, and they stay in sight over the box until you answer. On
+They are cards with buttons, edged in red for a question and in orange for a plan or a permission, and they stay in sight over the box until you answer. On
 a question ↑ ↓ and Enter are enough, and there is always room for words of your own. A message you
 write meanwhile waits, in sight, and goes once the card has its answer.
 
 What Claude wrote can be clicked too: a file, a story, a command such as `/k0-verify K42`, and the
 number or the bullet of every line of every list, which puts that line in the box, quoted, ready for
 your comment. The text of the line is only text: double-click a word and it is selected.
+
+A command you click goes in the box after what you had already written, and a second one joins it. The
+**Verify**, **Done** and **Next** buttons go at once, and take your words along in the same message.
+
+## Ask another session
+
+Type `@` and pick another session from the list: *ask @K42-Fix-Login which port it uses*. Claude asks
+it, the other one answers, and they go on until they are done, without you carrying messages. One that
+sleeps is woken in a tab behind yours. The other one only answers, unless you wrote that it should do
+the work, and after ten messages they stop and come back to you.
 
 ## Copied with its formatting
 

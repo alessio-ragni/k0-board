@@ -5,8 +5,9 @@
 //! that story, and only ever forwards. Everything that may be done to a ticket is here, for the API
 //! and the sync alike, so the rules are the same whoever asks.
 //!
-//! Nobody outside this machine changes a ticket: a client only adds rows (a request, a comment, "it
-//! works", "it does not"), which [`Db::settle_tickets`] reads when they come down from the cloud.
+//! Nobody outside this machine changes a ticket: a client, or a program with a key, only adds rows
+//! (a request, a comment, "it works", "it does not", "close it", "this is what it should say"),
+//! which [`Db::settle_tickets`] reads when they come down from the cloud.
 
 use crate::db::{Db, Result, err};
 use crate::js::{self, Row};
@@ -26,12 +27,6 @@ pub const SOURCES: [&str; 4] = ["portal", "api", "claude", "import"];
 pub const VOICES: [&str; 3] = ["client", "ai", "owner"];
 /// Who a blocking request blocks: everybody, or only the person who wrote it.
 pub const SCOPES: [&str; 2] = ["everyone", "requester"];
-
-/// How long a ticket that is Online or Answered waits for the client before it counts as validated.
-/// The one place it is read from: a project's own number of days will come in here.
-pub fn validate_after(_space_uid: Option<&str>) -> i64 {
-    7 * 86_400_000
-}
 
 const TEXT_LIMIT: usize = 50_000;
 const LINE_LIMIT: usize = 200;
@@ -97,32 +92,50 @@ pub fn derived_uid(text: &str) -> String {
     )
 }
 
+/// The most links one text gives, and the longest one can be: whoever is outside writes these texts.
+const LINKS_IN_A_TEXT: usize = 50;
+const LONGEST_LINK: usize = 2000;
+
 /// The web addresses in a text, once each, in the order they were written. The punctuation of the
-/// sentence around one is not part of it, nor is a bracket it did not open.
+/// sentence around one is not part of it, nor is a bracket it did not open. `k0_links_in` in the cloud
+/// (supabase/migrations) has to give the same answer: supabase/tests/links.json is tried on both.
 pub fn links_in(text: &str) -> Vec<String> {
-    static URL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?i)\bhttps?://[^\s<>"'`«»“”]+"#).unwrap());
+    static URL: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r#"(?:^|[^A-Za-z0-9_])([Hh][Tt][Tt][Pp][Ss]?://[^\t-\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000<>"'`«»“”]+)"#).unwrap()
+    });
     let mut out: Vec<String> = vec![];
-    for m in URL.find_iter(text) {
-        let mut u = m.as_str();
-        while let Some(c) = u.chars().last() {
-            let extra = match c {
-                '.' | ',' | ';' | ':' | '!' | '?' | '*' | '…' => true,
-                ')' => u.matches(')').count() > u.matches('(').count(),
-                ']' => u.matches(']').count() > u.matches('[').count(),
-                '}' => u.matches('}').count() > u.matches('{').count(),
-                _ => false,
-            };
-            if !extra {
+    for m in URL.captures_iter(text).filter_map(|c| c.get(1)) {
+        if m.as_str().chars().count() > LONGEST_LINK {
+            continue;
+        }
+        let u = without_the_sentence(m.as_str());
+        if !host_of(u).is_empty() && !out.iter().any(|x| x == u) {
+            out.push(u.to_string());
+            if out.len() == LINKS_IN_A_TEXT {
                 break;
             }
-            u = &u[..u.len() - c.len_utf8()];
-        }
-        let host = host_of(u);
-        if !host.is_empty() && !out.iter().any(|x| x == u) {
-            out.push(u.to_string());
         }
     }
     out
+}
+
+/// Takes the signs at the end off in one pass, counting the brackets once.
+fn without_the_sentence(url: &str) -> &str {
+    // How many of each are closed without having been opened.
+    let mut extra = [('(', ')'), ('[', ']'), ('{', '}')]
+        .map(|(open, close)| (close, url.matches(close).count() as i64 - url.matches(open).count() as i64));
+    url.trim_end_matches(|c: char| match extra.iter_mut().find(|(close, _)| *close == c) {
+        Some((_, n)) => {
+            *n -= 1;
+            *n >= 0
+        }
+        None => ".,;:!?*…".contains(c),
+    })
+}
+
+fn opens_on_the_web(url: &str) -> bool {
+    let start = url.get(..8).unwrap_or(url).to_ascii_lowercase();
+    (start.starts_with("http://") || start.starts_with("https://")) && !host_of(url).is_empty()
 }
 
 fn host_of(url: &str) -> String {
@@ -394,7 +407,7 @@ impl Db {
     pub fn ticket_view(&self, id: i64) -> Result<Value> {
         let Some(r) = self.ticket_row(id)? else { return Ok(Value::Null) };
         let mut v = self.ticket_head(&r)?;
-        let events = self.ticket_parts("ticket_event", "kind, status, by, at", id)?;
+        let events = self.ticket_parts("ticket_event", "kind, status, by, who, at", id)?;
         let comments = self.ticket_parts("ticket_comment", "voice, author, text, at", id)?;
         v["times"] = times(&r, &events, &comments);
         v["original"] = js::or_null(&r, "original");
@@ -436,11 +449,11 @@ impl Db {
                 int(now),
             ],
         )?;
-        self.ticket_event(id, "status", "New", by, at, None)?;
+        self.ticket_event(id, "status", "New", (by, ""), at, None)?;
         // Asked for then, but where it stands is said now: the client's week, and how long the first
         // reply took, are counted from here and not from a request that may be months old.
         if let Some(status) = n.status.as_deref() {
-            self.move_ticket(id, status, by, now, None)?;
+            self.move_ticket(id, status, (by, ""), now, None)?;
         }
         self.keep_links(id, &n.original, at)?;
         if n.story_id.is_some() {
@@ -482,7 +495,7 @@ impl Db {
         }
         // After the story, whose own state may have moved it: what was asked for has the last word.
         if let Some(s) = js::s(fields, "status") {
-            self.move_ticket(id, s, "ai", js::now(), None)?;
+            self.move_ticket(id, s, ("ai", ""), js::now(), None)?;
         }
         Ok(())
     }
@@ -515,10 +528,11 @@ impl Db {
         Ok(self.get("SELECT uid FROM ticket WHERE id = ?", &[int(id)])?.and_then(|r| js::s(&r, "uid").map(String::from)).unwrap_or_default())
     }
 
-    fn ticket_event(&self, id: i64, kind: &str, status: &str, by: &str, at: i64, uid: Option<&str>) -> Result<()> {
+    /// `by` is which side did it and the name of whoever it was, empty when nobody said.
+    fn ticket_event(&self, id: i64, kind: &str, status: &str, by: (&str, &str), at: i64, uid: Option<&str>) -> Result<()> {
         self.run(
-            "INSERT OR IGNORE INTO ticket_event (uid, ticket_id, kind, status, by, at, settled_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            &[opt(uid), int(id), text(kind), text(status), text(by), int(at), int(js::now())],
+            "INSERT OR IGNORE INTO ticket_event (uid, ticket_id, kind, status, by, who, at, settled_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            &[opt(uid), int(id), text(kind), text(status), text(by.0), text(by.1), int(at), int(js::now())],
         )?;
         Ok(())
     }
@@ -526,19 +540,33 @@ impl Db {
     /// The links in what a client wrote, added to the ticket's list. A link already there is not
     /// added twice, whichever machine found it.
     fn keep_links(&self, id: i64, said: &str, at: i64) -> Result<()> {
-        let uid = self.ticket_uid(id)?;
         for url in links_in(said) {
-            self.run(
-                "INSERT OR IGNORE INTO ticket_link (uid, ticket_id, url, label, at) VALUES (?, ?, ?, ?, ?)",
-                &[text(&derived_uid(&format!("ticket-link:{uid}:{url}"))), int(id), text(&url), text(link_label(&url)), int(at)],
-            )?;
+            self.keep_link(id, &url, at)?;
         }
+        Ok(())
+    }
+
+    /// The queue for the cloud has one line for each row number, and SQLite gives a new row the number
+    /// of the last one deleted. A link often goes as another comes, before either has left: so a new
+    /// one never takes a number still queued, and one that comes back takes its own deletion away.
+    fn keep_link(&self, id: i64, url: &str, at: i64) -> Result<()> {
+        let uid = derived_uid(&format!("ticket-link:{}:{url}", self.ticket_uid(id)?));
+        if self.get("SELECT 1 FROM ticket_link WHERE uid = ?", &[text(&uid)])?.is_some() {
+            return Ok(());
+        }
+        self.run("DELETE FROM outbox WHERE tbl = 'ticket_link' AND uid = ?", &[text(&uid)])?;
+        self.run(
+            "INSERT INTO ticket_link (id, uid, ticket_id, url, label, at)
+             SELECT 1 + MAX(COALESCE((SELECT MAX(id) FROM ticket_link), 0),
+                            COALESCE((SELECT MAX(row_id) FROM outbox WHERE tbl = 'ticket_link'), 0)), ?, ?, ?, ?, ?",
+            &[text(&uid), int(id), text(url), text(link_label(url)), int(at)],
+        )?;
         Ok(())
     }
 
     /// Writes a status and its line in the history; nothing when the ticket is there already.
     /// `cause` names what made it move when another machine may see the same thing and act on it.
-    fn move_ticket(&self, id: i64, status: &str, by: &str, at: i64, cause: Option<&str>) -> Result<bool> {
+    fn move_ticket(&self, id: i64, status: &str, by: (&str, &str), at: i64, cause: Option<&str>) -> Result<bool> {
         let Some(t) = self.ticket_row(id)? else { return Ok(false) };
         let was = js::s(&t, "status").unwrap_or("New").to_string();
         if was == status || !STATUSES.contains(&status) {
@@ -570,7 +598,7 @@ impl Db {
     fn ticket_follows(&self, id: i64, state: &str) -> Result<()> {
         let (Some(target), Some(t)) = (status_for(state), self.ticket_row(id)?) else { return Ok(()) };
         if let Some(to) = forward(js::s(&t, "status").unwrap_or("New"), js::s(&t, "held_status"), target) {
-            self.move_ticket(id, &to, "k0", js::now(), None)?;
+            self.move_ticket(id, &to, ("k0", ""), js::now(), None)?;
         }
         Ok(())
     }
@@ -588,10 +616,10 @@ impl Db {
         let mut stories = vec![];
         for r in rows {
             let since = js::i(&r, "since").unwrap_or(now);
-            if now - since < validate_after(js::s(&r, "space_uid")) {
+            if now - since < self.validate_after(js::s(&r, "space_uid"))? {
                 continue;
             }
-            if self.move_ticket(js::i(&r, "id").unwrap_or(0), "Validated", "k0", now, Some(&format!("quiet:{since}")))? {
+            if self.move_ticket(js::i(&r, "id").unwrap_or(0), "Validated", ("k0", ""), now, Some(&format!("quiet:{since}")))? {
                 stories.extend(js::i(&r, "story_id"));
             }
         }
@@ -599,9 +627,10 @@ impl Db {
     }
 
     /// Applies the rules to what came down from the cloud and nobody has looked at yet: a request
-    /// gets its links and its title, a comment its links, "it works" validates the ticket and "it
-    /// does not" makes it New again, for the AI to look at first. Each row is done once. Answers
-    /// the stories whose copy in `.k0/` now says something else.
+    /// gets its links and its title, a comment its links, "it works" validates the ticket, "it does
+    /// not" makes it New again, for the AI to look at first, "close it" closes it and a correction
+    /// is written on it. Each row is done once. `k0_ticket_now` in the cloud follows the same rules
+    /// (supabase/migrations). Answers the stories whose copy in `.k0/` now says something else.
     pub fn settle_tickets(&self) -> Result<Vec<i64>> {
         let now = int(js::now());
         let mut stories = HashSet::new();
@@ -617,8 +646,8 @@ impl Db {
                 self.run("UPDATE ticket SET key_num = ? WHERE id = ?", &[int(self.ticket_number(None, true)?), int(id)])?;
             }
             let uid = derived_uid(&format!("ticket-event:{}:New:asked", self.ticket_uid(id)?));
-            if self.ticket_parts("ticket_event", "id", id)?.is_empty() {
-                self.ticket_event(id, "status", "New", "client", at, Some(&uid))?;
+            if self.get("SELECT 1 FROM ticket_event WHERE ticket_id = ? AND kind = 'status' AND status = 'New'", &[int(id)])?.is_none() {
+                self.ticket_event(id, "status", "New", ("client", ""), at, Some(&uid))?;
             }
             self.run(
                 "UPDATE ticket SET settled_at = ?, requested_at = ?, created_at = CASE WHEN created_at = 0 THEN ?2 ELSE created_at END WHERE id = ?",
@@ -631,19 +660,31 @@ impl Db {
             }
             self.run("UPDATE ticket_comment SET settled_at = ? WHERE id = ?", &[now.clone(), int(js::i(&c, "id").unwrap_or(0))])?;
         }
-        for e in self.all("SELECT id, uid, ticket_id, kind, at FROM ticket_event WHERE settled_at IS NULL ORDER BY at, id", &[])? {
+        for e in self.all("SELECT * FROM ticket_event WHERE settled_at IS NULL ORDER BY at, id", &[])? {
             let id = js::i(&e, "ticket_id").unwrap_or(0);
             if let Some(t) = self.ticket_row(id)? {
                 let at = js::i(&e, "at").unwrap_or_else(js::now);
                 let cause = js::s(&e, "uid").map(String::from);
-                let there = rank(js::s(&t, "status").unwrap_or("New"));
+                let by = (js::s(&e, "by").unwrap_or("client"), js::s(&e, "who").unwrap_or(""));
+                let status = js::s(&t, "status").unwrap_or("New");
+                let there = rank(status);
                 let to = match js::s(&e, "kind") {
                     Some("validated") if there == rank("Online") => Some("Validated"),
                     Some("reopened") if there >= rank("Online") => Some("New"),
+                    Some("closed") if may_close(status, js::s(&t, "held_status"), by.0) => Some("Closed"),
+                    Some("closed") if there < rank("Closed") => {
+                        let uid = cause.as_ref().map(|c| derived_uid(&format!("ticket-event:{}:close_refused:{c}", js::s(&t, "uid").unwrap_or(""))));
+                        self.ticket_event(id, "close_refused", "", ("k0", by.1), at, uid.as_deref())?;
+                        None
+                    }
+                    Some("edited") => {
+                        self.correct_ticket(id, js::s(&e, "data").unwrap_or(""), at)?;
+                        None
+                    }
                     _ => None,
                 };
                 if let Some(to) = to {
-                    if self.move_ticket(id, to, "client", at, cause.as_deref())? {
+                    if self.move_ticket(id, to, by, at, cause.as_deref())? {
                         stories.extend(js::i(&t, "story_id"));
                     }
                 }
@@ -651,6 +692,45 @@ impl Db {
             self.run("UPDATE ticket_event SET settled_at = ? WHERE id = ?", &[now.clone(), int(js::i(&e, "id").unwrap_or(0))])?;
         }
         Ok(stories.into_iter().collect())
+    }
+
+    /// Writes a correction that came from the cloud: the fields that may be corrected from there and
+    /// no others. The door it came through has checked the type and the module against the project.
+    fn correct_ticket(&self, id: i64, data: &str, at: i64) -> Result<()> {
+        let Ok(Value::Object(said)) = serde_json::from_str::<Value>(data) else { return Ok(()) };
+        let fields: Row = said
+            .iter()
+            .filter(|(k, _)| ["title", "type", "module", "blocking", "blocking_scope"].contains(&k.as_str()))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        if !fields.is_empty() && refusal(&fields).is_none() {
+            self.patch_ticket(id, &fields, None)?;
+        }
+        if let Some(links) = said.get("links").and_then(Value::as_array) {
+            let wanted: Vec<&str> = links.iter().filter_map(Value::as_str).filter(|u| opens_on_the_web(u)).collect();
+            // One that came in a later comment was not there to be left out.
+            for l in self.all("SELECT id, url FROM ticket_link WHERE ticket_id = ? AND at <= ?", &[int(id), int(at)])? {
+                if !wanted.contains(&js::s(&l, "url").unwrap_or("")) {
+                    self.run("DELETE FROM ticket_link WHERE id = ?", &[int(js::i(&l, "id").unwrap_or(0))])?;
+                }
+            }
+            for url in wanted {
+                self.keep_link(id, url, at)?;
+            }
+            self.run("UPDATE ticket SET updated_at = ? WHERE id = ?", &[int(js::now()), int(id)])?;
+        }
+        Ok(())
+    }
+}
+
+/// Whether "close it" counts where the ticket stands. A program's does until the ticket is over; a
+/// person's only until somebody has started working on it, and one Blocked halfway has been started:
+/// `held` is where it was. `k0_may_close` in supabase/migrations says the same.
+fn may_close(status: &str, held: Option<&str>, by: &str) -> bool {
+    let at = if status == "Blocked" { held.unwrap_or("New") } else { status };
+    match by {
+        "api" => rank(status) < rank("Closed"),
+        _ => (0..rank("In progress")).contains(&rank(at)),
     }
 }
 
@@ -665,7 +745,12 @@ fn times(t: &Row, events: &[Row], comments: &[Row]) -> Value {
             .filter_map(|e| js::i(e, "at"))
     };
     let spoken = comments.iter().filter(|c| js::s(c, "voice") != Some("client")).filter_map(|c| js::i(c, "at"));
-    let first = spoken.chain(status_at(|s| s != "New")).min();
+    // What the client did themselves, such as closing it, is no answer.
+    let answered = events
+        .iter()
+        .filter(|e| js::s(e, "kind") == Some("status") && js::s(e, "status") != Some("New") && js::s(e, "by") != Some("client"))
+        .filter_map(|e| js::i(e, "at"));
+    let first = spoken.chain(answered).min();
     let taken = status_at(|s| s == "In progress").min();
     let over = if rank(js::s(t, "status").unwrap_or("New")) == 7 { status_at(|s| rank(s) == 7).max() } else { None };
     let one = |at: Option<i64>| at.map(|at| json!({"at": at, "after": (at - from).max(0)}));
@@ -684,6 +769,24 @@ mod tests {
         assert_eq!(link_label("https://jam.dev/c/abc"), "Jam");
         assert_eq!(link_label("https://jam.dev.evil.com/c"), "Page", "a name that only begins like it");
         assert_eq!(link_label(&format!("https://jam.dev{}evil.com/c", '@')), "Page");
+    }
+
+    #[test]
+    fn the_cloud_finds_the_same_links() {
+        let examples: Vec<serde_json::Value> = serde_json::from_str(include_str!("../../supabase/tests/links.json")).unwrap();
+        assert!(examples.len() > 20);
+        for e in examples {
+            // Pieces, each a text or a text and how many times it is written.
+            let piece = |p: &serde_json::Value| match p.as_str() {
+                Some(s) => s.to_string(),
+                None => p[0].as_str().unwrap().repeat(p[1].as_u64().unwrap() as usize),
+            };
+            let join = |v: &serde_json::Value| v.as_array().unwrap().iter().map(piece).collect::<String>();
+            let links: Vec<String> = e["links"].as_array().unwrap().iter().map(|l| if l.is_array() { join(l) } else { piece(l) }).collect();
+            assert_eq!(links_in(&join(&e["said"])), links, "{}", e["what"]);
+        }
+        let many: String = (0..900).map(|n| format!("https://a.test/{n} ")).collect();
+        assert_eq!(links_in(&many).len(), 50);
     }
 
     #[test]

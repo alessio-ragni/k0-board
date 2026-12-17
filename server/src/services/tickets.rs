@@ -60,16 +60,19 @@ fn space_of(app: &App, db: &Db, repo: &str) -> Option<String> {
 
 /// Why a type or a module cannot be a ticket's, in the repository or the project it belongs to.
 fn labels_refusal(app: &App, db: &Db, repo: &str, space: Option<&str>, body: &Row) -> Option<String> {
-    let modules = if repo.is_empty() {
+    let labels = if repo.is_empty() {
         let spaces = db.spaces().unwrap_or_default();
         let found = spaces.iter().find(|s| js::s(s, "uid") == space);
         let list = found.and_then(|s| s["modules"].as_array().cloned()).unwrap_or_default();
-        list.iter().filter_map(|m| m["name"].as_str().map(String::from)).collect()
+        sync::Labels {
+            modules: list.iter().filter_map(|m| m["name"].as_str().map(String::from)).collect(),
+            extra_types: found.map(k0_core::db::extra_types).unwrap_or_default(),
+        }
     } else {
-        sync::modules_of(app, db, repo)
+        sync::labels_of(app, db, repo)
     };
-    let kind = body.get("type").and_then(|v| k0_core::db::type_refusal(repo, v));
-    kind.or_else(|| body.get("module").and_then(|v| k0_core::db::module_refusal(&modules, v)))
+    let kind = body.get("type").and_then(|v| k0_core::db::type_refusal(&labels.types(), v));
+    kind.or_else(|| body.get("module").and_then(|v| k0_core::db::module_refusal(&labels.modules, v)))
         .map(|why| why.replace("A story's", "A ticket's").replace("a story here", "a ticket here"))
 }
 

@@ -8,24 +8,34 @@ use gpui_kit::{App, EntityId};
 use k0_board_view::logic::fuzzy_score;
 use k0_engine::between::{self, Peer};
 
-use crate::{desk, launcher, look, memory};
+use crate::{desk, look, memory};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Near {
     pub peer: Peer,
-    pub stand: look::Stand,
+    /// The colour of its dot: its story's note, or where the session stands.
+    pub status: &'static str,
     /// Its repository, by the name of its folder.
     pub repo: String,
 }
 
-fn near(peer: Peer, stand: look::Stand) -> Near {
+fn near(peer: Peer, status: &'static str) -> Near {
     let repo = std::path::Path::new(&peer.cwd).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    Near { peer, stand, repo }
+    Near { peer, status, repo }
+}
+
+fn finished(state: &str) -> bool {
+    matches!(state, "Done" | "Postponed" | "Discarded")
 }
 
 /// Every session that can be written to from the tab `me`, whose session is `id`. Asked by a tab
 /// in the middle of its own work: it never reads itself.
 pub fn all(me: EntityId, id: &str, cx: &App) -> Vec<Near> {
+    let mut stories = desk::desk(cx)
+        .and_then(|(_, d)| d.read(cx).board_view().read(cx).board().map(|b| b.stories().to_vec()))
+        .unwrap_or_default();
+    stories.sort_by_key(|s| (!s.session_alive, std::cmp::Reverse(s.updated_at)));
+    let over = |id: i64| stories.iter().any(|s| s.id == id && finished(&s.state));
     let mut seen = HashSet::from([id.to_string()]);
     let mut found = Vec::new();
     for (_, view) in desk::windows(cx) {
@@ -34,20 +44,19 @@ pub fn all(me: EntityId, id: &str, cx: &App) -> Vec<Near> {
         }
         let v = view.read(cx);
         let s = v.session();
+        if v.story().is_some_and(over) {
+            continue;
+        }
         if seen.insert(s.launch.session_id.clone()) {
             let cwd = s.launch.cwd.display().to_string();
             let peer = Peer { id: s.launch.session_id.clone(), name: v.title(), cwd, story: v.story() };
-            found.push(near(peer, look::Stand::of(&s.talk)));
+            found.push(near(peer, desk::status_of(&s.talk, v.story(), cx)));
         }
     }
     let past = memory::all();
-    let mut stories = desk::desk(cx)
-        .and_then(|(_, d)| d.read(cx).board_view().read(cx).board().map(|b| b.stories().to_vec()))
-        .unwrap_or_default();
-    stories.sort_by_key(|s| (!s.session_alive, std::cmp::Reverse(s.updated_at)));
     for s in &stories {
         let Some(session) = s.session_id.clone().filter(|i| !i.is_empty()) else { continue };
-        if matches!(s.state.as_str(), "Done" | "Postponed" | "Discarded") || !seen.insert(session.clone()) {
+        if finished(&s.state) || !seen.insert(session.clone()) {
             continue;
         }
         // Opened again in the folder it was left in: Claude Code looks for a conversation there.
@@ -57,12 +66,12 @@ pub fn all(me: EntityId, id: &str, cx: &App) -> Vec<Near> {
             .map_or_else(|| s.project_path.clone(), |c| c.cwd.display().to_string());
         let title = s.title.split_whitespace().collect::<Vec<_>>().join("-");
         let name = if s.key.is_empty() { title } else { format!("{}-{title}", s.key) };
-        found.push(near(Peer { id: session, name, cwd, story: Some(s.id) }, launcher::stand_of(s)));
+        found.push(near(Peer { id: session, name, cwd, story: Some(s.id) }, s.shown()));
     }
     for c in past.into_iter().filter(|c| c.story.is_none()) {
         if seen.insert(c.session_id.clone()) {
             let peer = Peer { id: c.session_id, name: c.name, cwd: c.cwd.display().to_string(), story: None };
-            found.push(near(peer, look::Stand::Off));
+            found.push(near(peer, look::status(look::Stand::Off)));
         }
     }
     found.retain(|n| !between::slug(&n.peer.name).is_empty());
@@ -86,7 +95,7 @@ mod tests {
 
     #[test]
     fn found_by_scattered_letters_and_by_number() {
-        let one = |name: &str| near(Peer { id: name.into(), name: name.into(), cwd: "/code/site".into(), story: None }, look::Stand::Off);
+        let one = |name: &str| near(Peer { id: name.into(), name: name.into(), cwd: "/code/site".into(), story: None }, "BACKLOG");
         let all = [one("K7-Audit-Report"), one("K42-Fix-Login"), one("notes of today")];
         let names = |t: &str| matching(&all, t).iter().map(|n| n.peer.name.clone()).collect::<Vec<_>>();
         assert_eq!(names("").len(), 3);
