@@ -12,7 +12,7 @@ one thing: break one and the window starts to feel like several apps glued toget
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────────────────┐
-│ ● ● ●  [k0 ⌘0] [★● K42-Name ⌘1] [Settings ×] [What's New ×] [☆● K7-Other] +3 more        [Update k0] │  ← title bar = tab strip
+│ ● ● ●  [k0 ⌘0] [★● K42-Name ⌘1] [Settings ×] [What's New ×] [☆● K7-Other] +3 more  [Update k0 (1.2.3)] │  ← title bar = tab strip
 ├──────────────────────────────────────────────────────────────────────────────────────┤
 │ Your turn · repo/branch                                               [Verify ⌘⇧V] [Done ⌘⇧D] [▮] │  ← a session's bar (sessions only)
 │                                                                                      │

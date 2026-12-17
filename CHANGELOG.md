@@ -12,6 +12,8 @@ backwards.
   the box go with them, in one message that ends with the command; before, the command left alone and your
   words stayed behind. Verify and Done also say which story they are for. The same holds for the
   steps in the list, for their keys, and on the phone, the tablet and the web.
+- **The *Update k0* button says the version it brings**: *Update k0 (1.2.3)*, so you know what you are
+  about to install without stopping on it. You see it from the first update after this version.
 - **The command is always in sight in your message.** A message of yours is folded to a line; when it
   ends with a command such as `/k0-verify K42`, the line now shows it whole, however long the words before it.
 
