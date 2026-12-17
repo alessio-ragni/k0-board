@@ -1,6 +1,6 @@
 ---
 name: k0-story
-description: Puts one story on the k0 board in a single move — the user says what he wants, it lands as a post-it with a key of its own, and a Claude Code session can start on it straight away. No questions, no rounds, no ceremony: this is the fast door. Use this skill when the user says "/k0-story", "add a story", "put this on the board", "new post-it", "note this down for later", "one more thing for the backlog", "and start it now", or in Italian "aggiungi una storia", "mettila sul board", "segnati questa cosa", "nuova storia e partiamo". Do not use it for something big enough to need breaking up — that is /k0-epic — and do not use it on a story that already exists: discussing it is /k0-discuss, planning it is /k0-plan, working it is /k0-work.
+description: Puts one story on the k0 board at once, no questions asked. Use for "/k0-story", "add a story", "put this on the board", "aggiungi una storia", "segnati questa cosa". Something big is /k0-epic; one that exists is /k0-discuss, /k0-plan or /k0-work.
 ---
 
 # /k0-story [what it is]

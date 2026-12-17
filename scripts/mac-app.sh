@@ -10,7 +10,9 @@
 #   --ad-hoc     sign ad hoc even if k0's local signing certificate exists
 #   --dev        build "k0 Dev" instead: the same k0 under another name and identifier, beside the
 #                one you work in, on the same server and database, with no Dictate, no updates,
-#                no menu bar. It goes to ~/Applications/k0 Dev.app and is started again at once.
+#                no menu bar. It goes to ~/Applications/k0 Dev.app and is started again at once,
+#                minimized: whoever is working keeps the screen and the keyboard.
+#   --front      with --dev, open its window in front instead
 #   --promote    the build last tried in k0 Dev, made into k0 and staged for "Update k0"
 #                (the same as --install --no-build).
 #
@@ -24,7 +26,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-install=false profile=release build=true adhoc=false now=false dev=false
+install=false profile=release build=true adhoc=false now=false dev=false front=false
 for arg in "$@"; do
   case "$arg" in
     --install) install=true ;;
@@ -33,6 +35,7 @@ for arg in "$@"; do
     --ad-hoc) adhoc=true ;;
     --now) now=true ;;
     --dev) dev=true ;;
+    --front) front=true ;;
     --promote) install=true build=false ;;
     *) echo "unknown option: $arg" >&2; exit 2 ;;
   esac
@@ -153,8 +156,8 @@ if $dev; then
   mkdir -p "$HOME/Applications"
   rm -rf "$installed"
   ditto "$app" "$installed"
-  open "$installed"
-  echo "k0 Dev: $installed, started. When it is right: scripts/mac-app.sh --promote"
+  if $front; then open "$installed"; else open -g "$installed" --args --behind; fi
+  echo "k0 Dev: $installed, started$($front || echo ", minimized"). When it is right: scripts/mac-app.sh --promote"
   exit 0
 fi
 

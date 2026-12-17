@@ -321,8 +321,28 @@ pub struct UsageView {
     pub models: Vec<Row>,
     pub repos: Vec<Row>,
     pub sessions: Vec<Row>,
+    /// What k0 itself adds: the share, and what it is made of.
+    pub k0: Option<(String, Vec<(&'static str, String)>)>,
     /// Tokens with no price known.
     pub unpriced: Option<String>,
+}
+
+/// What k0 itself adds, as a headline and what it is made of; nothing before it was measured.
+fn weight_said(k0: &Value) -> Option<(String, Vec<(&'static str, String)>)> {
+    let pct = |v: &Value| {
+        let p = num(v) * 100.0;
+        if p > 0.0 && p < 0.1 { "under 0.1%".to_string() } else { format!("{p:.1}%") }
+    };
+    k0["share"].is_number().then(|| {
+        (
+            pct(&k0["share"]),
+            vec![
+                ("Always there: the skills' descriptions and the closing rule", pct(&k0["always"])),
+                ("Opened: the text of a skill, the board's answers", pct(&k0["opened"])),
+                ("Rounds made only to talk to the board", pct(&k0["rounds"])),
+            ],
+        )
+    })
 }
 
 pub fn usage(v: &Value) -> UsageView {
@@ -362,6 +382,7 @@ pub fn usage(v: &Value) -> UsageView {
         .into_iter()
         .take(12)
         .collect(),
+        k0: weight_said(&v["k0"]),
         unpriced: (unpriced > 0.0).then(|| format!("{} tokens have no known price and are not in the total.", tokens(unpriced))),
     }
 }
@@ -824,6 +845,25 @@ impl PageView {
                     .child(div().text_2xl().font_weight(FontWeight::SEMIBOLD).child(value.clone()))
             })))
             .when_some(view.unpriced.clone(), |d, said| d.child(div().mt_2().text_xs().text_color(muted).child(said)))
+            .when_some(view.k0.clone(), |d, (share, made_of)| {
+                d.child(Self::section("k0 itself", cx)).child(
+                    div()
+                        .id("usage-k0")
+                        .role(Role::Group)
+                        .aria_label(format!("k0 itself: {share} of what Claude used"))
+                        .test_support()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .text_sm()
+                        .child(div().flex().items_baseline().gap_2().child(div().text_2xl().font_weight(FontWeight::SEMIBOLD).child(share)).child(
+                            div().text_color(muted).child("of what Claude used in the last 7 days, beside Claude Code alone. An estimate."),
+                        ))
+                        .children(made_of.into_iter().map(|(what, share)| {
+                            div().flex().gap_3().text_color(muted).child(div().w(px(90.)).flex_none().text_right().child(share)).child(what)
+                        })),
+                )
+            })
             .child(Self::section("By day", cx))
             .child(table(&view.days, "usage-days"))
             .child(Self::section("By model", cx))
@@ -1091,6 +1131,8 @@ mod tests {
         let view = usage(&v);
         assert_eq!(view.totals[0], ("Price at API rates".into(), "$41.27".into()));
         assert_eq!(view.totals[1].1, "12.4M");
+        let (share, made_of) = view.k0.expect("it was measured");
+        assert_eq!((share.as_str(), made_of[0].1.as_str(), made_of.len()), ("1.8%", "under 0.1%", 3));
         assert_eq!(view.totals[3].1, "2.5 h");
         assert_eq!(view.days.len(), 7);
         assert_eq!(view.models[0].name, "claude-opus-5-5 · high");

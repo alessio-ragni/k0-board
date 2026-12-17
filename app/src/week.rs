@@ -17,11 +17,8 @@ const HOUR: i64 = 3600;
 const DAY: i64 = 24 * HOUR;
 const WEEK: i64 = 7 * DAY;
 
-/// An even day: more than this and the week ends before its days do.
-pub const FAIR: f64 = 100. / 7.;
-
-/// From here on a day is close to it.
-const NEAR: f64 = FAIR * 0.8;
+/// From this part of its share on, a day is close to it: early enough to be seen in time.
+const NEAR: f64 = 0.7;
 
 /// How a day stands against its share of the week.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,10 +28,10 @@ pub enum Pace {
     Past,
 }
 
-pub fn pace(pct: f64) -> Pace {
+pub fn pace(pct: f64, share: f64) -> Pace {
     match pct {
-        p if p > FAIR => Pace::Past,
-        p if p >= NEAR => Pace::Close,
+        p if p > share => Pace::Past,
+        p if p > 0. && p >= share * NEAR => Pace::Close,
         _ => Pace::Within,
     }
 }
@@ -83,7 +80,34 @@ pub struct Week {
     pub resets: i64,
 }
 
+impl Day {
+    pub fn weekend(&self) -> bool {
+        matches!(self.name, "Sat" | "Sun")
+    }
+}
+
 impl Week {
+    /// The share of a day: what was left that morning, over the days from then to the reset — all
+    /// of them, or with `weekends` off the working ones. A Saturday worked all the same has the
+    /// share it would have with the weekend in. Of a day to come it is what it will have if today
+    /// keeps to its own share, and less when today has gone past it.
+    pub fn share(&self, ix: usize, weekends: bool) -> f64 {
+        let today = self.days.iter().position(|d| d.when == When::Today).unwrap_or(0);
+        let mut left = 100. - self.days[..ix.min(today)].iter().map(|d| d.pct).sum::<f64>();
+        if ix > today {
+            let off = !weekends && self.days[today].weekend();
+            left -= if off { self.days[today].pct } else { self.days[today].pct.max(self.share(today, weekends)) };
+        }
+        let from = if ix > today { today + 1 } else { ix };
+        let all = weekends || self.days[ix].weekend();
+        let days = self.days[from..].iter().filter(|d| all || !d.weekend()).count();
+        left.max(0.) / days.max(1) as f64
+    }
+
+    pub fn today(&self) -> Option<usize> {
+        self.days.iter().position(|d| d.when == When::Today)
+    }
+
     /// `Resets Sunday 20:00`.
     pub fn reset_said(&self, offset: impl Fn(i64) -> i64) -> String {
         const FULL: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -362,7 +386,7 @@ mod tests {
         let got: Vec<_> = w.days.iter().take(3).map(|d| (d.pct, d.guessed, d.when)).collect();
         assert_eq!(got, [(20., false, When::Past), (5., false, When::Today), (0., false, When::Ahead)]);
         assert_eq!(w.used, Some(25.));
-        assert!(w.days[0].pct > FAIR && w.days[1].pct < FAIR);
+        assert!(w.days[0].pct > w.share(0, true) && w.days[1].pct < w.share(1, true));
     }
 
     #[test]
@@ -388,13 +412,6 @@ mod tests {
     }
 
     #[test]
-    fn a_day_is_green_yellow_or_red() {
-        for (pct, said) in [(0., Pace::Within), (11.4, Pace::Within), (11.5, Pace::Close), (14.2, Pace::Close), (14.3, Pace::Past), (60., Pace::Past)] {
-            assert_eq!(pace(pct), said, "{pct}");
-        }
-    }
-
-    #[test]
     fn written_as_the_server_reads_it() {
         let limits = Limits { week: (0.0712, SUNDAY), five_hours: None };
         assert_eq!(line(&limits, 5, "s", "m", &Value::Null), None);
@@ -404,5 +421,53 @@ mod tests {
         let one = at(7., 0, SUNDAY);
         assert!(worth_writing(None, one) && worth_writing(Some(one), at(8., 1, SUNDAY)));
         assert!(!worth_writing(Some(one), at(7., 60, SUNDAY)) && worth_writing(Some(one), at(7., AGAIN, SUNDAY)));
+    }
+
+    /// A week that begins on Monday, with what each day took so far; the last one is today.
+    fn so_far(took: &[f64]) -> Week {
+        let days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+            .iter()
+            .enumerate()
+            .map(|(i, name)| Day {
+                name,
+                when: match (i + 1).cmp(&took.len()) {
+                    std::cmp::Ordering::Less => When::Past,
+                    std::cmp::Ordering::Equal => When::Today,
+                    std::cmp::Ordering::Greater => When::Ahead,
+                },
+                pct: took.get(i).copied().unwrap_or(0.),
+                guessed: false,
+            })
+            .collect();
+        Week { days, used: Some(took.iter().sum()), resets: SUNDAY }
+    }
+
+    #[test]
+    fn a_days_share_is_what_is_left_over_the_days_left() {
+        let first = so_far(&[0.]);
+        assert_eq!((first.share(0, true).round(), first.share(0, false)), (14., 20.), "a seventh, or a fifth");
+        // A heavy Wednesday: on Thursday morning 52% is left.
+        let w = so_far(&[4., 10., 34., 0.]);
+        assert_eq!((w.share(3, true), w.share(3, false)), (13., 26.));
+        assert_eq!((w.share(4, true), w.share(4, false)), (13., 26.), "tomorrow the same, if today keeps to it");
+        assert_eq!((w.share(2, true), w.share(2, false).round()), (86. / 5., 29.), "each day by the morning it had");
+        // It does not move while the day goes, and what today takes too much is taken from the rest.
+        let w = so_far(&[4., 10., 34., 22.]);
+        assert_eq!((w.share(3, true), w.share(4, true)), (13., 10.));
+        assert_eq!(w.share(4, false), 26., "within the larger share, nothing is taken");
+        assert_eq!(so_far(&[60., 45., 0.]).share(2, true), 0., "nothing left");
+    }
+
+    #[test]
+    fn a_weekend_out_of_the_count_can_still_be_worked() {
+        let w = so_far(&[10., 10., 10., 10., 10., 6.]);
+        assert_eq!((w.share(5, false), w.share(5, true)), (25., 25.), "what is left over the days left");
+        assert_eq!(w.share(6, false), 44., "Sunday has what Saturday leaves");
+    }
+
+    #[test]
+    fn yellow_from_seven_tenths_of_the_share() {
+        assert_eq!([9., 9.1, 13., 13.1].map(|p| pace(p, 13.)), [Pace::Within, Pace::Close, Pace::Close, Pace::Past]);
+        assert_eq!((pace(0., 0.), pace(1., 0.)), (Pace::Within, Pace::Past));
     }
 }

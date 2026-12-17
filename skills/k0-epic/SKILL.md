@@ -1,6 +1,6 @@
 ---
 name: k0-epic
-description: The long way in. The user talks for ten minutes about something big — a feature, a rewrite, a whole area of the product — and this turns it into an epic on the k0 board: rounds of questions until nothing is left that would change the work, a decision written down for each thing settled, and only then a tree of stories proposed for approval and created. Use this skill when the user says "/k0-epic", "new epic", "let me tell you about something big", "I want to think this through with you", "break this down for me", or in Italian "nuovo epic", "ti racconto una cosa grossa", "ragioniamo su questa feature", "spacchettiamo questo lavoro". Do not use it for one thing he already knows he wants — that is /k0-story — nor to discuss, split or plan a story that already exists: those are /k0-discuss, /k0-split and /k0-plan.
+description: Turns something big, told at length, into an epic on the k0 board — rounds of questions, decisions, then a tree of stories to approve. Use for "/k0-epic", "new epic", "break this down for me", "nuovo epic", "ti racconto una cosa grossa". One thing already clear is /k0-story.
 ---
 
 # /k0-epic

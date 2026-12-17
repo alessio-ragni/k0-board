@@ -167,8 +167,10 @@ There is no Done button anywhere: a page closes with its ×.
   Context holds every figure about the session — the tokens, the week day by day — and Claude's
   task list; none of them is repeated in the bar or by the box. It says things in as few words as they
   take, above all when there is nothing to say, and never a size that is a guess. The bar is
-  measured on where Claude compacts, and the line under it changes that. A day of the week is green
-  below 80% of a seventh, yellow from there to a seventh, red past it. It has to read well at its
+  measured on where Claude compacts, and the line under it changes that. A day of the week is measured on its
+  share: what was left that morning over the days from then to the reset. Green below 70% of it, yellow from there,
+  red past it; a day to come has its share in grey. Under *Resets*, two lines to count with the weekend or
+  without, the one in force filled; without, a weekend nobody worked in is grey. It has to read well at its
   narrowest, 230 px.
 - **Story says a handover first**, on both stories: *HANDED OVER BY*, *HANDED OVER TO*, the open ones
   first, with the repository, the state and two lines at most of what it is about. What is there is not
@@ -176,7 +178,7 @@ There is no Done button anywhere: a page closes with its ×.
 - **Beside the conversation** there is one thing at a time, half the width or the whole, with its name, *Full width* and
   *Close* on top: a file, or the story's **UAT**. A file opened over the UAT gives it back when closed. The UAT opens at
   the first step left and then where it was; what Claude writes in it never moves what is being read, a part that is over
-  closes, and the number of a step quotes it in the box as the number of a line does. It is the story's: it has a row in
+  closes, a picture is small under its step, **▶ Play** shows them one after the other in the same place (space, ← →, Esc), and the number of a step quotes it in the box as the number of a line does. It is the story's: it has a row in
   **Story**, and no tab of its own.
 - **Going to a session** — its tab, ⌘1…⌘9 for one with a star, ⌘⌥← ⌘⌥→ — puts the cursor in its box.
 
@@ -229,4 +231,4 @@ table (`SHORTCUTS` in `app/src/desk.rs`).
 - [ ] Is it in the README's description of the window?
 - [ ] Is it in the mockup (`docs/mockup`), on every device or with the reason why not? Does
       `node scripts/mockup/check.mjs` pass?
-- [ ] Was it tried in k0 Dev (`scripts/mac-app.sh --dev`)?
+- [ ] Was it tried, with a picture of each point (`app/examples/trial.rs`, and k0 Dev for what needs the real window)?

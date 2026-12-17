@@ -12,11 +12,28 @@ backwards.
   the tab goes next to k0, after the ones already starred, and stays there. It no longer moves when its
   colour changes or when you scroll the others. Click again and it goes back among them. Stars are still
   there after a restart.
+- **How much of the week is for today.** Context says it under the squares — *Today 0 of 13%* — and
+  works it out again every morning from what is left: after a heavy day the share of the next ones is
+  smaller. Days to come show the share they will have. Below *Resets* there are two ways to count,
+  **with the weekend** and **without it**: a click picks one, in every session, and the colours follow
+  it. Without it Saturday and Sunday are grey, until you work in them.
+- **A UAT leaves pictures.** Every step Claude tries has one, cut round what it is about, small under the
+  step. **▶ Play** shows them one after the other, each with what was done, what had to be seen and how it
+  went; space stops, ← and → turn the page. They are on this computer only and go 30 days after the
+  story is closed. After work that changes something you can see, Claude offers the UAT; it never
+  starts by itself.
+- **What k0 itself uses**, on the Usage page: the share of what Claude used in the last seven days that
+  would not be there with Claude Code alone, and what it is made of.
 
 ### Changed
 
 - **⌘1 to ⌘9 are the starred tabs, and only those.** They used to follow the order of the tabs, so the same
   number kept opening a different session. The other tabs have no number any more.
+- **A day turns yellow from 70% of its share**, and no longer from 80%: early enough to be noticed.
+- **k0 takes less of your week.** The descriptions of its skills, read with every answer, are a third of
+  what they were; a skill reads its story in one call instead of two or three; what it writes on the
+  board goes along with the work.
+- **Open roadmap is a button like the others**, in the Story column.
 - **A story has one colour, everywhere.** The colour of its note on the board is now the colour of its
   tab, of the dot beside its name in a message, in **Story**, in ⌘K, under an `@`, in List and in
   Roadmap, on the phone too. Before, the same story could be yellow on the board, blue in a message and

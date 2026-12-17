@@ -12,13 +12,26 @@ function macStrip() {
 
 const heading = t => `<h6>${t}</h6>`
 const thousands = k => k >= 1000 ? `${k / 1000}M` : `${k}k`
+// What was left that morning over the days from then to the reset, with the weekend or without.
+const weekend = i => i > 4
+function share(i, all) {
+  const t = WEEK.today, took = WEEK.days.map(x => x[1] ?? 0), sum = n => took.slice(0, n).reduce((a, b) => a + b, 0)
+  const left = 100 - sum(Math.min(i, t)) - (i > t ? Math.max(took[t], share(t, all)) : 0), from = i > t ? t + 1 : i
+  return Math.max(0, left) / Math.max(1, WEEK.days.filter((_, n) => n >= from && (all || weekend(i) || !weekend(n))).length)
+}
+const pace = (p, most) => p > most ? 'over' : p > 0 && p >= most * .7 ? 'near' : 'under'
+function week() {
+  const all = nav.mac.weekends, t = WEEK.today, pct = v => Math.round(v) + '%'
+  const square = (x, i) => { const off = !all && weekend(i) && !x[1], most = share(i, all); return `<span class="${i === t ? 'today' : ''}"><i class="${off ? 'off' : x[1] === null ? 'ahead' : pace(x[1], most)}">${off ? '' : x[1] ?? Math.round(most)}</i>${x[0]}</span>` }
+  const way = (x, words, on) => b('weekends', words, {d:'mac', x, c:'way' + (on ? ' on' : '')})
+  return heading('THIS WEEK') + `<div class="figure"><b>${WEEK.left}%</b> left · ${WEEK.used}% used</div><div class="week">${WEEK.days.map(square).join('')}</div><div class="quiet">Today ${WEEK.days[t][1]} of ${pct(share(t, all))}</div><div class="quiet">${WEEK.resets}</div>${way('1', `${pct(share(t, true))} a day with the weekend`, all)}${way('', `${pct(share(t, false))} a day without it`, !all)}`
+}
 function contextTab(s) {
   const size = s.compacts === '1M' ? 1000 : parseInt(s.compacts), share = s.used / size, full = share >= .8
-  const pace = p => p < 100 / 7 * .8 ? 'under' : p <= 100 / 7 ? 'near' : 'over'
   const done = s.tasks.filter(t => t[0] === 'done').length
   return heading('CONTEXT') + (s.used ? `<div class="figure ${full ? 'hot' : ''}"><b>${thousands(s.used)}</b> of ${thousands(size)} tokens · ${Math.round(share * 100)}%</div><div class="meter"><i style="width:${Math.min(100, share * 100)}%" class="${full ? 'hot' : ''}"></i></div>${full ? '<div class="quiet">Nearly full: a summary is coming</div>' : ''}` : '<div class="quiet">Nothing said yet</div>')
     + `<div class="compacts">${b('menu', `Compacts at ${s.compacts} ▾`, {d:'mac', k:s.key, x:'compacts', c:'plain'})}${nav.mac.menu === 'compacts' ? `<div class="pop">${VALUES['/autocompact'].map(v => b('pick-cmd', `<span class="tick">${s.compacts === v[0] ? '✓' : ''}</span><span>${v[0]}</span>`, {d:'mac', k:s.key, x:'/autocompact ' + v[0], c:'line'})).join('')}</div>` : ''}</div>`
-    + heading('THIS WEEK') + `<div class="figure"><b>${WEEK.left}%</b> left · ${WEEK.used}% used</div><div class="week">${WEEK.days.map((x, i) => `<span class="${i === WEEK.today ? 'today' : ''}"><i class="${x[1] === null ? '' : pace(x[1])}">${x[1] ?? ''}</i>${x[0]}</span>`).join('')}</div><div class="quiet">${WEEK.resets}</div>`
+    + week()
     + heading('TASKS') + (s.tasks.length ? `<div class="quiet">${done} of ${s.tasks.length} done</div>${s.tasks.map(t => `<div class="task ${t[0]}"><i></i>${esc(t[1])}</div>`).join('')}` : '<div class="quiet">No tasks yet</div>')
 }
 function storyTab(s) {
@@ -26,9 +39,9 @@ function storyTab(s) {
   const tone = x => get(x[0]) ? onBoard(get(x[0])) : { Done:'done', Postponed:'postponed', Discarded:'discarded' }[x[2]] || 'off'
   const row = x => `<div class="sits" title="${x[0]}-${esc(x[1])}"><span class="dot n-${tone(x)}"></span> ${get(x[0]) ? b('link', `${x[0]}-${esc(x[1])}`, {d:'mac', k:x[0], c:'plain story'}) : `<span class="story">${x[0]}-${esc(x[1])}</span>`}${x[3] ? `<div class="quiet">${x[3]}</div>` : ''}${x[4] ? `<div>${esc(x[4])}</div>` : ''}</div>`
   const handed = (t, l) => l ? heading(t) + l.map(row).join('') : ''
-  return (s.uat ? heading('UAT') + b('uat', `<span>${uatSaid(s)}</span><small>${uatLeft(s).length ? 'Under way' : uatSteps(s).some(x => x.st === 'blocked') ? 'Waiting for you' : 'Finished'}</small>`, {d:'mac', x:'1', c:'file-row'}) : '') + handed('HANDED OVER BY', s.handedBy) + handed('HANDED OVER TO', s.handedTo) + (s.epic ? heading('EPIC') + `<div class="sits"><span><code>${s.epic[0]}</code> <b>${s.epic[1]}</b></span><div class="quiet">${s.epic[2]} of ${s.epic[3]} done</div><div class="meter"><i class="good" style="width:${s.epic[2] / s.epic[3] * 100}%"></i></div></div>` : '<div class="quiet" style="margin-top:14px">No epic: this story stands on its own</div>')
+  return (s.uat ? heading('UAT') + b('uat', `<span>${uatSaid(s)}</span><small>${uatLeft(s).length ? 'Under way' : uatSteps(s).some(x => x.st === 'blocked') ? 'Waiting for you' : 'Finished'}</small>`, {d:'mac', x:'1', c:'file-row'}) + (shots(s).length ? b('uplay', `▶  ${shots(s).length} pictures`, {d:'mac', x:'0', c:'btn'}) : '') : '') + handed('HANDED OVER BY', s.handedBy) + handed('HANDED OVER TO', s.handedTo) + (s.epic ? heading('EPIC') + `<div class="sits"><span><code>${s.epic[0]}</code> <b>${s.epic[1]}</b></span><div class="quiet">${s.epic[2]} of ${s.epic[3]} done</div><div class="meter"><i class="good" style="width:${s.epic[2] / s.epic[3] * 100}%"></i></div></div>` : '<div class="quiet" style="margin-top:14px">No epic: this story stands on its own</div>')
     + (s.before.length ? heading('BEFORE IT') + s.before.map(row).join('') : '') + (s.after.length ? heading('AFTER IT') + s.after.map(row).join('') : '')
-    + (s.not.length ? heading('NOT DOING') + s.not.map(t => `<div class="sits quiet"><s>${esc(t)}</s></div>`).join('') : '') + b('none', 'Open roadmap', {c:'btn full', off:true, more:'title="The roadmap is not in the mockup"'})
+    + (s.not.length ? heading('NOT DOING') + s.not.map(t => `<div class="sits quiet"><s>${esc(t)}</s></div>`).join('') : '') + b('none', 'Open roadmap', {c:'btn roadmap', off:true, more:'title="The roadmap is not in the mockup"'})
 }
 const OTHERS = [['Cargo.toml', '', ''], ['README.md', '', ''], ['main.rs', 'app/src', ''], ['shortcuts.md', 'docs', '']]
 function filesTab(s) {
@@ -44,11 +57,20 @@ const viewer = f => `<aside class="viewer"><header><b>${esc(f.split('/').pop())}
 
 // The UAT: opened from Story or by Next, half the width. What is done by Claude shows up by itself.
 const uatSaid = s => { const l = uatSteps(s), n = f => l.filter(f).length, bad = n(x => x.st === 'fail'), you = n(x => x.st === 'blocked'); return `${n(x => x.st === 'pass')} of ${l.length}${bad ? ` · ${bad} failed` : ''}${you ? ` · ${you} for you` : ''}` }
+// The steps with a picture: small under the step, and played one after the other.
+const shots = s => uatSteps(s).filter(x => x.shot)
+const picture = x => `<span class="pic" role="img" aria-label="The picture of ${x.n}"><i></i><i></i><i></i></span>`
+function played(s) {
+  const l = shots(s), at = Math.min(+nav.mac.play, l.length - 1), x = l[at]
+  return `<aside class="viewer uat show"><header>${b('uplay', '◀', {d:'mac', x:Math.max(0, at - 1), c:'btn', aria:'The one before'})}${b('uplay', '▶▶', {d:'mac', x:Math.min(l.length - 1, at + 1), c:'btn', aria:'The next one'})}<span class="quiet">${at + 1} of ${l.length}</span><span class="grow"></span>${b('uplay', 'All the steps', {d:'mac', x:'', c:'btn'})}</header>
+    <div class="along">${l.map((y, i) => `<i class="${i > at ? '' : y.st === 'fail' ? 'over' : 'under'}"></i>`).join('')}</div><div class="big">${picture(x)}</div><div class="told"><div><b>${x.n}</b> ${esc(x.does)}</div><div class="quiet">→ ${esc(x.sees)}</div><div><b class="${x.st}">${x.st === 'fail' ? "✕ It doesn't" : '✓ It works'}</b> ${esc(x.note || '')}</div></div></aside>`
+}
 function uat(s) {
+  if (nav.mac.play !== null && shots(s).length) return played(s)
   const u = s.uat, left = uatLeft(s), doing = left.find(x => x.st === 'doing'), mark = { pass:'✓', fail:'✗', blocked:'?' }
   const how = x => x.st === 'pass' ? x.by : x.st === 'fail' ? `${x.by}: doesn't work` : x.st === 'blocked' ? 'For you' : x.st === 'doing' ? 'Claude is on it' : ''
-  const step = x => `<div class="ustep ${x.st}">${b('utick', mark[x.st] || '', {d:'mac', k:s.key, x:x.n, c:'ubox', aria:`${x.n} works`})}${b('quote', x.n, {d:'mac', k:s.key, x:`> ${x.n} ${x.does}`, c:'unum', aria:`Write about ${x.n}`})}<div><div>${esc(x.does)}</div><div class="quiet">→ ${esc(x.sees)}</div><small>${x.test ? 'writes on test data&emsp;' : ''}${how(x) ? `<b>${how(x)}</b>&emsp;` : ''}${x.st === 'fail' ? '' : b('uwrong', "Doesn't work", {d:'mac', k:s.key, x:x.n, c:'btn tiny'})}</small>${x.note ? `<div class="unote">${esc(x.note)}</div>` : ''}</div></div>`
-  return `<aside class="viewer uat"><header><b>${esc(u.title)}</b><span class="grow"></span>${b('uat', 'Close', {d:'mac', x:'', c:'plain'})}</header><header><span class="quiet">${uatSaid(s)}</span>${left.length ? `<span>${doing ? 'Claude is at' : 'Next:'} ${left[0].n}</span>` : ''}<span class="grow"></span>${left.length && !doing ? b('udo', 'Claude does it', {d:'mac', k:s.key, c:'btn p'}) : ''}</header><div class="scroll ulist" data-s="mac-uat">
+  const step = x => `<div class="ustep ${x.st}">${b('utick', mark[x.st] || '', {d:'mac', k:s.key, x:x.n, c:'ubox', aria:`${x.n} works`})}${b('quote', x.n, {d:'mac', k:s.key, x:`> ${x.n} ${x.does}`, c:'unum', aria:`Write about ${x.n}`})}<div><div>${esc(x.does)}</div><div class="quiet">→ ${esc(x.sees)}</div><small>${x.test ? 'writes on test data&emsp;' : ''}${how(x) ? `<b>${how(x)}</b>&emsp;` : ''}${x.st === 'fail' ? '' : b('uwrong', "Doesn't work", {d:'mac', k:s.key, x:x.n, c:'btn tiny'})}</small>${x.note ? `<div class="unote">${esc(x.note)}</div>` : ''}${x.shot ? b('uplay', picture(x), {d:'mac', x:shots(s).indexOf(x), c:'ushot', aria:`The picture of ${x.n}`}) : ''}</div></div>`
+  return `<aside class="viewer uat"><header><b>${esc(u.title)}</b><span class="grow"></span>${b('uat', 'Close', {d:'mac', x:'', c:'plain'})}</header><header><span class="quiet">${uatSaid(s)}</span>${left.length ? `<span>${doing ? 'Claude is at' : 'Next:'} ${left[0].n}</span>` : ''}<span class="grow"></span>${shots(s).length ? b('uplay', '▶  Play', {d:'mac', x:'0', c:'btn'}) : ''}${left.length && !doing ? b('udo', 'Claude does it', {d:'mac', k:s.key, c:'btn p'}) : ''}</header><div class="scroll ulist" data-s="mac-uat">
     <div class="urisks ${u.ok ? 'ok' : ''}"><b>Risks</b><p>${esc(u.risks)}</p>${u.ok ? '<span class="quiet">✓ Accepted</span>' : b('uyes', 'Accept the risks', {d:'mac', k:s.key, c:'btn p'})}</div>
     ${u.parts.map((p, i) => { const over = p.steps.every(x => x.st === 'pass'), open = p.open ?? !over; return `${b('ufold', `<i>${open ? '▾' : '▸'}</i><b>${i + 1}. ${esc(p.title)}</b><small>${over ? `✓ ${p.steps.length}` : `${p.steps.filter(x => x.st === 'pass').length} of ${p.steps.length}`}</small>`, {d:'mac', k:s.key, x:i, c:'upart'})}${open ? p.steps.map(step).join('') : ''}` }).join('')}</div></aside>`
 }

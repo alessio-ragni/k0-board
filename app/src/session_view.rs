@@ -1807,6 +1807,14 @@ impl SessionView {
         cx.notify();
     }
 
+    /// The pictures of the UAT, one after the other, beside the conversation.
+    pub fn play_uat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_uat(window, cx);
+        if let Some(uat) = self.uat.clone() {
+            uat.update(cx, |u, cx| u.play(window, cx));
+        }
+    }
+
     fn close_uat(&mut self, cx: &mut Context<Self>) {
         self.uat_shown = false;
         self.viewer_wide = false;
@@ -3036,7 +3044,7 @@ impl SessionView {
             .gap_1()
             .child(self.panel_tabs(cx))
             .when(self.panel_tab == whereabouts::PanelTab::Context, |d| d.child(crate::context_panel::body(&self.session.talk, self.week.as_ref(), self.compacts(cx), cx)))
-            .when(self.panel_tab == whereabouts::PanelTab::Story, |d| d.child(whereabouts::body(self.sits.as_ref(), cx.listener(|this, _, window, cx| this.open_uat(window, cx)), cx)))
+            .when(self.panel_tab == whereabouts::PanelTab::Story, |d| d.child(whereabouts::body(self.sits.as_ref(), cx.listener(|this, _, window, cx| this.open_uat(window, cx)), cx.listener(|this, _, window, cx| this.play_uat(window, cx)), cx)))
             .when(self.panel_tab == whereabouts::PanelTab::Files, |d| d.child(self.files_list(cx))))
     }
 

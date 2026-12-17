@@ -5,7 +5,7 @@
 let awake = true
 const fresh = () => {
   const one = (v, k) => ({ v, k, sheet:null, menu:null, voice:null, form:null, file:null })
-  return { mac:{ ...one('session', 'K12'), panel:true, tab:'context', find:null, find_repo:null, types:[], module:null, tickets:false, ticket:null, uat:false, only:false, docs:false, off:[], stars:[] }, phone:one('home', null), tablet:one('home', 'K12'), web:{ ...one('home', 'K12'), wide:true } }
+  return { mac:{ ...one('session', 'K12'), panel:true, tab:'context', find:null, find_repo:null, types:[], module:null, tickets:false, ticket:null, uat:false, play:null, weekends:true, only:false, docs:false, off:[], stars:[] }, phone:one('home', null), tablet:one('home', 'K12'), web:{ ...one('home', 'K12'), wide:true } }
 }
 let nav = fresh()
 const splits = d => d === 'tablet' || d === 'web' && nav.web.wide     // the list stays on the left

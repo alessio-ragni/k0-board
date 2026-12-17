@@ -338,6 +338,21 @@ impl Db {
         Ok(Ok(self.uat(story)?))
     }
 
+    /// The stories closed before `when` whose UAT still has pictures.
+    pub fn uats_with_old_pictures(&self, when: i64) -> Result<Vec<i64>> {
+        let rows = self.all(
+            "SELECT DISTINCT s.story_id AS id FROM uat_step s JOIN story t ON t.id = s.story_id WHERE s.shot <> '' AND t.completed_at IS NOT NULL AND t.completed_at < ?",
+            &[int(when)],
+        )?;
+        Ok(rows.iter().filter_map(|r| js::i(r, "id")).collect())
+    }
+
+    /// The pictures are gone: the steps, and how they went, stay.
+    pub fn forget_uat_pictures(&self, story: i64) -> Result<()> {
+        self.run("UPDATE uat_step SET shot = '' WHERE story_id = ?", &[int(story)])?;
+        Ok(())
+    }
+
     pub fn remove_uat(&self, story: i64) -> Result<()> {
         self.atomically(|| {
             for table in ["uat_step", "uat_part", "uat"] {
@@ -433,6 +448,7 @@ fn counts(written: &str, steps: &[Row]) -> Value {
         "state": state_of(written, steps), "total": steps.len(),
         "passed": many("pass"), "failed": many("fail"), "blocked": many("blocked"), "skipped": many("skip"),
         "doing": many("doing"), "todo": many("todo"),
+        "pictures": steps.iter().filter(|s| !st(s, "shot").is_empty()).count(),
         "next": next.map(|s| format!("{}.{}", num(s, "part_n"), num(s, "n"))),
     })
 }

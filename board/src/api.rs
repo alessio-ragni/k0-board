@@ -40,6 +40,9 @@ pub type Reply = Result<Value, Refused>;
 
 impl Client {
     pub fn call(&self, method: &str, path: &str, body: Option<&Value>) -> Reply {
+        if method != "GET" && k0_engine::board::only_looking() {
+            return Err(k0_engine::board::ONLY_LOOKING.to_string().into());
+        }
         let addr = SocketAddr::from(([127, 0, 0, 1], self.port));
         let mut stream = TcpStream::connect_timeout(&addr, Duration::from_millis(800))
             .map_err(|_| Refused::from("k0 is not running on this computer".to_string()))?;

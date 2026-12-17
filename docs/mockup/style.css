@@ -322,6 +322,9 @@ textarea{flex:1;min-width:0;width:100%;background:var(--background);border:1px s
 .week i{font-style:normal;height:34px;border-radius:6px;border:2px solid var(--border);display:grid;place-items:center;font-weight:650;color:#fff}
 .week .under{background:var(--day-under);border-color:var(--day-under)}.week .over{background:var(--day-over);border-color:var(--day-over)}.week .near{background:var(--day-near);border-color:var(--day-near);color:#1f2328}
 .week .today{color:var(--foreground);font-weight:700}.week .today i{border-color:var(--foreground)}
+.week .ahead{color:var(--muted-foreground);font-weight:400}.week .off{background:var(--border)}
+.way{display:block;margin-left:-6px;padding:1px 6px;border-radius:6px;color:var(--muted-foreground)}.way.on{background:var(--btn);color:var(--foreground)}
+.roadmap{margin-top:14px}
 .task{display:flex;gap:10px;align-items:center;padding:2px 0}
 .task i{width:11px;height:11px;border-radius:50%;border:2px solid var(--muted-foreground);flex:none}
 .task.now{font-weight:650}.task.now i{border:0;background:var(--work)}
@@ -485,3 +488,8 @@ textarea{flex:1;min-width:0;width:100%;background:var(--background);border:1px s
 .unum{color:var(--muted-foreground);padding:0 4px;border-radius:5px}.unum:hover{background:var(--accent)}
 .unote{border-left:2px solid var(--border);padding-left:8px;margin-top:4px}
 .btn.tiny{padding:1px 7px;font-size:13px}
+.ushot{display:block;margin-top:5px;padding:0}.pic{display:grid;gap:5px;align-content:center;width:150px;height:84px;padding:0 14px;border:1px solid var(--border);border-radius:6px;background:var(--muted)}
+.pic i{height:7px;border-radius:4px;background:var(--border)}.pic i:nth-child(2){width:70%}.pic i:nth-child(3){width:45%;background:var(--day-under)}
+.show .along{display:flex;gap:4px;padding:10px 20px 0}.show .along i{flex:1;height:4px;border-radius:4px;background:var(--border)}.show .along .under{background:var(--day-under)}.show .along .over{background:var(--day-over)}
+.show .big{flex:1;display:grid;place-items:center}.show .big .pic{width:min(420px,86%);height:236px;gap:14px;padding:0 40px}.show .big .pic i{height:14px}
+.show .told{display:grid;gap:4px;padding:0 20px 18px}.show .told .pass{color:var(--day-under)}.show .told .fail{color:var(--day-over)}

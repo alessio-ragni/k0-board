@@ -5,7 +5,7 @@ use crate::db::{Db, Result, THEMES, is_parked};
 use crate::finish::check_state;
 use crate::js::{self, Row};
 use crate::projects::project_name;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet, VecDeque};
 
 fn obj(v: Value) -> Row {
@@ -443,6 +443,60 @@ pub fn story_view(db: &Db, id: i64) -> Result<Value> {
         "sessions": db.list_sessions(id)?,
         "session": session_of(&story),
     }))
+}
+
+/// How many lines of the Log a brief carries: where the last session got to, not the whole tale.
+const BRIEF_LOG: usize = 12;
+
+/// Everything a session needs to start on a story, in one answer and nothing else: what is empty
+/// is left out, and so is what only the board draws. A skill reads it once, instead of the list of
+/// every story and then the story: each answer is read again by Claude with every step that follows.
+pub fn brief(db: &Db, id: i64) -> Result<Value> {
+    let whole = story_view(db, id)?;
+    let Some(story) = whole["story"].as_object() else { return Ok(Value::Null) };
+    let mut out = Map::new();
+    let mut put = |k: &str, v: Value| {
+        let empty = match &v {
+            Value::Null => true,
+            Value::String(s) => s.is_empty(),
+            Value::Array(a) => a.is_empty(),
+            _ => false,
+        };
+        if !empty {
+            out.insert(k.into(), v);
+        }
+    };
+    for k in ["id", "key", "title", "state", "state_reason", "project_path", "body", "prompt"] {
+        put(k, story.get(k).cloned().unwrap_or(Value::Null));
+    }
+    let few = |v: &Value, keys: &[&str]| -> Value {
+        Value::Object(keys.iter().filter(|k| !v[**k].is_null() && v[**k] != "").map(|k| (k.to_string(), v[*k].clone())).collect())
+    };
+    let list = |v: &Value, keys: &[&str]| -> Value { v.as_array().into_iter().flatten().map(|x| few(x, keys)).collect::<Vec<_>>().into() };
+    if whole["epic"].is_object() {
+        put("epic", few(&whole["epic"], &["id", "key", "title", "state"]));
+    }
+    put("plan", whole["plan"].clone());
+    // The ones still standing: what was superseded binds nobody.
+    let standing: Vec<Value> = whole["decisions"].as_array().into_iter().flatten().filter(|d| !js::truthy(&d["superseded_by"])).cloned().collect();
+    put("decisions", list(&Value::Array(standing), &["id", "label", "kind", "text", "later_key"]));
+    put("rounds", list(&whole["rounds"], &["n", "estimated_total", "question", "answer"]));
+    put("waits_on", db.dependencies_of(id)?.iter().map(|d| few(&dep_view(d), &["key", "title", "state"])).collect::<Vec<_>>().into());
+    put("checks", list(&whole["checks"], &["id", "n", "text", "state", "evidence"]));
+    put("latest_run", whole["latest_run"].clone());
+    put("runs", whole["runs"].clone());
+    put("violations", list(&whole["violations"], &["decision_id", "label", "text", "evidence"]));
+    let log: Vec<Value> = whole["log"].as_array().cloned().unwrap_or_default();
+    let from = log.len().saturating_sub(BRIEF_LOG);
+    put("log", list(&Value::Array(log[from..].to_vec()), &["at", "text"]));
+    if from > 0 {
+        put("log_before", from.into());
+    }
+    put("uat", whole["uat"].clone());
+    if whole["session"].is_object() {
+        put("session", whole["session"].clone());
+    }
+    Ok(Value::Object(out))
 }
 
 pub fn epic_view(db: &Db, id: i64) -> Result<Value> {

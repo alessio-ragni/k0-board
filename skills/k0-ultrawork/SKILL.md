@@ -1,6 +1,6 @@
 ---
 name: k0-ultrawork
-description: Runs a whole epic as a conductor — this session opens a real Claude Code session, in its own window, for every story of the epic, moves each one from plan to merged work in the order the arrows allow, merges them one at a time, runs the tests and the counter-check, and tells the user where things stand and which window needs him; on a single story it runs the work with agents under it instead. Use this skill when the user types "/k0-ultrawork" or "/k0-ultrawork K7", or says "run the whole epic", "take this and go", "drive the sessions", "do it with agents", "fallo tutto tu", "porta avanti l'epica", "pilota le sessioni", "usa gli agenti", "vai fino in fondo". Do not use it to talk a story through (that is /k0-discuss), to write a plan and stop (/k0-plan), to do one story by hand in one session (/k0-work), or to push, tag or release anything (/release).
+description: Runs a whole epic by opening and driving a session for each story, or a single story with agents under it. Use for "/k0-ultrawork", "run the whole epic", "do it with agents", "porta avanti l'epica", "usa gli agenti", "vai fino in fondo". One story by hand is /k0-work.
 ---
 
 # /k0-ultrawork [key]

@@ -7,6 +7,9 @@ use k0_desk::desk;
 use k0_desk::settings;
 
 fn main() {
+    // `--behind` (`scripts/mac-app.sh --dev`): opened by Claude to try a build, minimized, while
+    // somebody is working in another window. A click on its icon brings it up.
+    let behind = std::env::args().any(|a| a == desk::BEHIND);
     // `k0-desk <folder> [what to write in the box]`
     let folder = std::env::args_os().nth(1).map(PathBuf::from).filter(|p| p.is_dir());
     // Started by the update it just installed: the tabs that were open come back, once the old
@@ -19,7 +22,7 @@ fn main() {
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
     }
-    let draft = std::env::args().skip(2).filter(|a| a != k0_desk::update::RESTORE).collect::<Vec<_>>().join(" ");
+    let draft = std::env::args().skip(2).filter(|a| a != k0_desk::update::RESTORE && a != desk::BEHIND).collect::<Vec<_>>().join(" ");
     k0_engine::launch::keep_search_path_in(k0_desk::memory::folder().join("path"));
     std::thread::spawn(k0_engine::launch::search_path);
 
@@ -52,6 +55,10 @@ fn main() {
         }
         // Newer versions, looked for now and every hour.
         k0_desk::update::start(cx);
-        cx.activate(true);
+        if behind {
+            desk::minimize(cx);
+        } else {
+            cx.activate(true);
+        }
     });
 }

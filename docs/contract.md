@@ -129,6 +129,7 @@ existing directory containing `.git` (file or folder). Else null.
 | `GET /api/backlog?repo=&epic=` | | 400 `That is not a repository k0 can put a backlog in.` if not a repo. Else: `importRepo(repo)` (restore from `.k0/` when the repo has no work), once per server run `syncRepo(repo)`, then `listing` = `{enabled:true, repo, repo_name, epic: publicEpic|null, epics:[publicEpic], stories:[publicStory]}` (stories of the epic when `epic` is given, `-1` when that key is unknown); with `restored: {epics, stories, skipped, already, error}` added when anything was restored or failed |
 | `GET /api/backlog/next?repo=` | | 400 as above; `next(repo)` (§5) |
 | `GET /api/backlog/roadmap?repo=` | `repo` required | 400 `Say which repository: /api/backlog/roadmap?repo=<its path>.` when missing or empty, 400 `That is not a repository k0 can put a backlog in.` when not a repo; else `roadmap` (§5). Rust only |
+| `GET /api/backlog/brief?pid=` \| `?key=[&repo=]` | | one story with everything a session needs to start on it: `id, key, title, state, body, plan, decisions` (standing only), `rounds, waits_on, checks, latest_run, violations, log` (the last 12, `log_before` how many came earlier)`, uat, session`. What is empty is left out. 404 `{error, nothing:true}`; 409 `{error, repos}` when two repositories have the key. Rust only |
 | `POST /api/backlog/finish` | `key`+`repo` \| `pid`; `session_id`, `when` (`now`/`idle`), `by`, `dry` | see *Finish* below. `pid` lookup walks the process table (B: today the pid path answers as if no session was found) |
 | `POST /api/backlog/epic` | `project_path, title, body?, lang?` | 400 `Title and a known repository are required`; creates (`cloud.nextKey()` first, null with the cloud off) → `publicEpic` *(mirrors epic)* |
 | `POST /api/backlog/epic/start` | `project_path` | **B** — opens a terminal with `/k0-epic` |
@@ -206,7 +207,7 @@ count as live idle sessions for the watching loop while connected. Orders (`open
 | `GET /api/changelog?period=`, `GET/POST /api/changelog/write` | changelog.js, writer.js |
 | `GET /api/whatsnew`, `GET/POST /api/whatsnew/write?from=&lang=&level=`, `POST /api/whatsnew/seen` | update.js, writer.js |
 | `POST /api/update/check` | update.js |
-| `GET /api/usage?from=&to=&account=` | usage.js, prices.js |
+| `GET /api/usage?from=&to=&account=` | usage.js, prices.js. Rust adds `k0`: what k0 itself adds over the last 7 days (`share, always, opened, rounds, days, at`; null until measured; docs/weight.md) |
 | `POST /api/projects/close-terminals` | launcher.js, web/knife.js |
 | `POST /api/mode` | mode.js, launcher.js |
 | `POST /api/server` | servers.js |
@@ -466,7 +467,8 @@ the file like any heading in prose, plus an arrow from the sender's story to it.
 it, and the server reads the key on the `From:` line, for `whereabouts`. The k0 app's `settings.json` has `handover_autostart` (default
 `false`): when true, `/k0-handover` starts the new story's session in Plan. The same file has
 `closing_summary` (default `true`): new conversations are started with the closing rule
-(`engine/src/closing.rs`).
+(`engine/src/closing.rs`). And `weekends` (default `true`): Saturday and Sunday count among the days
+the week's allowance is shared over, in Context.
 
 ## 9. Background loops
 

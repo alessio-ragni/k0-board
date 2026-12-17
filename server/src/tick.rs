@@ -210,6 +210,9 @@ pub fn tick_locked(app: &App, db: &Db) -> HashMap<String, Live> {
         idle::sweep(app, &live);
     }
     finish_waiting(app, db, &live);
+    if due(app, "pictures", 24 * HOUR) {
+        crate::api::forget_old_pictures(app, db);
+    }
     if due(app, "update", HOUR) {
         update::check(app);
     }

@@ -1,6 +1,6 @@
 ---
 name: k0-verify
-description: The counter-check on a story whose work is finished — it takes every decision that was made about that story one at a time, not as a group, and records kept, violated or not applicable with the evidence, the file and the line or a sentence saying why it does not apply. Then it runs the checklist, doing itself everything a machine can do (the project's tests, and the browser through Chrome DevTools when the thing is a web application) and leaving the user only what genuinely needs a person. Use this skill when the user types "/k0-verify" or says "check it against what we decided", "verify this story", "did it do what we agreed", "controlla se ha rispettato le decisioni", "verifica la storia", "fai il controllo finale". Do not use it to review code in general, to run the tests on their own, or to mark a story Done: it proposes closing, and closing is /k0-done or the Done button.
+description: Checks a finished k0 story against every decision taken, one at a time, with evidence, then its checklist. Use for "/k0-verify", "check it against what we decided", "verifica la storia", "controlla le decisioni". Not a code review, and does not close (/k0-done).
 ---
 
 # /k0-verify [story key]
@@ -11,43 +11,28 @@ verdict, one piece of evidence — and no summary standing in for the row.
 ## Before anything
 
 ```bash
-PORT="${K0_PORT:-4319}"
-REPO="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"; REPO="${REPO%/.git}"
-[ -d "$REPO" ] || REPO="$(git rev-parse --show-toplevel 2>/dev/null)"
-curl -sS --max-time 30 --get --data-urlencode "repo=$REPO" \
-  "http://127.0.0.1:$PORT/api/backlog" -o "$SCRATCH/k0-board.json"
+curl -sS --max-time 30 --get --data-urlencode "pid=$$" --data-urlencode "key=" \
+  "http://127.0.0.1:${K0_PORT:-4319}/api/backlog/brief"
 ```
 
-`127.0.0.1`, not `k0.localhost`: browsers resolve that name by themselves, `curl` does not.
-`--get --data-urlencode`, not `?repo=$REPO`: a repository path with a space in it makes `curl`
-refuse the address outright, and one with a `#` in it quietly sends half.
-`$SCRATCH` is the session's scratch directory; nothing is written outside it. `REPO` is the
-repository the stories are filed under — the main one, even when this session sits in a
-subdirectory of it or inside a session's worktree. That last case is the reason it is not `$PWD`:
-`/k0-verify` is typed exactly where `/k0-work` has just been working.
+`key=K42` for the story named; empty for the one this session is on, which k0 finds from `$$`. One
+call and everything is in it: the body, the plan, the decisions still standing (`label`, `text`), the
+rounds, what it `waits_on`, the checks, the last lines of the Log, the UAT, the `session`. What is
+empty is left out: no `plan` means it has none. `$STORY_ID` below is its `id`, a number. Read it
+once; do not fetch the list of every story, and do not ask the user for what is here.
 
-- `curl` cannot connect → the k0 server is not running. Say so (`k0-board start`, or the tray
-  icon → *Restart*) and **stop**.
-- `{"enabled": false}` → say in one line that the backlog is switched off in k0's settings and
-  **stop**.
-- `REPO` empty, or an answer with no `stories` in it at all → this is not a checkout, and the
-  server said so rather than answering with a board. Say that, ask once which repository the
-  story is in, and take the path he gives. It is not an empty backlog: reporting it as one sends
-  him looking for stories that were never missing.
-- **A listing with `stories: []`** → say that plainly and stop. There is nothing here to check
-  against, and it is not a reason to ask the user for what the board would have told you.
+- `curl` cannot connect → k0 is not running. Say so (`k0-board start`, or the tray icon →
+  *Restart*) and **stop**.
+- `{"enabled": false}` → the board is switched off in k0's settings. Say so in one line and **stop**.
+- `"nothing": true` → no story with that key, or this session is on none. Say so and ask which, once.
+- `No such endpoint` → this k0 is older than the call: `GET /api/backlog?repo=<main checkout>` lists the
+  stories and `GET /api/backlog/story/<id>` has the one.
 
-That answer holds every story in this repository with its key, state and title, so work
-out which story is meant from it — never ask the user for a key you can look up. With no
-argument, take the story of the session you are in, or the one in `Working`; if two could be
-meant, ask once, showing both.
-
-Then fetch the story and read all of it — rounds, decisions, checks, plan, log:
+Then, with the first thing you look at and not in a command of its own:
 
 ```bash
-curl -sS --max-time 30 "http://127.0.0.1:$PORT/api/backlog/story/$STORY_ID" -o "$SCRATCH/k0-story.json"
-curl -sS --max-time 30 -X PATCH "http://127.0.0.1:$PORT/api/backlog/story/$STORY_ID" \
-  -H 'content-type: application/json' -d '{"state": "Review"}'
+curl -sS --max-time 30 -X PATCH "http://127.0.0.1:${K0_PORT:-4319}/api/backlog/story/$STORY_ID" \
+  -H 'content-type: application/json' -d '{"state": "Review"}' -o /dev/null
 ```
 
 A run of checks is what puts a story in `Review`.
@@ -121,7 +106,7 @@ not `na` — "I could not find it" is a finding, not an exemption.
 Post the whole run in one call, all decisions together, once you have looked at all of them:
 
 ```bash
-curl -sS --max-time 30 -X POST "http://127.0.0.1:$PORT/api/backlog/story/$STORY_ID/verify" \
+curl -sS --max-time 30 -X POST "http://127.0.0.1:${K0_PORT:-4319}/api/backlog/story/$STORY_ID/verify" \
   -H 'content-type: application/json' -d @"$SCRATCH/k0-verify.json"
 ```
 
@@ -138,7 +123,7 @@ the whole run again. Nothing is half-recorded, so there is no half-run to repair
 ## 2. The checklist
 
 The checklist is what somebody would do to convince themselves the story is finished. If the
-story has one, use the items already in `$SCRATCH/k0-story.json` — each carries the `id` you will
+story has one, use the `checks` you have already read — each carries the `id` you will
 mark it with.
 
 If it has none, write one — one line per thing, plain language — post it, and then **fetch the
@@ -146,10 +131,10 @@ story again**, because posting replaces the whole checklist and the items you ar
 are new rows with ids that did not exist a moment ago:
 
 ```bash
-curl -sS --max-time 30 -X POST "http://127.0.0.1:$PORT/api/backlog/story/$STORY_ID/check" \
+curl -sS --max-time 30 -X POST "http://127.0.0.1:${K0_PORT:-4319}/api/backlog/story/$STORY_ID/check" \
   -H 'content-type: application/json' -d @"$SCRATCH/k0-checks.json"     # { "items": [{ "text": "…" }] }
 
-curl -sS --max-time 30 "http://127.0.0.1:$PORT/api/backlog/story/$STORY_ID" -o "$SCRATCH/k0-story.json"
+curl -sS --max-time 30 --get --data-urlencode "pid=$$" --data-urlencode "key=K42" "http://127.0.0.1:${K0_PORT:-4319}/api/backlog/brief"
 ```
 
 Never `PATCH` a check by an id you have not just read back. A stale id either fails or marks the
@@ -171,7 +156,7 @@ him a checklist you could have run is handing back your own work.
 Record each one as you go, so a terminal that dies keeps what was already proved:
 
 ```bash
-curl -sS --max-time 30 -X PATCH "http://127.0.0.1:$PORT/api/backlog/check/$CHECK_ID" \
+curl -sS --max-time 30 -X PATCH "http://127.0.0.1:${K0_PORT:-4319}/api/backlog/check/$CHECK_ID" \
   -H 'content-type: application/json' -d '{"state": "pass", "evidence": "npm test — 214/214", "by": "claude"}'
 ```
 
@@ -216,7 +201,7 @@ this session has finished. When `/k0-done` is what ran this check, hand back to 
 Last, append what happened to the story's log:
 
 ```bash
-curl -sS --max-time 30 -X POST "http://127.0.0.1:$PORT/api/backlog/story/$STORY_ID/log" \
+curl -sS --max-time 30 -X POST "http://127.0.0.1:${K0_PORT:-4319}/api/backlog/story/$STORY_ID/log" \
   -H 'content-type: application/json' -d @"$SCRATCH/k0-log.json"        # { "text": "…", "session_id": "…" }
 ```
 

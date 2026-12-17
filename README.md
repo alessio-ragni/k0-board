@@ -114,7 +114,10 @@ and settings are all tabs or panels inside it.
   step by step (1.1, 1.2…), what has to be seen, who does it, and the risks. It opens beside the conversation, half
   the width, at the first step left, from **Next**, or from **Story** in the side panel. **Claude does it**: it opens
   a browser you can follow, stops for you to sign in, plays two people at once when it takes two, and writes after
-  each step what it saw, with a picture. What it cannot do is marked *For you*. Until you press **Accept the risks**
+  each step what it saw, with a picture cut round what the step is about. **▶ Play** shows the pictures one after
+  the other, with the step and how it went (space stops, ← → turn the page, Esc goes back); they are in
+  `~/.k0/cache/uat/<story>`, never in the repository, and go 30 days after the story is closed. After work that
+  changes something you can see Claude offers the UAT, and never starts it. What it cannot do is marked *For you*. Until you press **Accept the risks**
   (or say yes) k0 refuses to let it do a step that writes. You can tick steps yourself; **Doesn't work** marks one
   and quotes it in the box, as a click on its number does. A part that is over closes; what Claude changes shows up
   within two seconds, without moving what you are reading. Nobody starts it but you, small stories do without, and
@@ -170,8 +173,11 @@ question has something: the ones left empty go as *not answered*. Once answered,
   80%: of the size at which Claude compacts it, which k0 asks Claude Code as soon as it starts
   (until it answers, the tokens alone); *Compacts at 1M*, under it, changes that. How the week's
   allowance is going: what is left, a square for each of its seven days — green for one that took
-  less than 80% of a seventh of the week, yellow up to a seventh, red past it — and the moment it
-  starts again. And Claude's own list of what it is doing, ticked off as it goes. The
+  less than 70% of its share, yellow up to it, red past it — how much of today's share is gone
+  (*Today 0 of 13%*), and the moment it starts again. A day's share is what was left that morning
+  over the days from then to the reset; under *Resets* two lines count it **with the weekend** or
+  **without it**, and a click picks one for every session. Without it Saturday and Sunday are grey
+  until somebody works in them. And Claude's own list of what it is doing, ticked off as it goes. The
   week is cut at midnight; when it begins in the evening, that evening counts with the day after.
   k0 writes down each reading Claude Code gives (`~/.k0/usage/limits.jsonl`, which feeds the Usage
   page too); days with none are estimated from what Claude did in them, and drawn paler. On a story
@@ -258,7 +264,7 @@ k0 offers it as **Update k0**, which reopens every tab. `--now` installs over th
 **k0 Dev** is for trying a build before k0 gets it. A yellow bar across its top says so, so it is
 never taken for k0. `scripts/mac-app.sh --dev` builds the same
 program as *k0 Dev* (`~/Applications/k0 Dev.app`, a *DEV* mark by its ⌘0 tab), closes the one
-open and starts it again. It shows k0's board — the same server, database and stories — and never
+open and starts it again, minimized: a click on its icon brings it up (`--front` opens it in front). It shows k0's board — the same server, database and stories — and never
 runs a server of its own; it keeps its own tabs (`~/.k0-desk-dev`), has no Dictate, no updates,
 no menu bar and no notifications, and takes no orders for the stories' sessions. **It never starts
 a Claude of its own**: every Claude process has its own copy of the conversation, so a second one on
@@ -269,6 +275,11 @@ answer to a question, a permission or a plan, Stop, the mode, the model, the eff
 k0, which does it on the session's tab as if it had been done there, opening and waking that tab
 first when it has none. With k0 not open, the session is read only and says so, and connects
 again by itself when k0 comes back.
+
+**Trying k0 without a window.** `cargo run --release -p k0-desk --example trial -- steps.json` draws
+k0 Dev's window in memory over the k0 in use, does every step in the file, checks what has to be seen
+and takes a picture of each; with a story's number it writes them on its UAT. Nothing comes up on the
+screen and nothing is changed (`K0_ONLY_LOOKS`). The top of `app/examples/trial.rs` has the file's form.
 
 **One Claude per session, every other app connected to k0.** The session runs in one place: k0,
 on the Mac. Any other app — k0 Dev today, a phone or another computer one day — listens to
