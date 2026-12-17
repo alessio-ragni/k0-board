@@ -88,7 +88,9 @@ and settings are all tabs or panels inside it.
   joins it, with no line between them; the board's tab is neutral. It says the repository and the branch the
   session works on, `k0/main`, and follows the branch when it changes. How full the conversation is and how the
   week is going are in the side panel, under **Context**. On a story, the bar's right
-  has two buttons: **Verify** (⌘⇧V) and **Done** (⌘⇧D).
+  has two buttons: **Verify** (⌘⇧V) and **Done** (⌘⇧D). They go at once, and so do the next step and its list: what
+  the box says goes with them, in one message that ends with the command, and the box is left empty.
+  Folded, your message always shows the command it ends with.
 - A `/` opens the list of commands and skills wherever in the message it is written, right where the
   `/` is; the one picked goes there and the rest of the message stays as it was.
 - **A file dragged from the Finder** can be let go anywhere on the session, whose box lights up meanwhile: its name
@@ -131,7 +133,8 @@ and settings are all tabs or panels inside it.
   starts a session on it. The dot and the name are always the ones the board has now, in the messages
   written days ago too, and a name written again right after the key is shown once. A key inside another story's name is part of that name. A command Claude
   writes (`/k0-verify K1702`, `/branch-commit-push`) is a link too, when the session knows it: a
-  click puts it in the box with a space after it, ready for more words, ⌘-click sends it. A click on
+  click puts it in the box after what is already there, with a space after it, ready for more words or for
+  another command; ⌘-click sends it alone, at once. A click on
   a session's tab puts the cursor in its box.
 - **When a piece of work ends, Claude says so in the same way every time**: *What I did* and
   *What's left for you* (*Cosa ho fatto* and *Cosa resta a te*, in the language you write in), as

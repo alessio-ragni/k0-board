@@ -10,7 +10,7 @@ it is. They cannot be changed yet.
   (⌘F Files, ⌘M Mode, ⌘K search as in most apps).
 - **⌘⇧ + a letter is a k0 action** on the story of the session in front, by its first letter:
   ⌘⇧S Discuss, ⌘⇧P Plan, ⌘⇧W Work, ⌘⇧U Ultrawork, ⌘⇧V Verify, ⌘⇧D Done; the UAT is ⌘⇧T, for *try*, since U is taken. They work on any story that is not closed or put
-  aside, whatever its next step.
+  aside, whatever its next step. They send what the box says too, in one message that ends with the command.
 - **⌘⌥ + an arrow moves you**: ⌘⌥← goes back to what was in front before — a session, the
   board, Settings or another page — and ⌘⌥→ forward again, as in a browser. A tab that was closed is skipped.
 - **⌘ + a number goes to a place**: ⌘0 the board, ⌘1 … ⌘9 the tabs with a star, in the order
@@ -45,7 +45,7 @@ it is. They cannot be changed yet.
 | ⌘V | Ctrl+V | Paste — pictures and files too, in the box and in a question's own words |
 
 With the mouse: a click on the star of a tab keeps the tab next to k0, and another lets it go; a click on a story named in the conversation opens it; a click on a command
-(`/k0-verify K42`) puts it in the box with a space after it, and ⌘-click (Ctrl-click on Windows) sends it at once. A
+(`/k0-verify K42`) puts it in the box after what is there, with a space after it, and ⌘-click (Ctrl-click on Windows) sends it at once. A
 click on the number or the bullet of a line Claude wrote quotes the line in the box, ready for your
 comment; on its text, a click only selects.
 

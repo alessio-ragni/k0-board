@@ -40,6 +40,7 @@ try {
   await F('talk'); ok('title follows', /The conversation/.test(await text('.notes h2'))); await click('[data-a=fold].step'); ok('steps open', /all pages are true/.test(await text('.steps .all')))
   await click('[data-a=file]'); ok('file beside', /index.html/.test(await text('.viewer'))); await click('.viewer [data-x=""]')
   await click('[data-a=cmd]'); await sleep(40); ok('command in the box', await val('[data-f="mac:K4:draft"]') === '/k0-verify K4 ')
+  await type('[data-f="mac:K4:draft"]', '/release '); await click('[data-a=cmd]'); await sleep(40); ok('after what is there', await val('[data-f="mac:K4:draft"]') === '/release /k0-verify K4 ', await val('[data-f="mac:K4:draft"]')); await click('[data-a=cmd]'); await sleep(40); ok('never twice', await val('[data-f="mac:K4:draft"]') === '/release /k0-verify K4 ')
   await F('commands'); ok('list under /', /k0-verify[\s\S]*autocompact/.test(await text('.pop'))); await shot('mac-slash'); await type('[data-f="mac:K4:draft"]', 'why not? /k0-w'); ok('in the middle', /k0-work/.test(await text('.pop')) && !/verify/.test(await text('.pop'))); await click('[data-a=pick-cmd]'); ok('goes where the / is', await val('[data-f="mac:K4:draft"]') === 'why not? /k0-work ')
   await type('[data-f="mac:K4:draft"]', '/effort '); ok('values, the one in use ticked', /✓\s*medium/.test(await text('.pop'))); await click('.pop [data-x="/effort high"]'); ok('applied at once', /Effort: High/.test(await text('.mac')) && await val('[data-f="mac:K4:draft"]') === '')
   await F('drop'); ok('a file by its name', await val('[data-f="mac:K4:draft"]') === '[Agenda.pdf] '); await type('[data-f="mac:K4:draft"]', '')
@@ -62,7 +63,7 @@ try {
   await click('.tab [data-a=star][data-k=K12]'); ok('after those there', (await shownTabs()).startsWith('K4,K19,K12') && await ev('nav.mac.k') === 'K4', await shownTabs()); for (const k of ['K4', 'K19', 'K12']) await click(`.tab [data-a=star][data-k=${k}]`); ok('stars taken away', await tabKeys() === '' && !(await ev(`!!document.querySelector('.starred')`)))
   await F('stopped'); ok('stopped: red, and first', await ev(`document.querySelector('.tabs .tab').classList.contains('st-stopped')`) && /Stopped/.test(await text('.mac .bar'))); await shot('mac-stopped'); await click('.mac [data-a=resume]'); await sleep(40); ok('resumed', await ev(`get('K16').st`) === 'work' && !(await ev(`!!document.querySelector('.mac [data-a=resume]')`)))
   await F('line'); ok('mac: only the marker quotes', await ev(`!document.querySelector('.mac li[data-a]') && !!document.querySelector('.mac .n[data-a=quote]')`)); await click('.mac [data-a=quote]', 3); await sleep(40); ok('mac: line quoted', (await val('[data-f="mac:K17:draft"]')).startsWith('> 4. Say whether'))
-  await F('next'); await shot('mac-steps'); await click('.pop [data-x=Work]'); ok('step', /k0-work K4/.test(await text('.talk')))
+  await F('next'); await shot('mac-steps'); await type('[data-f="mac:K4:draft"]', 'Only the first page.'); await click('.pop [data-x=Work]'); ok('step, with what was written', /Only the first page\.\s*\/k0-work K4/.test(await text('.talk')) && await val('[data-f="mac:K4:draft"]') === '', await text('.talk'))
   // ── phone, tablet, web
   for (const d of ['phone', 'tablet', 'web']) {
     await click('[data-a=reset]'); await V(d)

@@ -904,13 +904,15 @@ impl SessionView {
         cx.notify();
     }
 
-    /// A command clicked in the conversation: put in the box to be read and sent, or sent at once.
+    /// A command clicked in the conversation: put in the box after what is there, to be read and
+    /// sent, or sent at once.
     pub fn command_clicked(&mut self, command: &str, send: bool, window: &mut Window, cx: &mut Context<Self>) {
         if send {
             return self.say(command, &[], window, cx);
         }
         // The space after it says the name is whole: the list under `/` stays shut.
-        put(&self.input, &format!("{} ", command.trim_end()), window, cx);
+        let text = commands::joined(&self.input_text(cx), command);
+        put(&self.input, &format!("{text} "), window, cx);
         self.input.update(cx, |input, cx| input.focus(window, cx));
         cx.notify();
     }
@@ -1691,7 +1693,8 @@ impl SessionView {
 
     /// Claude is sent to do the UAT: it opens, to be followed.
     fn uat_asked(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if text.split_whitespace().next() == Some("/k0-uat") && self.uat().is_none() {
+        let starts = |text: &str| text.split_whitespace().next() == Some("/k0-uat");
+        if (starts(text) || commands::ending(text).is_some_and(starts)) && self.uat().is_none() {
             self.open_uat(window, cx);
         }
     }
@@ -2413,8 +2416,16 @@ impl SessionView {
         let body = match item {
             // What you wrote, you know: one line, opened with a click when it is wanted again.
             Item::You { text, pictures } if !self.rows[ix].unfolded => {
-                let first = said_first(&text);
-                let more = text.trim().lines().count() > 1;
+                // The k0 action it ends with is always in sight, however long the words before it.
+                let (first, action) = match commands::ending(&text) {
+                    Some(action) => {
+                        let words = &text[..text.trim_end().len() - action.len()];
+                        (said_first(words), Some(action.to_string()))
+                    }
+                    None => (said_first(&text), None),
+                };
+                let words = text.trim().lines().filter(|l| action.as_deref() != Some(l.trim()) && !l.trim().is_empty()).count();
+                let more = words > 1;
                 let count = match pictures {
                     0 => String::new(),
                     1 => "1 picture".into(),
@@ -2444,7 +2455,8 @@ impl SessionView {
                             .py_1()
                             .rounded_lg()
                             .bg(look::note(cx))
-                            .child(div().min_w_0().truncate().child(line))
+                            .when(!line.is_empty(), |d| d.child(div().min_w_0().truncate().child(line)))
+                            .when_some(action, |d, action| d.child(div().id(("you-action", ix)).test_support().flex_none().child(action)))
                             .child(fold_button(ix, "Open your message", cx, cx.listener(move |this, _, _, cx| {
                                 this.rows[ix].unfolded = true;
                                 this.scroll.update(cx, |s, cx| s.remeasure_items(ix..ix + 1, cx));
@@ -2671,7 +2683,7 @@ impl SessionView {
                 // Filled with the bar's colour, a shade darker: it changes as the bar does.
                 let fill = darker(colour, 0.82);
                 let sends = |id: &'static str, label: String, text: &'static str, cx: &mut Context<Self>| {
-                    pill(id.into(), label, fill, ink, ink.opacity(0.25), !off, cx.listener(move |this, _, window, cx| this.say(text, &[], window, cx)))
+                    pill(id.into(), label, fill, ink, ink.opacity(0.25), !off, cx.listener(move |this, _, window, cx| this.press_closing(text, window, cx)))
                 };
                 d.child(sends("verify", format!("Verify  {}", crate::desk::shown_key("shift-v")), VERIFY, cx))
                     .child(sends("done", format!("Done  {}", crate::desk::shown_key("shift-d")), DONE, cx))
@@ -2800,18 +2812,38 @@ impl SessionView {
         cx.notify();
     }
 
-    /// The story's Verify, from the keyboard: only when there is a story and Claude can be told.
-    pub fn verify(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.story.is_some() && !self.cannot_say() {
-            self.say(VERIFY, &[], window, cx);
-        }
+    /// What a button sends: the command after what the box says, all of it in one message that
+    /// goes as if Send had been pressed. Nothing written is left behind, and what went is in sight.
+    fn press(&mut self, command: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let text = commands::joined(&self.input_text(cx), command);
+        put(&self.input, &text, window, cx);
+        self.send(window, cx);
+        cx.notify();
     }
 
-    /// The story's Done, from the keyboard.
-    pub fn done(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.story.is_some() && !self.cannot_say() {
-            self.say(DONE, &[], window, cx);
+    /// The key of the session's story, as the board has it: `K42`.
+    fn story_key(&self, cx: &App) -> Option<String> {
+        desk::story_by_id(self.story?, cx)?.name.split('-').next().map(str::to_string)
+    }
+
+    /// Verify or Done, with the story's key when the board has said it.
+    fn press_closing(&mut self, command: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.story.is_none() || self.cannot_say() {
+            return;
         }
+        let command = self.story_key(cx).map_or(command.to_string(), |key| format!("{command} {key}"));
+        self.press(&command, window, cx);
+    }
+
+    /// The story's Verify, from its button or the keyboard: only when there is a story and Claude
+    /// can be told.
+    pub fn verify(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.press_closing(VERIFY, window, cx);
+    }
+
+    /// The story's Done, from its button or the keyboard.
+    pub fn done(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.press_closing(DONE, window, cx);
     }
 
     /// Whether the story has a plan, asked of k0 away from the window.
@@ -2856,10 +2888,8 @@ impl SessionView {
         if self.cannot_say() || self.next_step(cx).is_none() {
             return cx.notify();
         }
-        let Some(key) = self.story.and_then(|id| desk::story_by_id(id, cx)).and_then(|s| s.name.split('-').next().map(str::to_string)) else {
-            return;
-        };
-        self.say(&format!("/{command} {key}"), &[], window, cx);
+        let Some(key) = self.story_key(cx) else { return };
+        self.press(&format!("/{command} {key}"), window, cx);
     }
 
     /// The button of the story's next step, beside Mode: a click does it, the arrow on its right

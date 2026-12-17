@@ -129,6 +129,35 @@ pub fn value_of(text: &str) -> Option<(&'static str, &str)> {
     (!value.is_empty() && !value.contains(char::is_whitespace)).then_some((name, value))
 }
 
+/// A command put after what the box already says, which stays: one clicked in the conversation, or
+/// the one a button sends. Already the last thing there, it is not written twice, and one written
+/// without its story takes it.
+pub fn joined(before: &str, command: &str) -> String {
+    let command = command.trim();
+    let name = command.split_whitespace().next().unwrap_or_default();
+    let written = before.trim_end();
+    let rest = [command, name].into_iter().find_map(|end| {
+        let rest = written.strip_suffix(end).filter(|_| !end.is_empty())?;
+        (rest.is_empty() || rest.ends_with(char::is_whitespace)).then_some(rest)
+    });
+    match rest.unwrap_or(before) {
+        rest if rest.trim().is_empty() => command.to_string(),
+        rest if rest.ends_with(char::is_whitespace) => format!("{rest}{command}"),
+        rest => format!("{rest} {command}"),
+    }
+}
+
+/// The k0 action a message ends with, with its story when it names one: `/k0-verify K42`.
+pub fn ending(text: &str) -> Option<&str> {
+    let text = text.trim_end();
+    let from = |end: &str| end.rfind(char::is_whitespace).map_or(0, |at| at + end[at..].chars().next().map_or(0, char::len_utf8));
+    let last = from(text);
+    let is_story = text[last..].strip_prefix('K').is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+    let start = if is_story { from(text[..last].trim_end()) } else { last };
+    let action = text[start..].strip_prefix("/k0-")?.split_whitespace().next()?;
+    action.bytes().all(|b| b.is_ascii_lowercase() || b == b'-').then_some(&text[start..])
+}
+
 /// Whether this message changes a setting k0 shows.
 pub fn sets_something(text: &str) -> bool {
     text.trim().strip_prefix('/').and_then(|t| t.split_once(char::is_whitespace)).is_some_and(|(name, _)| VALUED.contains(&name))
@@ -295,6 +324,27 @@ mod tests {
         }
         for said in ["", "auto", "50k", "99", "k", "-5m", "1e9", "lots"] {
             assert_eq!(size(said), None, "{said}");
+        }
+    }
+
+    #[test]
+    fn a_command_goes_after_what_is_written() {
+        assert_eq!(joined("", "/k0-done K4"), "/k0-done K4");
+        assert_eq!(joined("it works", "/k0-done K4"), "it works /k0-done K4");
+        assert_eq!(joined("/release ", "/k0-verify K4"), "/release /k0-verify K4");
+        assert_eq!(joined("> 5. Publish it\n\n", "/k0-done K4"), "> 5. Publish it\n\n/k0-done K4");
+        assert_eq!(joined("fine /k0-done K4 ", "/k0-done K4"), "fine /k0-done K4", "never twice");
+        assert_eq!(joined("fine /k0-done ", "/k0-done K4"), "fine /k0-done K4", "its story added");
+        assert_eq!(joined("see docs/k0-done", "/k0-done"), "see docs/k0-done /k0-done", "a path is not it");
+    }
+
+    #[test]
+    fn the_action_a_message_ends_with() {
+        assert_eq!(ending("it works\n\n/k0-verify K42 "), Some("/k0-verify K42"));
+        assert_eq!(ending("fine, /k0-done"), Some("/k0-done"));
+        assert_eq!(ending("/k0-plan\u{a0}K4"), Some("/k0-plan\u{a0}K4"));
+        for none in ["", "K42", "look at K42", "/k0-done when it is over", "docs/k0-done", "/release"] {
+            assert_eq!(ending(none), None, "{none}");
         }
     }
 

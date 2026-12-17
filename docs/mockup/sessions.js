@@ -136,9 +136,10 @@ function say(s, text) {
   }
   if (s.ask) { s.queue = text; return }
   s.items.push({you:text})
-  if (text.startsWith('/k0-done')) return works(s, 'Closing the story', 3000, () => shut(s))
-  if (text.startsWith('/k0-verify')) return works(s, 'Checking the decisions', 4200, () => turn(s, '<p>All the decisions are kept. You can press <b>Done</b>.</p>', 'Everything checks out. It can be closed.'))
-  if (text.startsWith('/k0-plan') || text.startsWith('/k0-discuss')) return works(s, 'Reading the story', 4200, () => {
+  const step = (text.match(/(?:^|\s)(\/k0-[a-z-]+)(?:\s+K\d+)?$/) || [])[1] || cmd   // the last thing said, after words of one's own
+  if (step === '/k0-done') return works(s, 'Closing the story', 3000, () => shut(s))
+  if (step === '/k0-verify') return works(s, 'Checking the decisions', 4200, () => turn(s, '<p>All the decisions are kept. You can press <b>Done</b>.</p>', 'Everything checks out. It can be closed.'))
+  if (step === '/k0-plan' || step === '/k0-discuss') return works(s, 'Reading the story', 4200, () => {
     s.st = 'ask'; s.wants = 'Has one question before it writes the plan.'
     s.items.push({cl:'<p>I have read the story and the code. One thing only you can say.</p>'})
     s.ask = { type:'questions', at:0, qs:[{ q:'How far should this go?', many:false, picked:[], words:'', choices:[['Only what you described (Recommended)', 'Quicker, and the rest stays as it is.'], ['The whole area', 'Also tidies up what is around it, and takes longer.']] }] }

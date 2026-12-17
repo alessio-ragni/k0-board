@@ -1021,6 +1021,37 @@ fn context_and_the_next_step() {
     r.on(|w, cx| view.update(cx, |v, cx| v.command_clicked("/k0-work", false, w, cx)));
     assert_eq!(input(&mut r), "/k0-work ");
     assert!(!listed(&mut r));
+    // Another after it, and what was there stays.
+    r.on(|w, cx| view.update(cx, |v, cx| v.command_clicked("/k0-verify K42", false, w, cx)));
+    assert_eq!(input(&mut r), "/k0-work /k0-verify K42 ");
+    assert!(!listed(&mut r));
+    r.shot("two commands clicked");
+
+    // What a button sends is one message with what the box said, and the box is empty after.
+    r.cx.update(|cx| cx.set_global(story("Working")));
+    let yours = |r: &mut Rig| -> Vec<String> {
+        r.items().iter().filter_map(|i| if let Item::You { text, .. } = i { Some(text.clone()) } else { None }).collect()
+    };
+    let mut pressed = |r: &mut Rig, before: &str, id: &'static str, sent: &str| {
+        let had = yours(r).len();
+        r.on(|w, cx| view.update(cx, |v, cx| v.clear_input(w, cx)));
+        if !before.is_empty() {
+            r.on(|w, cx| view.update(cx, |v, cx| v.ordered(before, "", w, cx)));
+        }
+        r.click(id);
+        assert_eq!(input(r), "", "{id}: nothing is left behind");
+        r.until("sent", |v| v.session().talk.phase == Phase::Idle);
+        let all = yours(r);
+        assert_eq!(all[had..], [sent.to_string()], "{id}: one message, with all of it");
+        let ix = r.items().iter().rposition(|i| matches!(i, Item::You { .. })).unwrap();
+        assert!(shown(r, ("you-action", ix)), "{id}: what was sent is in sight");
+    };
+    pressed(&mut r, "", "verify", "/k0-verify K42");
+    pressed(&mut r, "", "done", "/k0-done K42");
+    pressed(&mut r, "It works.\nAll of it.", "done", "It works.\nAll of it. /k0-done K42");
+    r.shot("a button, with what was written");
+    pressed(&mut r, "/k0-verify K42 ", "verify", "/k0-verify K42");
+    pressed(&mut r, "only the first page", "next", "only the first page /k0-plan K42");
 }
 
 /// A story's UAT, on a server of its own: opened half the width at the first step left, ticked,

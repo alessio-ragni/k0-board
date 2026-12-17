@@ -6,6 +6,21 @@ backwards.
 
 ## [Unreleased]
 
+### Changed
+
+- **Verify, Done and Next take along what you were writing.** They still go at once, but the words in
+  the box go with them, in one message that ends with the command; before, the command left alone and your
+  words stayed behind. Verify and Done also say which story they are for. The same holds for the
+  steps in the list, for their keys, and on the phone, the tablet and the web.
+- **The command is always in sight in your message.** A message of yours is folded to a line; when it
+  ends with a command such as `/k0-verify K42`, the line now shows it whole, however long the words before it.
+
+### Fixed
+
+- **Clicking a command no longer wipes what you had written.** It goes in the box after what is there, and
+  so does the next one you click: two or three commands can go in one message. Clicked twice, a command is
+  written once.
+
 ## [1.2.0] — 2026-12-17
 
 A story has one colour wherever you see it, so a glance says where you are needed. What a session is
