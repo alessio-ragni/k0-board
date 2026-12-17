@@ -140,7 +140,7 @@ const value = (d, k, x) => { if (k === 'new') return nav[d].form.text; const s =
 function go(d, v, k) { const n = nav[d]; n.v = v; n.sheet = n.voice = n.menu = n.file = null; if (d === 'mac') { n.uat = false; n.play = null } if (k !== undefined) n.k = k; if (v === 'new') n.form = { text:'', title:'', repo:'site' } }
 const open = (d, k) => { const s = get(k); if (!s) return; if (s.st === 'none') return void (nav[d].sheet = k); delete seen[`${d}-${k}`]; splits(d) && nav[d].v === 'stories' ? (nav[d].k = k, nav[d].menu = null) : go(d, splits(d) ? 'home' : 'session', k) }
 const toBox = (d, k) => setTimeout(() => { const t = $(`[data-f="${d}:${k}:draft"]`); if (t) { t.focus({preventScroll:true}); t.setSelectionRange(t.value.length, t.value.length) } })
-function compose(d) { const f = nav[d].form; f.title = /footer/i.test(f.text) ? 'Fix-Footer-Links' : f.text.replace(/[^\p{L}\p{N} ]/gu, '').split(/\s+/).filter(w => w.length > 2).slice(0, 4).map(w => w[0].toUpperCase() + w.slice(1)).join('-') || 'New-Story' }
+function compose(d) { const f = nav[d].form; f.title = /footer/i.test(f.text) ? 'Fix-Footer-Links' : f.text.replace(/[^\p{L}\p{N} ]/gu, '').split(/\s+/).filter(w => w.length > 2).slice(0, 6).map(w => w[0].toUpperCase() + w.slice(1)).join('-') || 'New-Story' }
 function doStep(d, k, x) { const s = get(k); nav[d].sheet = nav[d].menu = null; s.st === 'none' ? begin(s, x) : say(s, `/k0-${x.toLowerCase()} ${s.key}`); splits(d) ? go(d, nav[d].v === 'stories' ? 'stories' : 'home', k) : go(d, 'session', k); if (d === 'mac' && x === 'UAT') nav.mac.uat = true }
 
 const ACT = {

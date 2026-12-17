@@ -3,7 +3,8 @@
 
 use crate::js::{self, Row};
 
-pub const MAX: usize = 60;
+/// A session's name and a window's title are cut here, between two words.
+pub const MAX: usize = 80;
 
 /// Strips the combining marks NFD would split off the Latin letters people type.
 fn fold_accents(raw: &str) -> String {
@@ -23,7 +24,13 @@ fn fold_accents(raw: &str) -> String {
 
 /// `titleCase(raw)`.
 pub fn title_case(raw: &str) -> String {
-    dashed(raw).chars().take(MAX).collect()
+    let t = dashed(raw);
+    if t.len() <= MAX {
+        return t;
+    }
+    // Letters, figures and dashes alone: a byte each. One word longer than that has nowhere to be cut.
+    let end = if t.as_bytes()[MAX] == b'-' { MAX } else { t[..MAX].rfind('-').filter(|at| *at > 0).unwrap_or(MAX) };
+    t[..end].to_string()
 }
 
 /// The title rule without a length: words with a capital, joined by dashes, nothing cut.
@@ -55,7 +62,7 @@ pub fn dashed(raw: &str) -> String {
 }
 
 /// A story's or an epic's title has at most this many words.
-pub const TITLE_WORDS: usize = 4;
+pub const TITLE_WORDS: usize = 6;
 
 /// A title as it is kept: words with a capital, joined by dashes (`Fix-The-Login`), no more than
 /// [`TITLE_WORDS`]. Too many words is refused with the sentence that says so, never cut.
@@ -112,7 +119,8 @@ mod tests {
     fn titles() {
         assert_eq!(story_title("fix the login"), Ok("Fix-The-Login".into()));
         assert_eq!(story_title("One Claude per session"), Ok("One-Claude-Per-Session".into()), "four words pass");
-        assert!(story_title("one two three four five").is_err(), "five are refused, not cut");
+        assert_eq!(story_title("one two three four five six"), Ok("One-Two-Three-Four-Five-Six".into()), "and six");
+        assert!(story_title("one two three four five six seven").is_err(), "seven are refused, not cut");
         assert_eq!(story_title(&"a".repeat(80)).unwrap().len(), 80, "a long word is never cut");
         assert_eq!(story_title("MCP di k0"), Ok("MCP-Di-K0".into()));
         assert_eq!(title_case("claude code"), "Claude-Code");
@@ -122,6 +130,9 @@ mod tests {
         assert_eq!(title_case("perché sì "), "Perche-Si-");
         assert_eq!(title_name("fix now 2h "), "Fix-Now-2h");
         assert_eq!(title_name("!!!"), "Untitled");
+        let long = "Storia-Non-Arrivato-Quando-Un-Invio-Fallisce-Su-Tutti-I-Canali-Del-Cliente-Finale-Oggi";
+        assert_eq!(title_name(long), "Storia-Non-Arrivato-Quando-Un-Invio-Fallisce-Su-Tutti-I-Canali-Del-Cliente", "cut between two words");
+        assert_eq!(title_name(&"a".repeat(90)).len(), MAX);
     }
 
     #[test]

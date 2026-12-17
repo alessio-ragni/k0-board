@@ -59,7 +59,7 @@ fn closing(body: &Row) -> bool {
 
 /// `!x?.trim()` for a title: `Ok(Some(trimmed))`, `Ok(None)` for a missing or blank one, and the
 /// TypeError a value that is not a string throws.
-/// A title in the body, put the way every title is kept (`Fix-The-Login`, four words at most):
+/// A title in the body, put the way every title is kept (`Fix-The-Login`, six words at most):
 /// `Err` holds the 400 that says why it cannot be.
 fn fix_title(body: &mut Row) -> Result<(), Reply> {
     let Some(Value::String(raw)) = body.get("title") else { return Ok(()) };

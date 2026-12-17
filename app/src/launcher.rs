@@ -428,7 +428,8 @@ impl Launcher {
                             return line.into_any_element();
                         };
                         let (done, total) = e.done_total();
-                        line.child(tag(&e.key, cx.theme().muted, cx.theme().foreground))
+                        line.child(look::epic_dot(&e.key, 10., cx))
+                            .child(div().flex_none().w(px(52.)).text_sm().font_weight(FontWeight::BOLD).child(e.key.clone()))
                             .child(text(marked(&e.title, &row.at), format!("{} · Epic · {done} of {total} done", e.project_name)))
                             .child(act("Open", "open", "found-open"))
                             .into_any_element()

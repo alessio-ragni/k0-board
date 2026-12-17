@@ -374,7 +374,7 @@ out, for tests and simulators.
   [stories waiting on it], handovers {from, to}, out [as the roadmap's out, [] without an epic]}`; `before`/`after`
   items are `{id, key, title, state, project_path, repo_name}` and may be in other repositories.
   `handovers`: `from` is the story that handed this one over (or null), `to` those it handed over,
-  the ones still open first; the same items plus `tldr`. Read from the `- From:` line (§8), with or
+  the ones still open first; the same items. Read from the `- From:` line (§8), with or
   without an arrow; `before`/`after` are not changed by it.
 - **next_step** (`nextStep`): null when the session is alive, the state is Done/Review/Postponed/Discarded, or Working
   with no session; `Resume` when a session id exists; Planned→`k0-work`; Discussed→`k0-plan`;

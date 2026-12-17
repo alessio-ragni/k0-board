@@ -69,6 +69,14 @@ same('the types of a story', [...part(read('core/src/db.rs'), 'pub const STORY_T
 const tcolour = Object.fromEntries(Object.entries({ ...BOARD, done:'COMPLETED', out:'OUT' }).map(([k, v]) => [v, k])), pills = part(read('board/src/tickets.rs'), 'fn pill(', '};', 'board/src/tickets.rs')
 const rest = tcolour[pills.match(/_ => "(\w+)"/)?.[1]], coloured = Object.fromEntries([...pills.matchAll(/^\s+("[^=]+) => "(\w+)"/gm)].flatMap(m => [...m[1].matchAll(/"([^"]+)"/g)].map(x => [x[1], tcolour[m[2]]])))
 same('the states of a ticket', [...part(read('core/src/tickets.rs'), 'pub const STATUSES', ';\n', 'core/src/tickets.rs').replace(/^[^=]*=/, '').matchAll(/"([^"]+)"/g)].map(m => [m[1], coloured[m[1]] ?? rest]).sort(), Object.entries(K0.tickets).sort())
+// How many words a title has, wherever it is counted.
+const words = +read('core/src/names.rs').match(/TITLE_WORDS: usize = (\d+)/)?.[1]
+for (const [where, n] of Object.entries({
+  'board/src/logic.rs': read('board/src/logic.rs').match(/TITLE_WORDS: usize = (\d+)/)?.[1],
+  'mobile/app/lib/home.dart': read('mobile/app/lib/home.dart').match(/words\.take\((\d+)\)/)?.[1],
+  'docs/mockup/page.js': read('docs/mockup/page.js').match(/\.slice\(0, (\d+)\)\.map\(w => w\[0\]/)?.[1],
+  'docs/cloud-api.md': read('docs/cloud-api.md').match(/at most (\d+) words/)?.[1],
+})) same(`the words of a title in ${where}`, words, +n)
 same('the efforts', [...part(wire, 'pub const EFFORTS', ';\n', 'engine/src/wire.rs').replace(/^[^=]*=/, '').matchAll(/"(\w+)"/g)].map(m => m[1]), [...K0.efforts])
 
 // ── Steps, keys, words ─────────────────────────────────────────────────────

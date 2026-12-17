@@ -779,13 +779,6 @@ pub fn handed_by(body: &str) -> Option<String> {
     Some(key.to_string())
 }
 
-/// One end of a handover: the story, and what it is about.
-fn handover_end(s: &Row) -> Value {
-    let mut v = neighbour(s);
-    v["tldr"] = tldr(js::s(s, "body").unwrap_or("")).into();
-    v
-}
-
 /// Who handed this story over, and the stories it handed over itself, those still open first. Read
 /// from the stories' text and not from the arrows: an arrow may be taken away, and one between two
 /// repositories is not always a handover.
@@ -800,8 +793,8 @@ fn handovers(db: &Db, story: &Row) -> Result<Value> {
     to.retain(|s| js::i(s, "id") != Some(sid) && handed_by(js::s(s, "body").unwrap_or("")).as_deref() == Some(mine));
     to.sort_by_key(|s| js::s(s, "state") == Some("Done") || is_parked(js::s(s, "state")));
     Ok(json!({
-        "from": from.as_ref().map(handover_end),
-        "to": to.iter().map(handover_end).collect::<Vec<_>>(),
+        "from": from.as_ref().map(neighbour),
+        "to": to.iter().map(neighbour).collect::<Vec<_>>(),
     }))
 }
 

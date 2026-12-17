@@ -27,6 +27,13 @@ backwards.
 
 ### Changed
 
+- **A title can have six words**, where it had four: a story's, an epic's, and the one k0 makes by
+  itself. A seventh is refused, never cut. Names longer than 60 characters are no longer cut in the middle
+  of a word.
+- **An epic is named like a story**: a dot in the colour it has on the board, its whole name, and a click
+  that opens it. In the Story column, in a message — where it was a number that led nowhere — and in ⌘K.
+  What was left for later is a click away too.
+- **A handover in the Story column is the story and its repository**, without the lines about it.
 - **⌘1 to ⌘9 are the starred tabs, and only those.** They used to follow the order of the tabs, so the same
   number kept opening a different session. The other tabs have no number any more.
 - **A day turns yellow from 70% of its share**, and no longer from 80%: early enough to be noticed.

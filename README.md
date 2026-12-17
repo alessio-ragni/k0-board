@@ -148,9 +148,9 @@ and settings are all tabs or panels inside it.
   Click another for the next one; nothing is sent until you send it. The text of the line is only
   text: a double click selects a word, and a link in it opens. Your own message, folded, is shown by your first words
   and not by the line it quotes.
-- A story's title is a few words with capitals, joined by dashes (*Fix-The-Login*), four words at
+- A story's title is a few words with capitals, joined by dashes (*Fix-The-Login*), six words at
   most — wherever it is written, and whoever writes it. In the title box a space becomes a dash as
-  you type; the word you are typing is always finished, and only a fifth one does not start. Older
+  you type; the word you are typing is always finished, and only a seventh one does not start. Older
   titles were put in this form once, keeping their words (a copy of the board was left beside it,
   `k0.db.before-dash-titles`).
 - Of Claude's steps (*✓ Bash …*) only the last line stays in the conversation; a run of several
@@ -233,7 +233,7 @@ come to you.
 
 Both stories show the handover, first thing under **Story** in the side panel: **HANDED OVER BY** on
 the one that got the work, **HANDED OVER TO** on the one that sent it, the open ones first, each with
-its repository, its state and what it is about. A click goes to the other session, with Story in
+the colour of its note and its repository. A click goes to the other session, with Story in
 front there too, so a click comes back; a story that is done opens on the board.
 
 k0 has to be running: without it nothing is handed over.
