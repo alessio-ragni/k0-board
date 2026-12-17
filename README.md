@@ -247,7 +247,7 @@ The version is in the workspace's `Cargo.toml` and is shown in the settings; `CH
 what each one changed. k0 looks for the latest release of the repository it is built for
 (`K0_UPDATE_REPO`, by default `alessio-ragni/k0-board`) when it starts and every hour, downloads a
 newer one (`k0-X.Y.Z-macos.zip`) into `~/.k0-desk/updates/`, checks its signature, and says
-**Update k0** in the tab bar, or **Restart to Update** in the k0 menu, which says **Check for Updates…** (and looks at once) while nothing is waiting; **About k0** opens What's New, with the version in use: with no session at work it updates at once; with some, it asks —
+**Update k0 (X.Y.Z)** in the tab bar, with the version it installs, or **Restart to Update** in the k0 menu, which says **Check for Updates…** (and looks at once) while nothing is waiting; **About k0** opens What's New, with the version in use: with no session at work it updates at once; with some, it asks —
 *Wait* (until they finish) or *Update now*. Either way the running app is kept in `~/.k0-desk/updates/previous/`,
 the new one takes its place — `~/Applications/k0.app` once installed — starts, and reopens every
 tab on its conversation. A tag `vX.Y.Z`

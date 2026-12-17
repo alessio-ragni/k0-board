@@ -753,18 +753,23 @@ pub enum Place {
 /// How many places back ⌘⌥← can go.
 const TRAIL: usize = 100;
 
+/// What the update button says: the version it installs, so it is known before pressing.
+fn update_label(version: &str) -> String {
+    format!("Update k0 ({version})")
+}
+
 /// The calm line in the title bar once an update is downloaded: Restart, which waits for the
 /// sessions at work, and Force restart, which does not.
 fn update_notice(cx: &mut Context<DeskView>) -> Option<AnyElement> {
     use crate::update::{self, State};
     let muted = cx.theme().muted_foreground;
-    let small = |id: &'static str, label: &'static str| Button::new(id).label(label).small();
+    let small = |id: &'static str, label: &str| Button::new(id).label(label.to_string()).small();
     let (said, buttons): (Option<String>, Vec<AnyElement>) = match update::state(cx) {
         // One button: it updates now when nothing is at work, and asks when something is.
         State::Ready { version, .. } => (
             None,
             vec![
-                small("update-k0", "Update k0")
+                small("update-k0", &update_label(&version))
                     .primary()
                     .tooltip(format!("k0 {version} is ready: every tab comes back after it"))
                     .on_click(|_, _, cx| update::update_pressed(cx))
@@ -2196,6 +2201,12 @@ mod tests {
         assert!(seen((100., 500.), 0., 88.).overflows);
         assert!(!seen((100., 620.), 0., 88.).overflows, "they fit once \"+N more\" is gone");
         assert_eq!(strip(&[], 0, (100., 500.), 0., 0.), Strip { hidden: 0, overflows: false, width: 400. });
+    }
+
+    #[::core::prelude::v1::test]
+    fn the_update_button_says_the_version_it_installs() {
+        assert_eq!(update_label("1.2.3"), "Update k0 (1.2.3)");
+        assert_eq!(update_label("local build"), "Update k0 (local build)", "a build with no number");
     }
 
     #[::core::prelude::v1::test]
