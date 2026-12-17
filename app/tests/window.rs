@@ -806,7 +806,11 @@ fn one_colour_for_a_story() {
         show_files(&mut r);
         r.click("panel-story");
         wait_for(&mut r, "every story", |r| shown(r, ("where-before", 10usize)));
-        r.shot(if dark { "every colour a story can have, in the dark" } else { "every colour a story can have" });
+        if dark {
+            r.shot("every colour a story can have, in the dark");
+        } else {
+            r.shot("every colour a story can have");
+        }
     }
     let said = r.cx.update(|cx| k0_desk::session_view::linkified(&keys, &std::env::temp_dir(), cx));
     assert!(said.contains("[K17-Menubar-Modes ●](<k0:story/K17?IDLE#"), "{said}");
@@ -1294,7 +1298,13 @@ fn drawn(r: &mut Rig, ix: usize) -> String {
 /// A story's dot and name in the messages already on screen are the ones the board has now.
 fn a_story_named_in_a_message_follows_the_board() {
     let board = |r: &mut Rig, title: &str, state: &str| {
-        let story = k0_engine::links::StoryRef { name: format!("K1751-{title}"), state: state.into(), id: 1, ..Default::default() };
+        let (status, colour) = match state {
+            "Backlog" => ("BACKLOG", 0xe2dfd6),
+            "Working" => ("WORKING", 0xa9c9f5),
+            "Done" => ("COMPLETED", 0xb7e8c4),
+            _ => ("ASK", 0xfbb4b4),
+        };
+        let story = k0_engine::links::StoryRef { name: format!("K1751-{title}"), state: state.into(), id: 1, status, colour, ring: false };
         r.cx.update(|cx| cx.set_global(desk::StoryNames([("K1751".to_string(), story)].into())));
         r.settle();
     };
@@ -1307,19 +1317,19 @@ fn a_story_named_in_a_message_follows_the_board() {
     let mut r = desk_rig(vec![opening(std::env::temp_dir(), stand_in(), past, true, "K5-Following")]);
     board(&mut r, "Sellers", "Backlog");
     r.click(("fold", 1usize));
-    assert_eq!(drawn(&mut r, 0), "Made **[K1751-Sellers ⚪](<k0:story/K1751>)**, open it.");
-    assert_eq!(drawn(&mut r, 1), "And [K1751-Sellers ⚪](<k0:story/K1751>) then?\nTell me\n\n*1 picture*");
+    assert_eq!(drawn(&mut r, 0), "Made **[K1751-Sellers ●](<k0:story/K1751?BACKLOG#e2dfd6>)**, open it.");
+    assert_eq!(drawn(&mut r, 1), "And [K1751-Sellers ●](<k0:story/K1751?BACKLOG#e2dfd6>) then?\nTell me\n\n*1 picture*");
     r.shot("a story before it is worked on");
 
     board(&mut r, "Sellers", "Working");
-    assert_eq!(drawn(&mut r, 0), "Made **[K1751-Sellers 🔵](<k0:story/K1751>)**, open it.");
-    assert!(drawn(&mut r, 1).starts_with("And [K1751-Sellers 🔵]"), "your own message too");
+    assert_eq!(drawn(&mut r, 0), "Made **[K1751-Sellers ●](<k0:story/K1751?WORKING#a9c9f5>)**, open it.");
+    assert!(drawn(&mut r, 1).starts_with("And [K1751-Sellers ●](<k0:story/K1751?WORKING"), "your own message too");
     assert_eq!(drawn(&mut r, 2), "Nothing to open here.");
     assert_eq!(drawn(&mut r, 3), "Still writing of K1751", "an answer being written is left to finish");
     r.shot("the same story at work");
 
     board(&mut r, "Buyers", "Review");
-    assert_eq!(drawn(&mut r, 0), "Made **[K1751-Buyers 🔴](<k0:story/K1751>) · Sellers**, open it.", "renamed: what was written is another name now");
+    assert_eq!(drawn(&mut r, 0), "Made **[K1751-Buyers ●](<k0:story/K1751?ASK#fbb4b4>) · Sellers**, open it.", "renamed: what was written is another name now");
 
     // Selected, it keeps its words until the selection is gone.
     let copy = if cfg!(target_os = "macos") { "cmd-c" } else { "ctrl-c" };
@@ -1333,12 +1343,13 @@ fn a_story_named_in_a_message_follows_the_board() {
     r.press(copy);
     let copied = r.cx.update(|cx| cx.read_from_clipboard()).and_then(|c| c.text()).unwrap_or_default();
     assert!(copied.contains("K1751-Buyers"), "the first answer is selected: {copied:?}");
+    assert!(copied.contains("K1751-Buyers 🔴"), "copied, its dot is one anybody can see: {copied:?}");
     board(&mut r, "Buyers", "Done");
-    assert!(drawn(&mut r, 0).contains("K1751-Buyers 🔴"), "not under a selection");
-    assert!(drawn(&mut r, 1).contains("K1751-Buyers 🟢"), "the others at once");
+    assert!(drawn(&mut r, 0).contains("?ASK#"), "not under a selection");
+    assert!(drawn(&mut r, 1).contains("?COMPLETED#"), "the others at once");
     r.on(|w, cx| w.click("session-body", cx));
     let end = Instant::now() + Duration::from_secs(10);
-    while !drawn(&mut r, 0).contains("K1751-Buyers 🟢") {
+    while !drawn(&mut r, 0).contains("?COMPLETED#") {
         assert!(Instant::now() < end, "never brought up to date");
     }
 }
@@ -1358,7 +1369,7 @@ fn a_change_on_the_board_reaches_a_conversation() {
     r.view = r.cx.update(|cx| d.read(cx).sessions()[0].clone());
     let before = drawn(&mut r, 0);
     assert!(before.starts_with("See [K17-"), "{before}");
-    assert!(!before.contains('🟣'));
+    assert!(!before.contains("POSTPONED"));
     fn postpone(v: &mut serde_json::Value) {
         if v["key"] == "K17" && v["state"].is_string() {
             v["state"] = "Postponed".into();
@@ -1372,7 +1383,7 @@ fn a_change_on_the_board_reaches_a_conversation() {
     let mut board: serde_json::Value = serde_json::from_str(BOARD_FIXTURE).unwrap();
     postpone(&mut board);
     k0.pages.lock().unwrap().insert("board".into(), board);
-    wait_for(&mut r, "the dot of a story put aside", |r| drawn(r, 0).contains('🟣'));
+    wait_for(&mut r, "the dot of a story put aside", |r| drawn(r, 0).contains("?POSTPONED#"));
     let _ = std::fs::remove_dir_all(root);
 }
 

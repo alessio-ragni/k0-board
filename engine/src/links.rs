@@ -65,7 +65,10 @@ pub fn dots_for_others(markdown: &str) -> String {
             .and_then(|url| url.split_once('?'))
             .map(|(_, status)| status);
         out.push_str(&rest[..at]);
-        out.push_str(status.map_or(&rest[at..at + DOT.len()], emoji));
+        out.push_str(match status {
+            Some(status) => emoji(status),
+            None => &rest[at..at + DOT.len()],
+        });
         rest = after;
     }
     out + rest

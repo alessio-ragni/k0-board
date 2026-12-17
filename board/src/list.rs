@@ -244,7 +244,7 @@ impl BoardView {
                     .text_size(l.t(14.))
                     .child(s.title.clone()),
             )
-            .child(div().flex_none().w(px(120.)).child(story_pill(s.shown(), l)))
+            .child(div().flex_none().w(px(120.)).flex().child(story_pill(s.shown(), l)))
             .child(
                 div()
                     .id(SharedString::from(format!("labels-{id}"))).test_support()
