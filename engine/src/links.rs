@@ -414,6 +414,11 @@ fn linkify_rest(
     bare(rest, cwd, names, commands, out);
 }
 
+/// A full path as Windows writes it: `C:\\Users\\…`.
+fn on_a_drive(text: &str) -> bool {
+    matches!(text.as_bytes(), [drive, b':', b'\\' | b'/', ..] if drive.is_ascii_alphabetic())
+}
+
 /// Addresses and full paths written as they are, outside `code`: `https://…`, `localhost:8084/…`,
 /// `k0-board.com`, `/Users/…`, `~/…`.
 /// They become links where they stand. One already inside a link is left as it is.
@@ -431,7 +436,7 @@ fn bare(
         let starts_word = ix == 0
             || text[..ix].ends_with(|c: char| c.is_whitespace() || matches!(c, '(' | '*' | '_' | '«' | '“'))
             || (text[..ix].ends_with('"') && !text[..ix].ends_with("=\""));
-        let path = here.starts_with('/') || here.starts_with("~/");
+        let path = here.starts_with('/') || here.starts_with("~/") || cfg!(windows) && on_a_drive(here);
         // A story's key, as a word of its own or the head of a name (`K1700-Terminal-UI`). After a
         // hyphen it is part of another story's name.
         let after_letters =
@@ -817,6 +822,14 @@ mod tests {
             assert_eq!(linkify(same, &d), same, "{same}");
         }
         assert_eq!(linkify("```\nhttps://a.it\n```\n", &d), "```\nhttps://a.it\n```\n");
+    }
+
+    #[test]
+    fn a_path_on_a_drive_is_known() {
+        assert!(on_a_drive("C:\\Users\\a\\notes.txt, then"));
+        for other in ["https://a.it", "C: no", "localhost:8084/x", "é:\\x", ""] {
+            assert!(!on_a_drive(other), "{other}");
+        }
     }
 
     #[test]
