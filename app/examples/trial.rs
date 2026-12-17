@@ -21,7 +21,7 @@
 //! ```
 //!
 //! An id is written as it is in the source; one with a number is `["week-day", 3]`. A click goes in the
-//! middle of it, or where `at` says from its corner (`"at": [60, 10]`): a link in a line of text. `says` is looked
+//! middle of it, or where `at` says from its corner (`"at": [60, 10]`): a link in a line of text; `"times": 2` makes it a double one. `says` is looked
 //! for in what a screen reader would be told. `look` is what to look at in the picture, three things at
 //! most, each with a few words: the picture is cut close round them, and k0 draws a red number on each.
 //! `shot` cuts it round something else: an element, or `true` for the whole window. With `uat`, each step is written down on that story's UAT: its
@@ -32,7 +32,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use gpui_kit::test::{ElementSnapshot, TestWindowExt as _};
+use gpui_kit::test::{ClickOptions, ElementSnapshot, TestWindowExt as _};
 use gpui_kit::*;
 use k0_desk::desk;
 use k0_desk::settings;
@@ -125,7 +125,10 @@ impl Trial {
                     let at = point(px(x.as_f64().unwrap_or_default() as f32), px(y.as_f64().unwrap_or_default() as f32));
                     self.on(|w, cx| w.click_at(id, at, cx));
                 }
-                _ => self.on(|w, cx| w.click(id, cx)),
+                _ => {
+                    let times = what["times"].as_u64().unwrap_or(1).max(1) as usize;
+                    self.on(|w, cx| w.click_with_options(id, ClickOptions::new().with_count(times), cx));
+                }
             }
         } else if let Some(key) = what["press"].as_str() {
             self.on(|w, cx| w.press(key, cx));

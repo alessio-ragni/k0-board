@@ -381,7 +381,16 @@ impl UatView {
                                 .on_click(cx.listener(|this, _, _, cx| this.stop_show(cx))),
                         ),
                 )
-                .child(div().flex_1().min_h_0().px_6().py_4().child(marked(picture, false, border)))
+                // As tall as the picture comes out: its words are right under it, where the eye already is.
+                .child(
+                    div().min_h_0().flex().flex_col().px_6().py_5().map(|d| match picture.size {
+                        None => d.flex_1().child(div().flex_1().min_h_0().child(marked(picture, false, border))),
+                        Some((wide, tall)) => {
+                            let room = div().w_full().min_h_0().max_h(px(tall as f32)).aspect_ratio(wide as f32 / tall as f32);
+                            d.child(room.child(marked(picture, false, border)))
+                        }
+                    }),
+                )
                 .child(
                     div()
                         .px_6()
