@@ -63,6 +63,12 @@ where `K0_ROOT` says): a k0 built without it answers that it has none. Everythin
 comes from the Mac, fonts included. The apps are put on one's own devices with a cable, in developer
 mode; an iPhone's lasts as long as its signature, a year with a paid account.
 
+The first time on an iPhone: *Trust* this Mac on the phone, switch on Developer Mode (Settings →
+Privacy & Security), and accept whatever agreement Apple has pending on its developer site. If
+signing stops at `errSecInternalComponent`, the Mac does not let its tools use the key: run, in a
+Terminal, `security set-key-partition-list -S apple-tool:,apple:,codesign: -s
+~/Library/Keychains/login.keychain-db`, which asks for the Mac's password.
+
 ## Trying it
 
 - `cargo test`: the door and who may come in (`server/src/mobile/tests.rs`), the core, the slim lines
