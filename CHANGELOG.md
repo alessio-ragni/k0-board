@@ -6,8 +6,17 @@ backwards.
 
 ## [Unreleased]
 
+### Added
+
+- **Give a star to the tabs that matter today.** Every session's tab has a star on its left: click it and
+  the tab goes next to k0, after the ones already starred, and stays there. It no longer moves when its
+  colour changes or when you scroll the others. Click again and it goes back among them. Stars are still
+  there after a restart.
+
 ### Changed
 
+- **⌘1 to ⌘9 are the starred tabs, and only those.** They used to follow the order of the tabs, so the same
+  number kept opening a different session. The other tabs have no number any more.
 - **A story has one colour, everywhere.** The colour of its note on the board is now the colour of its
   tab, of the dot beside its name in a message, in **Story**, in ⌘K, under an `@`, in List and in
   Roadmap, on the phone too. Before, the same story could be yellow on the board, blue in a message and

@@ -227,7 +227,23 @@ pub fn keep_files_shown(shown: bool) -> std::io::Result<()> {
     keep_layout("files_shown", json!(shown))
 }
 
+/// The sessions whose tabs have a star, in their order. Those not open now are there too: opened
+/// again, they find their star.
+pub fn starred() -> Vec<String> {
+    let all: Value = std::fs::read(layout_file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    all["starred"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect()
+}
+
+pub fn keep_starred<'a>(sessions: impl Iterator<Item = &'a str>) -> std::io::Result<()> {
+    // The oldest go when there are too many: most are sessions never opened again.
+    let all: Vec<&str> = sessions.collect();
+    keep_layout("starred", json!(all[all.len().saturating_sub(KEPT)..]))
+}
+
 fn keep_layout(key: &str, value: Value) -> std::io::Result<()> {
+    // One file for several things, each written when it changes: one at a time, or one is lost.
+    static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let mut all: serde_json::Map<String, Value> =
         std::fs::read(layout_file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     all.insert(key.into(), value);

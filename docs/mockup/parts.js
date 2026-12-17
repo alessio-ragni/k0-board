@@ -5,7 +5,7 @@
 let awake = true
 const fresh = () => {
   const one = (v, k) => ({ v, k, sheet:null, menu:null, voice:null, form:null, file:null })
-  return { mac:{ ...one('session', 'K12'), panel:true, tab:'context', find:null, find_repo:null, types:[], module:null, tickets:false, ticket:null, uat:false, only:false, docs:false, off:[] }, phone:one('home', null), tablet:one('home', 'K12'), web:{ ...one('home', 'K12'), wide:true } }
+  return { mac:{ ...one('session', 'K12'), panel:true, tab:'context', find:null, find_repo:null, types:[], module:null, tickets:false, ticket:null, uat:false, only:false, docs:false, off:[], stars:[] }, phone:one('home', null), tablet:one('home', 'K12'), web:{ ...one('home', 'K12'), wide:true } }
 }
 let nav = fresh()
 const splits = d => d === 'tablet' || d === 'web' && nav.web.wide     // the list stays on the left
@@ -16,6 +16,7 @@ const esc = t => String(t).replace(/[&<>"]/g, c => ({'&':'&amp;', '<':'&lt;', '>
 const b = (a, label, o = {}) => `<button type="button" data-a="${a}"${o.d ? ` data-d="${o.d}"` : ''}${o.k ? ` data-k="${o.k}"` : ''}${o.x !== undefined ? ` data-x="${esc(o.x)}"` : ''} class="${o.c ?? 'btn'}"${o.off ? ' disabled' : ''}${o.aria ? ` aria-label="${esc(o.aria)}"` : ''} ${o.more || ''}>${label}</button>`
 const svg = (path, w = 24) => `<svg class="i" viewBox="0 0 24 24" width="${w}" height="${w}" aria-hidden="true">${path}</svg>`
 const icon = {
+  star:svg('<path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01z"/>', 14),
   mic:svg('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/>'), down:svg('<path d="M6 9l6 6 6-6"/>', 15),
   panel:svg('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/>', 19), copy:svg('<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a1 1 0 0 1 1-1h9"/>', 14),
   plus:svg('<path d="M12 5v14M5 12h14"/>'), list:svg('<rect x="4" y="5" width="16" height="3.4" rx="1"/><rect x="4" y="10.3" width="16" height="3.4" rx="1"/><rect x="4" y="15.6" width="16" height="3.4" rx="1"/>'), go:svg('<path d="M7 5l11 7-11 7z"/>'), run:svg('<path d="M3 12h4l3 7 4-14 3 7h4"/>'), again:svg('<path d="M4 12a8 8 0 1 1 2.5 5.8M4 19v-5h5"/>', 20),

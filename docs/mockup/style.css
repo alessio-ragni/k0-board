@@ -100,6 +100,10 @@ main{padding:22px 24px 40px}
 .tabs{display:flex;flex:1;min-width:0;overflow-x:auto;scrollbar-width:none;position:relative}
 .tab{display:flex;align-items:center;border-radius:8px 8px 0 0;flex:none;border:1px solid transparent;border-bottom:0}
 .tab:not(.front):hover{border-color:var(--border)}
+.tabs.starred{flex:none;max-width:60%}
+.mac .tab .star{padding:0 0 0 9px;color:var(--muted-foreground)}.mac .tab .star+button{padding-left:6px}
+.mac .tab.front .star{color:inherit}.tab .star:not(.on):not(:hover){opacity:.6}
+.tab .star:hover,.tab .star.on{color:var(--foreground)}.tab .star:is(:hover,.on) path{fill:currentColor}
 .mac .strip button{height:30px;font-size:14px;padding:0 11px;gap:7px}
 .mac .tab .x{padding:0 10px 0 0}
 
