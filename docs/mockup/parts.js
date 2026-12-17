@@ -5,7 +5,7 @@
 let awake = true
 const fresh = () => {
   const one = (v, k) => ({ v, k, sheet:null, menu:null, voice:null, form:null, file:null })
-  return { mac:{ ...one('session', 'K12'), panel:true, tab:'context', find:null, find_repo:null, types:[], module:null, tickets:false, ticket:null, uat:false, look:null, renaming:null, weekends:true, only:false, docs:false, off:[], stars:[] }, phone:one('home', null), tablet:one('home', 'K12'), web:{ ...one('home', 'K12'), wide:true } }
+  return { mac:{ ...one('session', 'K12'), panel:true, tab:'context', find:null, find_repo:null, types:[], module:null, tickets:false, ticket:null, uat:false, look:null, renaming:null, weekends:true, only:false, docs:false, off:[], stars:[], power:'Nerd' }, phone:one('home', null), tablet:one('home', 'K12'), web:{ ...one('home', 'K12'), wide:true } }
 }
 let nav = fresh()
 const splits = d => d === 'tablet' || d === 'web' && nav.web.wide     // the list stays on the left
@@ -23,10 +23,19 @@ const icon = {
 }
 const stripped = h => h.replace(/<[^>]+>/g, '')
 
-const labels = s => { const [t, m] = labelsOf(s); return t || m ? `<div class="labels">${t ? `<span>${t}</span>` : ''}${m ? `<span class="module">${m}</span>` : ''}</div>` : '' }
+// The icon of a type: board/src/glyph.rs `of_type`. Alone on the Mac, where the pointer says the word; with it elsewhere.
+const TYPE_ICON = {
+  Bug:'<path d="M16.5 14a4.5 6 0 1 1-9 0a4.5 6 0 1 1 9 0M12 11v9M9.8 6L8 3.5M14.2 6L16 3.5M7.5 12L4 10M16.5 12L20 10M7.5 15H3.5M16.5 15H20.5M8.2 17.5L5 20M15.8 17.5L19 20"/>',
+  Feature:'<path d="M12 3Q12.8 11.2 21 12Q12.8 12.8 12 21Q11.2 12.8 3 12Q11.2 11.2 12 3Z"/>',
+  Change:'<path d="M4 8h16M16 4l4 4-4 4M20 16H4M8 12l-4 4 4 4"/>',
+  Question:'<path d="M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0M9.3 9.5C9.3 6.2 14.7 6.2 14.7 9.5C14.7 11.6 12 11.8 12 13.8M12 17v.1"/>',
+  Chore:'<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76Z"/>',
+}
+const typeIcon = (t, size = 15) => svg(TYPE_ICON[t] || '<path d="M4 4h7.5L20 12.5L12.5 20L4 11.5Z"/>', size)
+const labels = (s, d) => { const [t, m] = labelsOf(s); return t || m ? `<div class="labels">${t ? d === 'mac' ? `<span class="alone" role="img" aria-label="${t}" title="${t}">${typeIcon(t)}</span>` : `<span>${typeIcon(t, 13)}${t}</span>` : ''}${m ? `<span class="module">${m}</span>` : ''}</div>` : '' }
 function note(s, d, o = {}) {
   const mic = o.mic && s.st === 'turn' && awake
-  return `<div class="note-wrap ${mic ? 'has-mic' : ''}">${b('open', `<div class="l1"><b>${s.key}</b><span>${stateOf(s)}</span><span>${s.repo} · ${s.ago}</span></div><div class="t">${esc(s.title)}</div><div class="w">${esc(wantsOf(s))}</div>${o.labels ? labels(s) : ''}`, {d, k:s.key, c:`note n-${onBoard(s)} ${o.slim ? 'slim' : ''} ${splits(d) && !['new', 'pair'].includes(nav[d].v) && nav[d].k === s.key ? 'here' : ''}`})}${mic ? b('mic', icon.mic, {d, k:s.key, x:'draft', c:'say', aria:`Speak to ${name(s)}`}) : ''}</div>`
+  return `<div class="note-wrap ${mic ? 'has-mic' : ''}">${b('open', `<div class="l1"><b>${s.key}</b><span>${stateOf(s)}</span><span>${s.repo} · ${s.ago}</span></div><div class="t">${esc(s.title)}</div><div class="w">${esc(wantsOf(s))}</div>${o.labels ? labels(s, d) : ''}`, {d, k:s.key, c:`note n-${onBoard(s)} ${o.slim ? 'slim' : ''} ${splits(d) && !['new', 'pair'].includes(nav[d].v) && nav[d].k === s.key ? 'here' : ''}`})}${mic ? b('mic', icon.mic, {d, k:s.key, x:'draft', c:'say', aria:`Speak to ${name(s)}`}) : ''}</div>`
 }
 
 // Claude's text: links, lists whose lines can be answered, code with its Copy.

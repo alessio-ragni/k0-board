@@ -108,6 +108,17 @@ fn bind_keys(cx: &mut App) {
 /// The zoom ladder: ten points a click.
 pub const STEPS: [f32; 18] = [0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2.0];
 
+/// The menus of the bar and of the pages' titles: one at a time, under its own button.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Menu {
+    New,
+    States,
+    Types,
+    Module,
+    Mode,
+    Repo,
+}
+
 /// Where things were drawn in the last frame: what arrows are drawn between and dropped on.
 #[derive(Default)]
 pub(crate) struct Geo {
@@ -117,9 +128,8 @@ pub(crate) struct Geo {
     pub content: Option<Bounds<Pixels>>,
     pub zoom_box: Option<Bounds<Pixels>>,
     pub root: Option<Bounds<Pixels>>,
-    /// The bar's two menu buttons, wherever the bar has put them: their menus open under them.
-    pub repo_filter: Option<Bounds<Pixels>>,
-    pub module_filter: Option<Bounds<Pixels>>,
+    /// The buttons with a menu, wherever they have been put: their menus open under them.
+    pub buttons: HashMap<Menu, Bounds<Pixels>>,
     /// The zoom the content was laid out at.
     pub drawn_z: f32,
 }
@@ -214,9 +224,7 @@ pub struct BoardView {
     pub(crate) inherited_open: bool,
     pub(crate) ask: Option<Ask>,
     pub(crate) finder: Option<Finder>,
-    pub(crate) new_menu: bool,
-    pub(crate) repo_menu: bool,
-    pub(crate) module_menu: bool,
+    pub(crate) menu: Option<Menu>,
     pub(crate) epic_dialog: Option<String>,
     pub(crate) toast: Option<String>,
     toast_wait: Option<Task<()>>,
@@ -361,9 +369,7 @@ impl BoardView {
             inherited_open: false,
             ask: None,
             finder: None,
-            new_menu: false,
-            repo_menu: false,
-            module_menu: false,
+            menu: None,
             epic_dialog: None,
             toast: None,
             toast_wait: None,
@@ -515,7 +521,7 @@ impl BoardView {
         !s.done() && !asks
     }
 
-    /// Kanban or List, as the switch on the bar does.
+    /// Board or List, as the switch on the bar does.
     pub fn set_list(&mut self, list: bool, cx: &mut Context<Self>) {
         self.prefs.list = list;
         self.prefs.roadmap = false;
@@ -1268,6 +1274,7 @@ impl BoardView {
             || self.ask.is_some()
             || self.finder.is_some()
             || self.epic_dialog.is_some()
+            || self.menu.is_some()
             || !vp.contains(&p)
             || self.geo.borrow().zoom_box.is_some_and(|z| z.contains(&p));
         if still {
@@ -1329,7 +1336,7 @@ impl BoardView {
     pub(crate) fn choose_repo(&mut self, path: String, cx: &mut Context<Self>) {
         self.prefs.repo = path;
         self.prefs.save();
-        self.repo_menu = false;
+        self.menu = None;
         if self.is_roadmap() {
             self.load_roadmap(cx);
         }
@@ -1348,17 +1355,16 @@ impl BoardView {
         logic::fuzzy(&all, &self.q_repo.read(cx).value(), |(_, n)| n.clone())
     }
 
-    /// The stories in scope: the lane, the repository and the pills, applied once for both views.
+    /// The stories in scope: the lane and the two menus, applied once for both views. The repository
+    /// picked in Roadmap or Tickets is theirs: Board and List always have them all.
     pub(crate) fn pool(&self) -> (Vec<Story>, Vec<Story>) {
         let Some(b) = &self.board else { return (vec![], vec![]) };
         let lane = self.lane_epic();
-        let only = if lane.is_some() { "" } else { self.prefs.repo.as_str() };
         let pool: Vec<Story> = b
             .stories()
             .iter()
             .filter(|s| {
                 lane.as_ref().is_none_or(|e| s.epic_key.as_deref() == Some(&e.key) && s.project_path == e.project_path)
-                    && (only.is_empty() || s.project_path == only)
             })
             .cloned()
             .collect();
@@ -1374,7 +1380,7 @@ impl BoardView {
         (pool, visible)
     }
 
-    /// A type pill: off hides the stories of that type, `""` those with none.
+    /// A line of the types' menu: off hides the stories of that type, `""` those with none.
     pub(crate) fn toggle_type(&mut self, kind: &str, cx: &mut Context<Self>) {
         if !self.prefs.hidden_types.remove(kind) {
             self.prefs.hidden_types.insert(kind.into());
@@ -1386,7 +1392,7 @@ impl BoardView {
     pub(crate) fn choose_module(&mut self, module: Option<String>, cx: &mut Context<Self>) {
         self.prefs.module = module;
         self.prefs.save();
-        self.module_menu = false;
+        self.menu = None;
         cx.notify();
     }
 
@@ -1917,10 +1923,8 @@ impl BoardView {
         } else if self.arrow_menu.is_some() || self.arrow_pinned.is_some() {
             self.arrow_menu = None;
             self.arrow_pinned = None;
-        } else if self.new_menu || self.repo_menu || self.module_menu || self.epic_dialog.is_some() {
-            self.new_menu = false;
-            self.repo_menu = false;
-            self.module_menu = false;
+        } else if self.menu.is_some() || self.epic_dialog.is_some() {
+            self.menu = None;
             self.epic_dialog = None;
         } else if self.side.is_some() {
             self.shut_side(cx);

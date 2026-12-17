@@ -46,13 +46,11 @@ impl BoardView {
         let (_, visible) = self.pool();
         let Some(b) = self.board.clone() else { return div().into_any_element() };
         let lane = self.lane_epic();
-        let only = if lane.is_some() { String::new() } else { self.prefs.repo.clone() };
         let epics: Vec<_> = b
             .settled
             .epics
             .iter()
             .filter(|e| lane.as_ref().is_none_or(|x| x.key == e.key && x.project_path == e.project_path))
-            .filter(|e| only.is_empty() || e.project_path == only)
             .cloned()
             .collect();
         let tree = logic::grouped(&visible, &epics);
@@ -250,11 +248,14 @@ impl BoardView {
                     .id(SharedString::from(format!("labels-{id}"))).test_support()
                     .flex_none()
                     .w(px(150.))
-                    .truncate()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
                     .text_size(l.t(13.))
                     .text_color(l.muted)
                     .tooltip(tip("Its type and its module"))
-                    .child(labels_of(s)),
+                    .when(!s.kind.is_empty(), |d| d.child(glyph(Glyph::of_type(&s.kind), px(14.), l.muted)))
+                    .child(div().min_w_0().truncate().child(labels_of(s))),
             )
             .child(div().flex_none().w(px(20.)).when(s.starred, |d| d.child(glyph(Glyph::Flag, px(13.), l.warn))))
             .child(

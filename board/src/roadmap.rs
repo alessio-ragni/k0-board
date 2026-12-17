@@ -170,7 +170,7 @@ impl Roadmap {
 pub(crate) type Places = Rc<RefCell<HashMap<i64, Bounds<Pixels>>>>;
 
 impl BoardView {
-    /// Roadmap on the bar's switch, or back to Kanban or List.
+    /// Roadmap on the bar's switch, or back to Board or List.
     pub fn set_roadmap(&mut self, on: bool, cx: &mut Context<Self>) {
         self.prefs.roadmap = on;
         self.prefs.tickets = false;
@@ -253,7 +253,8 @@ impl BoardView {
                 self.load_roadmap(cx);
             }
             let said = self.road_trouble.clone().unwrap_or_else(|| "Reading the road…".into());
-            return page.child(div().text_color(l.muted).child(said)).into_any_element();
+            // The title stays, or a road that cannot be read would leave no way to another.
+            return page.child(self.repo_title("the road", &l, cx)).child(div().mt(px(14.)).text_color(l.muted).child(said)).into_any_element();
         };
         let open_id = match self.side {
             Some(Side::Story(id)) => Some(id),
@@ -305,9 +306,9 @@ impl BoardView {
         body.push(
             div()
                 .flex()
-                .items_baseline()
+                .items_center()
                 .gap(px(12.))
-                .child(div().font_weight(FontWeight::SEMIBOLD).text_size(l.t(crate::look::COLUMN_NAME + 4.)).text_color(l.heading).child(format!("{} — the road", road.repo_name)))
+                .child(self.repo_title("the road", &l, cx))
                 .child(div().ml_auto().text_size(l.t(13.)).text_color(l.muted).child(format!(
                     "{} {} in order, {} {}",
                     road.stages.len(),

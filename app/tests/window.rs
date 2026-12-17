@@ -1573,7 +1573,7 @@ fn the_tabs_are_tabs() {
     r.until("ready", |v| v.session().talk.phase == Phase::Idle);
     // A session in front: its tab is filled with its state, the yellow of Your turn here.
     let front = looks(&mut r);
-    let fronts: Vec<_> = front.iter().filter(|(_, l)| *l != TabLook::Plain).collect();
+    let fronts: Vec<_> = front[1..].iter().filter(|(_, l)| *l != TabLook::Plain).collect();
     assert_eq!(fronts.len(), 1, "{front:?}");
     assert_eq!(fronts[0].1, filled(&mut r, "IDLE"), "{front:?}");
     // And it reaches down to the bar it belongs to.
@@ -1618,10 +1618,15 @@ fn the_tabs_are_tabs() {
         r.on(|w, cx| view.update(cx, |v, cx| v.obey(no, w, cx))).unwrap();
         r.until("turned down", |v| v.session().talk.phase == Phase::Idle);
     }
-    // The board in front: the neutral tab, none of the others filled.
+    // The board's tab is filled with a session in front too; the line under the tabs is not there.
+    assert_eq!(looks(&mut r)[0].1, TabLook::Board { front: false });
+    assert!(!shown(&mut r, "board-line"));
+    // The board in front: none of the others filled, and its thin line from side to side.
     r.press("cmd-0");
     let board = looks(&mut r);
-    assert_eq!(board[0].1, TabLook::Front(None), "{board:?}");
+    assert_eq!(board[0].1, TabLook::Board { front: true }, "{board:?}");
+    let (line, wide) = r.on(|w, _| (w.find("board-line").bounds(), w.viewport_size().width));
+    assert!(line.size.width == wide && f32::from(line.size.height) <= 4., "{line:?}");
     assert!(board[1..].iter().all(|(_, l)| *l == TabLook::Plain), "{board:?}");
     r.shot("tabs, the board in front");
 }

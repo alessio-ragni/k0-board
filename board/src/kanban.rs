@@ -273,7 +273,6 @@ impl BoardView {
             return (div().into_any_element(), Some(said));
         };
         let lane = self.lane_epic();
-        let only = if lane.is_some() { String::new() } else { self.prefs.repo.clone() };
         let (pool, visible) = self.pool();
         let mut columns: Vec<(Column, Vec<Story>)> = b
             .settled
@@ -291,7 +290,7 @@ impl BoardView {
         if b.mode == "driving" {
             columns.sort_by(|a, b| logic::by_attention(&a.1[0], &b.1[0]));
         }
-        let split = if lane.is_some() || !only.is_empty() {
+        let split = if lane.is_some() {
             logic::Split { open: columns.iter().map(|c| c.0.path.clone()).collect(), old: vec![], alive: HashSet::new() }
         } else {
             let paths: Vec<String> = columns.iter().map(|c| c.0.path.clone()).collect();
@@ -810,14 +809,11 @@ impl BoardView {
                         d.child(
                             div()
                                 .id(SharedString::from(format!("type-{id}"))).test_support()
-                                .px(u(6.))
-                                .py(u(1.))
-                                .rounded(u(4.))
-                                .border_1()
-                                .border_color(soft)
-                                .text_size(u(11.6))
-                                .tooltip(tip("Its type"))
-                                .child(s.kind.clone()),
+                                // The icon alone: the word is under the pointer, and said to who cannot see.
+                                .role(Role::Image)
+                                .aria_label(s.kind.clone())
+                                .tooltip(tip(s.kind.clone()))
+                                .child(glyph(Glyph::of_type(&s.kind), u(15.), soft)),
                         )
                     })
                     .when(backlog && !s.module.is_empty(), |d| {

@@ -1,7 +1,7 @@
 ---
-title: Kanban to work, List to plan
+title: Board to work, List to plan
 card: The same stories two ways: a board of notes for the day's work, and rows of epics, stories and tasks for planning it.
-summary: k0 shows your Claude Code stories two ways — Kanban, a column of notes per repository, and List, every epic, story and task as rows to plan with.
+summary: k0 shows your Claude Code stories two ways — Board, a column of notes per repository, and List, every epic, story and task as rows to plan with.
 kicker: same stories, two shapes
 home: yes
 order: 20
@@ -12,12 +12,12 @@ related: backlog, statuses, always-on
 
 ## One switch, two shapes
 
-The switch in the top bar, in among the filters, says **Kanban** or **List** — and
+The switch in the top bar says **Board** or **List** — and
 [**Roadmap**](/features/roadmap/), which is a page of its own. The first two change the shape
-of what you are looking at and never *what* you are looking at: the state pills, the types, the
-modules, the repository and the epic lane apply to both, so nothing appears or vanishes when you switch.
+of what you are looking at and never *what* you are looking at: the states, the types, the
+modules and the epic lane apply to both, so nothing appears or vanishes when you switch.
 
-**Kanban is for working.** The board you already know — one column per repository, notes that
+**Board is for working.** The board you already know — one column per repository, notes that
 reorder themselves by who is waiting for you. A note at rest is small: its **key**, like `K42`,
 and how long it has been in its state on the top line, the title, and one thin line under it. The
 repository is not repeated on it — it is at the top of the column — so a column holds many more.
@@ -41,9 +41,9 @@ in what order*, and that wants everything at once, in rows you can run your eye 
 - Stop the pointer on a note and it opens: its notes, its epic and its buttons come out, and the
   notes below move down. It stays open while the pointer is in that column; leave the column and
   they all close.
-- Click **Kanban** or **List** in the top bar.
-- To see one kind of work, click the pills of the [types](/features/backlog/) you do not want, or pick
-  a module from its menu. k0 remembers both.
+- Click **Board** or **List** in the top bar.
+- To see one kind of work, open the menu of the [types](/features/backlog/) and switch off those you do not want, or pick
+  a module from its own. k0 remembers both.
 - Hover a note and click the flag in its bottom corner. Once on, the note takes a border in the
   flag's colour, so you can find it from across the room; click again to take it off.
 - Click an epic's label and the board becomes that epic: a strip under the top bar shows a progress

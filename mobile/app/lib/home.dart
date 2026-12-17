@@ -132,7 +132,7 @@ class Note extends StatelessWidget {
   Widget build(BuildContext context) {
     const faint = Color(0x9e000000), dark = Color(0xff2b2b2b);
     final speaks = mic && story.stand == Stand.turn && k0.canWrite && k0.voice && story.here;
-    Widget label(String text, {bool filled = false}) => Container(
+    Widget label(String text, {bool filled = false, IconData? icon}) => Container(
       margin: const EdgeInsets.only(right: 7, top: 5),
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
       decoration: BoxDecoration(
@@ -140,7 +140,14 @@ class Note extends StatelessWidget {
         border: Border.all(color: filled ? Colors.transparent : const Color(0x66000000)),
         borderRadius: BorderRadius.circular(4),
       ),
-      child: Text(text, style: const TextStyle(fontSize: 12, color: faint)),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) Padding(padding: const EdgeInsets.only(right: 4), child: Icon(icon, size: 14, color: faint)),
+          // The icon alone needs a pointer to say its word, and a phone has none.
+          Flexible(child: Text(text, style: const TextStyle(fontSize: 12, color: faint))),
+        ],
+      ),
     );
     return Padding(
       padding: EdgeInsets.only(bottom: slim ? 9 : 12),
@@ -217,7 +224,7 @@ class Note extends StatelessWidget {
                         if (labels && (story.type ?? story.module) != null)
                           Wrap(
                             children: [
-                              if (story.type case final t?) label(t),
+                              if (story.type case final t?) label(t, icon: iconOf(t)),
                               if (story.module case final m?) label(m, filled: true),
                             ],
                           ),
