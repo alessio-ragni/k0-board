@@ -31,7 +31,7 @@ pub fn to_the_clipboard(copied: Copied, cx: &mut App) {
 
 pub fn copied(text: CopiedText) -> Copied {
     // The parser has panicked on odd texts before: what is shown is copied then, as it is.
-    let root = text.markdown.and_then(|source| {
+    let root = text.markdown.map(|source| k0_engine::links::dots_for_others(&source)).and_then(|source| {
         std::panic::catch_unwind(|| markdown::to_mdast(&source, &markdown::ParseOptions::gfm()).ok()).ok().flatten()
     });
     let Some(root) = root else { return Copied { plain: text.plain, html: None } };
@@ -306,7 +306,7 @@ mod tests {
     #[test]
     fn an_answer_keeps_its_bold_its_list_and_its_spaces() {
         let (plain, html) = of("They found **no free time**. The entry is «Full».\n\n**Why it is full:** the first is **8 January**.\n\n\
-             - **Four people:** see [K1617-Live 🔵](k0:story/K1617) for it.\n- **Holidays:** until 7/1.\n\n**What I did**");
+             - **Four people:** see [K1617-Live ●](k0:story/K1617?WORKING#a9c9f5) for it.\n- **Holidays:** until 7/1.\n\n**What I did**");
         assert_eq!(
             plain,
             "They found *no free time*. The entry is «Full».\n\n*Why it is full:* the first is *8 January*.\n\n\

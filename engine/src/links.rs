@@ -16,26 +16,59 @@ pub enum Destination {
     Nowhere,
 }
 
-/// A story as the board knows it: its whole name (`K1700-Terminal-UI`) and its state.
-#[derive(Clone, Debug, PartialEq)]
+/// A story as the board knows it: its whole name (`K1700-Terminal-UI`), its state, and the colour of
+/// its note, which is the colour of the dot after its name.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct StoryRef {
     pub name: String,
     pub state: String,
     pub id: i64,
+    /// What its note's colour says: `ASK`, `IDLE`, `WORKING`, `POSTPONED`…
+    pub status: &'static str,
+    /// That colour as it is drawn now, `0xrrggbb`, and whether only the edge of the dot is.
+    pub colour: u32,
+    pub ring: bool,
 }
 
-/// The dot that says a story's state, in the colour the board gives that state.
-pub fn state_mark(state: &str) -> &'static str {
-    match state {
-        "Discussed" => "🟡",
-        "Planned" => "🟠",
-        "Working" => "🔵",
-        "Review" => "🔴",
-        "Done" => "🟢",
-        "Postponed" => "🟣",
-        "Discarded" => "🟤",
+/// The dot after a story's name. Its colour is in the link's address, and the window draws it.
+const DOT: &str = "●";
+const RING: &str = "○";
+
+/// The nearest a plain text gets to a note's colour, for what is copied out of k0.
+fn emoji(status: &str) -> &'static str {
+    match status {
+        "STOPPED" | "ASK" => "🔴",
+        "PLANNED" => "🟠",
+        "IDLE" => "🟡",
+        "WORKING" | "PLANNING" => "🔵",
+        "COMPLETED" => "🟢",
+        "POSTPONED" => "🟣",
+        "DISCARDED" => "⚫",
         _ => "⚪",
     }
+}
+
+/// A Markdown text on its way out of k0: the dots of its stories' links as emoji, since nobody else
+/// can draw their colours.
+pub fn dots_for_others(markdown: &str) -> String {
+    let mut out = String::with_capacity(markdown.len());
+    let mut rest = markdown;
+    while let Some(at) = rest.find([DOT.chars().next().unwrap(), RING.chars().next().unwrap()]) {
+        let after = &rest[at + DOT.len()..];
+        // `●](k0:story/K1700?IDLE#fde68a)`, with marks between the two or none.
+        let status = after
+            .find("](")
+            .filter(|n| after[..*n].chars().all(|c| matches!(c, '*' | '_' | '~')))
+            .map(|n| after[n + 2..].trim_start_matches('<'))
+            .and_then(|url| url.strip_prefix(STORY))
+            .and_then(|url| url.split(['#', ')', '>']).next())
+            .and_then(|url| url.split_once('?'))
+            .map(|(_, status)| status);
+        out.push_str(&rest[..at]);
+        out.push_str(status.map_or(&rest[at..at + DOT.len()], emoji));
+        rest = after;
+    }
+    out + rest
 }
 
 /// A line of a list as it goes in the box when it is clicked, with its number if it has one:
@@ -61,8 +94,8 @@ pub fn quote(text: &str, number: Option<&str>) -> String {
     lines.join("\n")
 }
 
-/// Every dot [`state_mark`] gives.
-const STATES: [&str; 8] = ["🟡", "🟠", "🔵", "🔴", "🟢", "🟣", "🟤", "⚪"];
+/// Every dot a story's name may have after it: ours, and those in a text copied out of k0.
+const STATES: [&str; 11] = [DOT, RING, "🟡", "🟠", "🔵", "🔴", "🟢", "🟣", "⚫", "🟤", "⚪"];
 
 /// What a command becomes as a link: `k0:command//k0-verify%20K1702`.
 const COMMAND: &str = "k0:command/";
@@ -94,7 +127,8 @@ fn command_name(text: &str) -> Option<&str> {
     ok.then_some(name)
 }
 
-/// What a story's key becomes as a link: `k0:story/K1700`.
+/// What a story's key becomes as a link: `k0:story/K1700`, and `k0:story/K1700?IDLE#fde68a` for one the
+/// board knows: the status of its note and the colour of its dot.
 const STORY: &str = "k0:story/";
 
 /// `K1700`: a K and up to six digits, as the board numbers its stories.
@@ -127,7 +161,7 @@ pub fn destination(target: &str, cwd: &Path) -> Destination {
         return Destination::Command(unescape(command));
     }
     let target = target.trim();
-    if let Some(key) = target.strip_prefix(STORY)
+    if let Some(key) = target.strip_prefix(STORY).and_then(|t| t.split(['?', '#']).next())
         && story_key(key)
     {
         return Destination::Story(key.to_string());
@@ -236,8 +270,9 @@ pub fn linkify(markdown: &str, cwd: &Path) -> String {
     linkify_named(markdown, cwd, &|_| None, &|_| false)
 }
 
-/// As [`linkify`], and a story is always one link, shown by its whole name and the dot of its
-/// state: `K1700` and `K1700-Terminal-UI` both become `[K1700-Terminal-UI 🔵](<k0:story/K1700>)`.
+/// As [`linkify`], and a story is always one link, shown by its whole name and a dot
+/// in the colour of its note: `K1700` and `K1700-Terminal-UI` both become
+/// `[K1700-Terminal-UI ●](<k0:story/K1700?IDLE#fde68a>)`.
 /// A key inside another story's name is part of that name, not a link of its own.
 ///
 /// A command the session knows (`commands` says which), written as `/name` or in code with what
@@ -399,15 +434,16 @@ fn bare(
             if story_key(word) && ends_word && !text[..ix].ends_with("](") {
                 // The name as written: the key and every word joined to it by a hyphen.
                 let mut len = written_name(here, len);
-                let (shown, again) = match names(word) {
+                let (shown, colour, again) = match names(word) {
                     Some(story) => {
                         let title = story.name.strip_prefix(word).unwrap_or_default();
-                        (format!("{} {}", story.name, state_mark(&story.state)), name_again(&here[len..], title))
+                        let dot = if story.ring { RING } else { DOT };
+                        (format!("{} {dot}", story.name), format!("?{}#{:06x}", story.status, story.colour), name_again(&here[len..], title))
                     }
-                    None => (here[..len].to_string(), None),
+                    None => (here[..len].to_string(), String::new(), None),
                 };
                 out.push_str(&text[from..ix]);
-                out.push_str(&format!("[{shown}](<{STORY}{word}>)"));
+                out.push_str(&format!("[{shown}](<{STORY}{word}{colour}>)"));
                 if let Some((kept, again)) = again {
                     out.push_str(kept);
                     len += again;
@@ -627,6 +663,7 @@ mod tests {
             "> 7. Close K1712-Handover with /k0-done, then K7.",
             "the dots k0 added come off"
         );
+        assert_eq!(quote("Close K1712-Handover ● and K7 ○.", None), "> Close K1712-Handover and K7.");
         assert_eq!(quote("The 🔴 light, or Kite 🔵", None), "> The 🔴 light, or Kite 🔵", "any other dot was written");
     }
 
@@ -634,13 +671,13 @@ mod tests {
     fn a_known_story_is_shown_by_its_whole_name() {
         let d = dir();
         let names = |key: &str| {
-            (key == "K1700").then(|| StoryRef { name: "K1700-Terminal-UI".into(), state: "Working".into(), id: 1 })
+            (key == "K1700").then(|| StoryRef { name: "K1700-Terminal-UI".into(), state: "Working".into(), id: 1, status: "WORKING", colour: 0xa9c9f5, ring: false })
         };
-        assert_eq!(linkify_named("See K1700.", &d, &names, &|_| false), "See [K1700-Terminal-UI 🔵](<k0:story/K1700>).");
-        assert_eq!(linkify_named("K1700-Terminal-UI is done", &d, &names, &|_| false), "[K1700-Terminal-UI 🔵](<k0:story/K1700>) is done");
+        assert_eq!(linkify_named("See K1700.", &d, &names, &|_| false), "See [K1700-Terminal-UI ●](<k0:story/K1700?WORKING#a9c9f5>).");
+        assert_eq!(linkify_named("K1700-Terminal-UI is done", &d, &names, &|_| false), "[K1700-Terminal-UI ●](<k0:story/K1700?WORKING#a9c9f5>) is done");
         assert_eq!(
             linkify_named("K1700-Old-Name, then", &d, &names, &|_| false),
-            "[K1700-Terminal-UI 🔵](<k0:story/K1700>), then",
+            "[K1700-Terminal-UI ●](<k0:story/K1700?WORKING#a9c9f5>), then",
             "an old name written whole is the story's link too, under the name it has now"
         );
         assert_eq!(linkify_named("K42 too", &d, &names, &|_| false), "[K42](<k0:story/K42>) too", "unknown: the key alone");
@@ -651,8 +688,24 @@ mod tests {
         );
         assert_eq!(
             linkify_named("del K1703 dal board e nel Log della K1700.", &d, &names, &|_| false),
-            "del [K1703](<k0:story/K1703>) dal board e nel Log della [K1700-Terminal-UI 🔵](<k0:story/K1700>)."
+            "del [K1703](<k0:story/K1703>) dal board e nel Log della [K1700-Terminal-UI ●](<k0:story/K1700?WORKING#a9c9f5>)."
         );
+    }
+
+    #[test]
+    fn the_dot_of_a_story_goes_out_as_an_emoji() {
+        let d = dir();
+        let story = |status, ring| StoryRef { name: "K1-Fix-It".into(), status, colour: 0x1c1c1c, ring, ..Default::default() };
+        let said = |status, ring| linkify_named("See K1.", &d, &|_| Some(story(status, ring)), &|_| false);
+        assert_eq!(said("DISCARDED", true), "See [K1-Fix-It ○](<k0:story/K1?DISCARDED#1c1c1c>).");
+        for (status, mark) in [
+            ("STOPPED", "🔴"), ("ASK", "🔴"), ("PLANNED", "🟠"), ("IDLE", "🟡"), ("WORKING", "🔵"), ("PLANNING", "🔵"),
+            ("BACKLOG", "⚪"), ("COMPLETED", "🟢"), ("POSTPONED", "🟣"), ("DISCARDED", "⚫"),
+        ] {
+            assert!(dots_for_others(&said(status, false)).starts_with(&format!("See [K1-Fix-It {mark}](")), "{status}");
+        }
+        assert_eq!(dots_for_others("● a point ○ of mine"), "● a point ○ of mine");
+        assert_eq!(destination("k0:story/K1700?IDLE#fde68a", &d), Destination::Story("K1700".into()));
     }
 
     #[test]
@@ -666,10 +719,10 @@ mod tests {
                 "K6" => "K6-Why-Not?",
                 _ => return None,
             };
-            Some(StoryRef { name: name.into(), state: "Working".into(), id: 1 })
+            Some(StoryRef { name: name.into(), state: "Working".into(), id: 1, status: "WORKING", colour: 0xa9c9f5, ring: false })
         };
         let said = |text: &str| linkify_named(text, &d, &names, &|_| false);
-        let seller = "[K1751-Migration-Venditori-K1617 🔵](<k0:story/K1751>)";
+        let seller = "[K1751-Migration-Venditori-K1617 ●](<k0:story/K1751?WORKING#a9c9f5>)";
         for (written, shown) in [
             ("la storia **K1751 · Migration-Venditori-K1617** su x", format!("la storia **{seller}** su x")),
             ("K1751 Migration-Venditori-K1617.", format!("{seller}.")),
@@ -684,7 +737,7 @@ mod tests {
             ("**K1751 Migration-Venditori-K1617:** è", format!("**{seller}:** è")),
             ("K1751 · **Migration-Venditori-K1617** è", format!("{seller} è")),
             ("K1751-Migration-Venditori-K1617 · Migration-Venditori-K1617", seller.to_string()),
-            ("K6 (Why not?) e", "[K6-Why-Not? 🔵](<k0:story/K6>) e".to_string()),
+            ("K6 (Why not?) e", "[K6-Why-Not? ●](<k0:story/K6?WORKING#a9c9f5>) e".to_string()),
         ] {
             assert_eq!(said(written), shown, "{written}");
         }
@@ -698,7 +751,7 @@ mod tests {
         ] {
             assert_eq!(said(written), format!("{seller}{left}"), "{written}");
         }
-        assert_eq!(said("K5 release is out"), "[K5-Release 🔵](<k0:story/K5>) release is out", "the sentence going on");
+        assert_eq!(said("K5 release is out"), "[K5-Release ●](<k0:story/K5?WORKING#a9c9f5>) release is out", "the sentence going on");
         assert_eq!(said("K42 · Something"), "[K42](<k0:story/K42>) · Something", "a story the board does not know");
         assert!(names_a_story("see K42") && !names_a_story("OK, Kite"));
     }

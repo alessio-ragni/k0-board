@@ -1889,7 +1889,7 @@ impl Paragraph {
                     links.push((inner_range.clone(), link_mark));
                     replaced.push(link);
                 }
-                node_highlights.push((inner_range, highlight));
+                push_mark(&mut node_highlights, inner_range, highlight, style, &text);
             }
             append_node_highlights(&mut highlights, node_highlights);
             offset += text_len;
@@ -3359,7 +3359,7 @@ impl Paragraph {
                         links.push((inner_range.clone(), link));
                     }
 
-                    node_highlights.push((inner_range, highlight));
+                    push_mark(&mut node_highlights, inner_range, highlight, style, &text);
                 }
 
                 append_node_highlights(&mut highlights, node_highlights);
@@ -3634,7 +3634,7 @@ impl Paragraph {
                     }
                     written.push((link_mark.clone(), link));
                 }
-                node_highlights.push((inner_range, highlight));
+                push_mark(&mut node_highlights, inner_range, highlight, style, &text);
             }
             append_node_highlights(&mut highlights, node_highlights);
             offset += inline_node.text.len();
@@ -3664,6 +3664,35 @@ impl Paragraph {
 /// their siblings: unique among them, though not across nesting levels.
 fn block_element_id(kind: &'static str, span: Option<Span>, ix: usize) -> ElementId {
     (kind, span.map_or(ix, |span| span.start)).into()
+}
+
+/// k0 patch (see `K0-PATCH.md`): the dot that ends the name of a story in its link, and its colour,
+/// which the link's address carries: `[K42-Fix-It ●](k0:story/K42?IDLE#fde68a)`.
+fn story_dot(url: &str, text: &str) -> Option<(usize, gpui::Hsla)> {
+    let (_, hex) = url.strip_prefix("k0:story/")?.split_once('#')?;
+    let dot = text.char_indices().next_back().filter(|(_, c)| matches!(c, '●' | '○'))?.0;
+    Some((dot, gpui::rgb(u32::from_str_radix(hex, 16).ok()?).into()))
+}
+
+/// k0 patch: a mark's highlight over its range, with the dot of a story's link in its own colour and
+/// with no line under it.
+fn push_mark(
+    highlights: &mut Vec<(Range<usize>, InlineHighlight)>,
+    range: Range<usize>,
+    highlight: InlineHighlight,
+    mark: &TextMark,
+    text: &str,
+) {
+    let dot = mark.link.as_ref().and_then(|link| story_dot(&link.url, text.get(range.clone())?));
+    let Some((at, colour)) = dot else {
+        highlights.push((range, highlight));
+        return;
+    };
+    let mut own = highlight.clone();
+    own.style.color = Some(colour);
+    own.style.underline = None;
+    highlights.push((range.start..range.start + at, highlight));
+    highlights.push((range.start + at..range.end, own));
 }
 
 /// A link's underline: a hairline in a translucent link color, so a run of

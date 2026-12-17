@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart' show Color;
 
 import 'look.dart';
 import 'net.dart';
@@ -23,6 +24,9 @@ class Story {
   String get state => _t('state');
   String? get session => raw['session'] as String?;
   Stand get stand => heard ?? Stand.of(raw['stand']);
+
+  /// The colour of its note on the Mac's board, which a session asleep keeps.
+  Color get colour => (stand == Stand.off || stand == Stand.none ? Stand.of(raw['note'] ?? 'none') : stand).colour;
 
   /// What the session says of itself, when this device listens to it: sooner and surer than the board.
   Stand? heard;

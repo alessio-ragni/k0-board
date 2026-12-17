@@ -181,6 +181,8 @@ pub struct Story {
     pub blocked: bool,
     pub next_step: Option<NextStep>,
     pub load: Option<Load>,
+    /// Its session stopped halfway: said by the window that ran it, never by k0's server.
+    pub stopped: bool,
 }
 
 impl Story {
@@ -225,6 +227,7 @@ impl Story {
                 why: text(&step["why"]),
             }),
             load: None,
+            stopped: false,
         }
         .put_away()
     }
@@ -240,6 +243,28 @@ impl Story {
 
     pub fn done(&self) -> bool {
         self.completed_at.is_some()
+    }
+
+    /// What the colour of its note says, which is its colour everywhere a story is named: the status,
+    /// with the two ways of being out of the way told apart, and the session that stopped halfway.
+    pub fn shown(&self) -> &'static str {
+        if self.done() {
+            return "COMPLETED";
+        }
+        if self.stopped {
+            return "STOPPED";
+        }
+        match self.status.as_str() {
+            "ASK" => "ASK",
+            "PLANNED" => "PLANNED",
+            "IDLE" => "IDLE",
+            "WORKING" => "WORKING",
+            "PLANNING" => "PLANNING",
+            "COMPLETED" => "COMPLETED",
+            "OUT" if self.state == "Discarded" => "DISCARDED",
+            "OUT" => "POSTPONED",
+            _ => "BACKLOG",
+        }
     }
 
     /// A session that is open, on a story that is not finished.

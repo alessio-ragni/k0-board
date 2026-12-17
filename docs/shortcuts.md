@@ -11,9 +11,10 @@ it is. They cannot be changed yet.
 - **⌘⇧ + a letter is a k0 action** on the story of the session in front, by its first letter:
   ⌘⇧S Discuss, ⌘⇧P Plan, ⌘⇧W Work, ⌘⇧U Ultrawork, ⌘⇧V Verify, ⌘⇧D Done; the UAT is ⌘⇧T, for *try*, since U is taken. They work on any story that is not closed or put
   aside, whatever its next step.
-- **⌘⌥ + an arrow moves you**: ⌘⌥← and ⌘⌥→ go to the session before and after.
+- **⌘⌥ + an arrow moves you**: ⌘⌥← goes back to what was in front before — a session, the
+  board, Settings or another page — and ⌘⌥→ forward again, as in a browser. A tab that was closed is skipped.
 - **⌘ + a number goes to a place**: ⌘0 the board, ⌘1 … ⌘9 the session tabs as they are shown —
-  the strong red of one that stopped halfway, red, orange, yellow, blue, white, and within a colour the order they were opened. Going to a session, by
+  the strong red of one that stopped halfway, red, orange, yellow, blue, white, and within a colour those awake first, in the order they were opened. Going to a session, by
   key or by a click on its tab, puts the cursor in its box.
 - **The keys every Mac app has stay what they are**: ⌘C, ⌘V (pictures and files too), ⌘X, ⌘Z, ⌘A, ⌘, for
   Settings, ⌘+ and ⌘− for the size of the text.
@@ -25,8 +26,8 @@ it is. They cannot be changed yet.
 |---|---|---|
 | ⌘0 | Ctrl+0 | The board |
 | ⌘1 … ⌘9 | Ctrl+1 … Ctrl+9 | The session tab in that place, as shown: stopped, red, orange, yellow, blue, white |
-| ⌘⌥← | Ctrl+Alt+← | The session before (from the last, round to the first) |
-| ⌘⌥→ | Ctrl+Alt+→ | The session after |
+| ⌘⌥← | Ctrl+Alt+← | Back, to where you were |
+| ⌘⌥→ | Ctrl+Alt+→ | Forward again |
 | ⌘K | Ctrl+K | Search |
 | ⌘, | Ctrl+, | Settings |
 | ⌘F | Ctrl+F | Show or hide the side panel (Context, Story, Files) |

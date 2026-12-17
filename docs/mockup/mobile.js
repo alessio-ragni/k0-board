@@ -12,7 +12,7 @@ function strip(d) {
   let shown = all.slice(0, room)
   if (front && !shown.includes(front)) shown = [...all.slice(0, room - 1), front]
   const more = all.length - shown.length
-  return `<nav class="strip" aria-label="Sessions">${b('home', 'k0', {d, c:'board ' + (front ? '' : 'front'), aria:'Who waits for you'})}${shown.map(s => b('open', `${s === front ? '' : `<span class="dot st-${s.st}"></span>`}${s.key}`, {d, k:s.key, c:`st-${s.st} ${s === front ? 'front' : ''}`, aria:`${name(s)}, ${stateOf(s)}`})).join('')}${more > 0 ? b('home', `+${more}`, {d, c:'more', aria:`${more} more sessions`}) : ''}</nav>`
+  return `<nav class="strip" aria-label="Sessions">${b('home', 'k0', {d, c:'board ' + (front ? '' : 'front'), aria:'Who waits for you'})}${shown.map(s => b('open', `${s === front ? '' : `<span class="dot st-${onBoard(s)}"></span>`}${s.key}`, {d, k:s.key, c:`st-${onBoard(s)} ${s === front ? 'front' : ''}`, aria:`${name(s)}, ${stateOf(s)}`})).join('')}${more > 0 ? b('home', `+${more}`, {d, c:'more', aria:`${more} more sessions`}) : ''}</nav>`
 }
 
 function list(d) {

@@ -176,7 +176,7 @@ pub fn card(ix: usize, ask: &Ask, draft: Option<&Draft>, cwd: &Path, cx: &mut Co
         .p_4()
         .rounded_lg()
         .border_1()
-        .border_color(if open { look::state(look::Stand::asked(&ask.kind)) } else { cx.theme().border })
+        .border_color(if open { look::state(look::Stand::asked(&ask.kind), cx) } else { cx.theme().border })
         // Written on: the same red as "Needs answer", only stronger.
         .when(open && outlined(ask, draft, cx), |d| d.border_2())
         .bg(cx.theme().background);

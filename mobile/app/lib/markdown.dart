@@ -328,7 +328,7 @@ class _ClaudeTextState extends State<ClaudeText> {
               TextSpan(text: story.name, style: _link(s, wavy: true), recognizer: _tap(() => open(story))),
               WidgetSpan(
                 alignment: PlaceholderAlignment.middle,
-                child: Padding(padding: const EdgeInsets.only(left: 4), child: Dot(story.stand.colour)),
+                child: Padding(padding: const EdgeInsets.only(left: 4), child: Dot(story.colour)),
               ),
             ],
           );

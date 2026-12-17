@@ -28,7 +28,7 @@ actions!(
     k0_desk,
     [
         ShowBoard, Tab1, Tab2, Tab3, Tab4, Tab5, Tab6, Tab7, Tab8, Tab9, Search, OpenSettings, Bigger, Smaller, ToggleFiles,
-        VerifyStory, DoneStory, NextMode, PrevSession, NextSession, DiscussStory, PlanStory, WorkStory, EveryMode, Quit, CheckForUpdates, RestartToUpdate, AboutK0,
+        VerifyStory, DoneStory, NextMode, Back, Forward, DiscussStory, PlanStory, WorkStory, EveryMode, Quit, CheckForUpdates, RestartToUpdate, AboutK0,
         UltraworkStory, UatStory
     ]
 );
@@ -38,8 +38,8 @@ actions!(
 pub const SHORTCUTS: [(&str, &str); 22] = [
     ("0", "The board"),
     ("1", "The first session tab (2 … 9 for the next ones)"),
-    ("alt-left", "The session before"),
-    ("alt-right", "The session after"),
+    ("alt-left", "Back, to where you were"),
+    ("alt-right", "Forward again"),
     ("k", "Search"),
     (",", "Settings"),
     ("f", "Show or hide the side panel"),
@@ -89,18 +89,56 @@ pub fn shown_key(key: &str) -> String {
 }
 
 /// Where a tab goes by its colour: the strong red of one that stopped halfway, then red (a question
-/// for the person), orange (a plan or a permission), yellow (their turn), blue (Claude at work), and
-/// white (asleep).
-pub fn rank(stand: look::Stand) -> u8 {
-    use look::Stand;
-    match stand {
-        Stand::Stopped => 0,
-        Stand::Answer => 1,
-        Stand::Approval => 2,
-        Stand::Idle => 3,
-        Stand::Working | Stand::Starting => 4,
-        Stand::Off => 5,
+/// for the person), orange (a plan or a permission), yellow (their turn), blue (Claude at work),
+/// white (a session on no story, asleep), and those of stories over or put aside. Of one colour,
+/// those awake go before those asleep.
+pub fn rank(status: &str, asleep: bool) -> u8 {
+    let colour = match status {
+        "STOPPED" => 0,
+        "ASK" => 1,
+        "PLANNED" => 2,
+        "IDLE" => 3,
+        "WORKING" | "PLANNING" => 4,
+        "BACKLOG" => 5,
+        _ => 6,
+    };
+    colour * 2 + u8::from(asleep)
+}
+
+/// From here on a tab does not go by when it started waiting: past the reds and the orange.
+const CALM: u8 = 6;
+
+/// What the colour of a session says: where it stands while its Claude is there, and asleep what the
+/// note of its story says. One on no story is white.
+pub fn status_of(talk: &k0_engine::conversation::Conversation, story: Option<i64>, cx: &App) -> &'static str {
+    let stand = look::Stand::of(talk);
+    let note = || {
+        let names = cx.try_global::<StoryNames>()?;
+        names.0.values().find(|s| Some(s.id) == story).map(|s| s.status).filter(|s| !s.is_empty())
+    };
+    story.filter(|_| stand == look::Stand::Off).and_then(|_| note()).unwrap_or(look::status(stand))
+}
+
+/// The colour a story has wherever it is named: its note's, or what its state says when the board
+/// does not have it.
+pub fn story_status(id: i64, state: &str, cx: &App) -> &'static str {
+    story_by_id(id, cx).map(|s| s.status).filter(|s| !s.is_empty()).unwrap_or(k0_board_view::logic::status_of_state(state))
+}
+
+/// The dots of the stories' names in the colours of the theme in force.
+pub fn paint_dots(cx: &mut App) {
+    let Some(names) = cx.try_global::<StoryNames>().map(|n| n.0.clone()) else { return };
+    let painted = in_colour(names.clone(), cx);
+    if painted != names {
+        cx.set_global(StoryNames(painted));
     }
+}
+
+fn in_colour(mut names: HashMap<String, k0_engine::links::StoryRef>, cx: &App) -> HashMap<String, k0_engine::links::StoryRef> {
+    for story in names.values_mut() {
+        (story.colour, story.ring) = look::written_dot(story.status, cx);
+    }
+    names
 }
 
 /// The tabs in the order they are shown: by colour (see [`rank`]); the red and the orange ones in the order they
@@ -108,7 +146,7 @@ pub fn rank(stand: look::Stand) -> u8 {
 /// its colour changes. `all` is in opening order: (key, rank, waiting since).
 pub fn order<K: Copy>(all: &[(K, u8, u64)]) -> Vec<K> {
     let mut sorted: Vec<(usize, &(K, u8, u64))> = all.iter().enumerate().collect();
-    sorted.sort_by_key(|(opened, (_, rank, since))| (*rank, if *rank <= 2 { *since } else { 0 }, *opened));
+    sorted.sort_by_key(|(opened, (_, rank, since))| (*rank, if *rank < CALM { *since } else { 0 }, *opened));
     sorted.into_iter().map(|(_, (k, _, _))| *k).collect()
 }
 
@@ -251,8 +289,8 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new(cmd!("m"), NextMode, None),
         KeyBinding::new(cmd!("shift-m"), EveryMode, None),
         // Not ⌘⇧ and an arrow: in a text box that selects to the end of the line, as everywhere.
-        KeyBinding::new(cmd!("alt-left"), PrevSession, None),
-        KeyBinding::new(cmd!("alt-right"), NextSession, None),
+        KeyBinding::new(cmd!("alt-left"), Back, None),
+        KeyBinding::new(cmd!("alt-right"), Forward, None),
         // The box binds this to a key of its own: ours wins there too, as the scheme says.
         KeyBinding::new(cmd!("f"), ToggleFiles, Some("Input")),
     ]);
@@ -266,8 +304,8 @@ pub fn bind(cx: &mut App) {
     cx.on_action(|_: &Tab7, cx| on_desk(cx, |d, w, cx| d.show_number(7, w, cx)));
     cx.on_action(|_: &Tab8, cx| on_desk(cx, |d, w, cx| d.show_number(8, w, cx)));
     cx.on_action(|_: &Tab9, cx| on_desk(cx, |d, w, cx| d.show_number(9, w, cx)));
-    cx.on_action(|_: &PrevSession, cx| on_desk(cx, |d, w, cx| d.step_session(false, w, cx)));
-    cx.on_action(|_: &NextSession, cx| on_desk(cx, |d, w, cx| d.step_session(true, w, cx)));
+    cx.on_action(|_: &Back, cx| on_desk(cx, |d, w, cx| d.step(false, w, cx)));
+    cx.on_action(|_: &Forward, cx| on_desk(cx, |d, w, cx| d.step(true, w, cx)));
     cx.on_action(|_: &Search, cx| on_desk(cx, |d, w, cx| d.search(w, cx)));
     cx.on_action(|_: &OpenSettings, cx| on_desk(cx, |d, _, cx| d.toggle_settings(cx)));
     cx.on_action(|_: &Bigger, cx| settings::bigger(cx));
@@ -683,6 +721,18 @@ pub enum Page {
     Other,
 }
 
+/// A place somebody was in, to go back to.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Place {
+    Board,
+    Session(EntityId),
+    Settings,
+    Page(Kind),
+}
+
+/// How many places back ⌘⌥← can go.
+const TRAIL: usize = 100;
+
 /// The calm line in the title bar once an update is downloaded: Restart, which waits for the
 /// sessions at work, and Force restart, which does not.
 fn update_notice(cx: &mut Context<DeskView>) -> Option<AnyElement> {
@@ -805,8 +855,8 @@ impl TabLook {
     }
 }
 
-pub fn tab_look(active: bool, stand: Option<look::Stand>) -> TabLook {
-    if active { TabLook::Front(stand.map(look::state)) } else { TabLook::Plain }
+pub fn tab_look(active: bool, colour: Option<Hsla>) -> TabLook {
+    if active { TabLook::Front(colour) } else { TabLook::Plain }
 }
 
 pub struct DeskView {
@@ -838,6 +888,9 @@ pub struct DeskView {
     strip_at: Option<(Page, usize, f32)>,
     /// The story gone to from another session's Story tab, until its own tab is in front.
     landing: Option<i64>,
+    /// The places that were in front, in order, and which of them is in front now: ⌘⌥← and ⌘⌥→.
+    trail: Vec<Place>,
+    trail_at: usize,
     /// The sessions waiting for the person, with the moment they started to.
     waiting_since: HashMap<EntityId, u64>,
     _subscriptions: Vec<Subscription>,
@@ -858,7 +911,7 @@ impl DeskView {
                 if board.board().is_none() {
                     return;
                 }
-                let names = board.story_names();
+                let names = in_colour(board.story_names(), cx);
                 if cx.try_global::<StoryNames>().is_none_or(|n| n.0 != names) {
                     cx.set_global(StoryNames(names));
                 }
@@ -906,6 +959,8 @@ impl DeskView {
             strip_was: Strip::default(),
             strip_at: None,
             landing: None,
+            trail: vec![Place::Board],
+            trail_at: 0,
             _subscriptions: subscriptions,
         }
         .with_notice(cx)
@@ -976,6 +1031,7 @@ impl DeskView {
         let subscription = cx.subscribe(&page, |this, _, event: &PageEvent, cx| match event {
             PageEvent::Close => {
                 this.extra = None;
+                this.forget(|p| matches!(p, Place::Page(_)));
                 this.show(Page::Board, cx);
             }
         });
@@ -1010,15 +1066,26 @@ impl DeskView {
             .sessions
             .iter()
             .map(|s| {
-                let stand = look::Stand::of(&s.read(cx).session().talk);
-                (s.entity_id(), rank(stand), self.waiting_since.get(&s.entity_id()).copied().unwrap_or(u64::MAX))
+                let v = s.read(cx);
+                let talk = &v.session().talk;
+                let asleep = look::Stand::of(talk) == look::Stand::Off;
+                (s.entity_id(), rank(status_of(talk, v.story(), cx), asleep), self.waiting_since.get(&s.entity_id()).copied().unwrap_or(u64::MAX))
             })
             .collect();
         order(&facts).into_iter().filter_map(|id| self.sessions.iter().find(|s| s.entity_id() == id).cloned()).collect()
     }
 
     /// Which sessions wait for the person, or stopped halfway, and since when: the first to ask is the first tab.
-    fn note_waiting(&mut self, cx: &App) {
+    fn note_waiting(&mut self, cx: &mut Context<Self>) {
+        // The notes of those that stopped halfway turn as red as their tabs.
+        let stopped = self
+            .sessions
+            .iter()
+            .map(|s| s.read(cx))
+            .filter(|s| look::Stand::of(&s.session().talk) == look::Stand::Stopped)
+            .filter_map(|s| s.story())
+            .collect();
+        self.board.update(cx, |b, cx| b.set_stopped(stopped, cx));
         for s in &self.sessions {
             let id = s.entity_id();
             let talk = &s.read(cx).session().talk;
@@ -1033,22 +1100,60 @@ impl DeskView {
         }
     }
 
-    /// ⌘⌥← and ⌘⌥→: the session before or after the one on screen, round and round. From a
-    /// page that is not a session, the last or the first.
-    pub fn step_session(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let n = self.sessions.len();
-        if n == 0 {
+    /// What is in front now goes at the end of the trail, unless the trail is what led there. Going
+    /// somewhere else after a step back leaves what was ahead behind, as in a browser.
+    fn been(&mut self, cx: &App) {
+        let place = match self.page {
+            Page::Board => Place::Board,
+            Page::Session(id) => Place::Session(id),
+            Page::Settings => Place::Settings,
+            Page::Other => match &self.extra {
+                Some(page) => Place::Page(page.read(cx).kind.clone()),
+                None => return,
+            },
+        };
+        if self.trail.get(self.trail_at) == Some(&place) {
             return;
         }
-        let at = self.sessions.iter().position(|s| Page::Session(s.entity_id()) == self.page);
-        let next = match (at, forward) {
-            (Some(i), true) => (i + 1) % n,
-            (Some(i), false) => (i + n - 1) % n,
-            (None, true) => 0,
-            (None, false) => n - 1,
-        };
-        let id = self.sessions[next].entity_id();
-        self.go_to(id, window, cx);
+        self.trail.truncate(self.trail_at + 1);
+        self.trail.push(place);
+        if self.trail.len() > TRAIL {
+            self.trail.remove(0);
+        }
+        self.trail_at = self.trail.len() - 1;
+    }
+
+    /// A tab closed is no place to go back to; the same place twice in a row, then, is one.
+    fn forget(&mut self, gone: impl Fn(&Place) -> bool) {
+        let mut kept: Vec<Place> = Vec::with_capacity(self.trail.len());
+        let mut at = 0;
+        for (ix, place) in self.trail.drain(..).enumerate() {
+            if !gone(&place) && kept.last() != Some(&place) {
+                kept.push(place);
+            }
+            if ix == self.trail_at {
+                at = kept.len().saturating_sub(1);
+            }
+        }
+        if kept.is_empty() {
+            kept.push(Place::Board);
+        }
+        (self.trail, self.trail_at) = (kept, at);
+    }
+
+    /// ⌘⌥← and ⌘⌥→: back to what was in front before, and forward again. At either end, nothing.
+    pub fn step(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let next = if forward { self.trail_at + 1 } else { self.trail_at.wrapping_sub(1) };
+        let Some(place) = self.trail.get(next).cloned() else { return };
+        // Already where it is going: `been` finds it there and writes nothing.
+        self.trail_at = next;
+        match place {
+            Place::Board => self.show(Page::Board, cx),
+            Place::Session(id) => self.go_to(id, window, cx),
+            Place::Settings => self.toggle_settings(cx),
+            Place::Page(kind) if self.extra.as_ref().is_some_and(|p| p.read(cx).kind == kind) => self.show(Page::Other, cx),
+            Place::Page(kind) => self.open_page(kind, cx),
+        }
     }
 
     fn add(&mut self, opening: Opening, window: &mut Window, cx: &mut Context<Self>) -> Entity<SessionView> {
@@ -1069,6 +1174,7 @@ impl DeskView {
         });
         self._subscriptions.push(subscription);
         self.sessions.push(view.clone());
+        self.note_waiting(cx);
         cx.notify();
         view
     }
@@ -1077,10 +1183,13 @@ impl DeskView {
         self.sessions.retain(|s| s.entity_id() != id);
         self.used.remove(&id);
         self.waiting_since.remove(&id);
+        self.forget(|p| *p == Place::Session(id));
+        self.note_waiting(cx);
         if self.page == Page::Session(id) {
             // Back to the session that needs the person most, or the board.
             let next = self.tabs(cx).first().map(|s| s.entity_id());
             self.page = next.map_or(Page::Board, Page::Session);
+            self.been(cx);
         }
         cx.notify();
     }
@@ -1111,6 +1220,7 @@ impl DeskView {
         self.page = page;
         self.strip_at = None;
         self.search = None;
+        self.been(cx);
         cx.notify();
     }
 
@@ -1137,6 +1247,7 @@ impl DeskView {
         self.search = None;
         self.strip_at = None;
         self.page = Page::Settings;
+        self.been(cx);
         cx.notify();
     }
 
@@ -1144,6 +1255,7 @@ impl DeskView {
     pub fn close_settings(&mut self, cx: &mut Context<Self>) {
         self.settings_open = false;
         self.mobile = None;
+        self.forget(|p| *p == Place::Settings);
         if self.page == Page::Settings {
             let back = self.back;
             self.show(back, cx);
@@ -1264,6 +1376,7 @@ impl DeskView {
         let cwd = path.parent().map(PathBuf::from).unwrap_or_default();
         self.file = Some(cx.new(|cx| Viewer::new(path, cwd, cx)));
         self.page = Page::Board;
+        self.been(cx);
         cx.notify();
     }
 
@@ -1390,6 +1503,7 @@ impl DeskView {
                             .on_click(cx.listener(|this, _, _, cx| {
                                 cx.stop_propagation();
                                 this.extra = None;
+                                this.forget(|p| matches!(p, Place::Page(_)));
                                 if this.page == Page::Other {
                                     this.show(Page::Board, cx);
                                 }
@@ -1402,21 +1516,21 @@ impl DeskView {
         for (ix, view) in tabs.iter().enumerate() {
             let id = view.entity_id();
             let session = view.read(cx);
-            let stand = look::Stand::of(&session.session().talk);
+            let status = status_of(&session.session().talk, session.story(), cx);
             let name = session.title();
             let active = self.page == Page::Session(id);
             let inked = active;
             bar = bar.child(
-                tab_in(("tab", ix + 1).into(), tab_look(active, Some(stand)), cx)
+                tab_in(("tab", ix + 1).into(), tab_look(active, Some(look::colour(status, cx))), cx)
                     .aria_label(name.clone())
                     .flex_none()
                     // Cut only when the name alone is wider than the whole strip.
                     .max_w_full()
                     // The dot says a tab's state; the one in front is all that colour already.
-                    .when(!active, |d| d.child(div().size(px(9.)).flex_none().rounded_full().bg(look::state(stand))))
+                    .when(!active, |d| d.child(look::dot(status, 9., cx)))
                     .child(div().min_w_0().truncate().child(name))
                     .when(ix < TABS, |d| {
-                        d.child(div().flex_none().text_xs().text_color(if inked { look::ink().opacity(0.6) } else { muted }).child(key(&(ix + 1).to_string())))
+                        d.child(div().flex_none().text_xs().text_color(if inked { look::ink_on(look::colour(status, cx)).opacity(0.6) } else { muted }).child(key(&(ix + 1).to_string())))
                     })
                     .when(active, |d| {
                         d.child(
@@ -1513,7 +1627,7 @@ impl DeskView {
         let mut out = vec![("Board".to_string(), tab_look(self.page == Page::Board, None))];
         for view in self.tabs(cx) {
             let v = view.read(cx);
-            out.push((v.title(), tab_look(self.page == Page::Session(view.entity_id()), Some(look::Stand::of(&v.session().talk)))));
+            out.push((v.title(), tab_look(self.page == Page::Session(view.entity_id()), Some(look::colour(status_of(&v.session().talk, v.story(), cx), cx)))));
         }
         out
     }
@@ -1894,12 +2008,17 @@ mod tests {
     fn stopped_then_red_then_orange_then_yellow_then_blue_then_white() {
         // Opened in this order. c asked first, then a; p's plan came before q's; b is your turn; d works; e sleeps;
         // s stopped halfway after all of them.
-        let all = [('a', 1, 7), ('q', 2, 5), ('b', 3, 0), ('c', 1, 3), ('p', 2, 1), ('d', 4, 0), ('e', 5, 0), ('s', 0, 9)];
+        let all = [
+            ('a', rank("ASK", false), 7), ('q', rank("PLANNED", false), 5), ('b', rank("IDLE", false), 0), ('c', rank("ASK", false), 3),
+            ('p', rank("PLANNED", false), 1), ('d', rank("WORKING", false), 0), ('e', rank("BACKLOG", true), 0), ('s', rank("STOPPED", false), 9),
+        ];
         assert_eq!(order(&all), ['s', 'c', 'a', 'p', 'q', 'b', 'd', 'e']);
         // Within a colour, the order they were opened: blue d before blue f, opened later.
-        let all = [('d', 4, 0), ('b', 5, 0), ('f', 4, 0)];
+        let all = [('d', 8, 0), ('b', 10, 0), ('f', 8, 0)];
         assert_eq!(order(&all), ['d', 'f', 'b']);
-        assert_eq!(order(&[('a', 4, 0), ('b', 4, 0)]), ['a', 'b'], "one colour, nothing moves");
+        assert_eq!(order(&[('a', 8, 0), ('b', 8, 0)]), ['a', 'b'], "one colour, nothing moves");
+        // Asleep on a story that is your turn: yellow too, after those awake and before the blue.
+        assert_eq!(order(&[('z', rank("IDLE", true), 0), ('w', rank("PLANNING", false), 0), ('y', rank("IDLE", false), 0)]), ['y', 'z', 'w']);
     }
 
     #[::core::prelude::v1::test]

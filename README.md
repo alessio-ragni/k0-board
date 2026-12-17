@@ -44,14 +44,15 @@ and settings are all tabs or panels inside it.
 - **⌘1…⌘9 are the sessions**, in the order shown, by colour: a strong red first (*Stopped*: its Claude
   went away halfway), then red (a question for you),
   then orange (a plan or a permission to approve) — in the order they stopped or started waiting —, then yellow (your turn),
-  then blue (Claude at work), then white (asleep); within a colour, the order their tabs were
+  then blue (Claude at work), then white (a session on no story, asleep); one asleep on a story keeps the colour of its note, after those
+  awake of the same colour; within a colour, the order their tabs were
   opened. A tab moves only when its colour changes, never when you go from one to another. Every session has a tab, as wide as its
   name; when they do not all fit, the mouse wheel over them scrolls them sideways, and going to one
   brings it into sight. The board's tab on the left and the update on the right stay where they are. Settings is a page like the others — a white tab with its ×, after the board's — opened
   with ⌘, or **k0 → Settings…**; its first section is the version and **Check for Updates** (or
   **Restart to Update**). The window's rules are in `.claude/skills/k0-ui-window/SKILL.md`. At the end, *+N more* counts the tabs out of sight and the live
-  sessions with no tab here (in a terminal, say), and opens the search, where they all are. ⌘⌥← and
-  ⌘⌥→ go to the session before and after.
+  sessions with no tab here (in a terminal, say), and opens the search, where they all are. ⌘⌥←
+  goes back to where you were before — a session, the board, a page — and ⌘⌥→ forward again, as in a browser.
 - **A session that stopped halfway is red until you go back to it.** When its Claude Code is closed
   from outside or crashes in the middle of something — at work, with a question open, or with a command, an
   agent or a timer still out — its tab says *Stopped*, goes before all the others, and the Mac sends a
@@ -118,7 +119,7 @@ and settings are all tabs or panels inside it.
 - Files and web addresses in an answer can be clicked, in code or not, and an address without its
   `https://` too (`localhost:8084/admin`, `k0-board.com`). So can a story, in Claude's answers and in your
   messages: written as its key (`K1700`) or as its whole name, it is one link, shown by its whole
-  name and a dot in the colour of its state (*K1700-Terminal-UI 🔵*); it opens that story's tab, or
+  name and a dot in the colour of its note on the board (*K1700-Terminal-UI ●*); it opens that story's tab, or
   starts a session on it. The dot and the name are always the ones the board has now, in the messages
   written days ago too, and a name written again right after the key is shown once. A key inside another story's name is part of that name. A command Claude
   writes (`/k0-verify K1702`, `/branch-commit-push`) is a link too, when the session knows it: a

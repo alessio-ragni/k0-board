@@ -43,7 +43,7 @@ const seed = () => [
     ask:{ type:'permission', tool:'Bash', about:'Run the new migration on the staging database', cmd:'npm run migrate -- --env staging', words:'' } },
   { key:'K4', title:'Pricing-Page', repo:'site', branch:'pricing', st:'turn', ago:'20 min', mem:'310 MB', mode:'free', planned:true, effort:'medium', model:'Opus 5.5', used:96, compacts:'1M',
     wants:'The three plans are on the page. Say go and it publishes the preview.', tldr:'The site says what k0 costs.',
-    epic:['K7', 'Public-Site', 3, 5], before:[], after:[['K5', 'Blog-Rss', 'Planned']], not:['No prices before the launch.'],
+    epic:['K7', 'Public-Site', 3, 5], before:[], after:[['K5', 'Blog-Rss', 'Planned'], ['K9', 'Dark-Footer', 'Postponed'], ['K11', 'Popup-Banner', 'Discarded']], not:['No prices before the launch.'],
     handedBy:[['K2', 'Refund-Flow', 'Working', 'payments', 'A refund can be made from the order page.']],
     tasks:[['done', 'The three plans'], ['done', 'Get early access on each'], ['todo', 'Publish the preview']],
     files:[['index.html', 'site', 'changed'], ['site.css', 'site', 'changed'], ['pricing.md', 'site/features', 'new']],
@@ -54,10 +54,10 @@ const seed = () => [
     items:[ {you:'/k0-work K16'}, {cl:'<p>The helper builds. Now I am putting it inside the app.</p>'}, {steps:[['Bash', 'cargo build', 'Finished'], ['Read', 'mac/src/dictate.rs', '301 lines'], ['Edit', 'mac/src/dictate.rs', '']], live:true} ] },
   { key:'K6', title:'Fix-Footer', repo:'site', st:'work', ago:'3 min', mode:'plan', doing:'Reading footer.html', since:Date.now() - 171e3, effort:'low', model:'Haiku 5.5', used:31, compacts:'300k', wants:'', tldr:'The footer fits on a phone.',
     epic:['K7', 'Public-Site', 3, 5], before:[], after:[], not:[], tasks:[], files:[], items:[ {you:'/k0-plan K6'}, {steps:[['Read', 'site/footer.html', '']], live:true} ] },
-  { key:'K17', title:'Menubar-Modes', repo:'k0-desk', st:'off', ago:'3 h', mode:'plan', planned:true, effort:'medium', model:'Opus 5.5', used:120, compacts:'1M', wants:'', tldr:'The power modes are in the menu bar.',
+  { key:'K17', title:'Menubar-Modes', repo:'k0-desk', st:'off', left:'turn', ago:'3 h', mode:'plan', planned:true, effort:'medium', model:'Opus 5.5', used:120, compacts:'1M', wants:'', tldr:'The power modes are in the menu bar.',
     epic:null, before:[], after:[], not:[], tasks:[], files:[['tray.rs', 'mac/src', 'changed']],
     items:[ {you:'Where had we got to?'}, {cl:'<h5>What I did</h5><ol><li>Put the four modes in the menu.</li><li>Wrote the test for each.</li></ol><h5>What’s left for you</h5><ol start="3"><li>Choose how big the text is in Driving.</li><li>Say whether Away also keeps the screen on.</li></ol>'} ] },
-  { key:'K19', title:'File-Viewer', repo:'k0-desk', st:'off', board:'Review', ago:'8 h', mode:'plan', planned:true, effort:'medium', model:'Opus 5.5', used:44, compacts:'1M', wants:'', tldr:'A file opens beside the conversation.', epic:null, before:[], after:[], not:[], tasks:[], files:[],
+  { key:'K19', title:'File-Viewer', repo:'k0-desk', st:'off', left:'turn', board:'Review', ago:'8 h', mode:'plan', planned:true, effort:'medium', model:'Opus 5.5', used:44, compacts:'1M', wants:'', tldr:'A file opens beside the conversation.', epic:null, before:[], after:[], not:[], tasks:[], files:[],
     uat:{ title:'Files beside the conversation', risks:'It writes one PDF in Downloads. Nobody else sees anything.', ok:false, parts:[
       { title:'Opening a file', steps:[{ does:'Click a file in the panel', sees:'It opens on the right, half the width', st:'pass', by:'Claude' }, { does:'Press Full width', sees:'The conversation makes room', st:'pass', by:'You' }] },
       { title:'Making a PDF', steps:[{ does:'Press Export PDF', sees:'The PDF is in Downloads', st:'todo', test:true }, { does:'Open it on your phone', sees:'The page fits the screen', st:'blocked', note:'It needs your phone.' }, { does:'Close the file', sees:'The panel is back', st:'todo' }] }] },
@@ -98,10 +98,10 @@ const name = s => `${s.key}-${s.title}`
 const spoken = s => s.title.replace(/-/g, ' ')
 const live = () => S.filter(s => s.st !== 'none').sort((a, b) => ORDER.indexOf(a.st) - ORDER.indexOf(b.st))
 const waiting = () => live().filter(s => ['stopped', 'ask', 'approve', 'turn'].includes(s.st))
-const onBoard = s => s.st === 'none' ? 'off' : s.st === 'work' && s.mode === 'plan' ? 'planning' : s.st
-// The Mac's board does not know that a session stopped halfway: its note is as it was left.
-const onMacBoard = s => s.st === 'stopped' ? 'turn' : onBoard(s)
-const stateOf = s => s.st === 'none' ? s.board : s.st === 'off' ? 'Asleep' : K0.states[s.st].name
+// The colour of a story's note, which is its colour wherever it is named. Asleep, a session keeps
+// the one it was left in.
+const onBoard = s => s.st === 'none' ? 'off' : s.st === 'off' ? s.left || 'off' : s.st === 'work' && s.mode === 'plan' ? 'planning' : s.st
+const stateOf = s => s.st === 'none' ? s.board : s.st === 'off' ? 'Asleep' : K0.states[onBoard(s)].name
 const wantsOf = s => s.st === 'work' ? s.doing : s.st === 'off' ? 'Wakes when you write to it' : s.st === 'none' ? s.tldr : s.wants
 const nextOf = s => s.uat && uatLeft(s).length ? 'UAT' : s.planned ? 'Work' : 'Plan'
 // A UAT: its parts, each step with what to do, what has to be seen, and how it went.

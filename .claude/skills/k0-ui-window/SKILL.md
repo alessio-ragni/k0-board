@@ -35,7 +35,7 @@ development version.
   is a **white tab with ×**. It stays open while other tabs are in front, until its × is pressed;
   closing it brings back the tab that was in front before.
 - **Sessions** follow, in the order of their colour (a strong red, *Stopped*, for one whose
-  Claude went away halfway, red a question, orange a plan or a permission, yellow, blue, white) and of opening
+  Claude went away halfway, red a question, orange a plan or a permission, yellow, blue, white; one asleep has its note's) and of opening
   within one; each tab carries its state's dot, its whole name, and ⌘1…⌘9.
 - **Every tab is as wide as its name**, which is cut only when it is wider than the whole strip.
 - **Every tab has the same shape**: rounded on top, the same height. The one in front is
@@ -56,6 +56,30 @@ development version.
 running elsewhere — with their number, `k0 (14)`, the most first, on more lines when they do not fit. One is picked at
 a time, filled dark; pressed again it lets go. It narrows every kind of line, together with the
 words written, and the cursor stays in the box. The numbers never follow what is written.
+
+## One colour for a story
+
+A story has **the colour of its note on the board, wherever it is named**: its tab and its bar, the dot
+in a message, in Story, in ⌘K and under an `@`, the pill in List, in Roadmap and in its panel.
+
+| Colour | Says |
+|---|---|
+| strong red | its session stopped halfway |
+| red | it asks something |
+| orange | it waits for a yes: a plan or a permission |
+| yellow | your turn |
+| blue, light blue | at work, planning |
+| grey | nobody has begun it |
+| green | done |
+| violet | postponed |
+| black | not to be done; on dark paper, with a light edge |
+
+- The colours are in one table, `status_colour` in `board/src/look.rs`; what a story shows is
+  `Story::shown`. Nothing else chooses a colour for a story.
+- **Where there is a dot the state is not written too**; the word is under the pointer. Postponed and
+  discarded are never written beside their colour.
+- **Asleep, a session keeps the colour of its note**, and its bar says *Asleep*. White is only for a
+  session on no story.
 
 ## The board
 
@@ -153,7 +177,7 @@ There is no Done button anywhere: a page closes with its ×.
 
 Every link has the colour of the text and a faint line under it, and takes its colour only under
 the pointer. A story is one link — its whole name and the dot of its state — with a **wavy** line;
-everything else has a straight one. The dot is the story's state on the board, not its session's, and
+everything else has a straight one. The dot has the colour of the story's note, and
 follows it in the messages already on screen (one with something selected waits for the selection to
 go). The name written again right after the key (`K42 · Fix-It`, `K42 «Fix it»`) is shown once, only
 when it is the same name. A web address is a link wherever it is written, in code too and
@@ -175,8 +199,8 @@ of a block of code — goes as it is.
 ## Keys
 
 ⌘ + a letter is an action of the window (⌘F, ⌘K, ⌘M, ⌘,); ⌘⇧ + a letter is a k0 action on the
-story in front, by its first letter; ⌘ + a number is a place; ⌘⌥ + an arrow moves between
-sessions (⌘⇧ + an arrow is the box's own: it selects). Every key is listed in Settings → Shortcuts and in `docs/shortcuts.md`, from the same
+story in front, by its first letter; ⌘ + a number is a place; ⌘⌥ + an arrow goes back to
+where one was, and forward again (⌘⇧ + an arrow is the box's own: it selects). Every key is listed in Settings → Shortcuts and in `docs/shortcuts.md`, from the same
 table (`SHORTCUTS` in `app/src/desk.rs`).
 
 ## Golden rules

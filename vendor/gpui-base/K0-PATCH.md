@@ -1,6 +1,6 @@
 # k0's patch to gpui-base 0.13.0
 
-A copy of `gpui-base` 0.13.0 from crates.io, with three changes, used through `[patch.crates-io]`
+A copy of `gpui-base` 0.13.0 from crates.io, with four changes, used through `[patch.crates-io]`
 in the workspace `Cargo.toml`.
 
 ## 1. The line under a link
@@ -39,9 +39,19 @@ tested by `a_selection_is_copied_with_its_formatting` in `app/tests/window.rs`.
 
 **Why:** k0 turns that Markdown into HTML and into WhatsApp's marks (`app/src/copying.rs`).
 
+## 4. The dot of a story in its link
+
+**What:** `story_dot` and `push_mark` in `src/text/node.rs`. When a link's address is
+`k0:story/…#rrggbb` and its text ends with `●` or `○`, that last character is drawn in that colour,
+with no line under it. `push_mark` stands where the three loops over a node's marks pushed the
+highlight themselves. Any other link is drawn as before.
+
+**Why:** the dot after a story's name has exactly the colour of its note on the board, which no emoji
+has. The address carries it because a Markdown text has no colours of its own.
+
 ## Moving on
 
 **Moving to a newer gpui-base:** copy the new version over this folder (drop `.cargo-ok`,
 `.cargo_vcs_info.json`, `Cargo.toml.orig`), apply the same change to `link_underline` and its
-callers, carry `list_item_click` and `on_copy` over, keep this file. `grep -rn "link_underline\|list_item_click\|on_copy\|k0:" src`
+callers, carry `list_item_click` and `on_copy` over, keep this file. `grep -rn "link_underline\|list_item_click\|on_copy\|push_mark\|k0:" src`
 finds them all.

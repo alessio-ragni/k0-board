@@ -6,6 +6,26 @@ backwards.
 
 ## [Unreleased]
 
+### Changed
+
+- **A story has one colour, everywhere.** The colour of its note on the board is now the colour of its
+  tab, of the dot beside its name in a message, in **Story**, in ⌘K, under an `@`, in List and in
+  Roadmap, on the phone too. Before, the same story could be yellow on the board, blue in a message and
+  white in its tab. Red asks you something, orange waits for a yes, yellow is your turn, blue is at
+  work, grey is not begun, green is done. A postponed story is violet and one not to be done is black,
+  with no word beside them.
+- **A session asleep keeps its story's colour** instead of turning white: you still see that it is your
+  turn. Its bar says *Asleep*.
+- **The Story column says where a story stands with its colour**, not with a word under the name.
+- **⌘⌥← takes you back to where you were, ⌘⌥→ forward again**, as in a browser: a session, the board,
+  Settings or another page. They used to go round the tabs in the order they were opened, which is not
+  the order you see.
+
+### Fixed
+
+- **A permission to give is orange on the board too**, as in its tab, and no longer red like a question.
+  A session that stopped halfway is strong red on its note as well.
+
 ## [1.2.0] — 2026-12-16
 
 What a session is costing you is beside the work: how full the conversation is, how the week is

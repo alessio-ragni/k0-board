@@ -170,7 +170,7 @@ fn tasks(talk: &Conversation, cx: &App) -> AnyElement {
         .children(talk.tasks.iter().enumerate().map(|(ix, t)| {
             let (mark, colour) = match t.state {
                 TaskState::Done => ("✓", cx.theme().success),
-                TaskState::Doing => ("●", look::state(Phase::Working)),
+                TaskState::Doing => ("●", look::state(Phase::Working, cx)),
                 TaskState::Todo => ("○", muted),
             };
             let said = if t.state == TaskState::Doing && !t.doing.is_empty() { &t.doing } else { &t.subject };

@@ -790,7 +790,7 @@ impl PageView {
     fn usage_body(&mut self, view: &UsageView, cx: &mut Context<Self>) -> AnyElement {
         let muted = cx.theme().muted_foreground;
         let border = cx.theme().border;
-        let bar = crate::look::state(k0_engine::conversation::Phase::Working);
+        let bar = crate::look::state(k0_engine::conversation::Phase::Working, cx);
         let table = |rows: &[Row], id: &'static str| {
             let top = rows.iter().map(|r| r.cost).fold(0.0, f64::max).max(0.0001);
             div().id(id).flex().flex_col().gap_1().children(rows.iter().map(move |r| {

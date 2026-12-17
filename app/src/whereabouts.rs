@@ -6,11 +6,12 @@
 //! `GET /api/backlog/story/:id/whereabouts`; nothing is written from here.
 
 use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use serde_json::Value;
 
-use crate::desk;
+use crate::{desk, look};
 
 /// The tabs of the side panel, in their order. It always opens on Context.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -40,29 +41,37 @@ fn text(v: &Value) -> String {
     v.as_str().unwrap_or_default().to_string()
 }
 
-/// One story named in the panel: key, title, its repository when it is not `here`, its state and,
-/// for a handover, what it is about. Opened with a click.
+/// One story named in the panel: its dot, in the colour of its note, its key and title, its
+/// repository when it is not `here` and, for a handover, what it is about. The colour says where it
+/// stands, and the word is under the pointer. Opened with a click.
 fn story_row(id: (&'static str, usize), v: &Value, here: &str, cx: &App) -> impl IntoElement + use<> {
+    let muted = cx.theme().muted_foreground;
     let key = text(&v["key"]);
+    let title = text(&v["title"]);
     let elsewhere = if v["project_path"].as_str() == Some(here) { String::new() } else { text(&v["repo_name"]) };
-    let state = [elsewhere, text(&v["state"])].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
     let about = text(&v["tldr"]);
     let (open, story) = (key.clone(), v["id"].as_i64().unwrap_or(0));
+    let status = desk::story_status(story, v["state"].as_str().unwrap_or_default(), cx);
+    let word = k0_board_view::logic::label(status);
     div()
         .id(id)
+        .aria_label(format!("{key} {title}, {word}"))
         .test_support()
         .p_2()
         .rounded_md()
         .cursor_pointer()
         .hover(|s| s.bg(cx.theme().accent))
+        .tooltip(move |window, cx| Tooltip::new(word).build(window, cx))
         .child(
             div()
                 .flex()
+                .items_center()
                 .gap_2()
-                .child(div().flex_none().text_sm().font_family("Menlo").text_color(cx.theme().muted_foreground).child(key))
-                .child(div().min_w_0().truncate().child(text(&v["title"]))),
+                .child(look::dot(status, 9., cx))
+                .child(div().flex_none().text_sm().font_family("Menlo").text_color(muted).child(key))
+                .child(div().min_w_0().truncate().child(title)),
         )
-        .when(!state.is_empty(), |d| d.child(div().text_sm().text_color(cx.theme().muted_foreground).child(state)))
+        .when(!elsewhere.is_empty(), |d| d.child(div().text_sm().text_color(muted).child(elsewhere)))
         .when(!about.is_empty(), |d| d.child(div().mt_1().text_sm().line_clamp(2).text_ellipsis().child(about)))
         .on_click(move |_, _, cx| desk::open_story_beside(open.clone(), story, cx))
 }

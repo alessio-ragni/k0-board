@@ -67,11 +67,11 @@ function card(s, d) {
     const open = q => `<div class="ask"><h4>${n > 1 ? `${a.at + 1}/${n}&ensp;` : ''}${esc(q.q)}</h4><span class="hint">${q.many ? 'pick as many as you like' : 'pick one'}</span></div>
       ${q.choices.map((c, i) => b('pick', `<span class="box">${q.many ? (q.picked.includes(i) ? '☑' : '☐') : (q.picked.includes(i) ? '●' : '○')}</span><span>${esc(c[0])}<small>${esc(c[1])}</small></span>`, {d, k:s.key, x:i, c:'choice', off:!awake, more:`role="${q.many ? 'checkbox' : 'radio'}" aria-checked="${q.picked.includes(i)}"`})).join('')}
       ${words(d, s, 'words', q.words, 'Or answer in your own words')}`
-    return `<section class="card st-${s.st}" data-card>${a.qs.map((q, i) => i === a.at ? open(q) : line(q, i)).join('')}${d === 'mac' ? '<span class="hint">↑↓ to move, Enter to choose — or click</span>' : ''}
+    return `<section class="card st-${onBoard(s)}" data-card>${a.qs.map((q, i) => i === a.at ? open(q) : line(q, i)).join('')}${d === 'mac' ? '<span class="hint">↑↓ to move, Enter to choose — or click</span>' : ''}
       ${!last ? b('q', 'Next question <span aria-hidden="true">→</span>', {d, k:s.key, x:a.at + 1, c:'btn p act', off:!awake}) : big(d) ? b('answer', 'Answer', {d, k:s.key, c:'btn p act', off:!awake || !answerable(s), more:'data-answer'}) : ''}</section>`
   }
-  if (a.type === 'plan') return `<section class="card st-${s.st}" data-card><h4>${esc(a.title)}</h4><div class="cl">${a.body}</div></section>`
-  return `<section class="card st-${s.st}" data-card><h4>Claude wants to use ${a.tool}</h4><div>${esc(a.about)}</div><pre class="cmd">${esc(a.cmd)}</pre>
+  if (a.type === 'plan') return `<section class="card st-${onBoard(s)}" data-card><h4>${esc(a.title)}</h4><div class="cl">${a.body}</div></section>`
+  return `<section class="card st-${onBoard(s)}" data-card><h4>Claude wants to use ${a.tool}</h4><div>${esc(a.about)}</div><pre class="cmd">${esc(a.cmd)}</pre>
     <div class="go">${b('allow', 'Allow', {d, k:s.key, x:'once', c:'btn p', off:!awake})}${b('allow', 'Allow from now on', {d, k:s.key, x:'always', off:!awake})}${big(d) ? '' : b('allow', 'No', {d, k:s.key, x:'no', off:!awake})}</div>
     <div class="no">${words(d, s, 'no', a.words, 'Why not, or what to do instead')}${big(d) ? b('allow', 'No', {d, k:s.key, x:'no', off:!awake}) : ''}</div></section>`
 }
@@ -84,7 +84,7 @@ function slashList(s, d) {
   const text = draftOf(s, d), m = text.match(/(?:^|\s)(\/[\w-]*)$/), v = text.match(/^(\/\w+) (\w*)$/)
   if (v && VALUES[v[1]]) return VALUES[v[1]].filter(x => x[0].startsWith(v[2])).map(x => [v[1] + ' ' + x[0], x[0], x[1], inUse(s, v[1], x[0])])
   const at = text.match(/(?:^|\s)@([\w-]*)$/)
-  if (at) return others(s, at[1]).map(o => [`@${o.key}-${o.title}`, `<span class="dot st-${o.st}"></span> ${o.key}-${o.title}`, `${o.repo} · ${K0.states[o.st].name}`])
+  if (at) return others(s, at[1]).map(o => [`@${o.key}-${o.title}`, `<span class="dot st-${onBoard(o)}"></span> ${o.key}-${o.title}`, `${o.repo} · ${K0.states[o.st].name}`])
   if (!m) return []
   return COMMANDS.filter(c => c[0].startsWith(m[1]) && (text.trim() === m[1] || !VALUES[c[0]])).map(c => [c[0], c[0], [c[1], c[2]].filter(Boolean).join(' — ')])
 }
@@ -109,15 +109,15 @@ function composer(s, d) {
   const stopB = s.st === 'work' || a ? b('stop', 'Stop', {d, k:s.key, c:'btn red'}) : '', mode = K0.modes[s.mode]
   const modeB = b('mode', `Mode: ${mode.name}${kbd('m')}`, {d, k:s.key, c:'btn', more:mode.colour ? `style="background:${mode.colour};border-color:${mode.colour};color:#fff"` : ''})
   const nextB = `<span class="two">${b('step', `Next: ${next}${kbd(K0.steps.find(x => x.name === next).key)}`, {d, k:s.key, x:next, off:!!a})}${b('menu', icon.down, {d, k:s.key, x:'steps', off:!!a, aria:'Every step'})}</span>`
-  return `<div class="foot st-${s.st} ${pin ? 'pin' : ''}">${pin}${back && !mac ? `<div class="go">${back}</div>` : ''}${s.queue ? `<div class="queued"><b>Queued — goes after you answer</b><span>${esc(s.queue)}</span>${b('unqueue', 'Cancel', {d, k:s.key, c:'plain'})}</div>` : ''}${wide ? '' : alive}
+  return `<div class="foot st-${onBoard(s)} ${pin ? 'pin' : ''}">${pin}${back && !mac ? `<div class="go">${back}</div>` : ''}${s.queue ? `<div class="queued"><b>Queued — goes after you answer</b><span>${esc(s.queue)}</span>${b('unqueue', 'Cancel', {d, k:s.key, c:'plain'})}</div>` : ''}${wide ? '' : alive}
     <div class="box"><div class="pops" data-pop="${d}">${popup(s, d)}</div><textarea rows="1" data-f="${d}:${s.key}:draft" aria-label="${hint}" placeholder="${hint}">${esc(draft)}</textarea>${mac ? '' : ready(draft) ? b('send', 'Send', {d, k:s.key, c:'btn p tall'}) : b('mic', icon.mic, {d, k:s.key, x:'draft', c:'mic', aria:'Speak instead of writing'})}</div>
     <div class="row">${mac ? b('send', `Send <kbd>${keyOf('enter')}</kbd>`, {d, k:s.key, c:'btn p'}) + back + stopB + modeB + nextB : modeB + nextB + stopB}${wide ? `<div class="grow">${alive}</div>${b('menu', `Effort: ${s.effort[0].toUpperCase() + s.effort.slice(1)}`, {d, k:s.key, x:'effort', c:'plain'})}${b('menu', `Model: ${s.model}`, {d, k:s.key, x:'model', c:'plain'})}` : ''}</div></div>`
 }
 
 function bar(s, d) {
   const on = `<span class="on">${s.repo}/${s.branch || 'main'}</span>`, state = stateOf(s) + (s.st === 'work' ? ` · <span data-since="${s.since}">${clock(s.since)}</span>` : ''), mac = d === 'mac'
-  if (!big(d)) return `<header class="bar st-${s.st}"><div class="t">${esc(name(s))}</div><div class="s"><b>${state}</b>${on}</div></header>`
+  if (!big(d)) return `<header class="bar st-${onBoard(s)}"><div class="t">${esc(name(s))}</div><div class="s"><b>${state}</b>${on}</div></header>`
   const act = (x, k) => b('step', `${x}${mac ? ` <kbd>${keyOf(k)}</kbd>` : ''}`, {d, k:s.key, x, c:'in-bar', off:!mac && !awake || !!s.ask})
-  return `<header class="bar wide st-${s.st}"><span class="t">${mac ? state : esc(name(s))}</span>${mac ? '' : `<span>${state}</span>`}${on}<span class="grow"></span>${act('Verify', 'shift-v')}${act('Done', 'shift-d')}${mac ? b('panel', icon.panel, {d, c:'icon-b', aria:nav.mac.panel ? 'Hide the side panel' : 'Show the side panel'}) : ''}</header>`
+  return `<header class="bar wide st-${onBoard(s)}"><span class="t">${mac ? state : esc(name(s))}</span>${mac ? '' : `<span>${state}</span>`}${on}<span class="grow"></span>${act('Verify', 'shift-v')}${act('Done', 'shift-d')}${mac ? b('panel', icon.panel, {d, c:'icon-b', aria:nav.mac.panel ? 'Hide the side panel' : 'Show the side panel'}) : ''}</header>`
 }
 const session = (s, d) => bar(s, d) + talk(s, d) + composer(s, d)

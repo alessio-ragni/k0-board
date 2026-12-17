@@ -19,7 +19,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use k0_board_view::BoardView;
-use k0_board_view::logic::{Found, Row};
+use k0_board_view::logic::{self, Found, Row};
 use k0_board_view::model::Story;
 use k0_engine::launch::open_elsewhere;
 
@@ -29,8 +29,8 @@ use crate::memory::{self, Remembered};
 
 #[derive(Clone)]
 pub enum Entry {
-    /// A session with a tab: its id, its name, its folder, where it stands.
-    Open(String, String, String, look::Stand),
+    /// A session with a tab: its id, its name, its folder, the status its colour says.
+    Open(String, String, String, &'static str),
     /// What the board's finder found.
     Found(Row),
     Conversation(Remembered),
@@ -140,21 +140,6 @@ pub fn bring_story(story: i64, cx: &mut App, then: impl FnOnce(Option<String>, &
     .detach();
 }
 
-/// Where a story's session stands, as the dot of its line.
-pub fn stand_of(s: &Story) -> look::Stand {
-    use look::Stand;
-    if !s.alive() {
-        return Stand::Off;
-    }
-    match s.status.as_str() {
-        "ASK" => Stand::Answer,
-        "PLANNED" => Stand::Approval,
-        "IDLE" => Stand::Idle,
-        "WORKING" | "PLANNING" => Stand::Working,
-        _ => Stand::Off,
-    }
-}
-
 /// The repository a session belongs to: its story's, or the deepest one its folder is in — a
 /// worktree is inside its own — or that folder, when the board knows none.
 fn repo_of(session: &str, cwd: &str, stories: &[Story]) -> String {
@@ -171,7 +156,7 @@ fn repo_of(session: &str, cwd: &str, stories: &[Story]) -> String {
 
 /// The repositories with sessions open and how many each, the most first. Open is a tab here, even
 /// asleep, or a Claude running for a story anywhere else; one that is both counts once.
-pub fn repos(open: &[(String, String, String, look::Stand)], stories: &[Story]) -> Vec<(String, usize)> {
+pub fn repos(open: &[(String, String, String, &'static str)], stories: &[Story]) -> Vec<(String, usize)> {
     let mut counts: HashMap<String, usize> = HashMap::new();
     let mut seen: HashSet<&str> = HashSet::new();
     for (id, _, cwd, _) in open {
@@ -198,7 +183,7 @@ fn last_part(path: &str) -> &str {
 pub fn entries(
     query: &str,
     repo: Option<&str>,
-    open: &[(String, String, String, look::Stand)],
+    open: &[(String, String, String, &'static str)],
     found: Vec<Row>,
     stories: &[Story],
     conversations: &[Remembered],
@@ -214,7 +199,7 @@ pub fn entries(
         .iter()
         .filter(|(_, name, cwd, _)| matches(format!("{name} {cwd}")))
         .filter(|(id, _, cwd, _)| repo.is_none() || within(&repo_of(id, cwd, stories)))
-        .map(|(id, name, cwd, stand)| Entry::Open(id.clone(), name.clone(), cwd.clone(), *stand));
+        .map(|(id, name, cwd, status)| Entry::Open(id.clone(), name.clone(), cwd.clone(), status));
     // A story whose session has a tab is that tab already.
     let found = found.into_iter().filter(|r| match r.found {
         Found::Story(id) => !stories.iter().any(|s| s.id == id && s.session_id.as_ref().is_some_and(|sid| here.contains(&sid))),
@@ -283,14 +268,14 @@ impl Launcher {
         self.board.upgrade().and_then(|b| b.read(cx).board().map(|b| b.stories().to_vec())).unwrap_or_default()
     }
 
-    /// The sessions with a tab: their id, name, folder and where they stand.
-    fn open_tabs(cx: &App) -> Vec<(String, String, String, look::Stand)> {
+    /// The sessions with a tab: their id, name, folder and the status their colour says.
+    fn open_tabs(cx: &App) -> Vec<(String, String, String, &'static str)> {
         desk::windows(cx)
             .iter()
             .map(|(_, v)| {
                 let v = v.read(cx);
                 let s = v.session();
-                (s.launch.session_id.clone(), v.title(), s.launch.cwd.display().to_string(), look::Stand::of(&s.talk))
+                (s.launch.session_id.clone(), v.title(), s.launch.cwd.display().to_string(), desk::status_of(&s.talk, v.story(), cx))
             })
             .collect()
     }
@@ -404,9 +389,9 @@ impl Launcher {
         let plain = |s: String| s.into_any_element();
         let button = |id: &'static str, label: &str| Button::new((id, ix)).label(label.to_string()).small();
         match entry {
-            Entry::Open(id, name, cwd, stand) => line
-                .child(dot(stand))
-                .child(text(plain(name), format!("{cwd} · {} · open in a tab", look::state_name(stand))))
+            Entry::Open(id, name, cwd, status) => line
+                .child(look::dot(status, 10., cx))
+                .child(text(plain(name), format!("{cwd} · {} · open in a tab", logic::label(status))))
                 .child(button("show", "Show").primary().on_click(cx.listener(move |_, _, _, cx| {
                     desk::show_session(&id, cx);
                     cx.emit(LauncherEvent::Dismiss);
@@ -414,7 +399,7 @@ impl Launcher {
                 .into_any_element(),
             Entry::Conversation(one) => {
                 let wanted = Wanted::remembered(&one);
-                line.child(dot(look::Stand::Off))
+                line.child(look::dot("BACKLOG", 10., cx))
                     .child(text(plain(one.name), format!("{} · a past conversation", one.cwd.display())))
                     .child(button("open", "Open").on_click(cx.listener(move |_, _, _, cx| {
                         desk::open(wanted.clone(), cx);
@@ -450,13 +435,13 @@ impl Launcher {
                     }
                     Found::Story(id) => {
                         let Some(s) = stories.iter().find(|s| s.id == *id).cloned() else { return line.into_any_element() };
-                        let stand = stand_of(&s);
-                        let mut below = format!("{} · {}", s.project_name, s.state);
-                        if s.alive() {
-                            below.push_str(&format!(" · {}", look::state_name(stand)));
+                        let status = s.shown();
+                        let mut below = s.project_name.clone();
+                        if !logic::put_away(status) {
+                            below.push_str(&format!(" · {}", logic::label(status)));
                         }
                         if row.notes {
-                            let snippet = k0_board_view::logic::snippet(&s.description, query, 80);
+                            let snippet = logic::snippet(&s.description, query, 80);
                             if !snippet.is_empty() {
                                 below = format!("{below} · “{snippet}”");
                             }
@@ -471,7 +456,7 @@ impl Launcher {
                             act("Start", "terminal", "found-go")
                         };
                         line.when(s.done(), |d| d.opacity(0.6))
-                            .child(dot(stand))
+                            .child(look::dot(status, 10., cx))
                             .child(div().flex_none().w(px(52.)).text_sm().font_weight(FontWeight::BOLD).child(s.key.clone()))
                             .child(text(marked(&s.title, &row.at), below))
                             .child(act("On the board", "open", "found-open").ghost())
@@ -510,10 +495,6 @@ fn tag(text: &str, bg: Hsla, fg: Hsla) -> Div {
         .text_xs()
         .font_weight(FontWeight::BOLD)
         .child(text.to_string())
-}
-
-fn dot(stand: impl Into<look::Stand>) -> Div {
-    div().size(px(10.)).flex_none().rounded_full().bg(look::state(stand))
 }
 
 impl Render for Launcher {
@@ -624,7 +605,7 @@ mod tests {
     fn one_search_over_tabs_board_and_the_past() {
         let stories = vec![story(1, "K1", "Fix Login", Some("s1")), story(2, "K2", "Login Page", None)];
         let found = k0_board_view::logic::rank(&stories, &[], &[], false, "login", 50);
-        let open = vec![("s1".to_string(), "K1-Fix-Login".to_string(), "/r".to_string(), look::Stand::Idle)];
+        let open = vec![("s1".to_string(), "K1-Fix-Login".to_string(), "/r".to_string(), "IDLE")];
         let past = vec![
             Remembered { session_id: "p".into(), cwd: PathBuf::from("/x"), name: "login spike".into(), mode: "plan".into(), story: None, model: None, effort: None, stopped: false },
             Remembered { session_id: "q".into(), cwd: PathBuf::from("/x"), name: "login of K2".into(), mode: "plan".into(), story: Some(2), model: None, effort: None, stopped: false },
@@ -651,7 +632,7 @@ mod tests {
             at(3, "K3", "/r/shop", None),
             at(4, "K4", "/r/api", Some("s4")),
         ];
-        let tab = |id: &str, cwd: &str| (id.to_string(), format!("tab {id}"), cwd.to_string(), look::Stand::Off);
+        let tab = |id: &str, cwd: &str| (id.to_string(), format!("tab {id}"), cwd.to_string(), "BACKLOG");
         // K1 has a tab and is alive: once. One without a story works in a worktree of the shop.
         let open = vec![tab("s1", "/r/shop"), tab("loose", "/r/shop/.claude/worktrees/x"), tab("far", "/else/where")];
         let wanted = [("/r/shop", 2), ("/r/api", 1), ("/r/shop-two", 1), ("/else/where", 1)];
@@ -682,16 +663,5 @@ mod tests {
         assert_eq!(lines("loose", Some("/r/shop"))[0], "loose", "with the words written too");
         assert!(!lines("loose", Some("/r/shop")).contains(&"s1".to_string()));
         assert_eq!(lines("", None).len(), 3 + 3 + 4 + 2, "all of them without one");
-    }
-
-    #[::core::prelude::v1::test]
-    fn the_dot_of_a_story() {
-        let mut s = story(1, "K1", "A", Some("s"));
-        s.status = "ASK".into();
-        assert_eq!(stand_of(&s), look::Stand::Answer);
-        s.status = "PLANNED".into();
-        assert_eq!(stand_of(&s), look::Stand::Approval);
-        s.session_alive = false;
-        assert_eq!(stand_of(&s), look::Stand::Off);
     }
 }
