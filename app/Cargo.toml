@@ -12,6 +12,7 @@ gpui-kit = { version = "=0.13.0", features = [
     "tree-sitter-python", "tree-sitter-rust", "tree-sitter-sql", "tree-sitter-typescript", "tree-sitter-yaml",
 ] }
 k0-board-view = { path = "../board" }
+k0-core = { path = "../core" }
 k0-engine = { path = "../engine" }
 k0-mac = { path = "../mac" }
 k0-server = { path = "../server" }

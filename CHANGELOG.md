@@ -6,6 +6,14 @@ backwards.
 
 ## [Unreleased]
 
+## [1.2.0] — 2026-12-17
+
+A story has one colour wherever you see it, so a glance says where you are needed. What a session is
+costing you is beside the work: how full the conversation is, how much of the week is for today, what
+Claude is doing. Sessions talk to each other, hand work over between repositories, and one
+that stops halfway says so. What your clients ask for has a place of its own, beside the stories.
+What Claude writes can be answered line by line, and copied out with its formatting.
+
 ### Added
 
 - **Give a star to the tabs that matter today.** Every session's tab has a star on its left: click it and
@@ -24,51 +32,6 @@ backwards.
   starts by itself.
 - **What k0 itself uses**, on the Usage page: the share of what Claude used in the last seven days that
   would not be there with Claude Code alone, and what it is made of.
-
-### Changed
-
-- **A title can have six words**, where it had four: a story's, an epic's, and the one k0 makes by
-  itself. A seventh is refused, never cut. Names longer than 60 characters are no longer cut in the middle
-  of a word.
-- **An epic is named like a story**: a dot in the colour it has on the board, its whole name, and a click
-  that opens it. In the Story column, in a message — where it was a number that led nowhere — and in ⌘K.
-  What was left for later is a click away too.
-- **A handover in the Story column is the story and its repository**, without the lines about it.
-- **⌘1 to ⌘9 are the starred tabs, and only those.** They used to follow the order of the tabs, so the same
-  number kept opening a different session. The other tabs have no number any more.
-- **A day turns yellow from 70% of its share**, and no longer from 80%: early enough to be noticed.
-- **k0 takes less of your week.** The descriptions of its skills, read with every answer, are a third of
-  what they were; a skill reads its story in one call instead of two or three; what it writes on the
-  board goes along with the work.
-- **Open roadmap is a button like the others**, in the Story column.
-- **A story has one colour, everywhere.** The colour of its note on the board is now the colour of its
-  tab, of the dot beside its name in a message, in **Story**, in ⌘K, under an `@`, in List and in
-  Roadmap, on the phone too. Before, the same story could be yellow on the board, blue in a message and
-  white in its tab. Red asks you something, orange waits for a yes, yellow is your turn, blue is at
-  work, grey is not begun, green is done. A postponed story is violet and one not to be done is black,
-  with no word beside them.
-- **A session asleep keeps its story's colour** instead of turning white: you still see that it is your
-  turn. Its bar says *Asleep*.
-- **The Story column says where a story stands with its colour**, first thing, not with a word under the
-  name. The name is a link as in the messages, and under the pointer it is there whole.
-- **⌘⌥← takes you back to where you were, ⌘⌥→ forward again**, as in a browser: a session, the board,
-  Settings or another page. They used to go round the tabs in the order they were opened, which is not
-  the order you see.
-
-### Fixed
-
-- **A permission to give is orange on the board too**, as in its tab, and no longer red like a question.
-  A session that stopped halfway is strong red on its note as well.
-
-## [1.2.0] — 2026-12-16
-
-What a session is costing you is beside the work: how full the conversation is, how the week is
-going, what Claude is doing. Sessions talk to each other, hand work over between repositories, and one
-that stops halfway says so. What your clients ask for has a place of its own, beside the stories.
-What Claude writes can be answered line by line, and copied out with its formatting.
-
-### Added
-
 - **Drag a file into a session.** Let it go anywhere on the conversation: its name goes in the box, and you
   carry on writing. Claude gets where the file is and opens it by itself. Several files together and folders work too, and
   so does a file copied in the Finder and pasted with ⌘V. A picture goes in as a picture, as when you paste it. Dropped on
@@ -127,8 +90,8 @@ What Claude writes can be answered line by line, and copied out with its formatt
   carries on from there. Nothing starts again by itself.
 - **Who handed the work over, and to whom, beside the conversation.** When a session hands work to
   another repository, both stories now say so, first thing under **Story** in the side panel: the
-  other story, its repository, where it stands and what it is about. A click takes you to its
-  session and a click brings you back. The handovers you already have show up too.
+  other story, in the colour of its note, and its repository. A click takes you to its session and a
+  click brings you back. The handovers you already have show up too.
 - **One repository at a time in the search.** ⌘K now shows, under the box, the repositories with
   sessions open and how many each has: *k0 (14)*. Click one and the list keeps only what is its own,
   also while you type; click it again for everything.
@@ -155,7 +118,7 @@ What Claude writes can be answered line by line, and copied out with its formatt
   docs/cloud-api.md says how to send one.
 - **Context, the first tab of the side panel**: how full the conversation is, in tokens, measured on
   the size at which Claude summarises it; what is left of the week, with a square for each of its
-  seven days, green for a day well within its seventh, yellow for one close to it, red for one past
+  seven days, green for a day well within its share, yellow for one close to it, red for one past
   it; and Claude's own task list, ticked off as it goes. The panel always opens on it. **Info** is
   now called **Story**.
 - **One button for a story's next step**, beside Mode: *Next: Plan* until there is a plan, *Next:
@@ -174,6 +137,31 @@ What Claude writes can be answered line by line, and copied out with its formatt
 
 ### Changed
 
+- **A title can have six words**, where it had four: a story's, an epic's, and the one k0 makes by
+  itself. A seventh is refused, never cut. Names longer than 60 characters are no longer cut in the middle
+  of a word.
+- **An epic is named like a story**: a dot in the colour it has on the board, its whole name, and a click
+  that opens it. In the Story column, in a message — where it was a number that led nowhere — and in ⌘K.
+  What was left for later is a click away too.
+- **⌘1 to ⌘9 are the starred tabs, and only those.** They used to follow the order of the tabs, so the same
+  number kept opening a different session. The other tabs have no number any more.
+- **k0 takes less of your week.** The descriptions of its skills, read with every answer, are a third of
+  what they were; a skill reads its story in one call instead of two or three; what it writes on the
+  board goes along with the work.
+- **A story has one colour, everywhere.** The colour of its note on the board is now the colour of its
+  tab, of the dot beside its name in a message, in **Story**, in ⌘K, under an `@`, in List and in
+  Roadmap, on the phone too. Before, the same story could be yellow on the board, blue in a message and
+  white in its tab. Red asks you something, orange waits for a yes, yellow is your turn, blue is at
+  work, grey is not begun, green is done. A postponed story is violet and one not to be done is black,
+  with no word beside them.
+- **A session asleep keeps its story's colour** instead of turning white: you still see that it is your
+  turn. Its bar says *Asleep*.
+- **The Story column says where a story stands with its colour**, first thing, not with a word under the
+  name. The name is a link as in the messages, and under the pointer it is there whole.
+- **⌘⌥← takes you back to where you were, ⌘⌥→ forward again**, as in a browser: a session, the board,
+  Settings or another page. They used to go round the tabs in the order they were opened, which is not
+  the order you see. They were ⌘⇧← and ⌘⇧→, which select to the start and end of the line again, as in
+  any Mac app; on Windows, Ctrl+Alt and the arrow.
 - **A plan or a permission is orange, a question is red**, in the tab, the bar and the box of a
   session too, as on the board. The tabs put the red ones first, then the orange ones.
 - **A button looks like a button.** *Next question* was white with an outline, like the choices above
@@ -204,8 +192,6 @@ What Claude writes can be answered line by line, and copied out with its formatt
   what is different for you only when you press *Explain the differences*.
 - **Copy, on a block of code, looks like a button**, with its icon.
 - **A click on a session's tab puts the cursor in its box**, and so do ⌘1…⌘9 and ⌘⌥← ⌘⌥→.
-- **⌘⌥← and ⌘⌥→ go to the session before and after** (they were ⌘⇧← and ⌘⇧→, which select to the
-  start and end of the line again, as in any Mac app). On Windows, Ctrl+Alt and the arrow.
 - **The bar of a session says the branch too**: `k0/main`, the repository and the branch it works
   on, read again as it changes.
 - **A command clicked in a conversation goes into the box with a space after it**, so the list of
@@ -225,6 +211,9 @@ What Claude writes can be answered line by line, and copied out with its formatt
 
 ### Fixed
 
+- **The Changelog page says when each commit was made.** It said *1 Jan 01:00* for all of them.
+- **A permission to give is orange on the board too**, as in its tab, and no longer red like a question.
+  A session that stopped halfway is strong red on its note as well.
 - **A finished story opens when you click its name** in a conversation or in the side panel. It did
   open, but on the board behind, so nothing seemed to happen.
 - **A session remembers its effort and its model**: they went back to the defaults each time k0
@@ -236,7 +225,7 @@ What Claude writes can be answered line by line, and copied out with its formatt
   listed, so a repository with changes could say *Nothing changed*.
 - **A message k0 refuses goes back to the box** in k0 Dev, instead of being lost: it happened when
   one was sent in the seconds k0 takes to restart.
-- **Importing old sessions keeps to the rule of titles**: one of more than four words is skipped
+- **Importing old sessions keeps to the rule of titles**: one of more than six words is skipped
   and the reason given, where it used to be cut in the middle of a word.
 - **Every web address can be clicked**, also when Claude writes it in code, and without its
   `https://`: `localhost:8084/admin`, `k0-board.com`.

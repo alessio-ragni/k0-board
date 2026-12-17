@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
   <link rel="stylesheet" href="/site.css">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Seven colours, one glance","description":"Every Claude Code session on the k0 board is a sticky note whose colour is its status — red when it asks you something, amber when a plan waits for your yes, blue while it works, green when it is done.","url":"https://k0-board.com/features/statuses/","dateModified":"2026-12-15","isPartOf":{"@type":"WebSite","name":"k0","url":"https://k0-board.com/"},"about":{"@type":"SoftwareApplication","name":"k0","applicationCategory":"DeveloperApplication"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Seven colours, one glance","description":"Every Claude Code session on the k0 board is a sticky note whose colour is its status — red when it asks you something, amber when a plan waits for your yes, blue while it works, green when it is done.","url":"https://k0-board.com/features/statuses/","dateModified":"2026-12-17","isPartOf":{"@type":"WebSite","name":"k0","url":"https://k0-board.com/"},"about":{"@type":"SoftwareApplication","name":"k0","applicationCategory":"DeveloperApplication"}}</script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -62,15 +62,18 @@
 <p>Each Claude Code session you start from k0 is a sticky note on the board, one column per
 repository. There is nothing to read on it to know where it stands: <strong>the note is the colour of
 its status</strong>, and the colour changes by itself while the session runs.</p>
-<table><thead><tr><th>Colour</th><th>Status</th><th>What it means</th></tr></thead><tbody><tr><td><span class="swatch grey">grey</span></td><td><strong>Backlog</strong></td><td>just an idea — the session has not been started</td></tr><tr><td><span class="swatch red">red</span></td><td><strong>Needs answer</strong></td><td>it is asking you something</td></tr><tr><td><span class="swatch amber">amber</span></td><td><strong>Needs approval</strong></td><td>it has finished a plan and waits for your yes</td></tr><tr><td><span class="swatch yellow">yellow</span></td><td><strong>Your turn</strong></td><td>the session is idle, waiting for you to say something</td></tr><tr><td><span class="swatch blue">blue</span></td><td><strong>Working</strong></td><td>it is working</td></tr><tr><td><span class="swatch sky">light blue</span></td><td><strong>Planning</strong></td><td>it is working inside a plan</td></tr><tr><td><span class="swatch green">green</span></td><td><strong>Done</strong></td><td>you closed it</td></tr></tbody></table>
-<p>The first four are your move; the two blues are Claude's.</p>
+<table><thead><tr><th>Colour</th><th>Status</th><th>What it means</th></tr></thead><tbody><tr><td><span class="swatch grey">grey</span></td><td><strong>Backlog</strong></td><td>just an idea — the session has not been started</td></tr><tr><td>strong red</td><td><strong>Stopped</strong></td><td>its Claude was closed halfway through the work</td></tr><tr><td><span class="swatch red">red</span></td><td><strong>Needs answer</strong></td><td>it is asking you something</td></tr><tr><td>orange</td><td><strong>Needs approval</strong></td><td>it waits for your yes, to a plan or to a permission</td></tr><tr><td><span class="swatch yellow">yellow</span></td><td><strong>Your turn</strong></td><td>the session is idle, waiting for you to say something</td></tr><tr><td><span class="swatch blue">blue</span></td><td><strong>Working</strong></td><td>it is working</td></tr><tr><td><span class="swatch sky">light blue</span></td><td><strong>Planning</strong></td><td>it is working inside a plan</td></tr><tr><td><span class="swatch green">green</span></td><td><strong>Done</strong></td><td>you closed it</td></tr><tr><td>violet</td><td></td><td>put off for later</td></tr><tr><td>black</td><td></td><td>not to be done</td></tr></tbody></table>
+<p>The reds, the orange and the yellow are your move; the two blues are Claude's.</p>
+<p><strong>A story has that colour wherever it is named</strong>: on its tab, beside its name in a message, in the side
+panel, in the search and in the lists. So a name in the middle of an answer already tells you whether
+that story needs you. A session asleep keeps it.</p>
 <h2>Why colours and not a row of tabs</h2>
 <p>With ten sessions open the question is never <em>what is each one doing</em> — it is <strong>which one needs
 me now</strong>. A red note answers that from across the room. A question asked twenty minutes ago no
 longer sits unseen behind three other windows.</p>
 <h2>How to use it</h2>
-<ul><li><a href="/#download">Download k0</a> and open it: ⌘0 is always the board.</li><li>Press <strong>+</strong> next to a repository, give the story a title, and <strong>Quick Start</strong>: a Claude Code session opens in a tab of the same window, and its note appears.</li><li>Work as you always do. When a note turns red or amber, double-click it and you are in that session.</li></ul>
-<p>The tabs of the sessions wear the same family of colours, the ones waiting for you first. The
+<ul><li><a href="/#download">Download k0</a> and open it: ⌘0 is always the board.</li><li>Press <strong>+</strong> next to a repository, give the story a title, and <strong>Quick Start</strong>: a Claude Code session opens in a tab of the same window, and its note appears.</li><li>Work as you always do. When a note turns red or orange, double-click it and you are in that session.</li></ul>
+<p>The tabs of the sessions wear the same colours, the ones waiting for you first. The
 colours light the menu bar icon too, which always shows the most urgent one, and the web
 board k0 Cloud keeps for your phone.</p>
     </article>

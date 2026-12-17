@@ -175,6 +175,11 @@ pub fn when(ms: i64) -> String {
     format!("{d} {} {:02}:{:02}", MONTHS[(m - 1) as usize], rest / 3600, rest % 3600 / 60)
 }
 
+/// A moment as k0 gives it: in milliseconds, or written as git writes it (`2026-12-17T10:26:05+01:00`).
+fn moment(v: &Value) -> i64 {
+    v.as_i64().or_else(|| v.as_str().and_then(k0_core::js::parse_date)).unwrap_or_default()
+}
+
 /// The day alone: `12 Dec`.
 pub fn day(ms: i64) -> String {
     when(ms).split(' ').take(2).collect::<Vec<_>>().join(" ")
@@ -282,7 +287,7 @@ pub fn changelog(v: &Value) -> ChangelogView {
                 .as_array()
                 .into_iter()
                 .flatten()
-                .map(|c| Commit { at: when(c["at"].as_i64().unwrap_or_default()), subject: text(&c["subject"]), online: c["online"].as_bool() })
+                .map(|c| Commit { at: when(moment(&c["at"])), subject: text(&c["subject"]), online: c["online"].as_bool() })
                 .collect();
             let dirty: Vec<String> = r["dirty"].as_array().into_iter().flatten().map(|f| text(&f["path"])).filter(|p| !p.is_empty()).collect();
             let unpushed = r["unpushedTotal"].as_i64().unwrap_or_default();
@@ -1081,6 +1086,13 @@ impl Render for PageView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[::core::prelude::v1::test]
+    fn a_commit_has_the_time_git_gives_it() {
+        assert_eq!(moment(&serde_json::json!("2026-12-17T10:26:05+01:00")), 1_797_499_565_000);
+        assert_eq!(moment(&serde_json::json!(1_797_499_565_000i64)), 1_797_499_565_000);
+        assert_eq!(moment(&Value::Null), 0);
+    }
 
     const DAY: i64 = 86_400_000;
 

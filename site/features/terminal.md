@@ -6,7 +6,7 @@ kicker: double-click, you're there
 home: yes
 order: 60
 since: 0.1.0
-updated: 2026-12-16
+updated: 2026-12-17
 related: statuses, files, dictation
 ---
 
@@ -32,10 +32,13 @@ is applied at once. Any other command that takes something says what, until you 
 
 With ten sessions open the hard part is not the work, it is *which one is which*. The note tells
 you which one needs you; a double click on it brings that tab to the front. The tabs tell you the
-same thing: red for a question first, then orange for a plan or a permission, then yellow, then blue,
-then white, the ones asleep. Before them all, in a stronger red, goes one that says **Stopped**: its
+same thing: red for a question first, then orange for a plan or a permission, then yellow, then blue.
+One asleep keeps the colour it had, after those awake. Before them all, in a stronger red, goes one that says **Stopped**: its
 Claude was closed halfway through the work. **Resume**, by the box, has Claude check what was left
 half done and carry on.
+
+**⌘⌥←** goes back to where you were — another session, the board, a page — and **⌘⌥→** forward
+again, as in a browser.
 
 ## How to use it
 

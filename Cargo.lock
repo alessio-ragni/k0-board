@@ -4100,6 +4100,7 @@ dependencies = [
  "gpui-kit",
  "image",
  "k0-board-view",
+ "k0-core",
  "k0-engine",
  "k0-mac",
  "k0-server",
