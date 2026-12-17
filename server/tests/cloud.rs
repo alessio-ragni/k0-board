@@ -686,7 +686,7 @@ fn stories_left_from_outside_land_in_backlog() {
     w.sb.lock().unwrap().deposits.as_mut().unwrap().push(deposit(c, 1802, &mine, "", "TLDR: Controllare la mappa delle aste online", ""));
     sync::round(app);
     assert_eq!(stories().len(), 2);
-    assert_eq!(w.get(id(&stories()[1]))["title"], "Controllare-La-Mappa-Delle", "k0 writes the title");
+    assert_eq!(w.get(id(&stories()[1]))["title"], "Controllare-La-Mappa-Delle-Aste-Online", "k0 writes the title");
 
     // They go up to the cloud's copy of the board like any story, under the same uid.
     sync::round(app);

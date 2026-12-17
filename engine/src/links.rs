@@ -66,7 +66,7 @@ pub fn dots_for_others(markdown: &str) -> String {
             .and_then(|url| url.split_once('?'))
             .map(|(_, status)| status);
         out.push_str(&rest[..at]);
-        out.push_str(match status {
+        let mark = match status {
             // An epic's colour says which one it is, and no emoji would: its name goes out alone.
             Some("EPIC") => {
                 out.truncate(out.trim_end().len());
@@ -74,7 +74,8 @@ pub fn dots_for_others(markdown: &str) -> String {
             }
             Some(status) => emoji(status),
             None => &rest[at..at + DOT.len()],
-        });
+        };
+        out.push_str(mark);
         rest = after;
     }
     out + rest
