@@ -54,6 +54,7 @@ case "${1:-}" in
   code) code ;;
   walk)
     [ -n "${2:-}" ] || { echo "which device? flutter devices" >&2; exit 2; }
+    scripts/mobile.sh core   # the app takes it as it finds it, however old
     start
     adb="${ANDROID_HOME:-$HOME/Library/Android/sdk}/platform-tools/adb"
     if [ -x "$adb" ] && "$adb" -s "$2" get-state >/dev/null 2>&1; then "$adb" -s "$2" reverse tcp:4331 tcp:4331; fi
