@@ -41,9 +41,24 @@ fn text(v: &Value) -> String {
     v.as_str().unwrap_or_default().to_string()
 }
 
-/// One story named in the panel: its dot, in the colour of its note, its key and title, its
-/// repository when it is not `here` and, for a handover, what it is about. The colour says where it
-/// stands, and the word is under the pointer. Opened with a click.
+/// A story's name as a link, the same as in a message: the whole name over a faint wavy line, taking
+/// the colour of a link only with the pointer on `group`.
+fn story_link(name: String, group: SharedString, cx: &App) -> Div {
+    let hover = cx.theme().link_hover;
+    div()
+        .min_w_0()
+        .truncate()
+        .text_color(cx.theme().link)
+        .underline()
+        .text_decoration_wavy()
+        .text_decoration_color(cx.theme().link.opacity(0.3))
+        .group_hover(group, move |s| s.text_color(hover))
+        .child(name)
+}
+
+/// One story named in the panel: first its dot, in the colour of its note, which is what counts most,
+/// then its name as a link, its repository when it is not `here` and, for a handover, what it is
+/// about. Cut short, the whole name is under the pointer. Opened with a click.
 fn story_row(id: (&'static str, usize), v: &Value, here: &str, cx: &App) -> impl IntoElement + use<> {
     let muted = cx.theme().muted_foreground;
     let key = text(&v["key"]);
@@ -52,24 +67,24 @@ fn story_row(id: (&'static str, usize), v: &Value, here: &str, cx: &App) -> impl
     let about = text(&v["tldr"]);
     let (open, story) = (key.clone(), v["id"].as_i64().unwrap_or(0));
     let status = desk::story_status(story, v["state"].as_str().unwrap_or_default(), cx);
-    let word = k0_board_view::logic::label(status);
+    let name = desk::story_name(&key, cx).map_or_else(|| format!("{key}-{}", title.split_whitespace().collect::<Vec<_>>().join("-")), |s| s.name);
+    let whole: SharedString = name.clone().into();
+    let group: SharedString = format!("{}-{}", id.0, id.1).into();
     div()
         .id(id)
-        .aria_label(format!("{key} {title}, {word}"))
+        .group(group.clone())
+        .aria_label(format!("{name}, {}", k0_board_view::logic::label(status)))
         .test_support()
         .p_2()
-        .rounded_md()
         .cursor_pointer()
-        .hover(|s| s.bg(cx.theme().accent))
-        .tooltip(move |window, cx| Tooltip::new(word).build(window, cx))
+        .tooltip(move |window, cx| Tooltip::new(whole.clone()).build(window, cx))
         .child(
             div()
                 .flex()
                 .items_center()
                 .gap_2()
                 .child(look::dot(status, 9., cx))
-                .child(div().flex_none().text_sm().font_family("Menlo").text_color(muted).child(key))
-                .child(div().min_w_0().truncate().child(title)),
+                .child(story_link(name, group, cx)),
         )
         .when(!elsewhere.is_empty(), |d| d.child(div().text_sm().text_color(muted).child(elsewhere)))
         .when(!about.is_empty(), |d| d.child(div().mt_1().text_sm().line_clamp(2).text_ellipsis().child(about)))

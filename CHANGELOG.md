@@ -16,7 +16,8 @@ backwards.
   with no word beside them.
 - **A session asleep keeps its story's colour** instead of turning white: you still see that it is your
   turn. Its bar says *Asleep*.
-- **The Story column says where a story stands with its colour**, not with a word under the name.
+- **The Story column says where a story stands with its colour**, first thing, not with a word under the
+  name. The name is a link as in the messages, and under the pointer it is there whole.
 - **⌘⌥← takes you back to where you were, ⌘⌥→ forward again**, as in a browser: a session, the board,
   Settings or another page. They used to go round the tabs in the order they were opened, which is not
   the order you see.

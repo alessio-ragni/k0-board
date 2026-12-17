@@ -76,7 +76,9 @@ in a message, in Story, in ⌘K and under an `@`, the pill in List, in Roadmap a
 
 - The colours are in one table, `status_colour` in `board/src/look.rs`; what a story shows is
   `Story::shown`. Nothing else chooses a colour for a story.
-- **Where there is a dot the state is not written too**; the word is under the pointer. Postponed and
+- **Where there is a dot the state is not written too**, not even under the pointer, which shows the
+  whole name. In Story the dot comes first and the name is a link as in a message, wavy line and all,
+  never a button with a fill. Postponed and
   discarded are never written beside their colour.
 - **Asleep, a session keeps the colour of its note**, and its bar says *Asleep*. White is only for a
   session on no story.

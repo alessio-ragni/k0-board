@@ -18,9 +18,9 @@ function contextTab(s) {
     + heading('TASKS') + (s.tasks.length ? `<div class="quiet">${done} of ${s.tasks.length} done</div>${s.tasks.map(t => `<div class="task ${t[0]}"><i></i>${esc(t[1])}</div>`).join('')}` : '<div class="quiet">No tasks yet</div>')
 }
 function storyTab(s) {
-  // The colour says where it stands; the word is under the pointer.
+  // The dot first, then the name as in a message; cut short, the whole name is under the pointer.
   const tone = x => get(x[0]) ? onBoard(get(x[0])) : { Done:'done', Postponed:'postponed', Discarded:'discarded' }[x[2]] || 'off'
-  const row = x => `<div class="sits" title="${get(x[0]) ? stateOf(get(x[0])) : x[2]}"><span class="dot n-${tone(x)}"></span> ${get(x[0]) ? b('link', `<code>${x[0]}</code> ${esc(x[1])}`, {d:'mac', k:x[0], c:'plain'}) : `<span><code>${x[0]}</code> ${esc(x[1])}</span>`}${x[3] ? `<div class="quiet">${x[3]}</div>` : ''}${x[4] ? `<div>${esc(x[4])}</div>` : ''}</div>`
+  const row = x => `<div class="sits" title="${x[0]}-${esc(x[1])}"><span class="dot n-${tone(x)}"></span> ${get(x[0]) ? b('link', `${x[0]}-${esc(x[1])}`, {d:'mac', k:x[0], c:'plain story'}) : `<span class="story">${x[0]}-${esc(x[1])}</span>`}${x[3] ? `<div class="quiet">${x[3]}</div>` : ''}${x[4] ? `<div>${esc(x[4])}</div>` : ''}</div>`
   const handed = (t, l) => l ? heading(t) + l.map(row).join('') : ''
   return (s.uat ? heading('UAT') + b('uat', `<span>${uatSaid(s)}</span><small>${uatLeft(s).length ? 'Under way' : uatSteps(s).some(x => x.st === 'blocked') ? 'Waiting for you' : 'Finished'}</small>`, {d:'mac', x:'1', c:'file-row'}) : '') + handed('HANDED OVER BY', s.handedBy) + handed('HANDED OVER TO', s.handedTo) + (s.epic ? heading('EPIC') + `<div class="sits"><span><code>${s.epic[0]}</code> <b>${s.epic[1]}</b></span><div class="quiet">${s.epic[2]} of ${s.epic[3]} done</div><div class="meter"><i class="good" style="width:${s.epic[2] / s.epic[3] * 100}%"></i></div></div>` : '<div class="quiet" style="margin-top:14px">No epic: this story stands on its own</div>')
     + (s.before.length ? heading('BEFORE IT') + s.before.map(row).join('') : '') + (s.after.length ? heading('AFTER IT') + s.after.map(row).join('') : '')
