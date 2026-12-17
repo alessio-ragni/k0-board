@@ -61,6 +61,9 @@ What Claude wrote can be clicked too: a file, a story, a command such as `/k0-ve
 number or the bullet of every line of every list, which puts that line in the box, quoted, ready for
 your comment. The text of the line is only text: double-click a word and it is selected.
 
+A command you click goes in the box after what you had already written, and a second one joins it. The
+**Verify**, **Done** and **Next** buttons go at once, and take your words along in the same message.
+
 ## Ask another session
 
 Type `@` and pick another session from the list: *ask @K42-Fix-Login which port it uses*. Claude asks

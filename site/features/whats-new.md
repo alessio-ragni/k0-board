@@ -5,7 +5,7 @@ summary: k0 finds its own updates and installs them when you say so; a What's Ne
 kicker: after an update
 order: 80
 since: 0.5.0
-updated: 2026-12-15
+updated: 2026-12-17
 related: changelog, usage
 ---
 

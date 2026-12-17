@@ -6,23 +6,6 @@ backwards.
 
 ## [Unreleased]
 
-### Changed
-
-- **Verify, Done and Next take along what you were writing.** They still go at once, but the words in
-  the box go with them, in one message that ends with the command; before, the command left alone and your
-  words stayed behind. Verify and Done also say which story they are for. The same holds for the
-  steps in the list, for their keys, and on the phone, the tablet and the web.
-- **The *Update k0* button says the version it brings**: *Update k0 (1.2.3)*, so you know what you are
-  about to install without stopping on it. You see it from the first update after this version.
-- **The command is always in sight in your message.** A message of yours is folded to a line; when it
-  ends with a command such as `/k0-verify K42`, the line now shows it whole, however long the words before it.
-
-### Fixed
-
-- **Clicking a command no longer wipes what you had written.** It goes in the box after what is there, and
-  so does the next one you click: two or three commands can go in one message. Clicked twice, a command is
-  written once.
-
 ## [1.2.0] — 2026-12-17
 
 A story has one colour wherever you see it, so a glance says where you are needed. What a session is
@@ -154,6 +137,14 @@ What Claude writes can be answered line by line, and copied out with its formatt
 
 ### Changed
 
+- **Verify, Done and Next take along what you were writing.** They still go at once, but the words in
+  the box go with them, in one message that ends with the command; before, the command left alone and your
+  words stayed behind. Verify and Done also say which story they are for. The same holds for the
+  steps in the list, for their keys, and on the phone, the tablet and the web.
+- **The *Update k0* button says the version it brings**: *Update k0 (1.2.3)*, so you know what you are
+  about to install without stopping on it, also when you built it on your own Mac. You see it from the first update after this version.
+- **The command is always in sight in your message.** A message of yours is folded to a line; when it
+  ends with a command such as `/k0-verify K42`, the line now shows it whole, however long the words before it.
 - **A title can have six words**, where it had four: a story's, an epic's, and the one k0 makes by
   itself. A seventh is refused, never cut. Names longer than 60 characters are no longer cut in the middle
   of a word.
@@ -214,8 +205,6 @@ What Claude writes can be answered line by line, and copied out with its formatt
 - **A command clicked in a conversation goes into the box with a space after it**, so the list of
   commands does not open over it.
 - **`/k0-plan` discusses a story nobody has discussed**, instead of sending you to `/k0-discuss`.
-- **An update built on your own Mac says its number** on the *Update k0* button, where it said
-  *local build*.
 - **k0 writes down how the week is going by itself**: the Usage page's weekly line had stopped
   for those who work in k0's window.
 
@@ -228,6 +217,9 @@ What Claude writes can be answered line by line, and copied out with its formatt
 
 ### Fixed
 
+- **Clicking a command no longer wipes what you had written.** It goes in the box after what is there, and
+  so does the next one you click: two or three commands can go in one message. Clicked twice, a command is
+  written once.
 - **The Changelog page says when each commit was made.** It said *1 Jan 01:00* for all of them.
 - **A permission to give is orange on the board too**, as in its tab, and no longer red like a question.
   A session that stopped halfway is strong red on its note as well.
