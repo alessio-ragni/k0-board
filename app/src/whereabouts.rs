@@ -5,7 +5,8 @@
 //! "Open roadmap" shows the whole road on the board. Read from
 //! `GET /api/backlog/story/:id/whereabouts`; nothing is written from here.
 
-use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::button::Button;
+use gpui_kit::component::{ActiveTheme as _, Sizable as _};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -81,7 +82,7 @@ pub fn heading(label: &'static str, cx: &App) -> Div {
 }
 
 /// The tab's body, from what k0 answered — or what to say while there is no answer.
-pub fn body(answer: Option<&Result<Value, String>>, open_uat: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static, cx: &App) -> AnyElement {
+pub fn body(answer: Option<&Result<Value, String>>, open_uat: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static, play: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static, cx: &App) -> AnyElement {
     let muted = cx.theme().muted_foreground;
     let Some(answer) = answer else {
         return div().text_sm().text_color(muted).child("Reading where it sits…").into_any_element();
@@ -123,6 +124,16 @@ pub fn body(answer: Option<&Result<Value, String>>, open_uat: impl Fn(&ClickEven
                 }))
                 .on_click(open_uat),
         );
+        let pictures = v["uat"]["pictures"].as_i64().unwrap_or(0);
+        if pictures > 0 {
+            d = d.child(div().px_2().flex().child(
+                Button::new("play-uat")
+                    .label(if pictures == 1 { "▶  1 picture".to_string() } else { format!("▶  {pictures} pictures") })
+                    .small()
+                    .tooltip("The pictures of what was tried, one after the other")
+                    .on_click(play),
+            ));
+        }
     }
     for (label, id, ends) in [("HANDED OVER BY", "where-handed-by", &handed_by), ("HANDED OVER TO", "where-handed-to", &handed_to)] {
         if !ends.is_empty() {
@@ -176,21 +187,10 @@ pub fn body(answer: Option<&Result<Value, String>>, open_uat: impl Fn(&ClickEven
     }
     if !repo.is_empty() {
         d = d.child(
-            div()
-                .id("open-roadmap")
-                .test_support()
-                .mt_4()
-                .px_3()
-                .py_2()
-                .rounded_md()
-                .border_1()
-                .border_color(cx.theme().border)
-                .cursor_pointer()
-                .bg(cx.theme().secondary)
-                .hover(|s| s.bg(cx.theme().secondary_hover))
-                .font_weight(FontWeight::SEMIBOLD)
-                .child("Open roadmap")
-                .on_click(move |_, _, cx| desk::open_roadmap(repo.clone(), cx)),
+            // As wide as its words, like every other button.
+            div().mt_4().flex().child(
+                Button::new("open-roadmap").label("Open roadmap").small().on_click(move |_, _, cx| desk::open_roadmap(repo.clone(), cx)),
+            ),
         );
     }
     d.into_any_element()

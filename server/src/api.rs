@@ -852,6 +852,44 @@ fn backlog_api(app: &App, db: &Db, req: &Req, seg: &[&str]) -> Res {
         return finish_request(app, db, story, &body, asker.as_deref());
     }
 
+    // One call instead of two or three: the story this session is on, or the one named.
+    if kind == Some("brief") && second.is_none() && get {
+        let on_it = match req.param("pid").map(js::str_to_number).filter(|p| *p > 0.0) {
+            Some(pid) => k0_core::finish::session_of_pid(pid as i64, &services::machine::parents(app), &tick::live_sessions(app))
+                .map(|sid| db.story_of_session(&sid).map_err(e))
+                .transpose()?
+                .flatten(),
+            None => None,
+        };
+        let own = match on_it {
+            Some(id) => db.get_story(id).map_err(e)?,
+            None => None,
+        };
+        let key = req.param("key").filter(|k| !k.is_empty()).map(Value::from);
+        let Some(key) = key else {
+            return match own {
+                Some(s) => send(200, backlog::brief(db, js::i(&s, "id").unwrap_or(0)).map_err(e)?),
+                None => send(404, json!({"error": "This session is not on any story of the board: name one, with `key`.", "nothing": true})),
+            };
+        };
+        // The same number is in one repository only, as a rule; when it is not, this session's wins.
+        let Some(n) = backlog::key_number(Some(&key)) else {
+            return send(404, json!({"error": format!("\"{}\" is not the key of a story", js::to_string(&key)), "nothing": true}));
+        };
+        let mut found: Vec<Row> = db.list_stories().map_err(e)?.into_iter().filter(|s| js::i(s, "key_num") == Some(n)).collect();
+        let here = req.param("repo").map(str::to_string).or(own.as_ref().and_then(|s| js::s(s, "project_path").map(str::to_string)));
+        if found.len() > 1 {
+            if let Some(i) = found.iter().position(|s| js::s(s, "project_path") == here.as_deref()) {
+                found = vec![found.swap_remove(i)];
+            }
+        }
+        return match found.as_slice() {
+            [one] => send(200, backlog::brief(db, js::i(one, "id").unwrap_or(0)).map_err(e)?),
+            [] => send(404, json!({"error": format!("There is no {} on the board", js::to_string(&key)), "nothing": true})),
+            many => send(409, json!({"error": "More than one repository has that key: send `repo` too.", "repos": many.iter().map(|s| js::or_null(s, "project_path")).collect::<Vec<_>>()})),
+        };
+    }
+
     if kind == Some("next") && get {
         let Some(repo) = backlog::backlog_repo(db, req.param("repo").map(Value::from).as_ref()).map_err(e)? else {
             return no_repo();
@@ -1207,6 +1245,21 @@ fn backlog_api(app: &App, db: &Db, req: &Req, seg: &[&str]) -> Res {
 /// Where the pictures of a story's UAT are: on this computer only, never in the repository.
 fn uat_pictures(app: &App, story: i64) -> std::path::PathBuf {
     app.cfg.k0_home.join("cache").join("uat").join(story.to_string())
+}
+
+/// How long the pictures of a UAT outlive the story they were taken for.
+const PICTURES_KEPT: i64 = 30 * 86_400_000;
+
+/// The pictures of the stories closed long ago go, and with them what nobody would look at again.
+/// The UAT stays, with how every step went.
+pub fn forget_old_pictures(app: &App, db: &Db) {
+    for story in db.uats_with_old_pictures(js::now() - PICTURES_KEPT).unwrap_or_default() {
+        let folder = uat_pictures(app, story);
+        // Forgotten only once they are gone: a folder that would not go is tried again tomorrow.
+        if !folder.exists() || std::fs::remove_dir_all(&folder).is_ok() {
+            let _ = db.forget_uat_pictures(story);
+        }
+    }
 }
 
 /// A picture that really is in that folder, by its whole path; anything else is refused.

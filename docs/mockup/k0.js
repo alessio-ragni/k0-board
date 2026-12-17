@@ -51,7 +51,7 @@ const K0 = {
   words: ['Write to Claude', 'Resume', 'Or answer in your own words', 'pick one', 'pick as many as you like', 'Next question', 'Claude wants to use', 'Allow', 'Allow from now on',
     "Go, don't ask", 'Go, edits allowed', 'Go, ask me each time', 'or write below what should change', 'Queued — goes after you answer', 'Then Verify and Done, at the top right.',
     'Search files', 'Only modified', 'Only documents', 'Open a folder…', 'All repositories', 'All modules', 'No module', 'Open roadmap', 'Compacts at', 'HANDED OVER BY', 'HANDED OVER TO', 'BEFORE IT', 'AFTER IT', 'NOT DOING', 'WHAT THEY WROTE', 'COMMENTS', 'HISTORY', 'THIS WEEK', 'TASKS',
-    'Accept the risks', 'Claude does it', "Doesn't work", 'writes on test data', 'For you'],
+    'with the weekend', 'without it', 'All the steps', 'Accept the risks', 'Claude does it', "Doesn't work", 'writes on test data', 'For you'],
   // Where the mockup is ahead of k0 on purpose: decided, drawn here, still to be done there. The
   // check lets these through, and fails once k0 has caught up, so that the line is taken away.
   ahead: [

@@ -18,6 +18,17 @@ use crate::look;
 
 const EVERY: Duration = Duration::from_secs(2);
 
+/// How long each picture stays when they are played.
+const LOOK: Duration = Duration::from_secs(4);
+
+/// The pictures being played: which one is up, and whether the next comes by itself.
+struct Show {
+    at: usize,
+    running: bool,
+    /// Turns the page; a page turned by hand starts it again.
+    _clock: Option<Task<()>>,
+}
+
 /// What is done here that the session has to see to.
 #[derive(Clone, Debug, PartialEq)]
 pub enum UatEvent {
@@ -44,6 +55,12 @@ pub struct UatView {
     /// It has gone to the first step left: only the first time.
     placed: bool,
     reading: Option<Task<()>>,
+    /// The steps that have a picture, in their order, with where it is.
+    pictures: Vec<(Value, PathBuf)>,
+    show: Option<Show>,
+    /// Asked to play before the pictures were read.
+    wants_show: bool,
+    focus: FocusHandle,
 }
 
 impl EventEmitter<UatEvent> for UatView {}
@@ -62,6 +79,20 @@ fn client() -> k0_board_view::api::Client {
 
 /// How far a UAT has got, in a few words: "12 of 40 · 1 failed · 2 for you".
 pub use k0_board_view::model::uat_progress as progress;
+
+/// The steps that have a picture, in their order.
+fn pictured(uat: &Value) -> Vec<(Value, PathBuf)> {
+    list(&uat["parts"])
+        .iter()
+        .flat_map(|p| list(&p["steps"]))
+        .filter(|s| s["shot"].as_str().is_some_and(|p| !p.is_empty()))
+        .map(|s| (s.clone(), PathBuf::from(text(&s["shot"]))))
+        .collect()
+}
+
+fn wrong(step: &Value) -> bool {
+    step["state"] == "fail"
+}
 
 /// The step as it is quoted in the box: its number, which Claude knows it by, and its words.
 pub fn quoted(step: &Value) -> String {
@@ -85,6 +116,10 @@ impl UatView {
             scroll: ScrollHandle::new(),
             placed: false,
             reading: None,
+            pictures: Vec::new(),
+            show: None,
+            wants_show: false,
+            focus: cx.focus_handle(),
         };
         this.watch(cx);
         this
@@ -110,6 +145,153 @@ impl UatView {
     /// Out of sight: nothing is asked of k0. Where it was is kept.
     pub fn rest(&mut self) {
         self.reading = None;
+        self.show = None;
+    }
+
+    /// The pictures from the first one. Space stops and goes on, the arrows turn the page, Esc goes
+    /// back to the list.
+    pub fn play(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.wants_show = self.pictures.is_empty();
+        self.focus.focus(window, cx);
+        if !self.pictures.is_empty() {
+            self.turn_to(0, true, cx);
+        }
+    }
+
+    /// The picture on screen, counted from one, and how many there are.
+    pub fn playing(&self) -> Option<(usize, usize, bool)> {
+        self.show.as_ref().map(|s| (s.at + 1, self.pictures.len(), s.running))
+    }
+
+    fn turn_to(&mut self, at: usize, running: bool, cx: &mut Context<Self>) {
+        if at >= self.pictures.len() {
+            return;
+        }
+        // The last one stays up: the end is not a list that comes back by itself.
+        let running = running && at + 1 < self.pictures.len();
+        let clock = running.then(|| {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(LOOK).await;
+                let _ = this.update(cx, |this, cx| this.turn_to(at + 1, true, cx));
+            })
+        });
+        self.show = Some(Show { at, running, _clock: clock });
+        cx.notify();
+    }
+
+    fn page(&mut self, forward: bool, cx: &mut Context<Self>) {
+        let Some((at, _, running)) = self.playing() else { return };
+        // `at` is counted from one: going back from the first stays there.
+        self.turn_to(if forward { at } else { at.saturating_sub(2) }, running, cx);
+    }
+
+    fn pause(&mut self, cx: &mut Context<Self>) {
+        let Some((at, of, running)) = self.playing() else { return };
+        // From the end it starts over.
+        self.turn_to(if !running && at == of { 0 } else { at - 1 }, !running, cx);
+    }
+
+    fn stop_show(&mut self, cx: &mut Context<Self>) {
+        self.show = None;
+        cx.notify();
+    }
+
+    fn keys(&mut self, e: &KeyDownEvent, cx: &mut Context<Self>) {
+        if self.show.is_none() || e.keystroke.modifiers.modified() {
+            return;
+        }
+        match e.keystroke.key.as_str() {
+            "space" => self.pause(cx),
+            "right" => self.page(true, cx),
+            "left" => self.page(false, cx),
+            "escape" => self.stop_show(cx),
+            _ => return,
+        }
+        cx.stop_propagation();
+    }
+
+    /// The picture that is up, with what was done, what had to be seen and how it went.
+    fn slide(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let (at, of, running) = self.playing()?;
+        let (step, picture) = self.pictures.get(at - 1)?;
+        let muted = cx.theme().muted_foreground;
+        let failed = step["state"] == "fail";
+        let id = &step["id"];
+        let button = |id: &'static str, label: &'static str, tip: &'static str| Button::new(id).label(label).small().tooltip(tip);
+        Some(
+            div()
+                .id("uat-show")
+                .test_support()
+                .track_focus(&self.focus)
+                .on_key_down(cx.listener(|this, e, _, cx| this.keys(e, cx)))
+                .size_full()
+                .flex()
+                .flex_col()
+                .bg(cx.theme().background)
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_2()
+                        .px_6()
+                        .py_2()
+                        .border_b_1()
+                        .border_color(cx.theme().border)
+                        .child(button("show-back", "◀", "The one before (←)").on_click(cx.listener(|this, _, _, cx| this.page(false, cx))))
+                        .child(
+                            button("show-pause", if running { "❚❚" } else { "▶" }, if running { "Stop here (space)" } else { "Go on (space)" })
+                                .on_click(cx.listener(|this, _, _, cx| this.pause(cx))),
+                        )
+                        .child(button("show-next", "▶▶", "The next one (→)").on_click(cx.listener(|this, _, _, cx| this.page(true, cx))))
+                        .child(div().id("show-at").role(Role::Group).aria_label(format!("{at} of {of}")).test_support().text_sm().text_color(muted).child(format!("{at} of {of}")))
+                        .child(div().flex_1())
+                        .child(Button::new("show-list").label("All the steps").small().on_click(cx.listener(|this, _, _, cx| this.stop_show(cx)))),
+                )
+                // How far along, a piece for each picture.
+                .child(div().flex().gap_1().px_6().pt_3().children((0..of).map(|i| {
+                    let gone = wrong(&self.pictures[i].0);
+                    div().h(px(4.)).flex_1().rounded_full().bg(if i >= at { cx.theme().border } else if gone { look::over() } else { look::under() })
+                })))
+                .child(
+                    div().flex_1().min_h_0().px_6().py_4().flex().items_center().justify_center().child(
+                        img(picture.clone()).max_w_full().max_h_full().object_fit(ObjectFit::Contain).rounded_md().border_1().border_color(cx.theme().border),
+                    ),
+                )
+                .child(
+                    div()
+                        .px_6()
+                        .pb_4()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(
+                            div().flex().gap_2().child(div().flex_none().font_weight(FontWeight::SEMIBOLD).child(text(&step["label"]))).child(
+                                div().flex_1().min_w_0().children(self.words(format!("do-{id}"))),
+                            ),
+                        )
+                        .children(self.words(format!("see-{id}")).map(|t| div().text_color(muted).child(t)))
+                        .child(
+                            div()
+                                .flex()
+                                .gap_2()
+                                .child(
+                                    div()
+                                        .flex_none()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(if failed { look::over() } else { look::under() })
+                                        .child(match step["state"].as_str() {
+                                            Some("pass") => "✓ It works",
+                                            Some("fail") => "✕ It doesn't",
+                                            Some("blocked") => "For you",
+                                            _ => "To be tried again",
+                                        }),
+                                )
+                                .child(div().flex_1().min_w_0().children(self.words(format!("note-{id}")))),
+                        ),
+                )
+                .into_any_element(),
+        )
     }
 
     pub fn uat(&self) -> Option<&Value> {
@@ -135,6 +317,17 @@ impl UatView {
         }
         self.uat = Some(answer);
         self.write_texts(cx);
+        self.pictures = self
+            .uat()
+            .map(|u| pictured(u).into_iter().filter(|(_, p)| p.is_file()).collect())
+            .unwrap_or_default();
+        if self.pictures.is_empty() {
+            self.show = None;
+        } else if std::mem::take(&mut self.wants_show) {
+            self.turn_to(0, true, cx);
+        } else if let Some(show) = &mut self.show {
+            show.at = show.at.min(self.pictures.len() - 1);
+        }
         if !self.placed
             && let Some(row) = self.row_of_next()
         {
@@ -343,7 +536,7 @@ impl UatView {
             "doing" => Some("Claude is on it".to_string()),
             _ => None,
         };
-        let shot = text(&step["shot"]);
+        let shot = self.pictures.iter().find(|(s, _)| s["id"] == step["id"]).map(|(_, p)| p.clone());
         let touches = match step["touches"].as_str() {
             Some("test") => Some("writes on test data"),
             Some("real") => Some("writes on real data"),
@@ -420,20 +613,6 @@ impl UatView {
                             .when(!actor.is_empty(), |d| d.child(actor))
                             .when_some(touches, |d, t| d.child(div().when(real, |d| d.text_color(look::over())).child(t)))
                             .when_some(how, |d, how| d.child(div().font_weight(FontWeight::MEDIUM).child(how)))
-                            .when(!shot.is_empty(), |d| {
-                                let path = PathBuf::from(shot);
-                                d.child(
-                                    div()
-                                        .id(("uat-shot", ix))
-                                        .role(Role::Button)
-                                        .aria_label("Picture")
-                                        .test_support()
-                                        .cursor_pointer()
-                                        .underline()
-                                        .child("Picture")
-                                        .on_click(cx.listener(move |_, _, _, cx| cx.emit(UatEvent::Open(path.clone())))),
-                                )
-                            })
                             .when(state != "fail", |d| {
                                 d.child(
                                     div()
@@ -455,7 +634,27 @@ impl UatView {
                                 )
                             }),
                     )
-                    .children(self.words(format!("note-{id}")).map(|t| div().pl_2().border_l_2().border_color(edge).child(t))),
+                    .children(self.words(format!("note-{id}")).map(|t| div().pl_2().border_l_2().border_color(edge).child(t)))
+                    .children(shot.map(|path| {
+                        // Small here; a click shows it whole.
+                        let open = path.clone();
+                        div().mt_1().flex().child(
+                            div()
+                                .id(("uat-shot", ix))
+                                .role(Role::Button)
+                                .aria_label("Picture")
+                                .test_support()
+                                .h(px(96.))
+                                .max_w(px(240.))
+                                .rounded_md()
+                                .overflow_hidden()
+                                .border_1()
+                                .border_color(edge)
+                                .cursor_pointer()
+                                .child(img(path).h_full().max_w(px(240.)).object_fit(ObjectFit::Contain))
+                                .on_click(cx.listener(move |_, _, _, cx| cx.emit(UatEvent::Open(open.clone())))),
+                        )
+                    })),
             )
             .into_any_element()
     }
@@ -479,6 +678,10 @@ impl Render for UatView {
             }
             Some(Ok(v)) => v.clone(),
         };
+        if let Some(slide) = self.slide(cx) {
+            return slide;
+        }
+        let pictures = self.pictures.len();
         let counts = uat["counts"].clone();
         let doing = counts["doing"].as_i64().unwrap_or(0) > 0;
         let next = counts["next"].as_str().map(str::to_string);
@@ -537,6 +740,15 @@ impl Render for UatView {
                         )
                     })
                     .child(div().flex_1())
+                    .when(pictures > 0, |d| {
+                        d.child(
+                            Button::new("uat-play")
+                                .label("▶  Play")
+                                .small()
+                                .tooltip(if pictures == 1 { "The one picture taken".to_string() } else { format!("The {pictures} pictures taken, one after the other") })
+                                .on_click(cx.listener(|this, _, window, cx| this.play(window, cx))),
+                        )
+                    })
                     .when(!doing && counts["todo"].as_i64().unwrap_or(0) > 0, |d| {
                         d.child(
                             Button::new("uat-start")

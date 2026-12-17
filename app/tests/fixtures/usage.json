@@ -223,6 +223,7 @@
    "unpriced": 0
   }
  ],
+ "k0": { "share": 0.018, "always": 0.0004, "opened": 0.0076, "rounds": 0.01, "days": 7, "at": 1797033600000 },
  "tracking": {
   "statusline": null,
   "reading": null

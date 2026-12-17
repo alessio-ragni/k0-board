@@ -1,6 +1,6 @@
 ---
 name: k0-uat
-description: The UAT of a k0 story — the product tried for real, gesture by gesture, by Claude itself in a browser that can be watched, with the user asked only for what a machine cannot do (a sign-in, a phone, a judgement). Writes the UAT under the story, where k0 shows it beside the conversation as a list to tick, says the risks and waits for a yes, then does every step it can and records what it saw. Also brings an existing UAT file under a story. Use this skill when the user types "/k0-uat", "/k0-uat K42" or "/k0-uat docs/uat/shop.md", or says "do the UAT", "try it for real", "test it like a user would", "write the UAT for this", "carry on with the UAT", "fai l'UAT", "prova tutto tu", "scrivi l'UAT", "continua l'UAT", "porta questo UAT sotto la storia". Never start it unasked: other skills only suggest it. Do not use it to hold the work against the decisions (that is /k0-verify, on paper) nor to run the project's automatic tests on their own.
+description: The UAT of a k0 story — Claude tries the finished product for real, step by step, with a picture of each, and asks the user only what needs a person. Use for "/k0-uat", "do the UAT", "try it for real", "fai l'UAT", "prova tutto tu", "fammi vedere che funziona". Never start it unasked. Not the decisions (/k0-verify) nor the automatic tests.
 ---
 
 # /k0-uat [story key | a UAT file]
@@ -15,18 +15,30 @@ It is never compulsory and never starts by itself. Small stories do without one.
 ## 1. The story, and the UAT it has
 
 ```bash
-PORT="${K0_PORT:-4319}"
-REPO="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"; REPO="${REPO%/.git}"
-[ -d "$REPO" ] || REPO="$(git rev-parse --show-toplevel 2>/dev/null)"
-curl -sS --max-time 30 --get --data-urlencode "repo=$REPO" "http://127.0.0.1:$PORT/api/backlog" -o "$SCRATCH/k0-board.json"
-curl -sS --max-time 30 "http://127.0.0.1:$PORT/api/backlog/story/$STORY_ID" -o "$SCRATCH/k0-story.json"
-curl -sS --max-time 30 "http://127.0.0.1:$PORT/api/backlog/story/$STORY_ID/uat" -o "$SCRATCH/k0-uat.json"
+curl -sS --max-time 30 --get --data-urlencode "pid=$$" --data-urlencode "key=" \
+  "http://127.0.0.1:${K0_PORT:-4319}/api/backlog/brief"
 ```
 
-`$SCRATCH` is the session's scratch directory. With a key, that story; with none, the one this session
-is on. `$STORY_ID` is its `id` in the board's listing, **a number, never the key**: fetch the listing first,
-then the other two. `curl` cannot connect → k0 is not running: say so and **stop**. `No such endpoint` with the right `id` → this k0 is
-older than UATs: say it has to be updated and **stop**; never fall back on a file.
+`key=K42` for the story named; empty for the one this session is on, which k0 finds from `$$`. One
+call and everything is in it: the body, the plan, the decisions still standing (`label`, `text`), the
+rounds, what it `waits_on`, the checks, the last lines of the Log, the UAT, the `session`. What is
+empty is left out: no `plan` means it has none. `$STORY_ID` below is its `id`, a number. Read it
+once; do not fetch the list of every story, and do not ask the user for what is here.
+
+- `curl` cannot connect → k0 is not running. Say so (`k0-board start`, or the tray icon →
+  *Restart*) and **stop**.
+- `{"enabled": false}` → the board is switched off in k0's settings. Say so in one line and **stop**.
+- `"nothing": true` → no story with that key, or this session is on none. Say so and ask which, once.
+- `No such endpoint` → this k0 is older than the call: `GET /api/backlog?repo=<main checkout>` lists the
+  stories and `GET /api/backlog/story/<id>` has the one.
+
+Then its UAT, in the same command once you know the `id`, or in the next one:
+
+```bash
+curl -sS --max-time 30 "http://127.0.0.1:${K0_PORT:-4319}/api/backlog/story/$STORY_ID/uat"
+```
+
+`$SCRATCH` is the session's scratch directory.
 
 - `{"none": true}` → write it (§2), then carry on with §3.
 - `draft` → finish writing it, then §3.
@@ -43,7 +55,7 @@ Put the run on tasks, one per part, if `TaskCreate` is among your tools.
 From the story's plan and decisions, the code and the product itself, **in the user's language**.
 
 ```bash
-curl -sS --max-time 30 -X POST "http://127.0.0.1:$PORT/api/backlog/story/$STORY_ID/uat" \
+curl -sS --max-time 30 -X POST "http://127.0.0.1:${K0_PORT:-4319}/api/backlog/story/$STORY_ID/uat" \
   -H 'content-type: application/json' -d @"$SCRATCH/k0-uat-new.json"
 ```
 
@@ -98,7 +110,7 @@ Leave the file where it is and say that the story's UAT is now the one that coun
    once: go, or not. The user may also press *Accept the risks* in the UAT. On a yes in the chat:
 
    ```bash
-   curl -sS --max-time 30 -X POST "http://127.0.0.1:$PORT/api/backlog/story/$STORY_ID/uat/accept" \
+   curl -sS --max-time 30 -X POST "http://127.0.0.1:${K0_PORT:-4319}/api/backlog/story/$STORY_ID/uat/accept" \
      -H 'content-type: application/json' -d '{"accepted": true}'
    ```
 
@@ -132,15 +144,15 @@ Leave the file where it is and say that the story's UAT is now the one that coun
 For each step, in order:
 
 ```bash
-curl -sS --max-time 30 -X PATCH "http://127.0.0.1:$PORT/api/backlog/uat/step/$STEP_ID" \
+curl -sS --max-time 30 -X PATCH "http://127.0.0.1:${K0_PORT:-4319}/api/backlog/uat/step/$STEP_ID" \
   -H 'content-type: application/json' -d '{"state": "doing"}'
 # the gesture, then look
-curl -sS --max-time 30 -X PATCH "http://127.0.0.1:$PORT/api/backlog/uat/step/$STEP_ID" \
+curl -sS --max-time 30 -X PATCH "http://127.0.0.1:${K0_PORT:-4319}/api/backlog/uat/step/$STEP_ID" \
   -H 'content-type: application/json' -d @"$SCRATCH/k0-step.json"   # {"state": "pass", "note": "…", "shot": "1.4.png"}
 ```
 
-`$STEP_ID` is the step's `id`, not its number. The user is watching the list: write each step as it
-happens, never a handful at the end.
+`$STEP_ID` is the step's `id`, not its number. The user is watching the list: write each step down when it
+has been done, a few at a time at most, never all of them at the end.
 
 | state | when |
 |---|---|
@@ -153,9 +165,18 @@ happens, never a handful at the end.
   because a test covers it.
 - `note` is one sentence in the user's language: what was on the screen; for a `fail`, what came
   instead; for a `blocked`, exactly what is needed. No passwords, codes, or details of real people.
-- `shot` is a picture in the folder named by `pictures` in what `/uat` answers (`mkdir -p` it), called
-  after the step, `1.4.png`. Where the browser may only write somewhere else, save it there and move it. Take one whenever the proof is something to look at, and for every `fail`. Not of a page with a
-  password or a code on it.
+- **A picture of every step with something to see**, and of every `fail`: the user was not there, and k0 plays
+  them back one after the other (*▶ Play* in the UAT), each with what was done and how it went. `shot` is its
+  name, in the folder named by `pictures` in what `/uat` answers (`mkdir -p` it), called after the step, `1.4.png`.
+  Where the browser may only write somewhere else, save it there and move it.
+  Cut it round what the step is about — the element (`take_screenshot` with its `uid`), not the page —
+  with enough around it to know where one is, and 700 px wide at most; the whole window for a `fail`. Never of a page with a
+  password, a code, or somebody's real details on it. They stay on this computer, and go 30 days after the story is closed.
+- **Pictures are for the user, not for you.** What the page says in words (a snapshot, a script that reads the
+  text) is your proof; open a picture only when the thing to judge is how it looks.
+- **Few rounds.** Each command reads the whole conversation again, and that is what a UAT costs, far more than
+  its pictures. Do together what can be done together: one script for several gestures, looks and pictures,
+  and the writing down of those steps in the same command. Alone stay the steps that may surprise, and the `real` ones.
 - **Something that works but is not right** — a title cut off, a button hard to find — is still a `pass`:
   say it in the note, and again at the end.
 - **A phone** is the page made as narrow as one (`emulate`, 390 × 844), not the window dragged small. A

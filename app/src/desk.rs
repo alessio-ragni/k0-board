@@ -661,6 +661,20 @@ pub fn open_gathered(opening: Opening, cx: &mut App) {
 }
 
 /// The window k0 lives in: most of the screen, with its own title bar of tabs.
+/// The argument that opens the window minimized, taking neither the screen nor the keyboard.
+pub const BEHIND: &str = "--behind";
+
+fn behind() -> bool {
+    std::env::args().any(|a| a == BEHIND)
+}
+
+/// The window to the Dock, as soon as it is there.
+pub fn minimize(cx: &mut App) {
+    with_desk(cx, |window, _, cx| {
+        let _ = window.update(cx, |_, window, _| window.minimize_window());
+    });
+}
+
 fn window_options(cx: &App) -> WindowOptions {
     let room = cx.primary_display().map(|d| d.bounds().size).unwrap_or(size(px(1440.), px(900.)));
     let wanted = size(room.width * 0.9, room.height * 0.86);
@@ -668,6 +682,7 @@ fn window_options(cx: &App) -> WindowOptions {
         window_bounds: Some(WindowBounds::centered(None, wanted, cx)),
         window_min_size: Some(size(px(640.), px(420.))),
         app_id: Some("com.k0-board.desk".into()),
+        focus: !behind(),
         ..TitleBar::window_options()
     }
 }

@@ -84,6 +84,9 @@ fn this_week(answer: Option<&Result<Week, String>>, cx: &App) -> AnyElement {
     let left = week.used.map(|used| (format!("{:.0}%", (100. - used).max(0.)), format!("left · {used:.0}% used")));
     let unknown = "Not known yet";
     let spoken = left.as_ref().map_or(unknown.to_string(), |(n, words)| format!("{n} {words}"));
+    let weekends = crate::settings::get(cx).weekends;
+    let known = week.used.is_some();
+    let today = week.today().filter(|_| known);
     div()
         .id("week")
         .role(Role::Group)
@@ -93,27 +96,63 @@ fn this_week(answer: Option<&Result<Week, String>>, cx: &App) -> AnyElement {
             Some((number, words)) => headline(number, words, cx),
             None => quiet(unknown, cx),
         })
-        .child(div().mt_2().flex().gap_1().children(week.days.iter().enumerate().map(|(ix, d)| day(ix, d, week.used.is_some(), cx))))
-        .child(quiet(reset, cx).mt_2())
+        .child(div().mt_2().flex().gap_1().children(week.days.iter().enumerate().map(|(ix, d)| day(ix, d, week.share(ix, weekends), weekends, known, cx))))
+        .when_some(today, |d, ix| {
+            d.child(
+                quiet(format!("Today {:.0} of {:.0}%", week.days[ix].pct, week.share(ix, weekends)), cx)
+                    .id("today-share")
+                    .test_support()
+                    .mt_2(),
+            )
+        })
+        .child(quiet(reset, cx).when(today.is_none(), |d| d.mt_2()))
+        .when_some(today.filter(|ix| !week.days[*ix].weekend()), |d, ix| {
+            d.child(choice("weekend-in", format!("{:.0}% a day with the weekend", week.share(ix, true)), weekends, true, cx).mt_1())
+                .child(choice("weekend-out", format!("{:.0}% a day without it", week.share(ix, false)), !weekends, false, cx))
+        })
         .into_any_element()
 }
 
+/// One of the two ways of sharing the week out: the one in force is filled, the other a click away.
+/// On a Saturday there is nothing to choose: the days left are the weekend.
+fn choice(id: &'static str, said: String, on: bool, weekends: bool, cx: &App) -> Stateful<Div> {
+    let hover = cx.theme().accent;
+    div()
+        .id(id)
+        .role(Role::Button)
+        .aria_label(said.clone())
+        .test_support()
+        // The words stay in line with the ones above; the fill goes round them.
+        .ml(px(-6.))
+        .px(px(6.))
+        .rounded_md()
+        .text_sm()
+        .cursor_pointer()
+        .map(|d| if on { d.bg(cx.theme().secondary) } else { d.text_color(cx.theme().muted_foreground).hover(move |s| s.bg(hover)) })
+        .child(said)
+        .on_click(move |_, _, cx| crate::settings::change(cx, |s| s.weekends = weekends))
+}
+
 /// One square: green for a day well within its share of the week, yellow for one close to it, red
-/// for one past it; paler when it is an estimate, as its tooltip says. Outlined for today, empty for the days to come — and for all of them while nothing is known of the week.
+/// for one past it; paler when it is an estimate, as its tooltip says. Outlined for today. A day to
+/// come is empty, with the share it will have in grey; a weekend that is not counted is grey, until
+/// somebody works in it. While nothing is known of the week they are all empty.
 /// The number is there so the colour is not all there is.
-fn day(ix: usize, d: &Day, known: bool, cx: &App) -> impl IntoElement + use<> {
-    let empty = !known || d.when == When::Ahead;
+fn day(ix: usize, d: &Day, share: f64, weekends: bool, known: bool, cx: &App) -> impl IntoElement + use<> {
+    let off = known && !weekends && d.weekend() && d.pct == 0.;
+    let empty = !known || off || d.when == When::Ahead;
     let today = d.when == When::Today;
-    let (fill, ink) = match pace(d.pct) {
+    let (fill, ink) = match pace(d.pct, share) {
         Pace::Within => (look::under(), rgb(0xffffff).into()),
         Pace::Close => (look::near(), look::ink()),
         Pace::Past => (look::over(), rgb(0xffffff).into()),
     };
     let about = match (d.when == When::Ahead, d.guessed) {
         _ if !known => format!("{}: not known yet", d.name),
-        (true, _) => format!("{}: still to come", d.name),
-        (_, true) => format!("{}: ≈ {:.0}% of the week, worked out from what Claude did", d.name, d.pct),
-        _ => format!("{}: {:.0}% of the week", d.name, d.pct),
+        _ if off => format!("{}: not counted", d.name),
+        (true, _) => format!("{}: still to come, {share:.0}% for it", d.name),
+        (_, true) => format!("{}: ≈ {:.0}% of the week, of {share:.0}% for the day, worked out from what Claude did", d.name, d.pct),
+        _ => format!("{}: {:.0}% of the week, of {share:.0}% for the day", d.name, d.pct),
     };
     div()
         .id(("week-day", ix))
@@ -139,6 +178,10 @@ fn day(ix: usize, d: &Day, known: bool, cx: &App) -> impl IntoElement + use<> {
                 .font_weight(FontWeight::SEMIBOLD)
                 .border_2()
                 .when(empty, |el| el.border_color(if today { cx.theme().foreground } else { cx.theme().border }))
+                .when(off, |el| el.bg(cx.theme().border))
+                .when(known && !off && d.when == When::Ahead, |el| {
+                    el.font_weight(FontWeight::NORMAL).text_color(cx.theme().muted_foreground).child(format!("{share:.0}"))
+                })
                 .when(!empty, |el| {
                     let fill = if d.guessed { fill.opacity(0.6) } else { fill };
                     el.bg(fill)

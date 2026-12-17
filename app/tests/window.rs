@@ -1080,6 +1080,36 @@ fn the_uat_beside_the_conversation() {
     wait_for(&mut r, "one for you", |r| now(r)["counts"]["blocked"] == 1);
     assert_eq!(scrolled(&mut r), there, "where one reads does not move");
 
+    // Two pictures: small under their steps, and played one after the other.
+    assert!(!shown(&mut r, "uat-play"), "nothing to play yet");
+    let folder = PathBuf::from(now(&mut r)["pictures"].as_str().unwrap());
+    std::fs::create_dir_all(&folder).unwrap();
+    for (n, shade) in [(0, 90u8), (1, 160)] {
+        image::RgbaImage::from_pixel(600, 320, image::Rgba([shade, 140, 200, 255])).save(folder.join(format!("2.{}.png", n + 1))).unwrap();
+        ask("PATCH", &format!("/api/backlog/uat/step/{}", step(1, n)), json!({ "state": "pass", "note": "There.", "shot": format!("2.{}.png", n + 1) }));
+    }
+    wait_for(&mut r, "the pictures", |r| shown(r, "uat-play"));
+    assert_eq!(now(&mut r)["counts"]["pictures"], 2);
+    let playing = |r: &mut Rig| {
+        let uat = r.view.read_with(&r.cx, |v, _| v.uat().cloned()).unwrap();
+        uat.read_with(&r.cx, |u, _| u.playing())
+    };
+    r.click("uat-play");
+    assert_eq!(playing(&mut r), Some((1, 2, true)));
+    r.shot("the pictures of a uat, played");
+    r.press("space");
+    assert_eq!(playing(&mut r), Some((1, 2, false)), "stopped");
+    r.press("right");
+    assert_eq!(playing(&mut r), Some((2, 2, false)));
+    r.press("left");
+    r.press("space");
+    for _ in 0..100 {
+        r.settle();
+    }
+    assert_eq!(playing(&mut r), Some((2, 2, false)), "the page turns by itself, and the last one stays");
+    r.press("escape");
+    assert_eq!(playing(&mut r), None, "back to the steps");
+
     // Closed and opened: where it was.
     r.click("uat-close");
     assert!(!shown(&mut r, "uat"));

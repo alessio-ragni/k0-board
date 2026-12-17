@@ -5,7 +5,7 @@ summary: See what your Claude Code sessions consumed — by day, model, effort a
 kicker: where did the week go
 order: 100
 since: 0.5.0
-updated: 2026-12-16
+updated: 2026-12-17
 related: changelog, idle-close, modes
 ---
 
@@ -28,10 +28,17 @@ answers **where did the week go?**, over the last 7, 30 or 90 days.
 
 How full your limits are is not on that page: it is beside the work. Open the side panel of any
 session with **⌘F** and **Context** says what is left of the week, with a square for each of its
-seven days — green for one well within its seventh, yellow for one close to it, red for one past it —
-and the moment it starts again. Above it, how full this conversation is, in
+seven days — green for one well within its share, yellow for one close to it, red for one past it —
+and the moment it starts again. The share is worked out every morning from what is left: *Today 0 of
+13%*. Count it **with the weekend** or **without it**, a click each. Above it, how full this conversation is, in
 tokens, measured on the size at which Claude summarises it. *Compacts at 1M*, under the bar, says that
 size, and a click changes it.
+
+## What k0 itself uses
+
+k0 adds a little of its own to what Claude reads: the names of its skills, the story it works on, the
+lines it writes on the board. The page says how much, as a share of everything Claude used in the last
+seven days, and what it is made of. It is measured on your own transcripts, so the number is yours.
 
 ## Why it costs nothing to find out
 

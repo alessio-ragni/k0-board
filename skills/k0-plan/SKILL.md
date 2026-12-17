@@ -1,6 +1,6 @@
 ---
 name: k0-plan
-description: Plans one k0 story in plan mode, with the decisions already taken written into the plan as constraints the plan has to satisfy out loud, then stores the approved plan on the story and moves it to Planned. Use this skill when the user types "/k0-plan" or "/k0-plan K42", or says "plan this story", "let's plan K42", "make the plan before we start", "pianifica questa storia", "facciamo il piano di K42", "prepara il piano". A story never discussed is discussed here, in its rounds of questions. Do not use it to talk a story through without planning it (that is /k0-discuss), to break a story into tasks (/k0-split), or to write any code: this skill plans and never edits a file itself — when the user answers its last question with "execute", it stores the plan and hands the same session over to /k0-work.
+description: Plans one k0 story in plan mode, its decisions written in as constraints, discussing first what nobody has, and stores the approved plan. Use for "/k0-plan", "plan this story", "pianifica questa storia", "prepara il piano". Writes no code — that is /k0-work.
 ---
 
 # /k0-plan [key]
@@ -15,40 +15,23 @@ attached to.
 ## 1. Find the story, and read it
 
 ```bash
-PORT="${K0_PORT:-4319}"
-REPO="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"; REPO="${REPO%/.git}"
-[ -d "$REPO" ] || REPO="$(git rev-parse --show-toplevel 2>/dev/null)"
-curl -sS --max-time 30 --get --data-urlencode "repo=$REPO" \
-  "http://127.0.0.1:$PORT/api/backlog" -o "$SCRATCH/k0-backlog.json"
+curl -sS --max-time 30 --get --data-urlencode "pid=$$" --data-urlencode "key=" \
+  "http://127.0.0.1:${K0_PORT:-4319}/api/backlog/brief"
 ```
 
-`127.0.0.1`, not `k0.localhost`: browsers resolve that name by themselves, `curl` does not.
-`--get --data-urlencode`, not `?repo=$REPO`: a repository path with a space in it makes `curl`
-refuse the address outright, and one with a `#` in it quietly sends half.
-`$SCRATCH` is the session's scratch directory; nothing is written outside it. `REPO` is the
-repository the stories are filed under — the main one, even when this session sits in a
-subdirectory of it or inside a worktree, which is why it is not `$PWD`.
+`key=K42` for the story named; empty for the one this session is on, which k0 finds from `$$`. One
+call and everything is in it: the body, the plan, the decisions still standing (`label`, `text`), the
+rounds, what it `waits_on`, the checks, the last lines of the Log, the UAT, the `session`. What is
+empty is left out: no `plan` means it has none. `$STORY_ID` below is its `id`, a number. Read it
+once; do not fetch the list of every story, and do not ask the user for what is here. `$SCRATCH`
+below is the session's scratch directory: nothing is written outside it.
 
-- `curl` cannot connect → the k0 server is not running. Say so (`k0-board start`, or the tray
-  icon → *Restart*) and **stop**.
-- `{"enabled": false}` → say in one line that the k0 backlog is switched off and **stop**.
-- `REPO` empty → this is not a git repository. Ask once which repository this belongs to and
-  take the path he gives.
-- **A listing with no stories in it** → say that plainly. It means this repository has nothing
-  on the board, not that you failed to find the story; do not fall back to asking the user for a
-  key, a state or a plan the board would have given you.
-
-With a key, take that story. With no key, take the story whose `session` is alive in this
-repository; if more than one is, that is the only thing worth asking about — ask which.
-
-```bash
-curl -sS --max-time 30 "http://127.0.0.1:$PORT/api/backlog/story/$STORY_ID" -o "$SCRATCH/k0-story.json"
-```
-
-`$STORY_ID` is the `id` of the story you just matched, not its key. That file holds the body, the
-rounds, the decisions, the checks, any plan already stored and the log. Everything else — the
-epic, the dependencies, what is blocked — is in the first call. Do not ask the user
-for any of it, and do not work it out yourself.
+- `curl` cannot connect → k0 is not running. Say so (`k0-board start`, or the tray icon →
+  *Restart*) and **stop**.
+- `{"enabled": false}` → the board is switched off in k0's settings. Say so in one line and **stop**.
+- `"nothing": true` → no story with that key, or this session is on none. Say so and ask which, once.
+- `No such endpoint` → this k0 is older than the call: `GET /api/backlog?repo=<main checkout>` lists the
+  stories and `GET /api/backlog/story/<id>` has the one.
 
 - **No decisions at all** → the story was never discussed, and the discussion happens here. Say so
   in one line and carry on: the questions of §2 are its discussion, as many rounds as `rounds.md`
@@ -155,7 +138,7 @@ Anything settled while planning is a **new decision**, written the moment it is 
 user's language, one sentence about behaviour and not implementation (§5 of `rounds.md`):
 
 ```bash
-curl -sS --max-time 30 -X POST "http://127.0.0.1:$PORT/api/backlog/story/$STORY_ID/decision" \
+curl -sS --max-time 30 -X POST "http://127.0.0.1:${K0_PORT:-4319}/api/backlog/story/$STORY_ID/decision" \
   -H 'content-type: application/json' -d @"$SCRATCH/k0-decision.json"   # {"text": "…", "source": "plan"}
 ```
 
@@ -164,10 +147,10 @@ curl -sS --max-time 30 -X POST "http://127.0.0.1:$PORT/api/backlog/story/$STORY_
 Two calls, in this order:
 
 ```bash
-curl -sS --max-time 30 -X POST "http://127.0.0.1:$PORT/api/backlog/story/$STORY_ID/plan" \
+curl -sS --max-time 30 -X POST "http://127.0.0.1:${K0_PORT:-4319}/api/backlog/story/$STORY_ID/plan" \
   -H 'content-type: application/json' -d @"$SCRATCH/k0-plan.json"        # {"text": "<the whole plan>"}
 
-curl -sS --max-time 30 -X PATCH "http://127.0.0.1:$PORT/api/backlog/story/$STORY_ID" \
+curl -sS --max-time 30 -X PATCH "http://127.0.0.1:${K0_PORT:-4319}/api/backlog/story/$STORY_ID" \
   -H 'content-type: application/json' -d '{"state": "Planned"}'
 ```
 
@@ -180,7 +163,7 @@ Then one more call, **only if the story has no checklist yet**. Write one from t
 handful of lines, each something the user could look at and tell whether it is true:
 
 ```bash
-curl -sS --max-time 30 -X POST "http://127.0.0.1:$PORT/api/backlog/story/$STORY_ID/check" \
+curl -sS --max-time 30 -X POST "http://127.0.0.1:${K0_PORT:-4319}/api/backlog/story/$STORY_ID/check" \
   -H 'content-type: application/json' -d @"$SCRATCH/k0-checks.json"      # {"items": [{"text": "…"}]}
 ```
 
