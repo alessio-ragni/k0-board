@@ -1624,20 +1624,33 @@ fn the_tabs_with_a_star() {
         r.cx.update(|cx| d.read(cx).sessions().iter().all(|s| s.read(cx).session().talk.phase == Phase::Idle))
     });
     assert_eq!(tab_titles(&mut r), names);
-    let before = page(&mut r);
-    r.on(|w, cx| {
+    let id = |r: &mut Rig, name: &str| Page::Session(session_named(r, name).entity_id());
+    let marks = |r: &mut Rig| (1..=4usize).filter(|ix| shown(r, ("tab-starred-mark", *ix))).collect::<Vec<_>>();
+    // A tab shows a star only once it is in front, where it can be given.
+    r.press("cmd-0");
+    assert!(!shown(&mut r, "tab-star") && marks(&mut r).is_empty(), "the board in front: no star anywhere");
+    r.click(("tab", 3usize));
+    let star = r.on(|w, cx| {
         w.render_frame(cx);
-        w.hover(("tab-star", 2usize), cx);
+        assert_eq!(w.find_all("tab-star").len(), 1, "the one in front, and no other");
+        w.hover("tab-star", cx);
+        (w.find(("tab", 3usize)).bounds(), w.find("tab-star").bounds())
     });
+    assert!(star.0.left() <= star.1.left() && star.1.right() <= star.0.right(), "in its tab: {star:?}");
     r.shot("tabs, a star under the pointer");
     // The star of the third, then of the second: beside the board, the first given first.
-    r.click(("tab-star", 3usize));
+    r.click("tab-star");
     assert_eq!(tab_titles(&mut r), ["K3-Third", "K1-First", "K2-Second", "K4-Fourth"]);
-    assert_eq!(page(&mut r), before, "a star opens nothing");
-    r.click(("tab-star", 3usize));
+    assert_eq!(page(&mut r), id(&mut r, "K3-Third"), "it stays in front");
+    r.click(("tab", 3usize));
+    assert_eq!(marks(&mut r), [1], "the star given is seen from the other tabs");
+    r.click("tab-star");
     assert_eq!(tab_titles(&mut r), ["K3-Third", "K2-Second", "K1-First", "K4-Fourth"], "after the one that was there");
+    // Behind, a star is not a button: a click on it goes to the tab.
+    r.click(("tab-starred-mark", 1usize));
+    assert_eq!(page(&mut r), id(&mut r, "K3-Third"));
+    assert_eq!(tab_titles(&mut r), ["K3-Third", "K2-Second", "K1-First", "K4-Fourth"], "and takes nothing away");
     // Only these have a key.
-    let id = |r: &mut Rig, name: &str| Page::Session(session_named(r, name).entity_id());
     r.press("cmd-0");
     r.press("cmd-3");
     assert_eq!(page(&mut r), Page::Board, "the third tab has no star, and no key");
@@ -1688,7 +1701,8 @@ fn the_tabs_with_a_star() {
     assert_eq!(tab_titles(&mut later), ["K3-Third", "K2-Second", "K1-First"]);
 
     // Taken away: among the others again, and the next one moves up.
-    r.click(("tab-star", 1usize));
+    r.press("cmd-1");
+    r.click("tab-star");
     r.press("cmd-1");
     assert_eq!(page(&mut r), id(&mut r, "K2-Second"));
     assert_eq!(tab_titles(&mut r), ["K2-Second", "K4-Fourth", "K1-First", "K3-Third"]);

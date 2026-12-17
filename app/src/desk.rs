@@ -1708,7 +1708,8 @@ impl DeskView {
         )
     }
 
-    /// A session's tab, the `ix`th shown: its star, its dot, its name and, with a star, its key.
+    /// A session's tab, the `ix`th shown: its star, when it has one or is in front, its dot, its name
+    /// and, with a star, its key.
     fn session_tab(&self, ix: usize, view: &Entity<SessionView>, starred: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let id = view.entity_id();
         let session = view.read(cx);
@@ -1727,7 +1728,11 @@ impl DeskView {
             .flex_none()
             // Cut only when the name alone is wider than the whole strip.
             .max_w_full()
-            .child(self.star(ix, id, starred, strong, faint, cx))
+            .when(active, |d| d.child(self.star(id, starred, strong, faint, cx)))
+            // Behind, one with a star only shows it: a click there goes to the tab, as anywhere on it.
+            .when(starred && !active, |d| {
+                d.child(div().id(("tab-starred-mark", ix + 1)).test_support().flex_none().text_color(strong).child(Icon::new(IconName::StarFill).size_3p5()))
+            })
             // The dot says a tab's state; the one in front is all that colour already.
             .when(!active, |d| d.child(look::dot(status, 9., cx)))
             .child(div().min_w_0().truncate().child(name))
@@ -1754,13 +1759,14 @@ impl DeskView {
             .on_click(cx.listener(move |this, _, window, cx| this.go_to(id, window, cx)))
     }
 
-    /// The star of a tab: an outline, full and dark under the pointer and once it is given.
-    fn star(&self, ix: usize, id: EntityId, starred: bool, strong: Hsla, faint: Hsla, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let group: SharedString = format!("tab-star-{}", ix + 1).into();
+    /// The star of the tab in front: an outline, full and dark under the pointer and once it is given.
+    /// Only there can it be given or taken away.
+    fn star(&self, id: EntityId, starred: bool, strong: Hsla, faint: Hsla, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let group: SharedString = "tab-star".into();
         let says = if starred { "Remove the star" } else { "Star: keep it next to k0" };
-        let full = || div().absolute().inset_0().flex().items_center().justify_center().text_color(strong).child(Icon::new(IconName::StarFill).size_3p5());
+        let icon = |name: IconName, colour: Hsla| div().absolute().inset_0().flex().items_center().justify_center().text_color(colour).child(Icon::new(name).size_3p5());
         div()
-            .id(("tab-star", ix + 1))
+            .id("tab-star")
             .group(group.clone())
             .role(Role::Button)
             .aria_label(says)
@@ -1773,10 +1779,10 @@ impl DeskView {
             .tooltip(move |window, cx| Tooltip::new(says).build(window, cx))
             .map(|d| {
                 if starred {
-                    return d.child(full());
+                    return d.child(icon(IconName::StarFill, strong));
                 }
-                let outline = div().size_full().flex().items_center().justify_center().text_color(faint).child(Icon::new(IconName::Star).size_3p5());
-                d.child(outline.group_hover(group.clone(), |s| s.invisible())).child(full().invisible().group_hover(group, |s| s.visible()))
+                d.child(icon(IconName::Star, faint).group_hover(group.clone(), |s| s.invisible()))
+                    .child(icon(IconName::StarFill, strong).invisible().group_hover(group, |s| s.visible()))
             })
             .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();

@@ -103,7 +103,8 @@ main{padding:22px 24px 40px}
 .tabs.starred{flex:none;max-width:60%}
 .mac .tab .star{padding:0 0 0 9px;color:var(--muted-foreground)}.mac .tab .star+button{padding-left:6px}
 .mac .tab.front .star{color:inherit}.tab .star:not(.on):not(:hover){opacity:.6}
-.tab .star:hover,.tab .star.on{color:var(--foreground)}.tab .star:is(:hover,.on) path{fill:currentColor}
+.tab .star:hover,.tab .star.on{color:var(--foreground)}.tab :is(.star:hover,.star.on,.starmark) path{fill:currentColor}
+.tab .starmark{display:flex;color:var(--foreground)}
 .mac .strip button{height:30px;font-size:14px;padding:0 11px;gap:7px}
 .mac .tab .x{padding:0 10px 0 0}
 

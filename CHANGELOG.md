@@ -6,6 +6,11 @@ backwards.
 
 ## [Unreleased]
 
+### Changed
+
+- **The star is only on the tab in front.** The others no longer show an empty one, and more names fit in
+  the bar. Go to a tab to give it a star, or to take it away; those that have one still show it.
+
 ## [1.2.0] — 2026-12-17
 
 A story has one colour wherever you see it, so a glance says where you are needed. What a session is

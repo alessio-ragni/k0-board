@@ -12,7 +12,7 @@ one thing: break one and the window starts to feel like several apps glued toget
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────────────────┐
-│ ● ● ●  [k0 ⌘0] [★● K42-Name ⌘1] [Settings ×] [What's New ×] [☆● K7-Other] +3 more  [Update k0 (1.2.3)] │  ← title bar = tab strip
+│ ● ● ●  [k0 ⌘0] [★● K42-Name ⌘1] [Settings ×] [What's New ×] [● K7-Other] +3 more   [Update k0 (1.2.3)] │  ← title bar = tab strip
 ├──────────────────────────────────────────────────────────────────────────────────────┤
 │ Your turn · repo/branch                                               [Verify ⌘⇧V] [Done ⌘⇧D] [▮] │  ← a session's bar (sessions only)
 │                                                                                      │
@@ -31,9 +31,10 @@ development version.
 
 - **It is the title bar.** One bar: no second row of tabs under it.
 - **The board** is always first, never closes, ⌘0.
-- **The tabs with a star** come next, in the order they were given it, and no colour moves them. Every
-  session's tab has its star on the left, before the dot: an outline, full and dark under the pointer
-  and once given. A click gives it or takes it away, and opens nothing. Only these have ⌘1…⌘9. They stay
+- **The tabs with a star** come next, in the order they were given it, and no colour moves them. **Only the
+  tab in front has a star to click**, on the left: an outline, full and dark under the pointer and once
+  given. Behind, a tab with a star shows it before its dot, as a mark and not a button (a click goes to
+  the tab); one without shows nothing, so that the names have the room. Only these have ⌘1…⌘9. They stay
   in sight while the others scroll, take at most 60% of the bar and then scroll among themselves. The
   star lasts across a restart, until the tab is closed. Tabs are never dragged.
 - **Pages** come after them: Settings, then the page open (What's New, Changelog, Usage, Files). A page
@@ -41,7 +42,7 @@ development version.
   closing it brings back the tab that was in front before.
 - **The other sessions** follow, in the order of their colour (a strong red, *Stopped*, for one whose
   Claude went away halfway, red a question, orange a plan or a permission, yellow, blue, white; one asleep has its note's) and of opening
-  within one; each tab carries its star, its state's dot and its whole name, and no number.
+  within one; each tab carries its state's dot and its whole name, and no number.
 - **Every tab is as wide as its name**, which is cut only when it is wider than the whole strip.
 - **Every tab has the same shape**: rounded on top, the same height. The one in front is
   filled (with its session's state colour, or white for the board and pages) and has no dot, since
