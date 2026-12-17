@@ -137,7 +137,7 @@ function put(d, k, x, text) {                      // where what was written or 
   else (s.draft = s.draft || {})[d] = text
 }
 const value = (d, k, x) => { if (k === 'new') return nav[d].form.text; const s = get(k); return x === 'words' ? s.ask.qs[s.ask.at].words : x === 'no' ? s.ask.words : draftOf(s, d) }
-function go(d, v, k) { const n = nav[d]; n.v = v; n.sheet = n.voice = n.menu = n.file = null; if (d === 'mac') { n.uat = false; n.play = null } if (k !== undefined) n.k = k; if (v === 'new') n.form = { text:'', title:'', repo:'site' } }
+function go(d, v, k) { const n = nav[d]; n.v = v; n.sheet = n.voice = n.menu = n.file = null; if (d === 'mac') { n.uat = false; n.look = null } if (k !== undefined) n.k = k; if (v === 'new') n.form = { text:'', title:'', repo:'site' } }
 const open = (d, k) => { const s = get(k); if (!s) return; if (s.st === 'none') return void (nav[d].sheet = k); delete seen[`${d}-${k}`]; splits(d) && nav[d].v === 'stories' ? (nav[d].k = k, nav[d].menu = null) : go(d, splits(d) ? 'home' : 'session', k) }
 const toBox = (d, k) => setTimeout(() => { const t = $(`[data-f="${d}:${k}:draft"]`); if (t) { t.focus({preventScroll:true}); t.setSelectionRange(t.value.length, t.value.length) } })
 function compose(d) { const f = nav[d].form; f.title = /footer/i.test(f.text) ? 'Fix-Footer-Links' : f.text.replace(/[^\p{L}\p{N} ]/gu, '').split(/\s+/).filter(w => w.length > 2).slice(0, 6).map(w => w[0].toUpperCase() + w.slice(1)).join('-') || 'New-Story' }
@@ -162,7 +162,7 @@ const ACT = {
   tickets:e => { nav.mac.tickets = !!e.x; nav.mac.ticket = null }, ticket:e => { nav.mac.ticket = nav.mac.ticket === e.x ? null : e.x },
   panel:() => { nav.mac.panel = !nav.mac.panel }, ptab:e => { nav.mac.tab = e.x; nav.mac.menu = null }, only:() => { nav.mac.all = !nav.mac.all }, docs:() => { nav.mac.docs = !nav.mac.docs }, file:e => { nav.mac.file = e.x || null },
   weekends:e => { nav.mac.weekends = !!e.x },
-  uplay:e => { nav.mac.uat = true; nav.mac.play = e.x === '' ? null : e.x }, uat:e => { nav.mac.uat = !!e.x; nav.mac.play = null }, uyes:e => { get(e.k).uat.ok = true }, ufold:e => { const p = get(e.k).uat.parts[+e.x]; p.open = !(p.open ?? !p.steps.every(x => x.st === 'pass')) },
+  ulook:e => { nav.mac.uat = true; nav.mac.look = e.x === '' ? null : e.x }, uat:e => { nav.mac.uat = !!e.x; nav.mac.look = null }, uyes:e => { get(e.k).uat.ok = true }, ufold:e => { const p = get(e.k).uat.parts[+e.x]; p.open = !(p.open ?? !p.steps.every(x => x.st === 'pass')) },
   utick:e => { const x = uatSteps(get(e.k)).find(x => x.n === e.x); x.st = x.st === 'pass' ? 'todo' : 'pass'; x.by = 'You'; delete x.note }, uwrong:e => { const x = uatSteps(get(e.k)).find(x => x.n === e.x); x.st = 'fail'; x.by = 'You'; ACT.quote({ d:'mac', k:e.k, x:`> ${x.n} ${x.does}` }) },
   udo:e => { doStep('mac', e.k, 'UAT') },
   fold:e => { const i = get(e.k).items[+e.x]; i.open = !i.open }, copy:(e, el) => { navigator.clipboard && navigator.clipboard.writeText(el.previousElementSibling.textContent).catch(() => {}); el.lastChild.textContent = ' Copied'; setTimeout(() => { if (el.isConnected) el.lastChild.textContent = ' Copy' }, 1200); return false },
@@ -195,6 +195,17 @@ const ACT = {
 
 const MOVES = ['open', 'link', 'home', 'stories', 'new', 'pair', 'find', 'unfind', 'hit', 'untab', 'tickets', 'step', 'create', 'paired', 'answer', 'plan', 'allow', 'send']
 document.addEventListener('click', ev => { const el = ev.target.closest('[data-a]'); if (!el || el.disabled) return; if (MOVES.includes(el.dataset.a)) feature = null; if (ACT[el.dataset.a]({ d:el.dataset.d, k:el.dataset.k, x:el.dataset.x }, el, ev) !== false) draw() })
+// A double click on a tab: its name is changed there, and the key stays out of it.
+const naming = () => $('[data-rename]')
+function named(keep) {
+  const box = naming(), s = box && get(box.dataset.rename); if (!nav.mac.renaming) return
+  nav.mac.renaming = null
+  const t = s && box.value.trim().split(/[\s-]+/).filter(Boolean).map(w => w[0].toUpperCase() + w.slice(1)).join('-')
+  if (keep && t) s.title = t
+  draw()
+}
+document.addEventListener('dblclick', ev => { const el = ev.target.closest('.mac .tab [data-a=open]'); if (!el) return; nav.mac.renaming = el.dataset.k; draw(); naming().focus(); naming().select() })
+document.addEventListener('focusout', ev => { if (ev.target.dataset && ev.target.dataset.rename) setTimeout(() => named(true)) })
 document.addEventListener('input', ev => {
   const f = ev.target.dataset.f; if (!f) return
   const [d, k, x] = f.split(':'), had = x === 'draft' && ready(value(d, k, x))
@@ -218,6 +229,7 @@ document.addEventListener('drop', ev => {
   box.dispatchEvent(new Event('input', { bubbles:true })); box.focus()
 })
 document.addEventListener('keydown', ev => {
+  if (ev.target.dataset && ev.target.dataset.rename && (ev.key === 'Enter' || ev.key === 'Escape')) return named(ev.key === 'Enter')
   const f = ev.target.dataset && ev.target.dataset.f
   if (f && ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) { const [d, k, x] = f.split(':'); if (x === 'draft') { ACT.send({d, k}); draw() } }
   if (ev.key === 'Enter' && ev.target.matches('.lines-of [data-a],a[data-a]')) { ev.preventDefault(); ev.target.click() }

@@ -1793,7 +1793,6 @@ impl SessionView {
                 self._subscriptions.push(cx.subscribe_in(&uat, window, |this, _, event, window, cx| match event {
                     UatEvent::Quote(quote) => this.quote_line(quote, window, cx),
                     UatEvent::Start => this.k0_action("k0-uat", window, cx),
-                    UatEvent::Open(path) => this.open_file(path.clone(), cx),
                 }));
                 // Ready, or ticked to the end: the next step says so at once.
                 self._subscriptions.push(cx.observe(&uat, |this, uat, cx| {
@@ -1810,11 +1809,11 @@ impl SessionView {
         cx.notify();
     }
 
-    /// The pictures of the UAT, one after the other, beside the conversation.
-    pub fn play_uat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// The pictures of the UAT, beside the conversation.
+    pub fn look_at_uat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.open_uat(window, cx);
         if let Some(uat) = self.uat.clone() {
-            uat.update(cx, |u, cx| u.play(window, cx));
+            uat.update(cx, |u, cx| u.look(window, cx));
         }
     }
 
@@ -3075,7 +3074,7 @@ impl SessionView {
             .gap_1()
             .child(self.panel_tabs(cx))
             .when(self.panel_tab == whereabouts::PanelTab::Context, |d| d.child(crate::context_panel::body(&self.session.talk, self.week.as_ref(), self.compacts(cx), cx)))
-            .when(self.panel_tab == whereabouts::PanelTab::Story, |d| d.child(whereabouts::body(self.sits.as_ref(), cx.listener(|this, _, window, cx| this.open_uat(window, cx)), cx.listener(|this, _, window, cx| this.play_uat(window, cx)), cx)))
+            .when(self.panel_tab == whereabouts::PanelTab::Story, |d| d.child(whereabouts::body(self.sits.as_ref(), cx.listener(|this, _, window, cx| this.open_uat(window, cx)), cx.listener(|this, _, window, cx| this.look_at_uat(window, cx)), cx)))
             .when(self.panel_tab == whereabouts::PanelTab::Files, |d| d.child(self.files_list(cx))))
     }
 

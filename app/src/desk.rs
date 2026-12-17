@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, TitleBar};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -62,7 +63,8 @@ pub const SHORTCUTS: [(&str, &str); 22] = [
 ];
 
 /// What a click does in a conversation, listed in Settings under the keys.
-pub const CLICKS: [(&str, &str); 4] = [
+pub const CLICKS: [(&str, &str); 5] = [
+    ("Double click", "On the tab of a session: its name can be changed. Enter keeps it, Esc does not"),
     ("Click", "On the number or the bullet of a line Claude wrote: the line is quoted in the box, ready for your comment"),
     ("Click", "On a command Claude wrote (/k0-verify K42): put in the box, ready to send"),
     ("⌘-click", "On a command: sent at once"),
@@ -931,6 +933,26 @@ fn number_key(n: usize) -> String {
     if cfg!(target_os = "macos") { format!("⌘{n}") } else { format!("Ctrl {n}") }
 }
 
+/// The name of a tab while it is being changed, in the tab itself.
+struct Renaming {
+    of: EntityId,
+    /// The story's key, which is not a name and cannot be changed: `K1724-`. Empty with no story.
+    key: String,
+    was: String,
+    input: Entity<InputState>,
+    /// Being told to k0: nothing more is done with it until k0 answers.
+    saving: bool,
+    /// Why k0 would not have it.
+    trouble: Option<String>,
+    _typed: Subscription,
+}
+
+/// A session's name as what stays and what can be changed: `K1724-` and `Context`.
+pub fn parted(name: &str) -> (&str, &str) {
+    let figures = name.strip_prefix('K').map_or(0, |r| r.bytes().take_while(u8::is_ascii_digit).count());
+    if figures > 0 && name.as_bytes().get(figures + 1) == Some(&b'-') { name.split_at(figures + 2) } else { ("", name) }
+}
+
 pub struct DeskView {
     board: Entity<BoardView>,
     sessions: Vec<Entity<SessionView>>,
@@ -970,6 +992,7 @@ pub struct DeskView {
     trail_at: usize,
     /// The sessions waiting for the person, with the moment they started to.
     waiting_since: HashMap<EntityId, u64>,
+    renaming: Option<Renaming>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -1041,6 +1064,7 @@ impl DeskView {
             landing: None,
             trail: vec![Place::Board],
             trail_at: 0,
+            renaming: None,
             _subscriptions: subscriptions,
         }
         .with_notice(cx)
@@ -1362,6 +1386,137 @@ impl DeskView {
         if let Some(view) = self.current() {
             view.update(cx, |v, cx| v.focus_input(window, cx));
         }
+    }
+
+    /// A double click on a tab: its name becomes a box, all of it selected, with the key left outside.
+    pub fn rename_tab(&mut self, id: EntityId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(view) = self.sessions.iter().find(|s| s.entity_id() == id) else { return };
+        let (name, story) = (view.read(cx).title(), view.read(cx).story().is_some());
+        let (key, was) = if story { parted(&name) } else { ("", name.as_str()) };
+        let input = cx.new(|cx| InputState::new(window, cx).default_value(was.to_string()));
+        let typed = cx.subscribe_in(&input, window, move |this, input, event, window, cx| match event {
+            // A story's name is written as on the board: the dashes come by themselves.
+            InputEvent::Change if story => {
+                let now = input.read(cx).value().to_string();
+                let fixed = k0_board_view::logic::title_case(&now);
+                if fixed != now {
+                    input.update(cx, |s, cx| s.set_value(fixed, window, cx));
+                }
+            }
+            InputEvent::PressEnter { .. } | InputEvent::Blur => this.save_name(window, cx),
+            _ => {}
+        });
+        input.update(cx, |s, cx| {
+            s.focus(window, cx);
+            s.select_all(window, cx);
+        });
+        self.renaming = Some(Renaming { of: id, key: key.to_string(), was: was.to_string(), input, saving: false, trouble: None, _typed: typed });
+        cx.notify();
+    }
+
+    /// The name in the box is the tab's: a story's is its title, on the board and wherever it is
+    /// written; a session with no story has only this one.
+    fn save_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(r) = self.renaming.as_mut().filter(|r| !r.saving) else { return };
+        let new = r.input.read(cx).value().trim().trim_matches('-').to_string();
+        if new.is_empty() || new == r.was {
+            return self.end_renaming(window, cx);
+        }
+        let (id, name) = (r.of, format!("{}{new}", r.key));
+        let Some(view) = self.sessions.iter().find(|s| s.entity_id() == id).cloned() else { return self.end_renaming(window, cx) };
+        let Some(story) = view.read(cx).story() else {
+            self.end_renaming(window, cx);
+            return view.update(cx, |v, cx| v.rename(&name, window, cx));
+        };
+        r.saving = true;
+        let asking = cx.background_executor().spawn(async move {
+            k0_board_view::api::Client { port: serving::port() }.patch_story(story, serde_json::json!({ "title": new })).map_err(|e| e.said)
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let answer = asking.await;
+            let _ = this.update_in(cx, |this, window, cx| match answer {
+                Ok(_) => {
+                    this.end_renaming(window, cx);
+                    view.update(cx, |v, cx| v.rename(&name, window, cx));
+                }
+                // What was written stays there, with why: it can be put right or let go with Esc.
+                Err(why) => {
+                    if let Some(r) = &mut this.renaming {
+                        (r.saving, r.trouble) = (false, Some(why));
+                    }
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// The box goes, and the keyboard is back where one was writing.
+    fn end_renaming(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(r) = self.renaming.take() else { return };
+        // Clicked away to write somewhere else: the keyboard stays there.
+        if r.input.read(cx).focus_handle(cx).is_focused(window)
+            && let Some(view) = self.current()
+        {
+            view.update(cx, |v, cx| v.focus_input(window, cx));
+        }
+        cx.notify();
+    }
+
+    /// The box a tab's name is changed in, for the tests: what stays, what is written, what is wrong.
+    pub fn renaming(&self, cx: &App) -> Option<(String, String, Option<String>)> {
+        self.renaming.as_ref().map(|r| (r.key.clone(), r.input.read(cx).value().to_string(), r.trouble.clone()))
+    }
+
+    fn name_box(&self, r: &Renaming, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let written = r.input.read(cx).value().chars().count();
+        div()
+            .id("tab-name")
+            .test_support()
+            .flex()
+            .flex_none()
+            .items_center()
+            .cursor_text()
+            // The strip is the title bar: a press in the box is for the box, not to move the window.
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(|_, _, cx| cx.stop_propagation())
+            .on_mouse_down_out(cx.listener(|this, _, window, cx| this.save_name(window, cx)))
+            .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                if e.keystroke.key == "escape" {
+                    cx.stop_propagation();
+                    this.end_renaming(window, cx);
+                }
+            }))
+            .child(r.key.clone())
+            .child(
+                div()
+                    .h(px(22.))
+                    // As wide as what is in it, growing with it.
+                    .w(px((written as f32 * 8.2 + 18.).clamp(90., 420.)))
+                    .rounded_sm()
+                    .bg(cx.theme().background)
+                    .text_color(cx.theme().foreground)
+                    .flex()
+                    .items_center()
+                    .child(Input::new(&r.input).appearance(false).xsmall().text_size(cx.theme().font_size * 0.875)),
+            )
+            .when_some(r.trouble.clone(), |d, why| {
+                let whole = why.clone();
+                d.child(
+                    div()
+                        .id("tab-name-trouble")
+                        .role(Role::Group)
+                        .aria_label(why.clone())
+                        .test_support()
+                        .ml_2()
+                        .max_w(px(260.))
+                        .truncate()
+                        .text_xs()
+                        .text_color(cx.theme().danger)
+                        .child(why)
+                        .tooltip(move |window, cx| Tooltip::new(whole.clone()).build(window, cx)),
+                )
+            })
     }
 
     /// ⌘1 … ⌘9: the tabs with a star, and no other.
@@ -1735,7 +1890,10 @@ impl DeskView {
             })
             // The dot says a tab's state; the one in front is all that colour already.
             .when(!active, |d| d.child(look::dot(status, 9., cx)))
-            .child(div().min_w_0().truncate().child(name))
+            .map(|d| match self.renaming.as_ref().filter(|r| r.of == id) {
+                Some(r) => d.child(self.name_box(r, cx)),
+                None => d.child(div().min_w_0().truncate().child(name)),
+            })
             .when(starred && ix < TABS, |d| d.child(div().flex_none().text_xs().text_color(faint).child(number_key(ix + 1))))
             .when(active, |d| {
                 d.child(
@@ -1756,7 +1914,14 @@ impl DeskView {
                         })),
                 )
             })
-            .on_click(cx.listener(move |this, _, window, cx| this.go_to(id, window, cx)))
+            .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
+                if e.click_count() == 2 {
+                    // The title bar under it takes a double click for the window's size.
+                    cx.stop_propagation();
+                    return this.rename_tab(id, window, cx);
+                }
+                this.go_to(id, window, cx)
+            }))
     }
 
     /// The star of the tab in front: an outline, full and dark under the pointer and once it is given.
@@ -2176,6 +2341,15 @@ impl Render for DeskView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[::core::prelude::v1::test]
+    fn the_key_is_not_the_name() {
+        assert_eq!(parted("K1724-Context"), ("K1724-", "Context"));
+        assert_eq!(parted("K7-A-B"), ("K7-", "A-B"));
+        for whole in ["Kitchen-Sink", "K-9", "K12", "Just looking", ""] {
+            assert_eq!(parted(whole), ("", whole));
+        }
+    }
 
     #[::core::prelude::v1::test]
     fn stopped_then_red_then_orange_then_yellow_then_blue_then_white() {

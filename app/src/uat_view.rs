@@ -3,13 +3,13 @@
 //! what changed: where one is reading, and what is open, stay as they are.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::text::{TextView, TextViewState};
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{ActiveTheme as _, Sizable as _};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use serde_json::{Value, json};
@@ -18,15 +18,152 @@ use crate::look;
 
 const EVERY: Duration = Duration::from_secs(2);
 
-/// How long each picture stays when they are played.
-const LOOK: Duration = Duration::from_secs(4);
+/// No more than this many things to look at in one picture: past it, nobody knows where to begin.
+const MARKS: usize = 3;
 
-/// The pictures being played: which one is up, and whether the next comes by itself.
-struct Show {
-    at: usize,
-    running: bool,
-    /// Turns the page; a page turned by hand starts it again.
-    _clock: Option<Task<()>>,
+/// Something to look at in a picture: where it is, in the picture's own pixels, and what to see there.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Mark {
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    says: String,
+}
+
+/// The picture of a step. The file is clean: what to look at is written beside it, in a file of the
+/// same name ending in `.json`, and drawn over it here.
+#[derive(Clone, Debug, PartialEq)]
+struct Picture {
+    step: Value,
+    path: PathBuf,
+    /// As many pixels as the file says; nothing for a kind of file whose beginning is not known.
+    size: Option<(u32, u32)>,
+    marks: Vec<Mark>,
+}
+
+impl Picture {
+    fn of(step: &Value) -> Option<Picture> {
+        let path = PathBuf::from(step["shot"].as_str().filter(|p| !p.is_empty())?);
+        if !path.is_file() {
+            return None;
+        }
+        let size = png_size(&path);
+        let marks = std::fs::read_to_string(path.with_extension("json")).map(|t| marks(&t, size)).unwrap_or_default();
+        Some(Picture { step: step.clone(), path, size, marks })
+    }
+}
+
+/// How large a PNG is, from its first bytes.
+fn png_size(path: &Path) -> Option<(u32, u32)> {
+    use std::io::Read as _;
+    let mut head = [0u8; 24];
+    std::fs::File::open(path).ok()?.read_exact(&mut head).ok()?;
+    let n = |at: usize| u32::from_be_bytes([head[at], head[at + 1], head[at + 2], head[at + 3]]);
+    (head.starts_with(b"\x89PNG\r\n\x1a\n") && n(16) > 0 && n(20) > 0).then(|| (n(16), n(20)))
+}
+
+/// What to look at, as it was written beside the picture. What makes no sense, or is not in the
+/// picture, is left out: a mark on nothing is worse than none.
+fn marks(written: &str, size: Option<(u32, u32)>) -> Vec<Mark> {
+    let Some((wide, tall)) = size else { return Vec::new() };
+    let all: Value = serde_json::from_str(written).unwrap_or_default();
+    list(&all["look"])
+        .iter()
+        .filter_map(|m| {
+            let n = |k: &str| m[k].as_f64().map(|v| v as f32);
+            let (x, y, w, h) = (n("x")?, n("y")?, n("w")?, n("h")?);
+            let inside = w > 0. && h > 0. && x + w > 0. && y + h > 0. && x < wide as f32 && y < tall as f32;
+            inside.then(|| Mark { x, y, w, h, says: text(&m["says"]) })
+        })
+        .take(MARKS)
+        .collect()
+}
+
+/// Where a mark falls once the picture is fitted in the room it has: never larger than it is, whole,
+/// in the middle.
+fn placed(mark: &Mark, size: (u32, u32), room: Bounds<Pixels>) -> Bounds<Pixels> {
+    let fitted = fitted(size, room);
+    let scale = f32::from(fitted.size.width) / size.0 as f32;
+    Bounds::new(
+        fitted.origin + point(px(mark.x * scale), px(mark.y * scale)),
+        gpui_kit::size(px(mark.w * scale), px(mark.h * scale)),
+    )
+}
+
+fn fitted(size: (u32, u32), room: Bounds<Pixels>) -> Bounds<Pixels> {
+    ObjectFit::ScaleDown.get_bounds(room, gpui_kit::size(DevicePixels(size.0 as i32), DevicePixels(size.1 as i32)))
+}
+
+/// A picture with its marks over it, filling the room it is given. `small` is the one under a step:
+/// only the dots, since a line round something an inch wide hides it.
+fn marked(picture: &Picture, small: bool, edge: Hsla) -> impl IntoElement + use<> {
+    let (size, marks) = (picture.size, picture.marks.clone());
+    div()
+        .relative()
+        .size_full()
+        .child(img(picture.path.clone()).absolute().inset_0().size_full().object_fit(ObjectFit::ScaleDown))
+        .child(
+            canvas(
+                |_, _, _| {},
+                move |room, _, window, cx| {
+                    let Some(size) = size else { return };
+                    let line = |b: Bounds<Pixels>, round: f32, wide: f32, colour: Hsla| {
+                        quad(b, px(round), transparent_black(), px(wide), colour, BorderStyle::default())
+                    };
+                    if !small {
+                        window.paint_quad(line(fitted(size, room), 4., 1., edge));
+                    }
+                    for (n, mark) in marks.iter().enumerate() {
+                        // A little air round the thing, so the line touches none of its words.
+                        let zone = placed(mark, size, room).dilate(px(4.));
+                        if !small {
+                            window.paint_quad(line(zone, 6., 2., look::over()));
+                        }
+                        let across = if small { 14. } else { 20. };
+                        let dot = Bounds::centered_at(zone.origin - point(px(4.), px(4.)), gpui_kit::size(px(across), px(across)));
+                        // Near an edge it comes in: a dot cut in half has no number.
+                        let held = |at: Pixels, from: Pixels, to: Pixels| at.max(from).min((to - px(across)).max(from));
+                        let dot = Bounds::new(
+                            point(held(dot.origin.x, room.left(), room.right()), held(dot.origin.y, room.top(), room.bottom())),
+                            dot.size,
+                        );
+                        window.paint_quad(quad(dot, px(across / 2.), look::over(), px(1.5), rgb(0xffffff), BorderStyle::default()));
+                        let font_size = px(across * 0.6);
+                        let run = TextRun {
+                            len: 1,
+                            font: Font { weight: FontWeight::BOLD, ..window.text_style().font() },
+                            color: rgb(0xffffff).into(),
+                            background_color: None,
+                            underline: None,
+                            strikethrough: None,
+                        };
+                        let number = window.text_system().shape_line((n + 1).to_string().into(), font_size, &[run], None);
+                        let at = point(dot.center().x - number.width / 2., dot.origin.y);
+                        let _ = number.paint(at, px(across), TextAlign::Left, None, window, cx);
+                    }
+                },
+            )
+            .absolute()
+            .inset_0()
+            .size_full(),
+        )
+}
+
+/// The same dot in the words under a picture.
+fn number(n: usize) -> impl IntoElement {
+    div()
+        .flex_none()
+        .size(px(20.))
+        .rounded_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(look::over())
+        .text_color(rgb(0xffffff))
+        .text_xs()
+        .font_weight(FontWeight::BOLD)
+        .child(n.to_string())
 }
 
 /// What is done here that the session has to see to.
@@ -36,8 +173,6 @@ pub enum UatEvent {
     Quote(String),
     /// Claude is to go on with it.
     Start,
-    /// A picture to look at.
-    Open(PathBuf),
 }
 
 pub struct UatView {
@@ -56,9 +191,10 @@ pub struct UatView {
     placed: bool,
     reading: Option<Task<()>>,
     /// The steps that have a picture, in their order, with where it is.
-    pictures: Vec<(Value, PathBuf)>,
-    show: Option<Show>,
-    /// Asked to play before the pictures were read.
+    pictures: Vec<Picture>,
+    /// The one being looked at.
+    show: Option<usize>,
+    /// Asked for before the pictures were read.
     wants_show: bool,
     focus: FocusHandle,
 }
@@ -79,20 +215,6 @@ fn client() -> k0_board_view::api::Client {
 
 /// How far a UAT has got, in a few words: "12 of 40 · 1 failed · 2 for you".
 pub use k0_board_view::model::uat_progress as progress;
-
-/// The steps that have a picture, in their order.
-fn pictured(uat: &Value) -> Vec<(Value, PathBuf)> {
-    list(&uat["parts"])
-        .iter()
-        .flat_map(|p| list(&p["steps"]))
-        .filter(|s| s["shot"].as_str().is_some_and(|p| !p.is_empty()))
-        .map(|s| (s.clone(), PathBuf::from(text(&s["shot"]))))
-        .collect()
-}
-
-fn wrong(step: &Value) -> bool {
-    step["state"] == "fail"
-}
 
 /// The step as it is quoted in the box: its number, which Claude knows it by, and its words.
 pub fn quoted(step: &Value) -> String {
@@ -148,47 +270,36 @@ impl UatView {
         self.show = None;
     }
 
-    /// The pictures from the first one. Space stops and goes on, the arrows turn the page, Esc goes
-    /// back to the list.
-    pub fn play(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// The pictures, from the first one. They change only when somebody turns them: a click on one of
+    /// the two arrows, or the arrow keys. Esc goes back to the steps.
+    pub fn look(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.wants_show = self.pictures.is_empty();
+        self.look_at(0, window, cx);
+    }
+
+    fn look_at(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.focus.focus(window, cx);
-        if !self.pictures.is_empty() {
-            self.turn_to(0, true, cx);
-        }
+        self.turn_to(at, cx);
     }
 
     /// The picture on screen, counted from one, and how many there are.
-    pub fn playing(&self) -> Option<(usize, usize, bool)> {
-        self.show.as_ref().map(|s| (s.at + 1, self.pictures.len(), s.running))
+    pub fn looking(&self) -> Option<(usize, usize)> {
+        self.show.map(|at| (at + 1, self.pictures.len()))
     }
 
-    fn turn_to(&mut self, at: usize, running: bool, cx: &mut Context<Self>) {
-        if at >= self.pictures.len() {
-            return;
+    fn turn_to(&mut self, at: usize, cx: &mut Context<Self>) {
+        if at < self.pictures.len() {
+            self.show = Some(at);
+            cx.notify();
         }
-        // The last one stays up: the end is not a list that comes back by itself.
-        let running = running && at + 1 < self.pictures.len();
-        let clock = running.then(|| {
-            cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(LOOK).await;
-                let _ = this.update(cx, |this, cx| this.turn_to(at + 1, true, cx));
-            })
-        });
-        self.show = Some(Show { at, running, _clock: clock });
-        cx.notify();
     }
 
     fn page(&mut self, forward: bool, cx: &mut Context<Self>) {
-        let Some((at, _, running)) = self.playing() else { return };
-        // `at` is counted from one: going back from the first stays there.
-        self.turn_to(if forward { at } else { at.saturating_sub(2) }, running, cx);
-    }
-
-    fn pause(&mut self, cx: &mut Context<Self>) {
-        let Some((at, of, running)) = self.playing() else { return };
-        // From the end it starts over.
-        self.turn_to(if !running && at == of { 0 } else { at - 1 }, !running, cx);
+        match self.show {
+            Some(at) if forward => self.turn_to(at + 1, cx),
+            Some(at) if at > 0 => self.turn_to(at - 1, cx),
+            _ => {}
+        }
     }
 
     fn stop_show(&mut self, cx: &mut Context<Self>) {
@@ -201,7 +312,6 @@ impl UatView {
             return;
         }
         match e.keystroke.key.as_str() {
-            "space" => self.pause(cx),
             "right" => self.page(true, cx),
             "left" => self.page(false, cx),
             "escape" => self.stop_show(cx),
@@ -210,14 +320,18 @@ impl UatView {
         cx.stop_propagation();
     }
 
-    /// The picture that is up, with what was done, what had to be seen and how it went.
+    /// The picture that is up, what to look at in it, the step and how it went.
     fn slide(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let (at, of, running) = self.playing()?;
-        let (step, picture) = self.pictures.get(at - 1)?;
-        let muted = cx.theme().muted_foreground;
+        let (at, of) = self.looking()?;
+        let picture = self.pictures.get(at - 1)?;
+        let step = &picture.step;
+        let (muted, border) = (cx.theme().muted_foreground, cx.theme().border);
         let failed = step["state"] == "fail";
         let id = &step["id"];
-        let button = |id: &'static str, label: &'static str, tip: &'static str| Button::new(id).label(label).small().tooltip(tip);
+        let arrow = |id: &'static str, icon: IconName, tip: &'static str, off: bool| Button::new(id).icon(icon).small().tooltip(tip).disabled(off);
+        // As wide as its widest, so that the arrows stay under the pointer all the way through.
+        let count = format!("{at}/{of}");
+        let widest = 2 * of.to_string().len() + 1;
         Some(
             div()
                 .id("uat-show")
@@ -231,46 +345,71 @@ impl UatView {
                 .child(
                     div()
                         .flex()
-                        .flex_wrap()
                         .items_center()
                         .gap_2()
                         .px_6()
                         .py_2()
                         .border_b_1()
-                        .border_color(cx.theme().border)
-                        .child(button("show-back", "◀", "The one before (←)").on_click(cx.listener(|this, _, _, cx| this.page(false, cx))))
+                        .border_color(border)
+                        .child(arrow("show-back", IconName::ChevronLeft, "The one before (←)", at == 1).on_click(cx.listener(|this, _, _, cx| this.page(false, cx))))
                         .child(
-                            button("show-pause", if running { "❚❚" } else { "▶" }, if running { "Stop here (space)" } else { "Go on (space)" })
-                                .on_click(cx.listener(|this, _, _, cx| this.pause(cx))),
+                            div()
+                                .id("show-at")
+                                .role(Role::Group)
+                                .aria_label(count.clone())
+                                .test_support()
+                                .flex_none()
+                                .min_w(px(widest as f32 * 9. + 8.))
+                                .flex()
+                                .justify_center()
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(count),
                         )
-                        .child(button("show-next", "▶▶", "The next one (→)").on_click(cx.listener(|this, _, _, cx| this.page(true, cx))))
-                        .child(div().id("show-at").role(Role::Group).aria_label(format!("{at} of {of}")).test_support().text_sm().text_color(muted).child(format!("{at} of {of}")))
+                        .child(arrow("show-next", IconName::ChevronRight, "The next one (→)", at == of).on_click(cx.listener(|this, _, _, cx| this.page(true, cx))))
                         .child(div().flex_1())
-                        .child(Button::new("show-list").label("All the steps").small().on_click(cx.listener(|this, _, _, cx| this.stop_show(cx)))),
+                        .child(
+                            div()
+                                .id("show-list")
+                                .role(Role::Button)
+                                .aria_label("All the steps")
+                                .test_support()
+                                .text_sm()
+                                .text_color(muted)
+                                .cursor_pointer()
+                                .hover(|s| s.underline())
+                                .child("All the steps")
+                                .on_click(cx.listener(|this, _, _, cx| this.stop_show(cx))),
+                        ),
                 )
-                // How far along, a piece for each picture.
-                .child(div().flex().gap_1().px_6().pt_3().children((0..of).map(|i| {
-                    let gone = wrong(&self.pictures[i].0);
-                    div().h(px(4.)).flex_1().rounded_full().bg(if i >= at { cx.theme().border } else if gone { look::over() } else { look::under() })
-                })))
-                .child(
-                    div().flex_1().min_h_0().px_6().py_4().flex().items_center().justify_center().child(
-                        img(picture.clone()).max_w_full().max_h_full().object_fit(ObjectFit::Contain).rounded_md().border_1().border_color(cx.theme().border),
-                    ),
-                )
+                .child(div().flex_1().min_h_0().px_6().py_4().child(marked(picture, false, border)))
                 .child(
                     div()
                         .px_6()
-                        .pb_4()
+                        .pb_5()
                         .flex()
                         .flex_col()
-                        .gap_1()
+                        .gap_2()
+                        .children(picture.marks.iter().enumerate().filter(|(_, m)| !m.says.is_empty()).map(|(n, m)| {
+                            div()
+                                .id(("show-mark", n))
+                                .role(Role::Group)
+                                .aria_label(format!("{}: {}", n + 1, m.says))
+                                .test_support()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .child(number(n + 1))
+                                .child(div().flex_1().min_w_0().font_weight(FontWeight::MEDIUM).child(m.says.clone()))
+                        }))
                         .child(
-                            div().flex().gap_2().child(div().flex_none().font_weight(FontWeight::SEMIBOLD).child(text(&step["label"]))).child(
+                            div().flex().gap_2().text_color(muted).child(div().flex_none().child(text(&step["label"]))).child(
                                 div().flex_1().min_w_0().children(self.words(format!("do-{id}"))),
                             ),
                         )
-                        .children(self.words(format!("see-{id}")).map(|t| div().text_color(muted).child(t)))
+                        // What had to be seen is what the numbers say already, unless it was not there.
+                        .children(
+                            self.words(format!("see-{id}")).filter(|_| failed || picture.marks.is_empty()).map(|t| div().text_color(muted).child(t)),
+                        )
                         .child(
                             div()
                                 .flex()
@@ -319,14 +458,14 @@ impl UatView {
         self.write_texts(cx);
         self.pictures = self
             .uat()
-            .map(|u| pictured(u).into_iter().filter(|(_, p)| p.is_file()).collect())
+            .map(|u| list(&u["parts"]).iter().flat_map(|p| list(&p["steps"])).filter_map(Picture::of).collect())
             .unwrap_or_default();
         if self.pictures.is_empty() {
             self.show = None;
         } else if std::mem::take(&mut self.wants_show) {
-            self.turn_to(0, true, cx);
-        } else if let Some(show) = &mut self.show {
-            show.at = show.at.min(self.pictures.len() - 1);
+            self.turn_to(0, cx);
+        } else if let Some(at) = &mut self.show {
+            *at = (*at).min(self.pictures.len() - 1);
         }
         if !self.placed
             && let Some(row) = self.row_of_next()
@@ -536,7 +675,7 @@ impl UatView {
             "doing" => Some("Claude is on it".to_string()),
             _ => None,
         };
-        let shot = self.pictures.iter().find(|(s, _)| s["id"] == step["id"]).map(|(_, p)| p.clone());
+        let shot = self.pictures.iter().enumerate().find(|(_, p)| p.step["id"] == step["id"]).map(|(at, p)| (at, p.clone()));
         let touches = match step["touches"].as_str() {
             Some("test") => Some("writes on test data"),
             Some("real") => Some("writes on real data"),
@@ -635,9 +774,9 @@ impl UatView {
                             }),
                     )
                     .children(self.words(format!("note-{id}")).map(|t| div().pl_2().border_l_2().border_color(edge).child(t)))
-                    .children(shot.map(|path| {
-                        // Small here; a click shows it whole.
-                        let open = path.clone();
+                    .children(shot.map(|(at, picture)| {
+                        // Small here; a click shows it whole, and the others after it.
+                        let wide = picture.size.map_or(160., |(w, h)| (96. * w as f32 / h as f32).clamp(60., 240.));
                         div().mt_1().flex().child(
                             div()
                                 .id(("uat-shot", ix))
@@ -645,14 +784,14 @@ impl UatView {
                                 .aria_label("Picture")
                                 .test_support()
                                 .h(px(96.))
-                                .max_w(px(240.))
+                                .w(px(wide))
                                 .rounded_md()
                                 .overflow_hidden()
                                 .border_1()
                                 .border_color(edge)
                                 .cursor_pointer()
-                                .child(img(path).h_full().max_w(px(240.)).object_fit(ObjectFit::Contain))
-                                .on_click(cx.listener(move |_, _, _, cx| cx.emit(UatEvent::Open(open.clone())))),
+                                .child(marked(&picture, true, edge))
+                                .on_click(cx.listener(move |this, _, window, cx| this.look_at(at, window, cx))),
                         )
                     })),
             )
@@ -742,11 +881,11 @@ impl Render for UatView {
                     .child(div().flex_1())
                     .when(pictures > 0, |d| {
                         d.child(
-                            Button::new("uat-play")
-                                .label("▶  Play")
+                            Button::new("uat-pictures")
+                                .label("Pictures")
                                 .small()
-                                .tooltip(if pictures == 1 { "The one picture taken".to_string() } else { format!("The {pictures} pictures taken, one after the other") })
-                                .on_click(cx.listener(|this, _, window, cx| this.play(window, cx))),
+                                .tooltip("What was tried, a picture for each step, with what to look at")
+                                .on_click(cx.listener(|this, _, window, cx| this.look(window, cx))),
                         )
                     })
                     .when(!doing && counts["todo"].as_i64().unwrap_or(0) > 0, |d| {
@@ -787,5 +926,37 @@ mod tests {
         assert_eq!(progress(&json!({ "total": 4, "passed": 1, "failed": 1, "blocked": 2 })), "1 of 4 · 1 failed · 2 for you");
         assert_eq!(quoted(&json!({ "label": "1.3", "action": "Press Buy" })), "> 1.3 Press Buy");
         assert_eq!((ticked("todo"), ticked("fail"), ticked("pass")), ("pass", "pass", "todo"));
+    }
+
+    fn mark(x: f32, y: f32, w: f32, h: f32) -> Mark {
+        Mark { x, y, w, h, says: "here".into() }
+    }
+
+    fn room(w: f32, h: f32) -> Bounds<Pixels> {
+        Bounds::new(point(px(100.), px(50.)), gpui_kit::size(px(w), px(h)))
+    }
+
+    #[::core::prelude::v1::test]
+    fn a_mark_falls_on_its_thing_whatever_the_room() {
+        // Smaller than the room: as large as it is, in the middle.
+        let at = placed(&mark(10., 20., 40., 30.), (200, 100), room(400., 300.));
+        assert_eq!(at, Bounds::new(point(px(100. + 100. + 10.), px(50. + 100. + 20.)), gpui_kit::size(px(40.), px(30.))));
+        // Wide, then tall: half as large, against the side that holds it.
+        let at = placed(&mark(100., 40., 80., 20.), (800, 200), room(400., 300.));
+        assert_eq!(at, Bounds::new(point(px(150.), px(50. + 100. + 20.)), gpui_kit::size(px(40.), px(10.))));
+        let at = placed(&mark(0., 600., 100., 100.), (200, 600), room(400., 300.));
+        assert_eq!(at.origin, point(px(100. + 150.), px(350.)));
+    }
+
+    #[::core::prelude::v1::test]
+    fn what_to_look_at_is_read_leniently() {
+        let one = r#"{"x": 1, "y": 2, "w": 30, "h": 10, "says": "Here"}"#;
+        let many = |n: usize| format!("{{\"look\": [{}]}}", vec![one; n].join(","));
+        assert_eq!(marks(&many(1), Some((100, 100))), [Mark { x: 1., y: 2., w: 30., h: 10., says: "Here".into() }]);
+        assert_eq!(marks(&many(5), Some((100, 100))).len(), MARKS);
+        assert!(marks(&many(1), None).is_empty(), "nowhere to put it");
+        for wrong in ["", "not json", "{}", r#"{"look": [{"x": 1}]}"#, r#"{"look": [{"x": 200, "y": 0, "w": 5, "h": 5}]}"#, r#"{"look": [{"x": 1, "y": 1, "w": 0, "h": 5}]}"#] {
+            assert!(marks(wrong, Some((100, 100))).is_empty(), "{wrong}");
+        }
     }
 }

@@ -6,6 +6,19 @@ backwards.
 
 ## [Unreleased]
 
+### Added
+
+- **Change a session's name from its tab**: double-click it, write, Enter. The number stays, and the new name
+  is on the board and wherever the story is named. Esc leaves it as it was. Nothing has to be closed, and
+  Claude goes on working.
+- **The pictures of a UAT say where to look.** A red number on each thing that matters, three at most, with a
+  thin line round it, and below the picture what each number is. They are cut closer too.
+
+### Changed
+
+- **The pictures are turned by hand**, with two buttons and nothing else: **< 1/12 >**. Nothing moves by
+  itself any more; ← and → on the keyboard do the same.
+
 ## [1.2.1] — 2026-12-17
 
 Two corrections to what 1.2.0 brought. The stars no longer take the room of the names in the bar, and

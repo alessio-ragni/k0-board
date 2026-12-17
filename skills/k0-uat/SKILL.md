@@ -165,13 +165,25 @@ has been done, a few at a time at most, never all of them at the end.
   because a test covers it.
 - `note` is one sentence in the user's language: what was on the screen; for a `fail`, what came
   instead; for a `blocked`, exactly what is needed. No passwords, codes, or details of real people.
-- **A picture of every step with something to see**, and of every `fail`: the user was not there, and k0 plays
-  them back one after the other (*▶ Play* in the UAT), each with what was done and how it went. `shot` is its
+- **A picture of every step with something to see**, and of every `fail`: the user was not there, and k0 shows
+  them one at a time (*Pictures* in the UAT), each with what was done and how it went. `shot` is its
   name, in the folder named by `pictures` in what `/uat` answers (`mkdir -p` it), called after the step, `1.4.png`.
   Where the browser may only write somewhere else, save it there and move it.
-  Cut it round what the step is about — the element (`take_screenshot` with its `uid`), not the page —
-  with enough around it to know where one is, and 700 px wide at most; the whole window for a `fail`. Never of a page with a
+  Cut it as close as it can be to what the step is about — the smallest element that holds it
+  (`take_screenshot` with its `uid`), never the page — and 700 px wide at most; the whole window for a `fail`. Never of a page with a
   password, a code, or somebody's real details on it. They stay on this computer, and go 30 days after the story is closed.
+- **Say where to look.** k0 draws a red number on each thing to look at, and its words under the picture. Beside
+  `1.4.png` write `1.4.json`: `{"look": [{"x": 24, "y": 80, "w": 210, "h": 32, "says": "The total, with the discount"}]}`,
+  in the picture's own pixels. One thing, two when the step is about both, three at most; `says` is six words at
+  most, in the user's language, and names what is seen, not what was done. Draw nothing on the picture yourself.
+  In a browser, `evaluate_script` with the `uid` of what was photographed and then of each thing gives the numbers:
+
+  ```js
+  (box, ...things) => { const b = box.getBoundingClientRect(), d = devicePixelRatio
+    return things.map(t => { const r = t.getBoundingClientRect(); return { x: (r.x - b.x) * d, y: (r.y - b.y) * d, w: r.width * d, h: r.height * d } }) }
+  ```
+
+  A mark that falls on the wrong thing is worse than none: when in doubt, leave it out.
 - **Pictures are for the user, not for you.** What the page says in words (a snapshot, a script that reads the
   text) is your proof; open a picture only when the thing to judge is how it looks.
 - **Few rounds.** Each command reads the whole conversation again, and that is what a UAT costs, far more than
