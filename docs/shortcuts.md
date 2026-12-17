@@ -13,8 +13,8 @@ it is. They cannot be changed yet.
   aside, whatever its next step.
 - **⌘⌥ + an arrow moves you**: ⌘⌥← goes back to what was in front before — a session, the
   board, Settings or another page — and ⌘⌥→ forward again, as in a browser. A tab that was closed is skipped.
-- **⌘ + a number goes to a place**: ⌘0 the board, ⌘1 … ⌘9 the session tabs as they are shown —
-  the strong red of one that stopped halfway, red, orange, yellow, blue, white, and within a colour those awake first, in the order they were opened. Going to a session, by
+- **⌘ + a number goes to a place**: ⌘0 the board, ⌘1 … ⌘9 the tabs with a star, in the order
+  they were given it. The others have no number: they move as their colour changes, and so would it. Going to a session, by
   key or by a click on its tab, puts the cursor in its box.
 - **The keys every Mac app has stay what they are**: ⌘C, ⌘V (pictures and files too), ⌘X, ⌘Z, ⌘A, ⌘, for
   Settings, ⌘+ and ⌘− for the size of the text.
@@ -25,7 +25,7 @@ it is. They cannot be changed yet.
 | Mac | Windows | What it does |
 |---|---|---|
 | ⌘0 | Ctrl+0 | The board |
-| ⌘1 … ⌘9 | Ctrl+1 … Ctrl+9 | The session tab in that place, as shown: stopped, red, orange, yellow, blue, white |
+| ⌘1 … ⌘9 | Ctrl+1 … Ctrl+9 | The tab with a star in that place; with no star there, nothing |
 | ⌘⌥← | Ctrl+Alt+← | Back, to where you were |
 | ⌘⌥→ | Ctrl+Alt+→ | Forward again |
 | ⌘K | Ctrl+K | Search |
@@ -44,7 +44,7 @@ it is. They cannot be changed yet.
 | ⌘+ / ⌘− | Ctrl++ / Ctrl+− | Bigger or smaller text |
 | ⌘V | Ctrl+V | Paste — pictures and files too, in the box and in a question's own words |
 
-With the mouse: a click on a story named in the conversation opens it; a click on a command
+With the mouse: a click on the star of a tab keeps the tab next to k0, and another lets it go; a click on a story named in the conversation opens it; a click on a command
 (`/k0-verify K42`) puts it in the box with a space after it, and ⌘-click (Ctrl-click on Windows) sends it at once. A
 click on the number or the bullet of a line Claude wrote quotes the line in the box, ready for your
 comment; on its text, a click only selects.

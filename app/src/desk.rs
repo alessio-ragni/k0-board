@@ -5,7 +5,8 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, TitleBar};
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, TitleBar};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use k0_board_view::{BoardApi, BoardEvent, BoardView, Notice};
@@ -37,7 +38,7 @@ actions!(
 /// does. The same strings are bound in [`bind`]; a test keeps the two together.
 pub const SHORTCUTS: [(&str, &str); 22] = [
     ("0", "The board"),
-    ("1", "The first session tab (2 … 9 for the next ones)"),
+    ("1", "The first tab with a star (2 … 9 for the next ones)"),
     ("alt-left", "Back, to where you were"),
     ("alt-right", "Forward again"),
     ("k", "Search"),
@@ -233,7 +234,7 @@ pub fn story_by_id(id: i64, cx: &App) -> Option<k0_engine::links::StoryRef> {
     cx.try_global::<StoryNames>().and_then(|n| n.0.values().find(|s| s.id == id).cloned())
 }
 
-/// How many sessions have a number to go to them with.
+/// How many of the tabs with a star have a number to go to them with.
 pub const TABS: usize = 9;
 
 type Waiting = Box<dyn FnOnce(AnyWindowHandle, Entity<DeskView>, &mut App)>;
@@ -819,6 +820,18 @@ const MORE_REMS: f32 = 5.5;
 /// The update's words and buttons are never wider than this.
 const UPDATE_WIDEST: f32 = 380.;
 
+/// The tabs with a star never take more of the bar than this: past it they scroll among themselves.
+const STARS_WIDEST: f32 = 0.6;
+
+/// A tab kept beside the board's.
+#[derive(Clone, Debug, PartialEq)]
+struct Star {
+    /// The session it is on, as it is written down for the next start.
+    session: String,
+    /// Its tab; none for one starred before a restart and not open yet.
+    tab: Option<EntityId>,
+}
+
 /// What the strip of tabs showed the last time it was laid out.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Strip {
@@ -859,6 +872,42 @@ pub fn tab_look(active: bool, colour: Option<Hsla>) -> TabLook {
     if active { TabLook::Front(colour) } else { TabLook::Plain }
 }
 
+/// A tab's shape, the same for all of them. The one in front is a tab: it reaches down and joins what
+/// it shows, in that one's colour.
+fn shaped_tab(id: ElementId, look: TabLook, cx: &App) -> Stateful<Div> {
+    let base = div()
+        .id(id)
+        .role(Role::Tab)
+        .test_support()
+        .flex()
+        .items_center()
+        .gap_2()
+        .px_3()
+        .cursor_pointer()
+        .text_sm();
+    // Every tab has the same shape, in front or not: one behind shows its outline under the
+    // pointer, as a tab does, never the fill of a button.
+    let shaped = base.self_end().h(px(31.)).rounded_t(px(8.)).border_t_1().border_l_1().border_r_1();
+    match look {
+        TabLook::Plain => shaped
+            .border_color(gpui_kit::transparent_black())
+            .hover(|s| s.border_color(cx.theme().title_bar_border)),
+        TabLook::Front(fill) => {
+            let fill = fill.unwrap_or(cx.theme().background);
+            shaped
+                .bg(fill)
+                .font_weight(FontWeight::SEMIBOLD)
+                .border_color(cx.theme().title_bar_border)
+                .when(look.inked(), |d| d.text_color(look::ink()))
+        }
+    }
+}
+
+/// How a key with a number is written on a tab.
+fn number_key(n: usize) -> String {
+    if cfg!(target_os = "macos") { format!("⌘{n}") } else { format!("Ctrl {n}") }
+}
+
 pub struct DeskView {
     board: Entity<BoardView>,
     sessions: Vec<Entity<SessionView>>,
@@ -885,7 +934,12 @@ pub struct DeskView {
     strip_was: Strip,
     /// The tab last brought into sight, its place and the strip's width then: only when one of them
     /// changes is it brought again, so that scrolling away from it is never undone.
-    strip_at: Option<(Page, usize, f32)>,
+    strip_at: Option<(Page, bool, usize, f32)>,
+    /// The tabs with a star, in the order they were given it.
+    stars: Vec<Star>,
+    /// Their own strip, beside the board's tab, and what it showed when it was last laid out.
+    stars_strip: ScrollHandle,
+    stars_was: Strip,
     /// The story gone to from another session's Story tab, until its own tab is in front.
     landing: Option<i64>,
     /// The places that were in front, in order, and which of them is in front now: ⌘⌥← and ⌘⌥→.
@@ -958,6 +1012,9 @@ impl DeskView {
             strip: ScrollHandle::new(),
             strip_was: Strip::default(),
             strip_at: None,
+            stars: crate::memory::starred().into_iter().map(|session| Star { session, tab: None }).collect(),
+            stars_strip: ScrollHandle::new(),
+            stars_was: Strip::default(),
             landing: None,
             trail: vec![Place::Board],
             trail_at: 0,
@@ -1060,8 +1117,50 @@ impl DeskView {
         }
     }
 
-    /// The sessions' tabs, in the order they were opened: it never changes under the person.
+    /// The sessions' tabs as they are shown: those with a star first, in the order they were given it,
+    /// which no colour changes; then the others by colour.
     pub fn tabs(&self, cx: &App) -> Vec<Entity<SessionView>> {
+        let mut tabs = self.starred();
+        tabs.extend(self.by_colour(cx).into_iter().filter(|s| !self.has_star(s.entity_id())));
+        tabs
+    }
+
+    /// The tabs with a star, in the order they were given it: ⌘1 … ⌘9.
+    pub fn starred(&self) -> Vec<Entity<SessionView>> {
+        self.stars.iter().filter_map(|star| self.sessions.iter().find(|s| Some(s.entity_id()) == star.tab).cloned()).collect()
+    }
+
+    fn has_star(&self, id: EntityId) -> bool {
+        self.stars.iter().any(|s| s.tab == Some(id))
+    }
+
+    /// The star of a tab, clicked: given, it goes after those that have one; taken away, the tab goes
+    /// back among the others. What is in front stays in front.
+    pub fn toggle_star(&mut self, id: EntityId, cx: &mut Context<Self>) {
+        if self.has_star(id) {
+            self.stars.retain(|s| s.tab != Some(id));
+        } else if let Some(view) = self.sessions.iter().find(|s| s.entity_id() == id) {
+            let session = view.read(cx).session().launch.session_id.clone();
+            self.stars.push(Star { session, tab: Some(id) });
+        }
+        self.keep_stars();
+        cx.notify();
+    }
+
+    fn keep_stars(&self) {
+        let _ = crate::memory::keep_starred(self.stars.iter().map(|s| s.session.as_str()).filter(|s| !s.is_empty()));
+    }
+
+    /// After a `/clear` a tab is on another conversation: its star is written down on that one.
+    fn follow_star(&mut self, view: &Entity<SessionView>, cx: &App) {
+        let now = &view.read(cx).session().launch.session_id;
+        let Some(star) = self.stars.iter_mut().find(|s| s.tab == Some(view.entity_id()) && s.session != *now) else { return };
+        star.session = now.clone();
+        self.keep_stars();
+    }
+
+    /// Every session by its colour, star or not: the first is the one that needs the person most.
+    fn by_colour(&self, cx: &App) -> Vec<Entity<SessionView>> {
         let facts: Vec<(EntityId, u8, u64)> = self
             .sessions
             .iter()
@@ -1168,11 +1267,17 @@ impl DeskView {
         let subscription = cx.subscribe_in(&view, window, move |this, view, event, window, cx| match event {
             SessionEvent::Close => this.remove(view.entity_id(), window, cx),
             SessionEvent::Changed => {
+                this.follow_star(view, cx);
                 this.note_waiting(cx);
                 cx.notify()
             }
         });
         self._subscriptions.push(subscription);
+        // Starred before a restart: the star is there again, in its old place.
+        let session = view.read(cx).session().launch.session_id.clone();
+        if let Some(star) = self.stars.iter_mut().find(|s| s.tab.is_none() && s.session == session) {
+            star.tab = Some(view.entity_id());
+        }
         self.sessions.push(view.clone());
         self.note_waiting(cx);
         cx.notify();
@@ -1183,11 +1288,15 @@ impl DeskView {
         self.sessions.retain(|s| s.entity_id() != id);
         self.used.remove(&id);
         self.waiting_since.remove(&id);
+        if self.has_star(id) {
+            self.stars.retain(|s| s.tab != Some(id));
+            self.keep_stars();
+        }
         self.forget(|p| *p == Place::Session(id));
         self.note_waiting(cx);
         if self.page == Page::Session(id) {
             // Back to the session that needs the person most, or the board.
-            let next = self.tabs(cx).first().map(|s| s.entity_id());
+            let next = self.by_colour(cx).first().map(|s| s.entity_id());
             self.page = next.map_or(Page::Board, Page::Session);
             self.been(cx);
         }
@@ -1232,9 +1341,9 @@ impl DeskView {
         }
     }
 
-    /// ⌘1 … ⌘9.
+    /// ⌘1 … ⌘9: the tabs with a star, and no other.
     pub fn show_number(&mut self, n: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(tab) = self.tabs(cx).get(n.wrapping_sub(1)) {
+        if let Some(tab) = self.starred().get(n.wrapping_sub(1)) {
             let id = tab.entity_id();
             self.go_to(id, window, cx);
         }
@@ -1382,53 +1491,28 @@ impl DeskView {
 
     fn tab_bar(&mut self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let tabs = self.tabs(cx);
-        // Settings and the page open come before the sessions in the strip.
+        let stars = self.starred().len();
+        // Settings and the page open come before the other sessions in the strip.
         let pages = usize::from(self.settings_open) + usize::from(self.extra.is_some());
+        // Which of the two strips the tab in front is in, and its place there.
         let front = match self.page {
             Page::Board => None,
-            Page::Settings => Some(0),
-            Page::Other => Some(usize::from(self.settings_open)),
-            Page::Session(id) => tabs.iter().position(|v| v.entity_id() == id).map(|ix| pages + ix),
+            Page::Settings => Some((false, 0)),
+            Page::Other => Some((false, usize::from(self.settings_open))),
+            Page::Session(id) => {
+                tabs.iter().position(|v| v.entity_id() == id).map(|ix| if ix < stars { (true, ix) } else { (false, pages + ix - stars) })
+            }
         };
-        let at = front.map(|ix| (self.page, ix, self.strip_was.width));
+        let at = front.map(|(star, ix)| (self.page, star, ix, if star { self.stars_was.width } else { self.strip_was.width }));
         if at != self.strip_at {
             self.strip_at = at;
-            if let Some(ix) = front {
-                self.strip.scroll_to_item(ix);
+            if let Some((star, ix)) = front {
+                let strip = if star { &self.stars_strip } else { &self.strip };
+                strip.scroll_to_item(ix);
             }
         }
         let muted = cx.theme().muted_foreground;
-        let key = |n: &str| if cfg!(target_os = "macos") { format!("⌘{n}") } else { format!("Ctrl {n}") };
-        // The tab in front is a tab: it reaches down and joins what it shows, in that one's colour.
-        let tab_in = |id: ElementId, look: TabLook, cx: &App| {
-            let base = div()
-                .id(id)
-                .role(Role::Tab)
-                .test_support()
-                .flex()
-                .items_center()
-                .gap_2()
-                .px_3()
-                .cursor_pointer()
-                .text_sm();
-            // Every tab has the same shape, in front or not: one behind shows its outline under the
-            // pointer, as a tab does, never the fill of a button.
-            let shaped = base.self_end().h(px(31.)).rounded_t(px(8.)).border_t_1().border_l_1().border_r_1();
-            match look {
-                TabLook::Plain => shaped
-                    .border_color(gpui_kit::transparent_black())
-                    .hover(|s| s.border_color(cx.theme().title_bar_border)),
-                TabLook::Front(fill) => {
-                    let fill = fill.unwrap_or(cx.theme().background);
-                    shaped
-                        .bg(fill)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .border_color(cx.theme().title_bar_border)
-                        .when(look.inked(), |d| d.text_color(look::ink()))
-                }
-            }
-        };
-        let tab = |id: ElementId, active: bool, cx: &App| tab_in(id, tab_look(active, None), cx);
+        let tab = |id: ElementId, active: bool, cx: &App| shaped_tab(id, tab_look(active, None), cx);
         let on_board = self.page == Page::Board;
         // The board's tab stays where it is; the others scroll beside it.
         let board = tab("tab-board".into(), on_board, cx)
@@ -1439,7 +1523,7 @@ impl DeskView {
             .when(crate::dev(), |d| {
                 d.child(div().px_1().rounded_sm().text_xs().font_weight(FontWeight::BOLD).bg(cx.theme().warning).text_color(look::ink()).child("DEV"))
             })
-            .child(div().text_xs().text_color(muted).child(key("0")))
+            .child(div().text_xs().text_color(muted).child(number_key(0)))
             .on_click(cx.listener(|this, _, _, cx| this.show(Page::Board, cx)));
         // Every tab as wide as its name. The wheel over them, or a swipe, scrolls them sideways.
         let mut bar = div()
@@ -1513,54 +1597,32 @@ impl DeskView {
                     .on_click(cx.listener(|this, _, _, cx| this.show(Page::Other, cx))),
             );
         }
-        for (ix, view) in tabs.iter().enumerate() {
-            let id = view.entity_id();
-            let session = view.read(cx);
-            let status = status_of(&session.session().talk, session.story(), cx);
-            let name = session.title();
-            let active = self.page == Page::Session(id);
-            let inked = active;
-            bar = bar.child(
-                tab_in(("tab", ix + 1).into(), tab_look(active, Some(look::colour(status, cx))), cx)
-                    .aria_label(name.clone())
-                    .flex_none()
-                    // Cut only when the name alone is wider than the whole strip.
-                    .max_w_full()
-                    // The dot says a tab's state; the one in front is all that colour already.
-                    .when(!active, |d| d.child(look::dot(status, 9., cx)))
-                    .child(div().min_w_0().truncate().child(name))
-                    .when(ix < TABS, |d| {
-                        d.child(div().flex_none().text_xs().text_color(if inked { look::ink_on(look::colour(status, cx)).opacity(0.6) } else { muted }).child(key(&(ix + 1).to_string())))
-                    })
-                    .when(active, |d| {
-                        d.child(
-                            div()
-                                .id("tab-close")
-                                .role(Role::Button)
-                                .aria_label("Close this tab")
-                                .test_support()
-                                .flex_none()
-                                .px_1()
-                                .rounded_sm()
-                                .text_color(look::ink().opacity(0.6))
-                                .hover(|s| s.bg(look::ink().opacity(0.1)))
-                                .child("×")
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    cx.stop_propagation();
-                                    this.close_tab(id, window, cx);
-                                })),
-                        )
-                    })
-                    .on_click(cx.listener(move |this, _, window, cx| this.go_to(id, window, cx))),
-            );
+        // The tabs with a star stay where they are, as the board's does, while the others scroll.
+        let starred = (stars > 0).then(|| {
+            div()
+                .id("tab-starred")
+                .test_support()
+                .overflow_x_scroll()
+                .track_scroll(&self.stars_strip)
+                .flex()
+                .flex_none()
+                .items_center()
+                .h_full()
+                .gap_1()
+                .mr_1()
+                .max_w(relative(STARS_WIDEST))
+                .children(tabs[..stars].iter().enumerate().map(|(ix, view)| self.session_tab(ix, view, true, cx)))
+        });
+        for (ix, view) in tabs.iter().enumerate().skip(stars) {
+            bar = bar.child(self.session_tab(ix, view, false, cx));
         }
         // Live sessions without a tab here — in a terminal, say: one click away, in the search.
         let open = self.sessions.iter().map(|s| s.read(cx).session().launch.session_id.clone()).collect::<Vec<_>>();
         let elsewhere = self.board.read(cx).live_elsewhere(&open);
-        let drawn = self.strip_was;
-        let count = elsewhere + drawn.hidden;
+        let (drawn, stars_drawn) = (self.strip_was, self.stars_was);
+        let count = elsewhere + drawn.hidden + stars_drawn.hidden;
         let room = rems(MORE_REMS);
-        let more = (elsewhere > 0 || drawn.overflows).then(|| {
+        let more = (elsewhere > 0 || drawn.overflows || stars_drawn.overflows).then(|| {
             let slot = div().w(room).h_full().flex_none().flex().items_center();
             if count == 0 {
                 return slot;
@@ -1578,17 +1640,23 @@ impl DeskView {
         // What is in sight is known only once the tabs are laid out: measured right after them, and
         // drawn again when it is not what "+N more" says.
         let taken = if more.is_some() { f32::from(room.to_pixels(window.rem_size())) } else { 0. };
-        let (handle, this, all) = (self.strip.clone(), cx.weak_entity(), pages + tabs.len());
+        let (handle, stars_handle, this, all) = (self.strip.clone(), self.stars_strip.clone(), cx.weak_entity(), pages + tabs.len() - stars);
         let measure = canvas(
             move |_, _, cx| {
-                let spans: Vec<(f32, f32)> =
-                    (0..all).filter_map(|ix| handle.bounds_for_item(ix)).map(|b| (f32::from(b.left()), f32::from(b.right()))).collect();
-                let view = handle.bounds();
-                let now = strip(&spans, pages, (f32::from(view.left()), f32::from(view.right())), f32::from(handle.offset().x), taken);
-                if now != drawn {
+                let shown = |handle: &ScrollHandle, all: usize, pages: usize, taken: f32| {
+                    let spans: Vec<(f32, f32)> =
+                        (0..all).filter_map(|ix| handle.bounds_for_item(ix)).map(|b| (f32::from(b.left()), f32::from(b.right()))).collect();
+                    let view = handle.bounds();
+                    strip(&spans, pages, (f32::from(view.left()), f32::from(view.right())), f32::from(handle.offset().x), taken)
+                };
+                let now = shown(&handle, all, pages, taken);
+                // "+N more" takes its room from the others, never from these.
+                let stars_now = if stars > 0 { shown(&stars_handle, stars, 0, 0.) } else { Strip::default() };
+                if (now, stars_now) != (drawn, stars_drawn) {
                     cx.defer(move |cx| {
                         let _ = this.update(cx, |this, cx| {
                             this.strip_was = now;
+                            this.stars_was = stars_now;
                             cx.notify();
                         });
                     });
@@ -1610,16 +1678,91 @@ impl DeskView {
                     .pr_3()
                     .gap_2()
                     // No gap around "+N more": its room is all it takes from the strip.
-                    .child(div().flex().flex_1().min_w_0().h_full().items_center().child(board.mr_1()).child(bar).children(more).child(measure))
+                    .child(div().flex().flex_1().min_w_0().h_full().items_center().child(board.mr_1()).children(starred).child(bar).children(more).child(measure))
                     // On the right only the update, when there is one; Settings is in the k0 menu and on ⌘,.
                     .child(div().flex().flex_none().items_center().gap_2().children(update_notice(cx).map(|n| div().max_w(px(UPDATE_WIDEST)).overflow_hidden().child(n)))),
             ),
         )
     }
 
-    /// What the strip of tabs shows now, for the tests.
+    /// A session's tab, the `ix`th shown: its star, its dot, its name and, with a star, its key.
+    fn session_tab(&self, ix: usize, view: &Entity<SessionView>, starred: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let id = view.entity_id();
+        let session = view.read(cx);
+        let status = status_of(&session.session().talk, session.story(), cx);
+        let name = session.title();
+        let active = self.page == Page::Session(id);
+        let colour = look::colour(status, cx);
+        let (strong, faint) = if active {
+            (look::ink_on(colour), look::ink_on(colour).opacity(0.6))
+        } else {
+            (cx.theme().foreground, cx.theme().muted_foreground)
+        };
+        shaped_tab(("tab", ix + 1).into(), tab_look(active, Some(colour)), cx)
+            .aria_label(name.clone())
+            .flex_none()
+            // Cut only when the name alone is wider than the whole strip.
+            .max_w_full()
+            .child(self.star(ix, id, starred, strong, faint, cx))
+            // The dot says a tab's state; the one in front is all that colour already.
+            .when(!active, |d| d.child(look::dot(status, 9., cx)))
+            .child(div().min_w_0().truncate().child(name))
+            .when(starred && ix < TABS, |d| d.child(div().flex_none().text_xs().text_color(faint).child(number_key(ix + 1))))
+            .when(active, |d| {
+                d.child(
+                    div()
+                        .id("tab-close")
+                        .role(Role::Button)
+                        .aria_label("Close this tab")
+                        .test_support()
+                        .flex_none()
+                        .px_1()
+                        .rounded_sm()
+                        .text_color(look::ink().opacity(0.6))
+                        .hover(|s| s.bg(look::ink().opacity(0.1)))
+                        .child("×")
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            cx.stop_propagation();
+                            this.close_tab(id, window, cx);
+                        })),
+                )
+            })
+            .on_click(cx.listener(move |this, _, window, cx| this.go_to(id, window, cx)))
+    }
+
+    /// The star of a tab: an outline, full and dark under the pointer and once it is given.
+    fn star(&self, ix: usize, id: EntityId, starred: bool, strong: Hsla, faint: Hsla, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let group: SharedString = format!("tab-star-{}", ix + 1).into();
+        let says = if starred { "Remove the star" } else { "Star: keep it next to k0" };
+        let full = || div().absolute().inset_0().flex().items_center().justify_center().text_color(strong).child(Icon::new(IconName::StarFill).size_3p5());
+        div()
+            .id(("tab-star", ix + 1))
+            .group(group.clone())
+            .role(Role::Button)
+            .aria_label(says)
+            .test_support()
+            .relative()
+            .flex_none()
+            .size_5()
+            .mx(px(-3.))
+            .cursor_pointer()
+            .tooltip(move |window, cx| Tooltip::new(says).build(window, cx))
+            .map(|d| {
+                if starred {
+                    return d.child(full());
+                }
+                let outline = div().size_full().flex().items_center().justify_center().text_color(faint).child(Icon::new(IconName::Star).size_3p5());
+                d.child(outline.group_hover(group.clone(), |s| s.invisible())).child(full().invisible().group_hover(group, |s| s.visible()))
+            })
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.toggle_star(id, cx);
+            }))
+    }
+
+    /// What the strip of tabs shows now, for the tests: the tabs out of sight are those of both strips.
     pub fn strip_shown(&self) -> Strip {
-        self.strip_was
+        Strip { hidden: self.strip_was.hidden + self.stars_was.hidden, ..self.strip_was }
     }
 
     /// How a tab looks, for the tests: in front or not, and in which colour.

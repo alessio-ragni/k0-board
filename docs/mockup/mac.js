@@ -1,9 +1,13 @@
 'use strict'
 // k0 on the Mac, as its own tests photograph it: the sessions, the board and the search.
 
+// The sessions as the Mac shows them: those with a star first, in the order they were given it, then
+// the others by colour.
+const starred = () => nav.mac.stars.map(get).filter(s => s && s.st !== 'none')
 function macStrip() {
-  const n = nav.mac, front = n.v === 'session' && get(n.k), all = live()
-  return `<nav class="strip" aria-label="Tabs">${b('home', `k0 <kbd>${keyOf('0')}</kbd>`, {d:'mac', c:'board ' + (front ? '' : 'front'), aria:'The board'})}<div class="tabs" data-s="mac-tabs" data-tabs>${all.map((s, i) => `<span class="tab st-${onBoard(s)} ${s === front ? 'front' : ''}">${b('open', `${s === front ? '' : `<span class="dot st-${onBoard(s)}"></span>`}<span>${esc(name(s))}</span>${i < 9 ? `<kbd>⌘${i + 1}</kbd>` : ''}`, {d:'mac', k:s.key, c:'', aria:`${name(s)}, ${stateOf(s)}`})}${s === front ? b('untab', '×', {d:'mac', c:'x', aria:'Close the tab'}) : ''}</span>`).join('')}</div>${b('find', '<span data-more></span>', {d:'mac', c:'more', aria:'Search every session'})}</nav>`
+  const n = nav.mac, front = n.v === 'session' && get(n.k), stars = starred()
+  const tab = (s, i) => { const on = n.stars.includes(s.key); return `<span class="tab st-${onBoard(s)} ${s === front ? 'front' : ''}">${b('star', icon.star, {d:'mac', k:s.key, c:'star ' + (on ? 'on' : ''), aria:on ? 'Remove the star' : 'Star: keep it next to k0', more:`title="${on ? 'Remove the star' : 'Star: keep it next to k0'}"`})}${b('open', `${s === front ? '' : `<span class="dot st-${onBoard(s)}"></span>`}<span>${esc(name(s))}</span>${on && i < 9 ? `<kbd>⌘${i + 1}</kbd>` : ''}`, {d:'mac', k:s.key, c:'', aria:`${name(s)}, ${stateOf(s)}`})}${s === front ? b('untab', '×', {d:'mac', c:'x', aria:'Close the tab'}) : ''}</span>` }
+  return `<nav class="strip" aria-label="Tabs">${b('home', `k0 <kbd>${keyOf('0')}</kbd>`, {d:'mac', c:'board ' + (front ? '' : 'front'), aria:'The board'})}${stars.length ? `<div class="tabs starred" data-s="mac-stars" data-tabs>${stars.map(tab).join('')}</div>` : ''}<div class="tabs" data-s="mac-tabs" data-tabs>${live().filter(s => !n.stars.includes(s.key)).map(tab).join('')}</div>${b('find', '<span data-more></span>', {d:'mac', c:'more', aria:'Search every session'})}</nav>`
 }
 
 const heading = t => `<h6>${t}</h6>`

@@ -12,7 +12,7 @@ one thing: break one and the window starts to feel like several apps glued toget
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────────────────┐
-│ ● ● ●  [k0 ⌘0] [Settings ×] [What's New ×] [● K42-Name ⌘1] [● K7-Other ⌘2] +3 more   [Update k0] │  ← title bar = tab strip
+│ ● ● ●  [k0 ⌘0] [★● K42-Name ⌘1] [Settings ×] [What's New ×] [☆● K7-Other] +3 more        [Update k0] │  ← title bar = tab strip
 ├──────────────────────────────────────────────────────────────────────────────────────┤
 │ Your turn · repo/branch                                               [Verify ⌘⇧V] [Done ⌘⇧D] [▮] │  ← a session's bar (sessions only)
 │                                                                                      │
@@ -31,19 +31,24 @@ development version.
 
 - **It is the title bar.** One bar: no second row of tabs under it.
 - **The board** is always first, never closes, ⌘0.
-- **Pages** come next: Settings, then the page open (What's New, Changelog, Usage, Files). A page
+- **The tabs with a star** come next, in the order they were given it, and no colour moves them. Every
+  session's tab has its star on the left, before the dot: an outline, full and dark under the pointer
+  and once given. A click gives it or takes it away, and opens nothing. Only these have ⌘1…⌘9. They stay
+  in sight while the others scroll, take at most 60% of the bar and then scroll among themselves. The
+  star lasts across a restart, until the tab is closed. Tabs are never dragged.
+- **Pages** come after them: Settings, then the page open (What's New, Changelog, Usage, Files). A page
   is a **white tab with ×**. It stays open while other tabs are in front, until its × is pressed;
   closing it brings back the tab that was in front before.
-- **Sessions** follow, in the order of their colour (a strong red, *Stopped*, for one whose
+- **The other sessions** follow, in the order of their colour (a strong red, *Stopped*, for one whose
   Claude went away halfway, red a question, orange a plan or a permission, yellow, blue, white; one asleep has its note's) and of opening
-  within one; each tab carries its state's dot, its whole name, and ⌘1…⌘9.
+  within one; each tab carries its star, its state's dot and its whole name, and no number.
 - **Every tab is as wide as its name**, which is cut only when it is wider than the whole strip.
 - **Every tab has the same shape**: rounded on top, the same height. The one in front is
   filled (with its session's state colour, or white for the board and pages) and has no dot, since
   it is all that colour; one behind shows its dot, and its outline only under the pointer — never
   the fill of a button.
 - **The tabs scroll sideways** when they do not all fit: the mouse wheel over them, or a swipe.
-  The board's tab stays still on the left, **+N more** and the update on the right. Going to a tab
+  The board's tab and those with a star stay still on the left, **+N more** and the update on the right. Going to a tab
   brings it into sight; after that it can be scrolled away, and no redraw brings it back.
 - **+N more** counts the sessions' tabs not wholly in sight and the live sessions that have no tab
   here, and opens the search.
@@ -173,7 +178,7 @@ There is no Done button anywhere: a page closes with its ×.
   the first step left and then where it was; what Claude writes in it never moves what is being read, a part that is over
   closes, and the number of a step quotes it in the box as the number of a line does. It is the story's: it has a row in
   **Story**, and no tab of its own.
-- **Going to a session** — its tab, ⌘1…⌘9, ⌘⌥← ⌘⌥→ — puts the cursor in its box.
+- **Going to a session** — its tab, ⌘1…⌘9 for one with a star, ⌘⌥← ⌘⌥→ — puts the cursor in its box.
 
 ## Links and commands in the text
 

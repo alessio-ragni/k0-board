@@ -41,14 +41,19 @@ and settings are all tabs or panels inside it.
 - Stories and epics can be **Postponed** or **Discarded**, always with a reason. They leave the
   way of the work — *next*, Ultrawork and the epic's progress skip them — and sit under the
   **Out** filter, off until it is switched on.
-- **⌘1…⌘9 are the sessions**, in the order shown, by colour: a strong red first (*Stopped*: its Claude
+- **A tab with a star stays next to k0.** Every session's tab has a star on its left: a click puts the
+  tab right after the board's, behind those that have one already, and there it stays whatever its
+  colour becomes and however the others scroll. **⌘1…⌘9 are these tabs**, and only these. Another click
+  takes the star away. A star lasts across a restart of k0 and while the session sleeps, until its tab
+  is closed. Together they take at most 60% of the bar, then scroll among themselves.
+- **The other sessions' tabs** go by colour: a strong red first (*Stopped*: its Claude
   went away halfway), then red (a question for you),
   then orange (a plan or a permission to approve) — in the order they stopped or started waiting —, then yellow (your turn),
   then blue (Claude at work), then white (a session on no story, asleep); one asleep on a story keeps the colour of its note, after those
   awake of the same colour; within a colour, the order their tabs were
   opened. A tab moves only when its colour changes, never when you go from one to another. Every session has a tab, as wide as its
   name; when they do not all fit, the mouse wheel over them scrolls them sideways, and going to one
-  brings it into sight. The board's tab on the left and the update on the right stay where they are. Settings is a page like the others — a white tab with its ×, after the board's — opened
+  brings it into sight. The board's tab on the left and the update on the right stay where they are. Settings is a page like the others — a white tab with its ×, after the board's and those with a star — opened
   with ⌘, or **k0 → Settings…**; its first section is the version and **Check for Updates** (or
   **Restart to Update**). The window's rules are in `.claude/skills/k0-ui-window/SKILL.md`. At the end, *+N more* counts the tabs out of sight and the live
   sessions with no tab here (in a terminal, say), and opens the search, where they all are. ⌘⌥←

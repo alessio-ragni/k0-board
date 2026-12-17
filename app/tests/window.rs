@@ -1497,6 +1497,134 @@ fn the_tabs_are_tabs() {
     r.shot("tabs, the board in front");
 }
 
+/// A tab with a star stays beside the board's, in the order the stars were given, with ⌘1 … ⌘9.
+fn the_tabs_with_a_star() {
+    let names = ["K1-First", "K2-Second", "K3-Third", "K4-Fourth"];
+    let mut r = desk_rig(names.iter().map(|n| opening(std::env::temp_dir(), stand_in(), Conversation::new(Mode::Plan), false, n)).collect());
+    let d = desk_of(&mut r);
+    wait_for(&mut r, "all ready", |r| {
+        let d = desk_of(r);
+        r.cx.update(|cx| d.read(cx).sessions().iter().all(|s| s.read(cx).session().talk.phase == Phase::Idle))
+    });
+    assert_eq!(tab_titles(&mut r), names);
+    let before = page(&mut r);
+    // The star of the third, then of the second: beside the board, the first given first.
+    r.click(("tab-star", 3usize));
+    assert_eq!(tab_titles(&mut r), ["K3-Third", "K1-First", "K2-Second", "K4-Fourth"]);
+    assert_eq!(page(&mut r), before, "a star opens nothing");
+    r.click(("tab-star", 3usize));
+    assert_eq!(tab_titles(&mut r), ["K3-Third", "K2-Second", "K1-First", "K4-Fourth"], "after the one that was there");
+    // Only these have a key.
+    let id = |r: &mut Rig, name: &str| Page::Session(session_named(r, name).entity_id());
+    r.press("cmd-0");
+    r.press("cmd-3");
+    assert_eq!(page(&mut r), Page::Board, "the third tab has no star, and no key");
+    r.press("cmd-2");
+    assert_eq!(page(&mut r), id(&mut r, "K2-Second"));
+    r.press("cmd-1");
+    assert_eq!(page(&mut r), id(&mut r, "K3-Third"));
+    r.shot("tabs, a starred one in front");
+
+    // No colour moves them: one that asks, with no star, goes first among the others.
+    let asking = session_named(&mut r, "K4-Fourth");
+    r.on(|w, cx| asking.update(cx, |v, cx| v.say("question", &[], w, cx)));
+    r.view = asking;
+    r.until("the question", |v| v.session().talk.phase == Phase::Waiting);
+    assert_eq!(tab_titles(&mut r), ["K3-Third", "K2-Second", "K4-Fourth", "K1-First"]);
+    // Nor their own: the second with a star asks too, and stays second.
+    let starred = session_named(&mut r, "K2-Second");
+    r.on(|w, cx| starred.update(cx, |v, cx| v.say("question", &[], w, cx)));
+    r.view = starred;
+    r.until("its question", |v| v.session().talk.phase == Phase::Waiting);
+    assert_eq!(tab_titles(&mut r), ["K3-Third", "K2-Second", "K4-Fourth", "K1-First"]);
+    // Settings comes after them.
+    r.press("cmd-,");
+    let (board, stars, settings) = r.on(|w, cx| {
+        w.render_frame(cx);
+        (w.find("tab-board").bounds(), w.find("tab-starred").bounds(), w.find("tab-settings").bounds())
+    });
+    assert!(board.right() <= stars.left() && stars.right() <= settings.left(), "{board:?} {stars:?} {settings:?}");
+    r.click("tab-settings-close");
+    r.press("cmd-0");
+    r.shot("tabs, two starred");
+
+    // Opened again after a restart, in another order: the stars are as they were.
+    let written = |r: &mut Rig, name: &str| session_named(r, name).read_with(&r.cx, |v, _| v.session().launch.session_id.clone());
+    let ids: Vec<(&str, String)> = ["K1-First", "K2-Second", "K3-Third"].iter().map(|n| (*n, written(&mut r, n))).collect();
+    let again = |ids: &[(&str, String)]| {
+        desk_rig(
+            ids.iter()
+                .map(|(name, id)| {
+                    let mut one = opening(std::env::temp_dir(), None, Conversation::new(Mode::Plan), true, name);
+                    one.launch.session_id = id.clone();
+                    one
+                })
+                .collect(),
+        )
+    };
+    let mut later = again(&ids);
+    assert_eq!(tab_titles(&mut later), ["K3-Third", "K2-Second", "K1-First"]);
+
+    // Taken away: among the others again, and the next one moves up.
+    r.click(("tab-star", 1usize));
+    r.press("cmd-1");
+    assert_eq!(page(&mut r), id(&mut r, "K2-Second"));
+    assert_eq!(tab_titles(&mut r), ["K2-Second", "K4-Fourth", "K1-First", "K3-Third"]);
+    let mut later = again(&ids);
+    assert_eq!(tab_titles(&mut later)[0], "K2-Second");
+    assert_eq!(later.cx.update(|cx| cx.windows().len()), 1);
+    // A tab closed loses its star.
+    let second = session_named(&mut r, "K2-Second");
+    r.on(|w, cx| second.update(cx, |v, cx| v.close_quietly(w, cx, |_| {})));
+    wait_for(&mut r, "closed", |r| tab_titles(r).len() == 3);
+    assert!(r.cx.update(|cx| d.read(cx).starred().is_empty()));
+    assert!(!k0_desk::memory::starred().contains(&ids[1].1), "not written down any more");
+    assert_eq!(page(&mut r), id(&mut r, "K4-Fourth"), "the one that needs the person most comes in front");
+}
+
+/// The tabs with a star stay in sight while the others scroll, and leave them room.
+fn the_starred_tabs_stay_in_sight() {
+    let name = |n: usize| format!("K{n}-A-Name-Long-Enough-To-Be-Read-Whole");
+    let mut r = desk_rig((1..=12).map(|n| opening(std::env::temp_dir(), None, Conversation::new(Mode::Plan), true, &name(n))).collect());
+    let d = desk_of(&mut r);
+    let star = |r: &mut Rig, ix: usize| r.on(|_, cx| {
+        d.update(cx, |d, cx| {
+            let id = d.tabs(cx)[ix].entity_id();
+            d.toggle_star(id, cx)
+        })
+    });
+    let spans = |r: &mut Rig| {
+        r.settle();
+        r.on(|w, cx| w.render_frame(cx));
+        r.on(|w, cx| {
+            w.render_frame(cx);
+            let tabs = (1..=12usize).map(|ix| w.find(("tab", ix)).bounds()).collect::<Vec<_>>();
+            (w.find("tab-starred").bounds(), w.find("tab-strip").bounds(), tabs, w.viewport_size().width)
+        })
+    };
+    let whole = |strip: &Bounds<Pixels>, tab: &Bounds<Pixels>| tab.left() >= strip.left() - px(1.) && tab.right() <= strip.right() + px(1.);
+    star(&mut r, 5);
+    let (_, _, tabs, _) = spans(&mut r);
+    r.on(|w, cx| w.scroll("tab-strip", ScrollDelta::Pixels(point(px(0.), px(-300.))), cx));
+    let (stars, strip, after, _) = spans(&mut r);
+    assert_eq!(tabs[0].left(), after[0].left(), "the one with a star stays");
+    assert!(after[1].left() < tabs[1].left(), "the others scroll");
+    assert!(whole(&stars, &after[0]) && stars.right() <= strip.left(), "{stars:?} {strip:?}");
+    // Many of them: never more than their share, and the last one gone to is in sight.
+    for ix in 1..8 {
+        star(&mut r, ix);
+    }
+    r.press("cmd-8");
+    let (stars, strip, tabs, width) = spans(&mut r);
+    assert!(stars.size.width <= width * 0.6 + px(1.), "{stars:?} of {width:?}");
+    assert!(strip.size.width > px(100.), "room for the others: {strip:?}");
+    assert!(whole(&stars, &tabs[7]), "{stars:?} {tabs:?}");
+    let hidden = tabs[..8].iter().filter(|t| !whole(&stars, t)).count() + tabs[8..].iter().filter(|t| !whole(&strip, t)).count();
+    assert!(hidden > 0);
+    assert_eq!(r.cx.update(|cx| d.read(cx).strip_shown().hidden), hidden, "\"+N more\" counts both");
+    r.shot("tabs, many starred");
+}
+
 static QUITS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 /// Every tab as wide as its name; the wheel scrolls them, and going to one brings it into sight.
@@ -1507,7 +1635,7 @@ fn the_tabs_scroll() {
     // Counted by the window on its own, with no frame asked for from here.
     r.settle();
     assert!(r.cx.update(|cx| desk.read(cx).strip_shown()).overflows);
-    r.press("cmd-1");
+    go_to_tab(&mut r, 0);
     let spans = |r: &mut Rig| {
         r.settle();
         r.on(|w, cx| w.render_frame(cx));
@@ -1532,7 +1660,7 @@ fn the_tabs_scroll() {
     assert_eq!(after[0].left(), later[0].left(), "a redraw does not undo it");
     r.shot("tabs, scrolled with the wheel");
     // The session in front gone to again, then the last one, and back to it.
-    r.press("cmd-1");
+    go_to_tab(&mut r, 0);
     let (strip, tabs) = spans(&mut r);
     assert!(whole(&strip, &tabs[0]), "{strip:?} {tabs:?}");
     let last = r.cx.update(|cx| desk.read(cx).tabs(cx)[11].entity_id());
@@ -2021,6 +2149,17 @@ fn session_named(r: &mut Rig, name: &str) -> Entity<SessionView> {
     r.cx.update(|cx| d.read(cx).sessions().iter().find(|s| s.read(cx).title() == name).cloned()).expect(name)
 }
 
+/// The tab at that place gone to, as a click on it does, in sight or not.
+fn go_to_tab(r: &mut Rig, ix: usize) {
+    let d = desk_of(r);
+    r.on(|w, cx| {
+        d.update(cx, |d, cx| {
+            let id = d.tabs(cx)[ix].entity_id();
+            d.go_to(id, w, cx)
+        })
+    });
+}
+
 fn shown(r: &mut Rig, id: impl Into<ElementId>) -> bool {
     let id = id.into();
     r.on(|w, cx| {
@@ -2049,16 +2188,18 @@ fn tabs_and_keys() {
     r.shot("the board");
     let second = r.cx.update(|cx| d.read(cx).tabs(cx)[1].entity_id());
     r.press("cmd-2");
-    assert_eq!(page(&mut r), Page::Session(second), "⌘2 is the second tab");
+    assert_eq!(page(&mut r), Page::Board, "with no star, a number goes nowhere");
+    go_to_tab(&mut r, 1);
+    assert_eq!(page(&mut r), Page::Session(second));
     assert_eq!(tab_titles(&mut r), names, "the tabs stay in the order they were opened");
 
-    // A session that asks something goes next to ⌘0 and takes ⌘1; answered, it goes back.
+    // A session that asks something goes next to the board; answered, it goes back.
     let asking = session_named(&mut r, "K3-Third");
     r.on(|w, cx| asking.update(cx, |v, cx| v.say("question", &[], w, cx)));
     r.view = asking.clone();
     r.until("the question", |v| v.session().talk.phase == Phase::Waiting);
     assert_eq!(tab_titles(&mut r), ["K3-Third", "K1-First", "K2-Second"]);
-    r.press("cmd-1");
+    go_to_tab(&mut r, 0);
     assert_eq!(page(&mut r), Page::Session(asking.entity_id()));
     r.shot("tabs, the one asking first");
 
@@ -2086,7 +2227,7 @@ fn tabs_and_keys() {
     assert_eq!(page(&mut r), Page::Settings, "⌘, is the settings");
     r.shot("settings");
     assert!(r.cx.update(|cx| d.read(cx).settings_open()), "Settings is a tab");
-    r.press("cmd-1");
+    go_to_tab(&mut r, 0);
     let first = page(&mut r);
     assert!(r.cx.update(|cx| d.read(cx).settings_open()), "which stays while another is in front");
     r.press("cmd-,");
@@ -2102,7 +2243,7 @@ fn tabs_and_keys() {
     r.view = session_named(&mut r, "K3-Third");
     r.write("going on");
     assert_eq!(input(&mut r), "going on");
-    r.press("cmd-1");
+    go_to_tab(&mut r, 0);
     r.view = session_named(&mut r, "K1-First");
     r.write("here too");
     assert_eq!(input(&mut r), "here too");
@@ -3403,6 +3544,8 @@ fn main() {
             ("one face and one size", one_face_and_one_size),
             ("the tabs are tabs", the_tabs_are_tabs),
             ("the tabs scroll", the_tabs_scroll),
+            ("the tabs with a star", the_tabs_with_a_star),
+            ("the starred tabs stay in sight", the_starred_tabs_stay_in_sight),
             ("updating and restarting", updating_and_restarting),
             ("the list under a slash", the_list_under_a_slash),
             ("sessions write to each other", sessions_write_to_each_other),
