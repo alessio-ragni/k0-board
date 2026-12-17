@@ -8,7 +8,7 @@ function macStrip() {
   const n = nav.mac, front = n.v === 'session' && get(n.k), stars = starred()
   const tab = (s, i) => { const on = n.stars.includes(s.key); if (n.renaming === s.key) return `<span class="tab front st-${onBoard(s)}"><label class="naming">${s.key}-<input data-rename="${s.key}" value="${esc(s.title)}" aria-label="The name of ${s.key}"></label></span>`
     return `<span class="tab st-${onBoard(s)} ${s === front ? 'front' : ''}">${s === front ? b('star', icon.star, {d:'mac', k:s.key, c:'star ' + (on ? 'on' : ''), aria:on ? 'Remove the star' : 'Star: keep it next to k0', more:`title="${on ? 'Remove the star' : 'Star: keep it next to k0'}"`}) : ''}${b('open', `${s === front ? '' : `${on ? `<span class="starmark">${icon.star}</span>` : ''}<span class="dot st-${onBoard(s)}"></span>`}<span>${esc(name(s))}</span>${on && i < 9 ? `<kbd>⌘${i + 1}</kbd>` : ''}`, {d:'mac', k:s.key, c:'', aria:`${name(s)}, ${stateOf(s)}`})}${s === front ? b('untab', '×', {d:'mac', c:'x', aria:'Close the tab'}) : ''}</span>` }
-  return `<nav class="strip" aria-label="Tabs">${b('home', `k0 <kbd>${keyOf('0')}</kbd>`, {d:'mac', c:'board ' + (front ? '' : 'front'), aria:'The board'})}${stars.length ? `<div class="tabs starred" data-s="mac-stars" data-tabs>${stars.map(tab).join('')}</div>` : ''}<div class="tabs" data-s="mac-tabs" data-tabs>${live().filter(s => !n.stars.includes(s.key)).map(tab).join('')}</div>${b('find', '<span data-more></span>', {d:'mac', c:'more', aria:'Search every session'})}</nav>`
+  return `<nav class="strip" aria-label="Tabs">${b('home', `k0 <kbd>${keyOf('0')}</kbd>`, {d:'mac', c:'board', aria:'The board'})}${stars.length ? `<div class="tabs starred" data-s="mac-stars" data-tabs>${stars.map(tab).join('')}</div>` : ''}<div class="tabs" data-s="mac-tabs" data-tabs>${live().filter(s => !n.stars.includes(s.key)).map(tab).join('')}</div>${b('find', '<span data-more></span>', {d:'mac', c:'more', aria:'Search every session'})}</nav>${front ? '' : '<div class="board-line"></div>'}`
 }
 
 const heading = t => `<h6>${t}</h6>`
@@ -82,14 +82,31 @@ function uat(s) {
 // ── The board ──────────────────────────────────────────────────────────────
 const round = (i, l) => `<span class="round" title="${l}">${svg(i, 19)}</span>`
 const passes = s => { const [t, m] = labelsOf(s), n = nav.mac; return !n.types.includes(t) && (n.module === null || n.module === m) }
+// A button of the bar with its menu under it. In States and Types more than one is switched, and the menu stays.
+const barMenu = (x, label, rows, c = '') => `<span class="modules ${c}">${b('menu', `${label} <small>▾</small>`, {d:'mac', x, c:'chip solid', more:`aria-expanded="${nav.mac.menu === x}"`})}${nav.mac.menu === x ? `<span class="pop">${rows()}</span>` : ''}</span>`
+const ticked = on => `<span class="tick">${on ? '✓' : ''}</span>`
 function moduleMenu() {
   const n = nav.mac, rows = [[null, 'All modules'], ['', 'No module'], ...[...new Set(Object.values(MODULES).flat())].map(m => [m, m])]
-  return `<span class="modules">${b('menu', rows.find(r => r[0] === n.module)[1], {d:'mac', x:'module', c:'chip solid', more:`aria-expanded="${n.menu === 'module'}"`})}${n.menu === 'module' ? `<span class="pop">${rows.map((r, i) => b('module', r[1], {d:'mac', x:i ? 'm' + r[0] : '', c:'line ' + (r[0] === n.module ? 'chosen' : '')})).join('')}</span>` : ''}</span>`
+  return barMenu('module', rows.find(r => r[0] === n.module)[1], () => rows.map((r, i) => b('module', r[1], {d:'mac', x:i ? 'm' + r[0] : '', c:'line ' + (r[0] === n.module ? 'chosen' : '')})).join(''))
+}
+function statesMenu() {
+  const states = [...Object.entries(K0.states).filter(([k]) => k !== 'stopped').map(([k, v]) => [k, v.name]), ['done', 'Done'], ['out', 'Out']]
+  const on = k => !(nav.mac.off.includes(k) || k === 'done' || k === 'out')
+  return barMenu('states', `<span class="lit">${states.filter(([k]) => on(k)).map(([k]) => `<i class="dot n-${k}"></i>`).join('')}</span>States`, () => states.map(([k, l]) => b('filter', `${ticked(on(k))}<i class="dot n-${k}"></i><span>${l}</span>`, {d:'mac', x:k, c:'line', more:`aria-pressed="${on(k)}"`})).join(''))
+}
+function typesMenu() {
+  const all = [...K0.types, ''], on = t => !nav.mac.types.includes(t), n = all.filter(on).length
+  return barMenu('types', n === all.length ? 'Types' : `Types · ${n} of ${all.length}`, () => all.map(t => b('type', `${ticked(on(t))}<span class="ticon">${t ? typeIcon(t, 16) : ''}</span><span>${t || 'None'}</span>`, {d:'mac', x:t, c:'line', more:`aria-pressed="${on(t)}"`})).join(''))
+}
+const MODES = [['zᶻ', 'Sleep', 'let the machine fall asleep as it normally would'], ['⌂', 'Away', 'you are not here, but the machine keeps working'], ['◎', 'Nerd', 'the machine and the screen both stay on'], ['⛍', 'Driving', 'screen always on, and everything in large type']]
+function modeMenu() {
+  const now = MODES.find(m => m[1] === nav.mac.power)
+  return barMenu('power', `<i class="sign">${now[0]}</i>`, () => MODES.map(m => b('power', `<i class="sign">${m[0]}</i><span><b>${m[1]}</b><br><small>${m[2]}</small></span>`, {d:'mac', x:m[1], c:'line ' + (m === now ? 'chosen' : '')})).join(''), 'power')
 }
 function board() {
-  const off = nav.mac.off, states = [...Object.entries(K0.states).filter(([k]) => k !== 'stopped').map(([k, v]) => [k, v.name]), ['done', 'Done'], ['out', 'Out']]
-  const top = `<div class="btop"><span class="word">k0</span>${round('<path d="M12 5v14M5 12h14"/>', 'New')}${round('<path d="M4 6h16M4 12h11M4 18h7"/>', 'Changelog')}${round('<path d="M6 19V9M12 19V5M18 19v-7"/>', 'Usage')}<div class="filters">${states.map(([k, l]) => b('filter', `<i class="n-${k}"></i>${l}`, {d:'mac', x:k, c:'chip', more:`aria-pressed="${!(off.includes(k) || k === 'done' || k === 'out')}"`})).join('')}<br>${[...K0.types, ''].map(t => b('type', t || 'None', {d:'mac', x:t, c:'chip square', more:`aria-pressed="${!nav.mac.types.includes(t)}"`})).join('')}<span class="seg">${b('tickets', 'Kanban', {d:'mac', x:'', c:'', more:`aria-pressed="${!nav.mac.tickets}"`})}<button type="button" disabled title="Not in the mockup">List</button><button type="button" disabled title="Not in the mockup">Roadmap</button>${b('tickets', 'Tickets', {d:'mac', x:'1', c:'', more:`aria-pressed="${nav.mac.tickets}"`})}</span><span class="chip solid">All repositories</span>${moduleMenu()}</div><span class="grow"></span><span class="load"><i></i><span>RAM 70%<br>CPU 23%<br><small>closes at 12h</small></span></span><span class="power"><i>zᶻ</i><i>⌂</i><i class="on">◎</i><i>⛍</i></span></div>`
-  const small = s => b('open', `<div class="l1"><b>${s.key}</b><span>${s.mem || ''}</span><span>${s.ago}</span></div><div class="t">${esc(s.title)}</div>${labels(s)}${s.arrow ? '<div class="arrow" title="Waits on K12">↘</div>' : ''}`, {d:'mac', k:s.key, c:`note small n-${onBoard(s)}`})
+  const off = nav.mac.off
+  const top = `<div class="btop">${round('<path d="M12 5v14M5 12h14"/>', 'New')}<span class="seg">${b('tickets', 'Board', {d:'mac', x:'', c:'', more:`aria-pressed="${!nav.mac.tickets}"`})}<button type="button" disabled title="Not in the mockup">List</button><button type="button" disabled title="Not in the mockup">Roadmap</button>${b('tickets', 'Tickets', {d:'mac', x:'1', c:'', more:`aria-pressed="${nav.mac.tickets}"`})}</span>${statesMenu()}${typesMenu()}${moduleMenu()}<span class="grow"></span><span class="load" title="closes at 12h"><i></i>RAM 70% · CPU 23%</span>${modeMenu()}</div>`
+  const small = s => b('open', `<div class="l1"><b>${s.key}</b><span>${s.mem || ''}</span><span>${s.ago}</span></div><div class="t">${esc(s.title)}</div>${labels(s, 'mac')}${s.arrow ? '<div class="arrow" title="Waits on K12">↘</div>' : ''}`, {d:'mac', k:s.key, c:`note small n-${onBoard(s)}`})
   if (nav.mac.tickets) return `<div class="bwrap">${top}${tickets()}</div>`
   return `<div class="bwrap">${top}<div class="scroll columns" data-s="mac-board">${REPOS.map(r => `<div><h5><span class="acts">＋ ⇥</span>${r}<span class="grow"></span><em>${EPICS[r]}</em><i class="${MARK[r][0]}" title="${MARK[r][2]}">${MARK[r][1]}</i></h5>${S.filter(s => s.repo === r && !off.includes(onBoard(s)) && passes(s)).sort((x, y) => (ORDER.indexOf(x.st) + 9) % 9 - (ORDER.indexOf(y.st) + 9) % 9).map(small).join('')}</div>`).join('')}<div class="rest"><h5>Old <small>2</small></h5><p>＋ notes</p><p>＋ old-tool</p></div><div class="rest"><h5>Others <small>3</small></h5><p>＋ dotfiles</p><p>＋ recipes</p><p>＋ scratch</p></div></div><span class="zoom">−&emsp;100%&emsp;＋</span></div>`
 }
@@ -103,7 +120,7 @@ function tickets() {
   const side = t && `<aside class="tside scroll" data-s="mac-ticket">${b('ticket', '×', {d:'mac', x:t.key, c:'icon-b', aria:'Close the ticket'})}<p><code>${t.key}</code> ${ticketPill(t.st)} ${t.story ? b('open', t.story, {d:'mac', k:t.story, c:'plain'}) : ''}</p><h4>${esc(t.title)}</h4><div class="quiet">${esc(ticketFacts(t))}</div>${t.blocks ? `<i>${t.blocks}</i>` : ''}`
     + heading('WHAT THEY WROTE') + `<p class="wrote">${esc(t.wrote)}</p>` + (t.links.length ? heading('LINKS') + t.links.map(l => `<p><u>${l[0]}&emsp;${esc(l[1])}</u></p>`).join('') : '') + (t.files.length ? heading('FILES') + t.files.map(f => `<p>${esc(f)}</p>`).join('') : '')
     + heading('COMMENTS') + (t.said.map(c => `<div class="tsaid"><b>${esc(c[0])}</b><small>${c[1]}</small><p>${esc(c[2])}</p></div>`).join('') || '<div class="quiet">Nobody has written yet.</div>') + heading('HISTORY') + t.past.map(h => `<div class="tpast">${ticketPill(h[0])}<small>${h[1]}</small></div>`).join('') + `<div class="quiet">${t.times}</div></aside>`
-  return `<div class="tickets"><div class="scroll" data-s="mac-tickets"><h5>Tickets<small>${on.length} ${on.length === 1 ? 'ticket' : 'tickets'}</small></h5>${rows || '<div class="quiet">Nothing here: the filters have put it all away.</div>'}</div>${side || ''}</div>`
+  return `<div class="tickets"><div class="scroll" data-s="mac-tickets"><h5><span class="chip solid">All repositories <small>▾</small></span>— tickets<small>${on.length} ${on.length === 1 ? 'ticket' : 'tickets'}</small></h5>${rows || '<div class="quiet">Nothing here: the filters have put it all away.</div>'}</div>${side || ''}</div>`
 }
 
 // ── The search, ⌘K ─────────────────────────────────────────────────────────

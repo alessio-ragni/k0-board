@@ -21,7 +21,7 @@ one thing: break one and the window starts to feel like several apps glued toget
 │ [ box you write in ]                                                                 │
 │ [Send ⌘↵] [Mode: Plan ⌘M] [Next: Plan ⌘⇧P][▾]                    Effort · Model      │  ← composer
 └──────────────────────────────────────────────────────────────────────────────────────┘
-k0 menu: About k0 · Check for Updates… / Restart to Update · Settings… · Board · Search · Quit
+k0 menu: About k0 · Check for Updates… / Restart to Update · Settings… · Board · Search · Changelog · Usage · Quit
 ```
 
 k0 Dev adds one yellow line above it all, clear of the window's three buttons, saying it is the
@@ -30,7 +30,9 @@ development version.
 ## The tab strip
 
 - **It is the title bar.** One bar: no second row of tabs under it.
-- **The board** is always first, never closes, ⌘0.
+- **The board** is always first, never closes, ⌘0. Its tab is **always filled**, in front or not, in the
+  colour of the Update button: dark on light paper, light on dark. With it in front a line of that
+  colour, 3 px, runs under the tabs the whole width: what a session's bar is to its tab.
 - **The tabs with a star** come next, in the order they were given it, and no colour moves them. **Only the
   tab in front has a star to click**, on the left: an outline, full and dark under the pointer and once
   given. Behind, a tab with a star shows it before its dot, as a mark and not a button (a click goes to
@@ -47,7 +49,7 @@ development version.
   within one; each tab carries its state's dot and its whole name, and no number.
 - **Every tab is as wide as its name**, which is cut only when it is wider than the whole strip.
 - **Every tab has the same shape**: rounded on top, the same height. The one in front is
-  filled (with its session's state colour, or white for the board and pages) and has no dot, since
+  filled (with its session's state colour, or white for the pages) and has no dot, since
   it is all that colour; one behind shows its dot, and its outline only under the pointer — never
   the fill of a button.
 - **The tabs scroll sideways** when they do not all fit: the mouse wheel over them, or a swipe.
@@ -95,6 +97,15 @@ in a message, in Story, in ⌘K and under an `@`, the pill in List, in Roadmap a
 
 ## The board
 
+- **The bar is one thin row**, its buttons 28 px tall: **+**, the four views (**Board**, List, Roadmap,
+  Tickets, always all in sight), **States ▾** with the dots of those on show, **Types ▾** (*Types · 4 of
+  6* when some are off), the module's menu when there are modules; at the right, the line about the server, the dot of
+  what is new, RAM and CPU, and **the power mode in use**, which opens the other three. Nothing else goes there:
+  what is looked at now and then (Changelog, Usage) is in the k0 menu.
+- **A menu of the bar** opens under its own button, one at a time, and goes with Esc or a click elsewhere.
+  States and Types stay open while one switches as many as one likes.
+- **The repository is picked in the title of Roadmap and of Tickets**, and nowhere else. Board and List
+  always have every repository.
 - **The app's face everywhere**, at the app's size: repository names, note titles, List,
   Roadmap and Tickets. Monospace is only for keys (`K42`) and figures.
 - **Over a column**: the actions, the repository's **whole name** (a second line rather than `…`),
@@ -105,16 +116,16 @@ in a message, in Story, in ⌘K and under an `@`, the pill in List, in Roadmap a
   are a column of their own. What a client wrote is plain text, never markdown, and only `http(s)`
   addresses are opened. The panel's history names who did what. The panel beside takes the links' and the story's columns in a small window.
 - **A note has no git mark.** Old and Others, at the right, keep the mark with its number.
-- **A note's type and module** are two small labels at its foot: the type outlined, the module
-  filled, faint when its project no longer lists it. An empty one draws nothing. The bar filters by
-  them: a pill per type (a project's own after the five; the editor offers those of the story's repository only), and *None*, beside the states' pills, and one menu for the module, there
-  only when some repository has modules. The menu opens under its own button.
+- **A note's type and module** are at its foot: the type is its icon alone, its word under the pointer
+  (`Glyph::of_type`, the only table; a project's own type has the tag), the module a small filled label, faint when its project no longer lists it. An empty one draws nothing. The bar filters by
+  them: a menu of the types (a project's own after the five; the editor offers those of the story's repository only) and *None*, and one for the module, there
+  only when some repository has modules.
 
 ## The k0 menu
 
 About k0 (opens What's New, which carries the version), the update item — **Check for Updates…**
 while nothing is waiting, **Restart to Update** once something is (k0 only; k0 Dev is updated by
-hand) — Settings… (⌘,), Board, Search, **Quit** (just Quit, never "Quit k0"). The menu is rebuilt
+hand) — Settings… (⌘,), Board, Search, Changelog, Usage, **Quit** (just Quit, never "Quit k0"). The menu is rebuilt
 whenever the update changes, so it always says what is waiting.
 
 ## Pages

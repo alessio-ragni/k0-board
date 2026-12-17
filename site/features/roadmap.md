@@ -10,10 +10,10 @@ related: views, backlog, arrows
 
 ## A board says what is happening; it does not say where it is going
 
-Kanban tells you which session needs you now, and List lets you plan one epic at a time. Neither
+Board tells you which session needs you now, and List lets you plan one epic at a time. Neither
 answers the question you ask before a long stretch of work, or when you come back to it after a
 week: *what is the whole road, how far along it are we, and what did we decide to leave out?* That
-is what **Roadmap**, the third view next to Kanban and List, is for. It shows one repository.
+is what **Roadmap**, the third view next to Board and List, is for. It shows one repository.
 
 ## What you see
 
@@ -61,4 +61,4 @@ of them clickable — and an **Open roadmap** button for the whole picture.
 - **There are no dates and no estimates anywhere.** A model asked how long something takes says
   weeks, and the work takes hours: a number like that would be the least true thing on the page.
 - The Roadmap comes with the [backlog](/features/backlog/): with `"backlog": false` in
-  `~/.k0/config.json` it leaves the bar with Kanban and List.
+  `~/.k0/config.json` it leaves the bar with Board and List.

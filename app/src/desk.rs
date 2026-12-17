@@ -31,6 +31,7 @@ actions!(
     [
         ShowBoard, Tab1, Tab2, Tab3, Tab4, Tab5, Tab6, Tab7, Tab8, Tab9, Search, OpenSettings, Bigger, Smaller, ToggleFiles,
         VerifyStory, DoneStory, NextMode, Back, Forward, DiscussStory, PlanStory, WorkStory, EveryMode, Quit, CheckForUpdates, RestartToUpdate, AboutK0,
+        ShowChangelog, ShowUsage,
         UltraworkStory, UatStory
     ]
 );
@@ -200,7 +201,7 @@ pub fn line_clicked(quote: String, cx: &mut App) {
 }
 
 /// The k0 menu, as things stand: About, the update (looked for, or ready to restart into),
-/// Settings, Quit. Set again whenever the update changes, so the menu says what is waiting.
+/// Settings, the pages looked at now and then, Quit. Set again whenever the update changes, so the menu says what is waiting.
 pub fn set_menus(cx: &mut App) {
     let mut items = vec![MenuItem::action("About k0", AboutK0), MenuItem::separator()];
     // k0 Dev is updated by hand: it has nothing to look for.
@@ -218,6 +219,10 @@ pub fn set_menus(cx: &mut App) {
         MenuItem::action("Board", ShowBoard),
         MenuItem::action("Search", Search),
         MenuItem::separator(),
+        // Looked at now and then: here, and not in the board's bar.
+        MenuItem::action("Changelog", ShowChangelog),
+        MenuItem::action("Usage", ShowUsage),
+        MenuItem::separator(),
         MenuItem::action("Quit", Quit),
     ]);
     cx.set_menus([Menu { name: "k0".into(), items, disabled: false }]);
@@ -229,6 +234,8 @@ pub fn bind_menu(cx: &mut App) {
     cx.on_action(|_: &CheckForUpdates, cx| crate::update::check_now(cx));
     cx.on_action(|_: &RestartToUpdate, cx| crate::update::update_pressed(cx));
     cx.on_action(|_: &AboutK0, cx| on_desk(cx, |d, _, cx| d.open_page(Kind::WhatsNew, cx)));
+    cx.on_action(|_: &ShowChangelog, cx| on_desk(cx, |d, _, cx| d.open_page(Kind::Changelog, cx)));
+    cx.on_action(|_: &ShowUsage, cx| on_desk(cx, |d, _, cx| d.open_page(Kind::Usage, cx)));
     let key = if cfg!(target_os = "macos") { "cmd-q" } else { "ctrl-q" };
     cx.bind_keys([KeyBinding::new(key, Quit, None)]);
     set_menus(cx);
@@ -880,11 +887,13 @@ pub fn strip(tabs: &[(f32, f32)], pages: usize, view: (f32, f32), offset: f32, m
 }
 
 /// A tab: one among the others, or the one in front — filled with its session's state, the colour
-/// of the bar under it, or with the page's own paper for the board and the other pages.
+/// of the bar under it, or with the page's own paper for the pages. The board's is always filled, in
+/// the colour of a primary button: dark on light paper, light on dark.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum TabLook {
     Plain,
     Front(Option<Hsla>),
+    Board { front: bool },
 }
 
 impl TabLook {
@@ -917,6 +926,11 @@ fn shaped_tab(id: ElementId, look: TabLook, cx: &App) -> Stateful<Div> {
         TabLook::Plain => shaped
             .border_color(gpui_kit::transparent_black())
             .hover(|s| s.border_color(cx.theme().title_bar_border)),
+        TabLook::Board { front } => shaped
+            .bg(cx.theme().button_primary)
+            .border_color(cx.theme().button_primary)
+            .text_color(cx.theme().button_primary_foreground)
+            .when(!front, |d| d.hover(|s| s.bg(cx.theme().button_primary_hover))),
         TabLook::Front(fill) => {
             let fill = fill.unwrap_or(cx.theme().background);
             shaped
@@ -927,6 +941,9 @@ fn shaped_tab(id: ElementId, look: TabLook, cx: &App) -> Stateful<Div> {
         }
     }
 }
+
+/// How thick the line under the tabs is while the board is in front.
+const BOARD_LINE: f32 = 3.;
 
 /// How a key with a number is written on a tab.
 fn number_key(n: usize) -> String {
@@ -1693,7 +1710,8 @@ impl DeskView {
         let tab = |id: ElementId, active: bool, cx: &App| shaped_tab(id, tab_look(active, None), cx).test_support();
         let on_board = self.page == Page::Board;
         // The board's tab stays where it is; the others scroll beside it.
-        let board = tab("tab-board".into(), on_board, cx)
+        let board = shaped_tab("tab-board".into(), TabLook::Board { front: on_board }, cx)
+            .test_support()
             .aria_label("Board")
             .flex_none()
             .child(div().font_weight(FontWeight::SEMIBOLD).child("k0"))
@@ -1701,7 +1719,7 @@ impl DeskView {
             .when(crate::dev(), |d| {
                 d.child(div().px_1().rounded_sm().text_xs().font_weight(FontWeight::BOLD).bg(cx.theme().warning).text_color(look::ink()).child("DEV"))
             })
-            .child(div().text_xs().text_color(muted).child(number_key(0)))
+            .child(div().text_xs().text_color(cx.theme().button_primary_foreground.opacity(0.6)).child(number_key(0)))
             .on_click(cx.listener(|this, _, _, cx| this.show(Page::Board, cx)));
         // Every tab as wide as its name. The wheel over them, or a swipe, scrolls them sideways.
         let mut bar = div()
@@ -1962,7 +1980,7 @@ impl DeskView {
 
     /// How a tab looks, for the tests: in front or not, and in which colour.
     pub fn tab_looks(&self, cx: &App) -> Vec<(String, TabLook)> {
-        let mut out = vec![("Board".to_string(), tab_look(self.page == Page::Board, None))];
+        let mut out = vec![("Board".to_string(), TabLook::Board { front: self.page == Page::Board })];
         for view in self.tabs(cx) {
             let v = view.read(cx);
             out.push((v.title(), tab_look(self.page == Page::Session(view.entity_id()), Some(look::colour(status_of(&v.session().talk, v.story(), cx), cx)))));
@@ -2303,6 +2321,10 @@ impl Render for DeskView {
                 )
             })
             .child(self.tab_bar(window, cx))
+            // What a session's coloured bar is to its tab, thin: the board has nothing to say in it.
+            .when(self.page == Page::Board, |d| {
+                d.child(div().id("board-line").test_support().w_full().flex_none().h(px(BOARD_LINE)).bg(cx.theme().button_primary))
+            })
             .child(
                 div().relative().flex_1().min_h_0().child(content).when(self.confirm_switch, |d| d.child(self.switch_sheet(cx))).when_some(self.search.clone(), |d, search| {
                     d.child(

@@ -6,6 +6,25 @@ backwards.
 
 ## [Unreleased]
 
+The bar over the board is one thin row, and the way back to the board is always easy to find.
+
+### Added
+
+- **An icon for each type of story**: Bug, Feature, Change, Question, Chore. A note shows the icon alone, and
+  its word when you stop the pointer on it.
+
+### Changed
+
+- **The k0 tab is always filled**: dark on the light theme, light on the dark one, like the Update button. On
+  the board a thin line of the same colour runs under the tabs.
+- **The bar of the board takes half the room.** The states are in one menu and the types in another, which stay
+  open while you switch as many as you like. Of the four power modes you see the one in use, and change it
+  from there. RAM and CPU are on one line; after how long a forgotten terminal is closed is under the pointer.
+- **Kanban is called Board.**
+- **Changelog and Usage are in the k0 menu**, at the top of the screen, and no longer in the bar.
+- **The repository is picked in the title of Roadmap and Tickets**, the two views that need one. Board and List
+  always show them all.
+
 ## [1.3.0] — 2026-12-17
 
 A session is given a new name from its own tab, without leaving it. The pictures of a UAT take you

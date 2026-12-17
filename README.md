@@ -15,16 +15,16 @@ and settings are all tabs or panels inside it.
 
 - **⌘0 is always the board.** Columns per repository, with the number of its open epics beside the name, post-its in their status colour, epics,
   arrows between stories (drawn, flipped, removed), zoom and pan (pinch or the buttons in the
-  corner), Kanban or List, filters by status. A double click on a post-it opens its session; a
+  corner), Board or List, a menu of the states to show. Its tab is always filled, dark or light by the theme. A double click on a post-it opens its session; a
   note's next-step button (Discuss, Plan, Work, Ultrawork) opens a session that sends
   `/k0-plan K42` at once and ties it to the story.
 - **Type and module.** With the backlog on, a post-it wears its type (Bug, Feature, Change,
   Question, Chore) and its module, the area of the application it is about, taken from the
   modules of the project its repository is in on k0 Cloud; a repository in no project has no
   modules, and a project can add types of its own. The story's editor picks them, the List shows them beside the
-  state, and the bar filters by them: a pill per type (and *None*), switched off together like the status pills, and
+  state, and the bar filters by them: a menu of the types (and *None*), each with its icon, switched off together like the states, and
   a menu of modules. A module the project has since dropped stays on the story, faded.
-- **Roadmap**, the third switch beside Kanban and List, is one repository's road: its open epics
+- **Roadmap**, the third switch beside Board and List, is one repository's road: its open epics
   in their order as a strip of stages, each as long as its stories and filling as they close;
   then a band per epic with its stories as bricks in the colour of their state, ordered so that
   what is waited on comes first, its *Not doing* decisions and the three themes every epic is
@@ -36,8 +36,8 @@ and settings are all tabs or panels inside it.
 - **Tickets**, the fourth switch, is what clients asked for: a row for each request with its number,
   when and who, whether it blocks them, its links, its state and the story that does the work. A
   click opens everything on it: what they wrote, links, files, comments, history, and how long the
-  first reply, the start and the end took. It is only to read. The type pills, the module and the
-  repository filter it like the stories, and a story's panel lists its tickets. See *Tickets* below.
+  first reply, the start and the end took. It is only to read. The types, the module and the
+  repository, picked in its title, filter it like the stories, and a story's panel lists its tickets. See *Tickets* below.
 - Stories and epics can be **Postponed** or **Discarded**, always with a reason. They leave the
   way of the work — *next*, Ultrawork and the epic's progress skip them — and sit under the
   **Out** filter, off until it is switched on.
@@ -75,7 +75,7 @@ and settings are all tabs or panels inside it.
 - **⌘, is the settings**: light, dark or as the Mac is; the font; its size; notifications on or off; the closing summary on or off. **⌘+ and ⌘−** change
   the size of the text everywhere (the board's zoom stays on pinch and its buttons). Claude can
   change them too: ask it for "a dark theme" or "a bigger font" (the `k0-settings` skill).
-- **Changelog, Usage and What's New**, from the board's top bar, open as a tab of their own: what
+- **Changelog, Usage and What's New**, from the k0 menu (What's New also from the dot in the board's bar), open as a tab of their own: what
   you have been doing, what your sessions consumed, what changed in k0. The mark beside a
   repository's name — a dot for changes, an arrow for commits not pushed, a tick — opens all its
   files, the changed ones first, with a search and *Only modified*; a file opens beside the list.
@@ -467,7 +467,7 @@ core/     k0's rules in Rust: stories, epics, decisions, arrows, settings, the .
           of a repository and where a story sits are read here; tickets.rs has every rule of a
           client's ticket)
 server/   k0's HTTP API on the loopback address, over core (docs/contract.md)
-board/    the board, drawn natively (Kanban, List, Roadmap, Tickets); it tells the window what was asked
+board/    the board, drawn natively (Board, List, Roadmap, Tickets); it tells the window what was asked
           through BoardEvent
 mac/      the menu bar, notifications, Terminal helpers and k0 Dictate (docs/mac.md)
 app/      the window
