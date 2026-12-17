@@ -14,8 +14,9 @@ related: statuses, files, dictation
 
 k0 does not replace Claude Code. It starts the `claude` already installed on your computer, signed
 in as you are, in the right repository and under the story's name, and shows the conversation in a
-tab next to the board. There is one window: ⌘0 is the board. Give a tab a star and it
-stays next to the board, on ⌘1 to ⌘9, while the others move as their state changes.
+tab next to the board. There is one window: ⌘0 is the board. Click the star on the
+tab in front and it stays next to the board, on ⌘1 to ⌘9, while the others move as their state
+changes. To let it go, go back to that tab and click the star again.
 
 A new session is born in **Plan**. **Mode**, beside the box, goes between Plan and Don't ask with a
 click or ⌘M; ⌘⇧M goes through all four. The effort and the model are on the right, and **each session

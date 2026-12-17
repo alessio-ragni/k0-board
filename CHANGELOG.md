@@ -6,10 +6,18 @@ backwards.
 
 ## [Unreleased]
 
-### Changed
+## [1.2.1] — 2026-12-17
 
-- **The star is only on the tab in front.** The others no longer show an empty one, and more names fit in
-  the bar. Go to a tab to give it a star, or to take it away; those that have one still show it.
+Two corrections to what 1.2.0 brought. The stars no longer take the room of the names in the bar, and
+the choice about the weekend is quieter.
+
+### Fixed
+
+- **The star is only on the tab in front.** In 1.2.0 every tab showed an empty one, and fewer names fitted
+  in the bar. Now you go to a tab to give it a star, or to take it away. A tab that has one still shows it
+  when you are elsewhere, and a click there only opens the tab.
+- **With the weekend or without it: the one in use is in bold**, with no grey box round it. The other is
+  underlined under the pointer.
 
 ## [1.2.0] — 2026-12-17
 
