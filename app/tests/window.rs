@@ -1032,7 +1032,7 @@ fn context_and_the_next_step() {
     let yours = |r: &mut Rig| -> Vec<String> {
         r.items().iter().filter_map(|i| if let Item::You { text, .. } = i { Some(text.clone()) } else { None }).collect()
     };
-    let mut pressed = |r: &mut Rig, before: &str, id: &'static str, sent: &str| {
+    let pressed = |r: &mut Rig, before: &str, id: &'static str, sent: &str| {
         let had = yours(r).len();
         r.on(|w, cx| view.update(cx, |v, cx| v.clear_input(w, cx)));
         if !before.is_empty() {

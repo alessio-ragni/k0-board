@@ -8,7 +8,9 @@
 //!
 //! Nothing comes up on the screen, no permission is needed, and nobody has to take their hands off
 //! the keyboard. It is connected as k0 Dev is and changes nothing (`K0_ONLY_LOOKS`): no message, no
-//! tick, no state. What a trial has to change is tried on a k0 of its own, named by `port`.
+//! tick, no state. What a trial has to send or change is tried on a k0 of its own
+//! (`scripts/mobile-trial/run.sh start` makes one), named by `port`, with `"sends": true`; run it with that
+//! k0's `HOME` and `CLAUDE_CONFIG_DIR`, so that it reads the same conversations.
 //!
 //! ```json
 //! { "story": "K42", "out": "/tmp/pictures", "uat": 1697, "dark": false, "size": [1440, 900], "port": 4319,
@@ -18,7 +20,8 @@
 //!                "shot": "week", "note": "The other count is in force." } ] }
 //! ```
 //!
-//! An id is written as it is in the source; one with a number is `["week-day", 3]`. `says` is looked
+//! An id is written as it is in the source; one with a number is `["week-day", 3]`. A click goes in the
+//! middle of it, or where `at` says from its corner (`"at": [60, 10]`): a link in a line of text. `says` is looked
 //! for in what a screen reader would be told. `shot` is the element to cut the picture around, or
 //! `true` for the whole window. With `uat`, each step is written down on that story's UAT: its
 //! state, its note and its picture (`uat_port` when it is on another k0 than the one tried). One line for each step comes out, and the exit code is how many
@@ -100,7 +103,13 @@ impl Trial {
         if let Some(id) = what.get("click") {
             self.wait(id, "")?;
             let id = id_of(id);
-            self.on(|w, cx| w.click(id, cx));
+            match what["at"].as_array().map(Vec::as_slice) {
+                Some([x, y]) => {
+                    let at = point(px(x.as_f64().unwrap_or_default() as f32), px(y.as_f64().unwrap_or_default() as f32));
+                    self.on(|w, cx| w.click_at(id, at, cx));
+                }
+                _ => self.on(|w, cx| w.click(id, cx)),
+            }
         } else if let Some(key) = what["press"].as_str() {
             self.on(|w, cx| w.press(key, cx));
         } else if let Some(text) = what["write"].as_str() {
@@ -224,12 +233,15 @@ fn main() {
     let file = std::env::args().nth(1).expect("the file with the steps");
     let spec: Value = serde_json::from_slice(&std::fs::read(&file).expect("the file is there")).expect("the steps are JSON");
     let port = spec["port"].as_u64().map_or_else(k0_desk::serving::port, |p| p as u16);
+    // Only on a k0 made for the trial, named by its port: never the one somebody is working in.
+    let sends = spec["sends"] == true;
+    assert!(!sends || (spec["port"].is_u64() && port != 4319), "`sends` is for a k0 of the trial's own: say its `port`, not 4319");
     let home = std::env::temp_dir().join(format!("k0-trial-{}", std::process::id()));
     // SAFETY: nothing else runs yet.
     unsafe {
         std::env::set_var("K0_PORT", port.to_string());
         std::env::set_var("K0_DEV", "1");
-        std::env::set_var("K0_ONLY_LOOKS", "1");
+        std::env::set_var("K0_ONLY_LOOKS", if sends { "0" } else { "1" });
         std::env::set_var("K0_UPDATE_OFF", "1");
         std::env::set_var("K0_DESK_HOME", &home);
     }
