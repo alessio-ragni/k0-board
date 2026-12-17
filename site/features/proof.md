@@ -4,7 +4,7 @@ card: Claude tries the finished work for real, step by step, and leaves a pictur
 summary: After the work, Claude uses the product as a person would and leaves a picture of every step, cut close, with a red number on what to look at and whether it works.
 kicker: pictures, not promises
 order: 117
-since: 1.3.0
+since: 1.2.0
 updated: 2026-12-17
 related: lifecycle, files, usage
 ---

@@ -45,6 +45,8 @@ again, as in a browser.
 
 - Press **+** next to a repository, give it a title, **Quick Start**.
 - **Double-click** a note to go to its session, or to pick the conversation up where it was.
+- **Double-click the name on a tab** to change it: write, Enter. The number stays, the board follows, and
+  Claude goes on working. Esc leaves it as it was.
 - **Enter** sends, and so does ⌘↵. **Shift+Enter** starts a new line.
 - **⌘V** pastes text, pictures and files copied in the Finder.
 - **Drag a file** anywhere on the conversation: its name goes in the box, you go on writing, and Claude

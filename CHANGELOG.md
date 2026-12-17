@@ -6,6 +6,12 @@ backwards.
 
 ## [Unreleased]
 
+## [1.3.0] — 2026-12-17
+
+A session is given a new name from its own tab, without leaving it. The pictures of a UAT take you
+straight to what to look at, and wait for you to turn them. The stars no longer take the room of the
+names in the bar, and the choice about the weekend is quieter.
+
 ### Added
 
 - **Change a session's name from its tab**: double-click it, write, Enter. The number stays, and the new name
@@ -18,11 +24,6 @@ backwards.
 
 - **The pictures are turned by hand**, with two buttons and nothing else: **< 1/12 >**. Nothing moves by
   itself any more; ← and → on the keyboard do the same.
-
-## [1.2.1] — 2026-12-17
-
-Two corrections to what 1.2.0 brought. The stars no longer take the room of the names in the bar, and
-the choice about the weekend is quieter.
 
 ### Fixed
 
