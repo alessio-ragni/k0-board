@@ -174,7 +174,7 @@ There is no Done button anywhere: a page closes with its ×.
   measured on where Claude compacts, and the line under it changes that. A day of the week is measured on its
   share: what was left that morning over the days from then to the reset. Green below 70% of it, yellow from there,
   red past it; a day to come has its share in grey. Under *Resets*, two lines to count with the weekend or
-  without, the one in force filled; without, a weekend nobody worked in is grey. It has to read well at its
+  without, the one in force in bold and nothing round it; without, a weekend nobody worked in is grey. It has to read well at its
   narrowest, 230 px.
 - **Story says a handover first**, on both stories: *HANDED OVER BY*, *HANDED OVER TO*, the open ones
   first, with the repository and nothing else. What is there is not

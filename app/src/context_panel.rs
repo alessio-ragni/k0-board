@@ -113,22 +113,18 @@ fn this_week(answer: Option<&Result<Week, String>>, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// One of the two ways of sharing the week out: the one in force is filled, the other a click away.
+/// One of the two ways of sharing the week out: the one in force is in bold, with
+/// nothing round it; the other is a click away, and underlined when the pointer is on it.
 /// On a Saturday there is nothing to choose: the days left are the weekend.
 fn choice(id: &'static str, said: String, on: bool, weekends: bool, cx: &App) -> Div {
-    let hover = cx.theme().accent;
     let line = div()
         .id(id)
         .role(Role::Button)
         .aria_label(said.clone())
         .test_support()
-        // The words stay in line with the ones above; the fill goes round them.
-        .ml(px(-6.))
-        .px(px(6.))
-        .rounded_md()
         .text_sm()
         .cursor_pointer()
-        .map(|d| if on { d.bg(cx.theme().secondary) } else { d.text_color(cx.theme().muted_foreground).hover(move |s| s.bg(hover)) })
+        .map(|d| if on { d.font_weight(FontWeight::SEMIBOLD) } else { d.text_color(cx.theme().muted_foreground).hover(|s| s.underline()) })
         .child(said)
         .on_click(move |_, _, cx| crate::settings::change(cx, |s| s.weekends = weekends));
     div().child(line)

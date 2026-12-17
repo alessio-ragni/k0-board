@@ -324,7 +324,7 @@ textarea{flex:1;min-width:0;width:100%;background:var(--background);border:1px s
 .week .under{background:var(--day-under);border-color:var(--day-under)}.week .over{background:var(--day-over);border-color:var(--day-over)}.week .near{background:var(--day-near);border-color:var(--day-near);color:#1f2328}
 .week .today{color:var(--foreground);font-weight:700}.week .today i{border-color:var(--foreground)}
 .week .ahead{color:var(--muted-foreground);font-weight:400}.week .off{background:var(--border)}
-.way{display:block;margin-left:-6px;padding:1px 6px;border-radius:6px;color:var(--muted-foreground)}.way.on{background:var(--btn);color:var(--foreground)}
+.way{display:block;padding:1px 0;color:var(--muted-foreground)}.way:hover{text-decoration:underline}.way.on{font-weight:650;color:var(--foreground);text-decoration:none}
 .roadmap{margin-top:14px}
 .task{display:flex;gap:10px;align-items:center;padding:2px 0}
 .task i{width:11px;height:11px;border-radius:50%;border:2px solid var(--muted-foreground);flex:none}
