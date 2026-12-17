@@ -1,6 +1,7 @@
 ---
 name: k0-done
 description: Closes the k0 story of this session, safely from inside it, after the counter-check when one is missing. Use for "/k0-done", "close the story", "mark it done", "chiudi la storia", "abbiamo finito, chiudi". Never close a story the user did not ask to close.
+allowed-tools: Bash(curl -sS --max-time 10 --data-binary @- http://127.0.0.1:4319/api/backlog/*)
 ---
 
 # /k0-done [key] [now | subito]
@@ -12,15 +13,32 @@ the story — see *From a skill of your own*, below.
 
 ## 1. Close it, if nothing stands in the way
 
+What was written after the command: $ARGUMENTS
+
+k0 was asked while this skill was opening, and answered:
+
+```!
+curl -sS --max-time 10 --data-binary @- http://127.0.0.1:4319/api/backlog/finish/${CLAUDE_SESSION_ID} <<'K0_WORDS'
+$ARGUMENTS
+K0_WORDS
+true
+```
+
+**Do not ask again.** It closed the story if nothing stood in the way: the one named after the command,
+or this session's own. `now` or `subito` let it go past a missing counter-check; any other word made it
+only look, because it may be a condition — read it, see to it, then §3 closes.
+
+Only when there is no answer up there (the command is there instead, or nothing), ask by hand:
+
 ```bash
 curl -sS --max-time 30 -X POST "http://127.0.0.1:${K0_PORT:-4319}/api/backlog/finish" \
   -H 'content-type: application/json' -d "{\"pid\": $$, \"by\": \"/k0-done\", \"dry\": \"unless-ready\"}"
 ```
 
-With a key, `"key": "K42", "repo": "<the main checkout>"` instead of `pid`. k0 finds the session, and its
-story, from `$$`.
+With a key, `"key": "K42", "repo": "<the main checkout>"` instead of `pid`.
 
-- `"scheduled": true` → done, in one call: go to §3 for what to say. This is the ordinary case.
+- `"scheduled": true`, or `"done": true` for a story that is not this session's → done: go to §3 for
+  what to say, and call nothing. This is the ordinary case.
 - `"dry": true` → something has to be seen to first: what follows says what, then §3 closes it.
 - `curl` cannot connect → k0 is not running. Say so (`k0-board start`, or the tray icon →
   *Restart*) and **stop**.

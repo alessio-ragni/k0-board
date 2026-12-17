@@ -134,3 +134,45 @@ fn closed_at_once_unless_something_stands_in_the_way() {
     let (_, v) = s.call("GET", &format!("/api/backlog/story/{}", decided["id"]), None);
     assert_ne!(v["story"]["state"], "Done");
 }
+
+/// What a skill asks while it is being opened: the session in the address, and after the command
+/// whatever the person wrote.
+#[test]
+fn a_skill_knows_its_story_as_it_opens() {
+    let s = scratch("opened");
+    let repo = s.repo("repo");
+    let story = |title: &str| {
+        let v = s.call("POST", "/api/backlog/story", Some(json!({"project_path": repo, "title": title}))).1;
+        (v["id"].as_i64().unwrap(), v["key"].as_str().unwrap().to_string())
+    };
+    let ((own, own_key), (other, other_key)) = (story("Own"), story("Other"));
+    let (code, v) = s.call("POST", &format!("/api/backlog/story/{own}/attach"), Some(json!({"session_id": "sess-1", "command": "k0-work"})));
+    assert_eq!(code, 200, "{v}");
+    let brief = |session: &str, words: &str| s.call("POST", &format!("/api/backlog/brief/{session}"), Some(json!(words)));
+    let key = |(code, v): (u16, serde_json::Value)| (code, v["key"].as_str().unwrap_or_default().to_string());
+    assert_eq!(key(brief("sess-1", "")), (200, own_key.clone()));
+    assert_eq!(key(brief("sess-1", "don't stop at `this` $(one)")), (200, own_key.clone()), "words are not a story");
+    assert_eq!(key(brief("sess-1", &format!("{}, please", other_key.to_lowercase()))), (200, other_key.clone()));
+    assert_eq!(key(brief("nobody", &other_key)), (200, other_key.clone()));
+    let (code, v) = brief("nobody", "");
+    assert_eq!((code, v["nothing"].as_bool()), (404, Some(true)), "{v}");
+    assert_eq!(brief("sess-1", "K99999").0, 404);
+
+    let finish = |session: &str, words: &str| s.call("POST", &format!("/api/backlog/finish/{session}"), Some(json!(words)));
+    let (_, v) = finish("sess-1", "once the tests pass");
+    assert_eq!((v["dry"].as_bool(), v["scheduled"].as_bool(), v["done"].as_bool()), (Some(true), None, None), "a condition is for Claude to read: {v}");
+    let (_, v) = finish("nobody", "");
+    assert_eq!(v["nothing"].as_bool(), Some(true), "{v}");
+
+    // Decided and never checked: it only says so, unless the person said now.
+    s.call("POST", &format!("/api/backlog/story/{other}/decision"), Some(json!({"text": "Cards only", "source": "chat"})));
+    let (_, v) = finish("sess-1", &other_key);
+    assert_eq!((v["dry"].as_bool(), v["verified"].as_bool(), v["key"].as_str()), (Some(true), Some(false), Some(other_key.as_str())), "{v}");
+    let (_, v) = finish("sess-1", &format!("{other_key} now"));
+    assert_eq!(v["done"].as_bool(), Some(true), "{v}");
+    let (_, v) = s.call("GET", &format!("/api/backlog/story/{own}"), None);
+    assert_ne!(v["story"]["state"], "Done", "the story named is closed, and not the session's own");
+
+    let (code, v) = finish("sess-1", "");
+    assert!(code == 200 && (v["scheduled"] == true || v["done"] == true), "{v}");
+}

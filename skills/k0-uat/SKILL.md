@@ -1,6 +1,7 @@
 ---
 name: k0-uat
 description: The UAT of a k0 story — Claude tries the finished product for real, step by step, with a picture of each, and asks the user only what needs a person. Use for "/k0-uat", "do the UAT", "try it for real", "fai l'UAT", "prova tutto tu", "fammi vedere che funziona". Never start it unasked. Not the decisions (/k0-verify) nor the automatic tests.
+allowed-tools: Bash(curl -sS --max-time 10 --data-binary @- http://127.0.0.1:4319/api/backlog/*)
 ---
 
 # /k0-uat [story key | a UAT file]
@@ -14,16 +15,30 @@ It is never compulsory and never starts by itself. Small stories do without one.
 
 ## 1. The story, and the UAT it has
 
+What was written after the command: $ARGUMENTS
+
+The story, as k0 gave it while this skill was opening:
+
+```!
+curl -sS --max-time 10 --data-binary @- http://127.0.0.1:4319/api/backlog/brief/${CLAUDE_SESSION_ID} <<'K0_WORDS'
+$ARGUMENTS
+K0_WORDS
+true
+```
+
+**That is the story, already read: make no call for it.** It is the one named after the command or, with
+none named, the one this session is on. Everything is in it: the body, the plan, the decisions still
+standing (`label`, `text`), the rounds, what it `waits_on`, the checks, the last lines of the Log, the
+UAT, the `session`. What is empty is left out: no `plan` means it has none. `$STORY_ID` below is its
+`id`, a number. Do not fetch the list of every story, and do not ask the user for what is here.
+
+Only when no story is up there, or it is not the one the user means, ask for it (`key=K42` for one
+named, empty for this session's own, which k0 finds from `$$`):
+
 ```bash
 curl -sS --max-time 30 --get --data-urlencode "pid=$$" --data-urlencode "key=" \
   "http://127.0.0.1:${K0_PORT:-4319}/api/backlog/brief"
 ```
-
-`key=K42` for the story named; empty for the one this session is on, which k0 finds from `$$`. One
-call and everything is in it: the body, the plan, the decisions still standing (`label`, `text`), the
-rounds, what it `waits_on`, the checks, the last lines of the Log, the UAT, the `session`. What is
-empty is left out: no `plan` means it has none. `$STORY_ID` below is its `id`, a number. Read it
-once; do not fetch the list of every story, and do not ask the user for what is here.
 
 - `curl` cannot connect → k0 is not running. Say so (`k0-board start`, or the tray icon →
   *Restart*) and **stop**.
@@ -216,8 +231,7 @@ When nothing more can be done alone:
 2. close the pages you opened and what you started;
 3. tell the user, shortly: how many steps went well; **each `fail`**, with its number and what happened;
    what works but is not right, a line each; then **one list of what needs them**, each with its number, where to go and what to look at. The
-   window shows the rest: do not repeat it;
-4. append two lines to the story's Log (`POST …/story/$STORY_ID/log`, `{"text": "…"}`).
+   window shows the rest: do not repeat it. Nothing goes in the Log: the steps and their notes are on the story.
 
 When they have done theirs, pick up from what is left. A `fail` does not stop a story from being closed;
 it is said out loud before it is.

@@ -1,29 +1,44 @@
 ---
 name: k0-work
 description: Does a planned k0 story in its own git worktree, keeping its Log, then merges it back locally; never pushes. Use for "/k0-work", "start the work", "let's build K42", "fai il lavoro", "riprendi la storia". Without a plan, /k0-plan first.
+allowed-tools: Bash(curl -sS --max-time 10 --data-binary @- http://127.0.0.1:4319/api/backlog/*)
 ---
 
 # /k0-work [key]
 
-The work of one story, from an empty worktree to a merge, with a Log that lets somebody else —
-or this same session after a compaction — pick it up cold.
+The work of one story, from an empty worktree to a merge, with a list of steps from which k0 keeps the
+Log that lets somebody else — or this same session after a compaction — pick it up cold.
 
 `[key]` is a story key such as `K42`. With no argument, the story is the one this session is
 attached to.
 
 ## 1. Find the story
 
+What was written after the command: $ARGUMENTS
+
+The story, as k0 gave it while this skill was opening:
+
+```!
+curl -sS --max-time 10 --data-binary @- http://127.0.0.1:4319/api/backlog/brief/${CLAUDE_SESSION_ID} <<'K0_WORDS'
+$ARGUMENTS
+K0_WORDS
+true
+```
+
+**That is the story, already read: make no call for it.** It is the one named after the command or, with
+none named, the one this session is on. Everything is in it: the body, the plan, the decisions still
+standing (`label`, `text`), the rounds, what it `waits_on`, the checks, the last lines of the Log, the
+UAT, the `session`. What is empty is left out: no `plan` means it has none. `$STORY_ID` below is its
+`id`, a number. Do not fetch the list of every story, and do not ask the user for what is here.
+`$SCRATCH` below is the session's scratch directory: nothing is written outside it.
+
+Only when no story is up there, or it is not the one the user means, ask for it (`key=K42` for one
+named, empty for this session's own, which k0 finds from `$$`):
+
 ```bash
 curl -sS --max-time 30 --get --data-urlencode "pid=$$" --data-urlencode "key=" \
   "http://127.0.0.1:${K0_PORT:-4319}/api/backlog/brief"
 ```
-
-`key=K42` for the story named; empty for the one this session is on, which k0 finds from `$$`. One
-call and everything is in it: the body, the plan, the decisions still standing (`label`, `text`), the
-rounds, what it `waits_on`, the checks, the last lines of the Log, the UAT, the `session`. What is
-empty is left out: no `plan` means it has none. `$STORY_ID` below is its `id`, a number. Read it
-once; do not fetch the list of every story, and do not ask the user for what is here. `$SCRATCH`
-below is the session's scratch directory: nothing is written outside it.
 
 - `curl` cannot connect → k0 is not running. Say so (`k0-board start`, or the tray icon →
   *Restart*) and **stop**.
@@ -80,7 +95,8 @@ where the last session had got to: whoever comes back has to know where they are
 step of the stored plan, in the plan's order: the subject is the step in a few words, the
 description is the step in full with the labels of the decisions it serves. On a handover, only
 the steps the Log does not record as done. The merge (§6) and the closing entry (§7) are tasks
-too, the last two. From then on:
+too, the last two. **The worktree is asked for in that same answer**, beside the `TaskCreate` calls and
+not after them: a call made alone to talk to k0 reads the whole conversation again. From then on:
 
 - exactly **one** task `in_progress` at a time, set with `TaskUpdate` when the step starts — not
   after it is over;
@@ -88,12 +104,14 @@ too, the last two. From then on:
 - a step the plan did not foresee becomes a new task the moment you find it, and a step that turns
   out to be unnecessary is deleted with one sentence saying why.
 
-The tasks are for whoever is watching this terminal now; the Log is for whoever picks the story up
-cold. Keep both — neither stands in for the other.
+The tasks are for whoever is watching this terminal now, and **the Log is written from them**: each time
+one is `completed`, k0 has a small model write what is done and what is left, for whoever picks the story
+up cold. So a step closed late, or in a batch, is a Log that says nothing.
 
 If `TaskCreate` is not among your tools, say so in one line — the session was not opened by k0, or
 Claude Code is older than the commands; on newer models Claude Code only offers the task tools
-when `CLAUDE_CODE_ENABLE_TODO_TOOLS=1` is in the environment — and carry on with the Log alone.
+when `CLAUDE_CODE_ENABLE_TODO_TOOLS=1` is in the environment — and write the Log yourself, two or three
+lines after each step (`POST /api/backlog/story/$STORY_ID/log`, `{"text": "…", "session_id": "…"}`).
 Never call it again to see whether it has come back.
 
 ## 3. Open the worktree
@@ -128,7 +146,7 @@ that is the branch this work belongs to, and the merge at the end goes back into
 From here every path you touch is absolute and under `$WORK`. Nothing is written in the base
 repository — not a file, not a note, not a scratch script.
 
-## 4. Do the work, and write the Log as you go
+## 4. Do the work
 
 Follow the plan. Where the plan turns out to be wrong, say so and adjust; where the change
 contradicts a decision that is still standing, **stop and ask** before writing the code — that
@@ -142,25 +160,14 @@ curl -sS --max-time 30 -X POST "http://127.0.0.1:${K0_PORT:-4319}/api/backlog/st
   -H 'content-type: application/json' -d @"$SCRATCH/k0-decision.json"   # {"text": "…", "source": "chat"}
 ```
 
-**Append to the Log after every meaningful step** — not at the end, not in one lump. The same
-moment is when that step's task goes to `completed` and the next one to `in_progress`:
+**The Log is not yours to write.** Mark each step `completed` the moment it is done, having said in a
+sentence what came out of it and, when something is left half way, where: k0 writes the Log from that.
+The only lines you write there yourself are messages to another session (`[ultrawork] …`,
+`[handover] …`), with `POST /api/backlog/story/$STORY_ID/log` and `{"text": "…"}`.
 
-```bash
-curl -sS --max-time 30 -X POST "http://127.0.0.1:${K0_PORT:-4319}/api/backlog/story/$STORY_ID/log" \
-  -H 'content-type: application/json' -d @"$SCRATCH/k0-log.json"
-```
-
-**In the same command as the next thing you do**, never in one of its own: a call made only to write the
-Log reads the whole conversation again for two lines. The same goes for every other call to k0, with
-`-o /dev/null` where the answer tells you nothing.
-
-The body is `{"text": "…", "session_id": "<session.session_id>"}`. Write the JSON to a file under
-`$SCRATCH` and send it with `-d @file`; pasted inline it dies on the first quote or newline.
-
-A Log entry is two or three lines in the user's language and answers exactly two questions:
-**what is now done**, and **what is left, and where it was left**. Names of files are welcome
-here — this one is read by whoever continues, not by the user over a coffee. Write it as though
-the session ends immediately after the call, because sometimes it does.
+**Every call to k0 goes in the same command as the next thing you do**, never in one of its own: it reads
+the whole conversation again. Write the JSON to a file under `$SCRATCH` and send it with `-d @file`;
+pasted inline it dies on the first quote or newline. `-o /dev/null` where the answer tells you nothing.
 
 ## 5. Never run anything in the worktree
 
@@ -205,7 +212,7 @@ and let the user decide. Do not guess a resolution and do not delete anything.
 
 ## 7. Close — and say that nothing has been checked yet
 
-A last Log entry saying the work is merged and what is in it. Then, to the user, in his language:
+Complete the last task, which puts the merge in the Log. Then, to the user, in his language:
 
 1. one line: what is different now;
 2. one line that does not get softened — **no decision has been checked against the finished work

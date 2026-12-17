@@ -1,6 +1,7 @@
 ---
 name: k0-handover
 description: Hands work that belongs to another repository over as a k0 story on its board, never as a file, and reads one handed over here. Use it as soon as something has to happen in another repository (a migration, an API, a key), asked or not, and for "/k0-handover", "hand this over to X", "passa a X", "serve una modifica in X".
+allowed-tools: Bash(curl -sS --max-time 10 -X POST http://127.0.0.1:4319/api/backlog/brief/*)
 ---
 
 # /k0-handover [repository] [what]
@@ -65,10 +66,15 @@ stories live in k0's database; the `.k0/` files in each repository are only its 
 
 ### 2. Who is sending
 
-- **This session's name** is the first line `ListAgents` gives ("This session is …"). When it
-  starts with a key (`K61-Release-Two`), that is the sender story. Otherwise ask k0:
-  `POST /api/backlog/finish` with `{"pid": $$, "dry": true}` (see `/k0-done`) names the story this
-  session is on, if any.
+- **The sender story** is the one this session is on. k0 gave it while this skill was opening:
+
+```!
+curl -sS --max-time 10 -X POST http://127.0.0.1:4319/api/backlog/brief/${CLAUDE_SESSION_ID} || true
+```
+
+  `"nothing": true` → this session is on none. With no answer up there at all, the key at the start of
+  this session's name (`K61-Release-Two`) is the story.
+- **This session's name** is the first line `ListAgents` gives ("This session is …").
 - **The sender repository** is the main checkout:
   `git rev-parse --path-format=absolute --git-common-dir` without the trailing `/.git`.
 - A session on no story can still hand over: the new story then has no arrow, and its

@@ -13,6 +13,7 @@ pub mod files;
 pub mod git;
 pub mod idle;
 pub mod launcher;
+pub mod logbook;
 pub mod machine;
 pub mod mode;
 pub mod names;
@@ -45,6 +46,7 @@ pub struct State {
     pub dictate: dictate::State,
     pub git: git::State,
     pub launcher: launcher::State,
+    pub logbook: logbook::State,
     pub machine: machine::State,
     pub mobile: crate::mobile::State,
     pub mode: mode::State,

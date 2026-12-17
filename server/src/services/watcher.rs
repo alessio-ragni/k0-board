@@ -34,6 +34,9 @@ struct Scan {
     /// The last line, possibly still half written: picked up again next round. Kept as bytes so
     /// a character cut in two by the read is joined back whole.
     tail: Vec<u8>,
+    /// The file has been read to its end once: what comes from now on is news.
+    primed: bool,
+    steps: Steps,
 }
 
 /// `SLUG_MAX`.
@@ -264,6 +267,129 @@ pub fn read_live_sessions(app: &App) -> HashMap<String, Live> {
 /// `WATCHED_TOOLS`.
 const WATCHED_TOOLS: [&str; 2] = ["ExitPlanMode", "AskUserQuestion"];
 
+/// How much of a conversation is kept for the Log of a step, in characters.
+const STRETCH: usize = 12_000;
+
+/// Claude's list of steps as its transcript tells it, and what it has said and done since the last
+/// one was over: what the Log is written from (`services::logbook`).
+#[derive(Default, Clone, Debug)]
+struct Steps {
+    /// Number, words, whether it is done.
+    list: Vec<(String, String, bool)>,
+    /// A change to the list whose answer has not come: tool-use id → the number, or the words of a
+    /// step whose number is still to be given.
+    asked: Vec<(String, Asked)>,
+    stretch: String,
+    over: Vec<String>,
+}
+
+#[derive(Clone, Debug)]
+enum Asked {
+    New(String),
+    Done(String),
+    Gone(String),
+}
+
+/// A step, or more than one, that Claude has just finished.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Over {
+    pub done: Vec<String>,
+    pub left: Vec<String>,
+    /// What was said and done on the way, the last part of it when it is long.
+    pub stretch: String,
+}
+
+impl Steps {
+    fn tell(&mut self, who: &str, text: &str, most: usize) {
+        let text = js::trim(text);
+        if text.is_empty() {
+            return;
+        }
+        let cut: String = text.chars().take(most).collect();
+        self.stretch.push_str(&format!("{who}{cut}\n"));
+        if self.stretch.len() > STRETCH * 2 {
+            let mut from = self.stretch.len() - STRETCH;
+            while !self.stretch.is_char_boundary(from) {
+                from += 1;
+            }
+            self.stretch.drain(..from);
+        }
+    }
+
+    fn used(&mut self, id: &str, name: &str, input: &Value) {
+        let text = |k: &str| input[k].as_str().unwrap_or_default().to_string();
+        match name {
+            "TaskCreate" => self.asked.push((id.into(), Asked::New(text("subject")))),
+            "TaskUpdate" => {
+                let task = input["taskId"].as_str().map(str::to_string).unwrap_or_else(|| input["taskId"].to_string());
+                match input["status"].as_str() {
+                    Some("completed") => self.asked.push((id.into(), Asked::Done(task))),
+                    Some("deleted") => self.asked.push((id.into(), Asked::Gone(task))),
+                    _ => {}
+                }
+            }
+            "Edit" | "Write" | "NotebookEdit" => self.tell(&format!("{name} "), &(text("file_path") + &text("notebook_path")), 300),
+            "Bash" => {
+                let what = if text("description").is_empty() { text("command") } else { text("description") };
+                self.tell("Ran: ", &what, 200);
+            }
+            _ => {}
+        }
+    }
+
+    fn answered(&mut self, id: &str, block: &Value) {
+        let Some(at) = self.asked.iter().position(|(k, _)| k == id) else { return };
+        let (_, what) = self.asked.remove(at);
+        if block["is_error"] == true {
+            return;
+        }
+        match what {
+            Asked::New(words) => {
+                // "Task #3 created successfully: …": the number is only in the answer.
+                let said = match &block["content"] {
+                    Value::String(s) => s.clone(),
+                    other => other[0]["text"].as_str().unwrap_or_default().to_string(),
+                };
+                let n: String = said.split_once('#').map(|(_, r)| r.chars().take_while(char::is_ascii_digit).collect()).unwrap_or_default();
+                if n.is_empty() {
+                    return;
+                }
+                // A number used again: Claude Code has started a new list.
+                if self.list.iter().any(|(k, ..)| *k == n) {
+                    self.list.clear();
+                }
+                self.list.push((n, words, false));
+            }
+            Asked::Done(n) => {
+                if let Some(step) = self.list.iter_mut().find(|(k, _, done)| *k == n && !done) {
+                    step.2 = true;
+                    self.over.push(step.1.clone());
+                }
+            }
+            Asked::Gone(n) => self.list.retain(|(k, ..)| *k != n),
+        }
+    }
+
+    fn take(&mut self) -> Option<Over> {
+        if self.over.is_empty() {
+            return None;
+        }
+        let mut stretch = std::mem::take(&mut self.stretch);
+        if stretch.len() > STRETCH {
+            let mut from = stretch.len() - STRETCH;
+            while !stretch.is_char_boundary(from) {
+                from += 1;
+            }
+            stretch.drain(..from);
+        }
+        Some(Over {
+            done: std::mem::take(&mut self.over),
+            left: self.list.iter().filter(|s| !s.2).map(|s| s.1.clone()).collect(),
+            stretch,
+        })
+    }
+}
+
 /// A JavaScript `Map` key from a JSON value: `undefined` and the value's own text kept apart.
 fn key_of(v: Option<&Value>) -> String {
     match v {
@@ -286,11 +412,25 @@ impl Scan {
                 return;
             }
         }
+        // An agent's own lines are not the session's: its steps are its own.
+        let own = d["isSidechain"] != true;
+        let claude = d["type"] == "assistant";
+        if let (true, "user", Some(said)) = (own, d["type"].as_str().unwrap_or_default(), d["message"]["content"].as_str()) {
+            self.steps.tell("The user: ", said, 500);
+        }
         let Some(content) = d.get("message").and_then(|m| m.get("content")).and_then(Value::as_array) else {
             return;
         };
         for c in content {
             let ty = c.get("type").and_then(Value::as_str);
+            if own {
+                match ty {
+                    Some("text") if claude => self.steps.tell("Claude: ", c["text"].as_str().unwrap_or_default(), 1500),
+                    Some("tool_use") => self.steps.used(c["id"].as_str().unwrap_or_default(), c["name"].as_str().unwrap_or_default(), &c["input"]),
+                    Some("tool_result") => self.steps.answered(c["tool_use_id"].as_str().unwrap_or_default(), c),
+                    _ => {}
+                }
+            }
             if ty == Some("tool_use") {
                 if let Some(name) = c.get("name").and_then(Value::as_str).filter(|n| WATCHED_TOOLS.contains(n)) {
                     let id = key_of(c.get("id"));
@@ -356,6 +496,13 @@ impl Scan {
             self.apply_line(&String::from_utf8_lossy(line));
         }
         self.tail = tail;
+        // What was over before k0 first looked was over for somebody else: it is in the Log already,
+        // or it never will be.
+        if !self.primed {
+            self.primed = true;
+            self.steps.over.clear();
+            self.steps.stretch.clear();
+        }
     }
 }
 
@@ -366,6 +513,12 @@ pub fn scan_transcript(app: &App, cwd: &str, session_id: &str) -> (bool, bool, b
     let scan = scans.entry(session_id.to_string()).or_default();
     scan.advance(&file);
     scan.summarise()
+}
+
+/// The steps a session has finished since this was last asked, once they have been read by
+/// [`scan_transcript`]; nothing when there are none.
+pub fn steps_over(app: &App, session_id: &str) -> Option<Over> {
+    app.svc.watcher.scans.lock().unwrap().get_mut(session_id)?.steps.take()
 }
 
 /// `forgetSession(sessionId)`: the deliberate goodbye — a story deleted, a terminal closed.
@@ -415,6 +568,42 @@ pub fn busy(status: Option<&str>) -> bool {
 mod tests {
     use super::*;
     use crate::testing::scratch;
+
+    #[test]
+    fn a_step_that_is_over() {
+        let used = |id: &str, name: &str, input: Value| json!({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": id, "name": name, "input": input}]}});
+        let said = |id: &str, text: &str, wrong: bool| json!({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": id, "content": text, "is_error": wrong}]}});
+        let file = std::env::temp_dir().join(format!("k0-steps-{}.jsonl", std::process::id()));
+        let write = |lines: &[Value]| {
+            let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+            let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&file).unwrap();
+            f.write_all(text.as_bytes()).unwrap();
+        };
+        let _ = std::fs::remove_file(&file);
+        let mut scan = Scan::default();
+        write(&[
+            used("a", "TaskCreate", json!({"subject": "Measure"})), said("a", "Task #1 created successfully: Measure", false),
+            used("b", "TaskCreate", json!({"subject": "Draw"})), said("b", "Task #2 created successfully: Draw", false),
+            used("c", "TaskUpdate", json!({"taskId": "1", "status": "completed"})), said("c", "Updated task #1 status", false),
+        ]);
+        scan.advance(&file);
+        assert_eq!(scan.steps.take(), None, "over before k0 looked");
+        write(&[
+            json!({"type": "assistant", "message": {"content": [{"type": "text", "text": "The page is drawn."}]}}),
+            json!({"type": "assistant", "isSidechain": true, "message": {"content": [{"type": "text", "text": "An agent speaks."}]}}),
+            used("d", "Edit", json!({"file_path": "app/src/pages.rs", "old_string": "a", "new_string": "b"})),
+            used("e", "TaskUpdate", json!({"taskId": "2", "status": "completed"})),
+        ]);
+        scan.advance(&file);
+        assert_eq!(scan.steps.take(), None, "not before its answer");
+        write(&[said("e", "Updated task #2 status", false), used("f", "TaskUpdate", json!({"taskId": "2", "status": "completed"})), said("f", "Updated", false)]);
+        scan.advance(&file);
+        let over = scan.steps.take().expect("a step is over");
+        assert_eq!((over.done.as_slice(), over.left.len()), (["Draw".to_string()].as_slice(), 0));
+        assert_eq!(over.stretch, "Claude: The page is drawn.\nEdit app/src/pages.rs\n");
+        assert_eq!(scan.steps.take(), None, "told once");
+        let _ = std::fs::remove_file(&file);
+    }
 
     #[test]
     fn slugs() {

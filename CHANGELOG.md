@@ -12,9 +12,19 @@ The bar over the board is one thin row, and the way back to the board is always 
 
 - **An icon for each type of story**: Bug, Feature, Change, Question, Chore. A note shows the icon alone, and
   its word when you stop the pointer on it.
+- **What k0 itself adds to your use of Claude, day by day.** Usage had one figure for the week; now there is a
+  bar for each of the last fourteen days, a line at the 1% k0 wants to stay under, and what weighs most first. It says
+  which figures are what Claude Code wrote down and which are worked out from the length of a text. The
+  days stay even when the old conversations are gone.
+- **The Log of a story writes itself.** When Claude finishes a step of its list, k0 has the smallest model write
+  two or three lines: what is done and what is left. It happens outside your conversation, at a
+  small part of what it cost before, and what it uses is counted in the figure above.
 
 ### Changed
 
+- **Opening a story costs Claude less.** Planning, working, checking and closing already know the story
+  as they start, instead of stopping to ask for it. What you see does not change. It takes effect in
+  conversations started after the update.
 - **The k0 tab is always filled**: dark on the light theme, light on the dark one, like the Update button. On
   the board a thin line of the same colour runs under the tabs.
 - **The bar of the board takes half the room.** The states are in one menu and the types in another, which stay

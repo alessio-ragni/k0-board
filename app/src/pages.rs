@@ -326,27 +326,66 @@ pub struct UsageView {
     pub models: Vec<Row>,
     pub repos: Vec<Row>,
     pub sessions: Vec<Row>,
-    /// What k0 itself adds: the share, and what it is made of.
-    pub k0: Option<(String, Vec<(&'static str, String)>)>,
+    /// What k0 itself adds.
+    pub k0: Option<K0Weight>,
     /// Tokens with no price known.
     pub unpriced: Option<String>,
 }
 
-/// What k0 itself adds, as a headline and what it is made of; nothing before it was measured.
-fn weight_said(k0: &Value) -> Option<(String, Vec<(&'static str, String)>)> {
-    let pct = |v: &Value| {
-        let p = num(v) * 100.0;
-        if p > 0.0 && p < 0.1 { "under 0.1%".to_string() } else { format!("{p:.1}%") }
+/// What k0 itself adds to what Claude uses: the last seven days, what they are made of, and each day.
+#[derive(Clone, Debug, PartialEq)]
+pub struct K0Weight {
+    pub share: String,
+    pub target: f64,
+    /// What it is, its share, and whether it was measured or worked out; the heaviest first.
+    pub parts: Vec<(&'static str, String, bool)>,
+    /// The day, its share, and the k0 that came with it when it was another than the day before.
+    pub days: Vec<(String, f64, Option<String>)>,
+}
+
+/// How many days of k0's own weight the page lists.
+const K0_DAYS: usize = 14;
+
+/// 0.0458 as "4.6%".
+fn small_share(v: f64) -> String {
+    let p = v * 100.0;
+    if p > 0.0 && p < 0.1 { "under 0.1%".to_string() } else { format!("{p:.1}%") }
+}
+
+/// What k0 itself adds; nothing before it was measured.
+fn weight_said(k0: &Value) -> Option<K0Weight> {
+    let what = |id: &str| match id {
+        "always" => "Always there: the skills' descriptions and the closing rule",
+        "opened" => "Opened: the text of a skill, the board's answers",
+        "skill" => "Rounds that opened a skill",
+        "read" => "Rounds that read the board",
+        "write" => "Rounds that wrote decisions, plans and checks",
+        "log" => "The Log, written by the small model or by a round",
+        "worktree" => "Rounds for the worktree",
+        "close" => "Rounds that closed a story",
+        _ => "Something else",
     };
+    let list = |v: &Value| v.as_array().cloned().unwrap_or_default();
     k0["share"].is_number().then(|| {
-        (
-            pct(&k0["share"]),
-            vec![
-                ("Always there: the skills' descriptions and the closing rule", pct(&k0["always"])),
-                ("Opened: the text of a skill, the board's answers", pct(&k0["opened"])),
-                ("Rounds made only to talk to the board", pct(&k0["rounds"])),
-            ],
-        )
+        let all = list(&k0["by_day"]);
+        let mut running: Option<String> = None;
+        let mut days: Vec<(String, f64, Option<String>)> = Vec::new();
+        for d in &all {
+            let version = d["version"].as_str().map(str::to_string);
+            let other = version.is_some() && running.is_some() && version != running;
+            days.push((day(d["at"].as_i64().unwrap_or_default()), num(&d["share"]), version.clone().filter(|_| other)));
+            running = version.or(running);
+        }
+        K0Weight {
+            share: small_share(num(&k0["share"])),
+            target: num(&k0["target"]),
+            parts: list(&k0["parts"])
+                .iter()
+                .filter(|p| num(&p["share"]) > 0.0)
+                .map(|p| (what(p["id"].as_str().unwrap_or_default()), small_share(num(&p["share"])), p["measured"] == true))
+                .collect(),
+            days: days.split_off(days.len().saturating_sub(K0_DAYS)),
+        }
     })
 }
 
@@ -813,6 +852,52 @@ impl PageView {
             .into_any_element()
     }
 
+    /// What k0 itself adds: the week, what it is made of, and a line for each day with the mark it
+    /// wants to stay under.
+    fn weight(k0: K0Weight, bar: Hsla, cx: &App) -> AnyElement {
+        let (muted, over) = (cx.theme().muted_foreground, cx.theme().warning);
+        let wanted = small_share(k0.target);
+        let top = k0.days.iter().map(|d| d.1).fold(k0.target * 1.25, f64::max).max(0.0001);
+        let target = k0.target;
+        let mark = move || div().absolute().top(px(-3.)).bottom(px(-3.)).left(relative((target / top) as f32)).w(px(1.)).bg(muted);
+        div()
+            .id("usage-k0")
+            .role(Role::Group)
+            .aria_label(format!("k0 itself: {} of what Claude used, {wanted} wanted", k0.share))
+            .test_support()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .text_sm()
+            .child(
+                div().flex().items_baseline().gap_2().child(div().text_2xl().font_weight(FontWeight::SEMIBOLD).child(k0.share)).child(
+                    div().text_color(muted).child(format!("of what Claude used in the last 7 days. k0 wants to stay under {wanted}: the line across the days.")),
+                ),
+            )
+            .child(div().id("usage-k0-days").test_support().my_2().flex().flex_col().gap_1().children(k0.days.into_iter().map(|(name, share, version)| {
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .child(div().w(px(90.)).flex_none().text_right().text_color(muted).child(name))
+                    .child(
+                        div()
+                            .relative()
+                            .flex_1()
+                            .h(px(8.))
+                            .child(div().h_full().rounded_full().bg(if share > target { over } else { bar }).w(relative((share / top) as f32)))
+                            .child(mark()),
+                    )
+                    .child(div().w(px(80.)).flex_none().text_right().child(small_share(share)))
+                    .child(div().w(px(90.)).flex_none().text_color(muted).child(version.map(|v| format!("k0 {v}")).unwrap_or_default()))
+            })))
+            .children(k0.parts.into_iter().map(|(what, share, measured)| {
+                let what = if measured { what.to_string() } else { format!("{what} (worked out from the length of the text)") };
+                div().flex().gap_3().text_color(muted).child(div().w(px(90.)).flex_none().text_right().child(share)).child(what)
+            }))
+            .into_any_element()
+    }
+
     fn usage_body(&mut self, view: &UsageView, cx: &mut Context<Self>) -> AnyElement {
         let muted = cx.theme().muted_foreground;
         let border = cx.theme().border;
@@ -850,25 +935,7 @@ impl PageView {
                     .child(div().text_2xl().font_weight(FontWeight::SEMIBOLD).child(value.clone()))
             })))
             .when_some(view.unpriced.clone(), |d, said| d.child(div().mt_2().text_xs().text_color(muted).child(said)))
-            .when_some(view.k0.clone(), |d, (share, made_of)| {
-                d.child(Self::section("k0 itself", cx)).child(
-                    div()
-                        .id("usage-k0")
-                        .role(Role::Group)
-                        .aria_label(format!("k0 itself: {share} of what Claude used"))
-                        .test_support()
-                        .flex()
-                        .flex_col()
-                        .gap_1()
-                        .text_sm()
-                        .child(div().flex().items_baseline().gap_2().child(div().text_2xl().font_weight(FontWeight::SEMIBOLD).child(share)).child(
-                            div().text_color(muted).child("of what Claude used in the last 7 days, beside Claude Code alone. An estimate."),
-                        ))
-                        .children(made_of.into_iter().map(|(what, share)| {
-                            div().flex().gap_3().text_color(muted).child(div().w(px(90.)).flex_none().text_right().child(share)).child(what)
-                        })),
-                )
-            })
+            .when_some(view.k0.clone(), |d, k0| d.child(Self::section("k0 itself", cx)).child(Self::weight(k0, bar, cx)))
             .child(Self::section("By day", cx))
             .child(table(&view.days, "usage-days"))
             .child(Self::section("By model", cx))
@@ -1143,8 +1210,11 @@ mod tests {
         let view = usage(&v);
         assert_eq!(view.totals[0], ("Price at API rates".into(), "$41.27".into()));
         assert_eq!(view.totals[1].1, "12.4M");
-        let (share, made_of) = view.k0.expect("it was measured");
-        assert_eq!((share.as_str(), made_of[0].1.as_str(), made_of.len()), ("1.8%", "under 0.1%", 3));
+        let k0 = view.k0.expect("it was measured");
+        assert_eq!((k0.share.as_str(), k0.target, k0.parts.len()), ("1.8%", 0.01, 3), "what weighs nothing is left out");
+        assert_eq!(k0.parts[0], ("Opened: the text of a skill, the board's answers", "0.9%".into(), false));
+        assert_eq!(k0.parts[2], ("The Log, written by the small model or by a round", "under 0.1%".into(), true));
+        assert_eq!(k0.days.iter().map(|d| d.2.as_deref()).collect::<Vec<_>>(), [None, None, Some("1.3.0")], "only where it changed");
         assert_eq!(view.totals[3].1, "2.5 h");
         assert_eq!(view.days.len(), 7);
         assert_eq!(view.models[0].name, "claude-opus-5-5 · high");
