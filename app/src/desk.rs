@@ -164,6 +164,33 @@ pub struct StoryNames(pub HashMap<String, k0_engine::links::StoryRef>);
 
 impl Global for StoryNames {}
 
+/// The board's arrows by the story that waits: `id → ids it waits on`. What puts a session under
+/// another (see [`crate::linked`]).
+#[derive(Default, PartialEq)]
+pub struct Arrows(pub HashMap<i64, Vec<i64>>);
+
+impl Global for Arrows {}
+
+/// One session in the row under a root's bar.
+#[derive(Clone, PartialEq)]
+pub struct Member {
+    pub id: EntityId,
+    pub name: String,
+    pub status: &'static str,
+    pub root: bool,
+    pub story: bool,
+}
+
+/// The row under the bar of the session in front, when it belongs to a family: the root first,
+/// then its linked sessions. Written by the window as it draws, read by the session in front.
+#[derive(Default, Clone, PartialEq)]
+pub struct Row {
+    pub front: Option<EntityId>,
+    pub members: Vec<Member>,
+}
+
+impl Global for Row {}
+
 /// The whole name of a story, by its key.
 pub fn story_name(key: &str, cx: &App) -> Option<k0_engine::links::StoryRef> {
     cx.try_global::<StoryNames>().and_then(|n| n.0.get(key).cloned())
@@ -244,6 +271,81 @@ pub fn bind_menu(cx: &mut App) {
 /// A story as the board knows it, by its id.
 pub fn story_by_id(id: i64, cx: &App) -> Option<k0_engine::links::StoryRef> {
     cx.try_global::<StoryNames>().and_then(|n| n.0.values().find(|s| s.id == id).cloned())
+}
+
+/// The row under the bar of the session `me`, when it is the one in front and belongs to a family:
+/// its root first, then every session linked under it, each with its state's dot. A click brings one
+/// in front in the same tab; ✓ is its Done.
+pub fn linked_row(me: EntityId, cx: &App) -> Option<AnyElement> {
+    let row = cx.try_global::<Row>()?;
+    if row.front != Some(me) || row.members.len() < 2 {
+        return None;
+    }
+    let root = row.members.iter().find(|m| m.root)?.id;
+    let (muted, border, accent, foreground) = (cx.theme().muted_foreground, cx.theme().border, cx.theme().accent, cx.theme().foreground);
+    let chips = row.members.iter().enumerate().map(|(ix, m)| {
+        let (id, front) = (m.id, m.id == me);
+        let colour = look::colour(m.status, cx);
+        let ink = if front { look::ink_on(colour) } else { foreground };
+        div()
+            .id(("linked", ix))
+            .test_support()
+            .role(Role::Button)
+            .aria_label(m.name.clone())
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap_1p5()
+            .h_6()
+            .px_2()
+            .rounded_md()
+            .border_1()
+            .cursor_pointer()
+            .text_sm()
+            .text_color(ink)
+            .map(|d| if front { d.bg(colour).border_color(colour) } else { d.border_color(border).hover(move |s| s.bg(accent)) })
+            .when(!front, |d| d.child(look::dot(m.status, 8., cx)))
+            .child(div().when(m.root, |d| d.font_weight(FontWeight::SEMIBOLD)).child(m.name.clone()))
+            .when(!m.root && m.story, |d| {
+                d.child(
+                    div()
+                        .id(("linked-done", ix))
+                        .test_support()
+                        .role(Role::Button)
+                        .aria_label("Done: close this story")
+                        .flex_none()
+                        .px_1()
+                        .rounded_sm()
+                        .text_color(ink.opacity(0.6))
+                        .hover(|s| s.bg(ink.opacity(0.12)).text_color(ink))
+                        .tooltip(|window, cx| Tooltip::new("Done: as its own Done button").build(window, cx))
+                        .child("✓")
+                        .on_click(move |_, _, cx| {
+                            cx.stop_propagation();
+                            on_desk(cx, move |d, window, cx| d.done_linked(id, window, cx));
+                        }),
+                )
+            })
+            .on_click(move |_, _, cx| on_desk(cx, move |d, window, cx| d.go_to_linked(id, root, window, cx)))
+    });
+    Some(
+        div()
+            .id("linked-row")
+            .test_support()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap_1p5()
+            .px_6()
+            .py_1p5()
+            .overflow_x_scroll()
+            .border_b_1()
+            .border_color(border)
+            .bg(cx.theme().background)
+            .child(div().flex_none().text_xs().text_color(muted).child(format!("{} linked", row.members.len() - 1)))
+            .children(chips)
+            .into_any_element(),
+    )
 }
 
 /// How many of the tabs with a star have a number to go to them with.
@@ -1028,6 +1130,10 @@ pub struct DeskView {
     trail_at: usize,
     /// The sessions waiting for the person, with the moment they started to.
     waiting_since: HashMap<EntityId, u64>,
+    /// Which sessions sit under which, as the arrows say: only the roots have a tab.
+    families: crate::linked::Families<EntityId>,
+    /// The root a linked session in front was gone to from, when it is under more than one.
+    entered_from: Option<EntityId>,
     renaming: Option<Renaming>,
     _subscriptions: Vec<Subscription>,
 }
@@ -1048,11 +1154,23 @@ impl DeskView {
                     return;
                 }
                 let names = in_colour(board.story_names(), cx);
+                let arrows = Arrows(
+                    board.board().map(|b| b.stories().iter().filter(|s| !s.deps.is_empty()).map(|s| (s.id, s.deps.iter().map(|d| d.id).collect())).collect()).unwrap_or_default(),
+                );
                 if cx.try_global::<StoryNames>().is_none_or(|n| n.0 != names) {
                     cx.set_global(StoryNames(names));
                 }
+                if cx.try_global::<Arrows>().is_none_or(|a| *a != arrows) {
+                    cx.set_global(arrows);
+                    cx.notify();
+                }
             }),
             cx.observe_window_appearance(window, |_, _, cx| look::apply(cx)),
+            // New arrows may put a session under another, or give one its tab back.
+            cx.observe_global::<Arrows>(|this, cx| {
+                this.relink(cx);
+                cx.notify();
+            }),
         ];
         let this = cx.weak_entity();
         window.on_window_should_close(cx, move |window, cx| {
@@ -1081,6 +1199,8 @@ impl DeskView {
             sessions: Vec::new(),
             used: HashMap::new(),
             waiting_since: HashMap::new(),
+            families: crate::linked::Families::flat(&[]),
+            entered_from: None,
             clock: 0,
             page: Page::Board,
             back: Page::Board,
@@ -1202,15 +1322,72 @@ impl DeskView {
 
     /// The sessions' tabs as they are shown: those with a star first, in the order they were given it,
     /// which no colour changes; then the others by colour.
+    /// Only the roots have one: a session linked under another is in the row under its bar.
     pub fn tabs(&self, cx: &App) -> Vec<Entity<SessionView>> {
         let mut tabs = self.starred();
         tabs.extend(self.by_colour(cx).into_iter().filter(|s| !self.has_star(s.entity_id())));
         tabs
     }
 
-    /// The tabs with a star, in the order they were given it: ⌘1 … ⌘9.
+    /// The tabs with a star, in the order they were given it: ⌘1 … ⌘9. A session with a star that
+    /// has gone under another keeps it, and shows it again once it has its tab back.
     pub fn starred(&self) -> Vec<Entity<SessionView>> {
-        self.stars.iter().filter_map(|star| self.sessions.iter().find(|s| Some(s.entity_id()) == star.tab).cloned()).collect()
+        self.stars
+            .iter()
+            .filter_map(|star| self.sessions.iter().find(|s| Some(s.entity_id()) == star.tab && !self.families.hides(s.entity_id())).cloned())
+            .collect()
+    }
+
+    /// Who sits under whom, read again from the sessions open and the board's arrows.
+    fn relink(&mut self, cx: &App) {
+        let open: Vec<(EntityId, Option<i64>)> = self.sessions.iter().map(|s| (s.entity_id(), s.read(cx).story())).collect();
+        self.families = match cx.try_global::<Arrows>() {
+            Some(arrows) => crate::linked::families(&open, &arrows.0),
+            None => crate::linked::Families::flat(&open.iter().map(|(k, _)| *k).collect::<Vec<_>>()),
+        };
+        if self.entered_from.is_some_and(|r| !self.families.is_root(r)) {
+            self.entered_from = None;
+        }
+    }
+
+    /// The root whose tab is in front: the session in front when it has a tab, otherwise the root it
+    /// was gone to from, or the first it is under.
+    pub fn front_root(&self) -> Option<EntityId> {
+        let Page::Session(id) = self.page else { return None };
+        let roots = self.families.roots_of(id);
+        self.entered_from.filter(|r| roots.contains(r)).or_else(|| roots.first().copied())
+    }
+
+    /// A session of the row, clicked: it comes in front in the same tab, its root's.
+    pub fn go_to_linked(&mut self, id: EntityId, root: EntityId, window: &mut Window, cx: &mut Context<Self>) {
+        self.entered_from = (id != root).then_some(root);
+        self.go_to(id, window, cx);
+    }
+
+    /// Done on a session of the row: what its own Done button does, sent to it.
+    pub fn done_linked(&mut self, id: EntityId, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(view) = self.sessions.iter().find(|s| s.entity_id() == id).cloned() {
+            view.update(cx, |v, cx| v.done(window, cx));
+        }
+    }
+
+    /// The row the session in front shows under its bar: its root and all that is linked under it.
+    fn row(&self, cx: &App) -> Row {
+        let Some(root) = self.front_root() else { return Row::default() };
+        let linked = self.families.linked(root);
+        if linked.is_empty() {
+            return Row::default();
+        }
+        let members = std::iter::once(root)
+            .chain(linked.iter().copied())
+            .filter_map(|id| self.sessions.iter().find(|s| s.entity_id() == id))
+            .map(|s| {
+                let v = s.read(cx);
+                let id = s.entity_id();
+                Member { id, name: v.title(), status: status_of(&v.session().talk, v.story(), cx), root: id == root, story: v.story().is_some() }
+            })
+            .collect();
+        Row { front: self.current().map(|c| c.entity_id()), members }
     }
 
     fn has_star(&self, id: EntityId) -> bool {
@@ -1243,15 +1420,26 @@ impl DeskView {
     }
 
     /// Every session by its colour, star or not: the first is the one that needs the person most.
+    /// Only the roots, each in the colour of the one in its family that needs the person most.
     fn by_colour(&self, cx: &App) -> Vec<Entity<SessionView>> {
+        let fact = |s: &Entity<SessionView>| {
+            let v = s.read(cx);
+            let talk = &v.session().talk;
+            let asleep = look::Stand::of(talk) == look::Stand::Off;
+            (rank(status_of(talk, v.story(), cx), asleep), self.waiting_since.get(&s.entity_id()).copied().unwrap_or(u64::MAX))
+        };
         let facts: Vec<(EntityId, u8, u64)> = self
             .sessions
             .iter()
+            .filter(|s| !self.families.hides(s.entity_id()))
             .map(|s| {
-                let v = s.read(cx);
-                let talk = &v.session().talk;
-                let asleep = look::Stand::of(talk) == look::Stand::Off;
-                (s.entity_id(), rank(status_of(talk, v.story(), cx), asleep), self.waiting_since.get(&s.entity_id()).copied().unwrap_or(u64::MAX))
+                let (rank, since) = std::iter::once(s.entity_id())
+                    .chain(self.families.linked(s.entity_id()).iter().copied())
+                    .filter_map(|id| self.sessions.iter().find(|m| m.entity_id() == id))
+                    .map(fact)
+                    .min()
+                    .unwrap_or((u8::MAX, u64::MAX));
+                (s.entity_id(), rank, since)
             })
             .collect();
         order(&facts).into_iter().filter_map(|id| self.sessions.iter().find(|s| s.entity_id() == id).cloned()).collect()
@@ -1362,13 +1550,17 @@ impl DeskView {
             star.tab = Some(view.entity_id());
         }
         self.sessions.push(view.clone());
+        self.relink(cx);
         self.note_waiting(cx);
         cx.notify();
         view
     }
 
     fn remove(&mut self, id: EntityId, _window: &mut Window, cx: &mut Context<Self>) {
+        // Back to its root when it was shown under one.
+        let back_to = self.front_root().filter(|r| *r != id && self.page == Page::Session(id));
         self.sessions.retain(|s| s.entity_id() != id);
+        self.relink(cx);
         self.used.remove(&id);
         self.waiting_since.remove(&id);
         if self.has_star(id) {
@@ -1378,8 +1570,8 @@ impl DeskView {
         self.forget(|p| *p == Place::Session(id));
         self.note_waiting(cx);
         if self.page == Page::Session(id) {
-            // Back to the session that needs the person most, or the board.
-            let next = self.by_colour(cx).first().map(|s| s.entity_id());
+            // Back to its root, or to the session that needs the person most, or the board.
+            let next = back_to.or_else(|| self.by_colour(cx).first().map(|s| s.entity_id()));
             self.page = next.map_or(Page::Board, Page::Session);
             self.been(cx);
         }
@@ -1397,6 +1589,11 @@ impl DeskView {
     }
 
     pub fn show(&mut self, page: Page, cx: &mut Context<Self>) {
+        if let Page::Session(id) = page
+            && !self.families.hides(id)
+        {
+            self.entered_from = None;
+        }
         if let Page::Session(id) = page {
             self.clock += 1;
             self.used.insert(id, self.clock);
@@ -1713,8 +1910,9 @@ impl DeskView {
             Page::Board => None,
             Page::Settings => Some((false, 0)),
             Page::Other => Some((false, usize::from(self.settings_open))),
-            Page::Session(id) => {
-                tabs.iter().position(|v| v.entity_id() == id).map(|ix| if ix < stars { (true, ix) } else { (false, pages + ix - stars) })
+            Page::Session(_) => {
+                let id = self.front_root();
+                tabs.iter().position(|v| Some(v.entity_id()) == id).map(|ix| if ix < stars { (true, ix) } else { (false, pages + ix - stars) })
             }
         };
         let at = front.map(|(star, ix)| (self.page, star, ix, if star { self.stars_was.width } else { self.strip_was.width }));
@@ -1905,9 +2103,11 @@ impl DeskView {
     fn session_tab(&self, ix: usize, view: &Entity<SessionView>, starred: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let id = view.entity_id();
         let session = view.read(cx);
-        let status = status_of(&session.session().talk, session.story(), cx);
         let name = session.title();
-        let active = self.page == Page::Session(id);
+        let active = self.front_root() == Some(id);
+        // In front, the tab has the colour of the bar under it, whichever of its family is shown;
+        // behind, that of the one in its family that needs the person most.
+        let status = self.tab_status(id, active, cx);
         let colour = look::colour(status, cx);
         let (strong, faint) = if active {
             (look::ink_on(colour), look::ink_on(colour).opacity(0.6))
@@ -1992,6 +2192,27 @@ impl DeskView {
             }))
     }
 
+    /// The colour of a root's tab: in front, the session shown; behind, the most pressing of its family.
+    fn tab_status(&self, root: EntityId, active: bool, cx: &App) -> &'static str {
+        let of = |s: &Entity<SessionView>| {
+            let v = s.read(cx);
+            status_of(&v.session().talk, v.story(), cx)
+        };
+        if active && let Some(current) = self.current() {
+            return of(&current);
+        }
+        std::iter::once(root)
+            .chain(self.families.linked(root).iter().copied())
+            .filter_map(|id| self.sessions.iter().find(|s| s.entity_id() == id))
+            .map(|s| {
+                let v = s.read(cx);
+                let st = of(s);
+                (rank(st, look::Stand::of(&v.session().talk) == look::Stand::Off), st)
+            })
+            .min_by_key(|(r, _)| *r)
+            .map_or("", |(_, st)| st)
+    }
+
     /// What the strip of tabs shows now, for the tests: the tabs out of sight are those of both strips.
     pub fn strip_shown(&self) -> Strip {
         Strip { hidden: self.strip_was.hidden + self.stars_was.hidden, ..self.strip_was }
@@ -2002,7 +2223,8 @@ impl DeskView {
         let mut out = vec![("Board".to_string(), TabLook::Board { front: self.page == Page::Board })];
         for view in self.tabs(cx) {
             let v = view.read(cx);
-            out.push((v.title(), tab_look(self.page == Page::Session(view.entity_id()), Some(look::colour(status_of(&v.session().talk, v.story(), cx), cx)))));
+            let active = self.front_root() == Some(view.entity_id());
+            out.push((v.title(), tab_look(active, Some(look::colour(self.tab_status(view.entity_id(), active, cx), cx)))));
         }
         out
     }
@@ -2265,6 +2487,11 @@ pub fn server_changed(cx: &mut App) {
 
 impl Render for DeskView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.relink(cx);
+        let row = self.row(cx);
+        if cx.try_global::<Row>() != Some(&row) {
+            cx.set_global(row);
+        }
         let title = match self.page {
             Page::Board => if crate::dev() { "k0 Dev".to_string() } else { "k0".to_string() },
             Page::Settings => "Settings".to_string(),

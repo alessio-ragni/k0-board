@@ -6,6 +6,15 @@ backwards.
 
 ## [Unreleased]
 
+### Added
+
+- **Linked sessions sit under their root, with one tab.** A conductor of Ultrawork, a session that handed
+  work over, or any story that waits on others keeps its tab; the sessions it waits on leave the strip and
+  show in a row under its bar, each with its state. A click brings one in front in the same tab, ✓ closes
+  its story as its own Done does, and the conductor's tab takes the colour of whichever of them needs you
+  most. Found in the search, one opens in its conductor's tab, and after a restart everything is back where
+  it was.
+
 ## [1.3.0] — 2026-12-18
 
 A session is given a new name from its own tab, without leaving it. The pictures of a UAT take you

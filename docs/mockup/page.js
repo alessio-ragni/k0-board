@@ -11,8 +11,8 @@ const stateCss = Object.entries(K0.states).map(([k, v]) => `--${k}:${v.colour}`)
 document.head.insertAdjacentHTML('beforeend', `<style>:root{${stateCss};${css(K0.paper.light)};${css(K0.days, 'day-')}}:root[data-theme=dark]{${css(K0.paper.dark)}}${Object.keys(K0.states).map(k => `.st-${k},.n-${k}{--c:var(--${k})}:root[data-theme=dark] :is(.st-${k},.n-${k}){--c:hsl(from var(--${k}) h calc(s * .85) calc(l * .9))}`).join('')}.st-none,.n-none{--c:var(--off)}.n-done{--c:${K0.notes.done}}.n-postponed,.n-out{--c:${K0.notes.postponed}}.n-discarded{--c:${K0.notes.discarded}}:root[data-theme=dark] .dot.n-discarded{box-shadow:inset 0 0 0 1px var(--muted-foreground)}</style>`)
 
 // ── Where a feature is shown, on each device ───────────────────────────────
-const KEY = { ask:'K12', plan:'K14', permission:'K2', turn:'K4', working:'K16', stopped:'K16', list:'K17', queue:'K12', commands:'K4', drop:'K4', mates:'K19', effort:'K4', steps:'K4', context:'K4', story:'K12', files:'K4', uat:'K19', stars:'K4' }
-const ONLY_MAC = ['stars', 'drop', 'context', 'story', 'files', 'uat', 'board', 'labels', 'tickets', 'search']
+const KEY = { ask:'K12', plan:'K14', permission:'K2', turn:'K4', working:'K16', stopped:'K16', list:'K17', queue:'K12', commands:'K4', drop:'K4', mates:'K19', effort:'K4', steps:'K4', context:'K4', story:'K12', files:'K4', uat:'K19', stars:'K4', linked:'K20' }
+const ONLY_MAC = ['linked', 'stars', 'drop', 'context', 'story', 'files', 'uat', 'board', 'labels', 'tickets', 'search']
 function scene(d, x) {
   const n = nav[d], k = KEY[x]
   if (d !== 'mac' && ONLY_MAC.includes(x)) x = x === 'board' || x === 'labels' || x === 'tickets' ? 'stories' : 'waiting'
@@ -157,7 +157,7 @@ const ACT = {
   reset:() => { Object.values(timers).forEach(clearTimeout); clearInterval(hearing); hush(); for (const k in seen) delete seen[k]; S = seed(); const w = nav.web.wide; nav = fresh(); nav.web.wide = w; awake = true; seq = 20; car = parked(); for (const k in LABELS) if (!S.some(s => s.key === k)) delete LABELS[k]; feature = null },
   feature:e => { feature = e.x; scene(e.d, FEATURES.find(f => f.id === e.x).scene) }, see:e => { view = e.d; location.hash = e.d; scrollTo(0, 0); ACT.feature(e) }, none:() => false, 'web-wide':e => { nav.web.wide = !!e.x; if (!nav.web.k) nav.web.k = (live()[0] || {}).key; if (['home', 'session'].includes(nav.web.v)) nav.web.v = e.x ? 'home' : 'session' },
   home:e => go(e.d, 'home'), stories:e => go(e.d, 'stories'), new:e => go(e.d, 'new'), pair:e => go(e.d, 'pair'), unpair:e => { nav[e.d].paired = false }, paired:e => { nav[e.d].paired = true; go(e.d, 'home') },
-  open:e => open(e.d, e.k), link:e => open(e.d, e.k), untab:() => { nav.mac.stars = nav.mac.stars.filter(k => k !== nav.mac.k); go('mac', 'home') },
+  open:e => { nav.mac.from = null; open(e.d, e.k) }, lopen:e => { open(e.d, e.k); nav.mac.from = e.x }, link:e => open(e.d, e.k), untab:() => { nav.mac.stars = nav.mac.stars.filter(k => k !== nav.mac.k); go('mac', 'home') },
   star:e => { const l = nav.mac.stars; nav.mac.stars = l.includes(e.k) ? l.filter(k => k !== e.k) : [...l, e.k] },
   find:() => { nav.mac.find = ''; nav.mac.find_repo = null }, 'find-repo':e => { nav.mac.find_repo = nav.mac.find_repo === e.x ? null : e.x }, unfind:() => { nav.mac.find = null }, hit:e => { nav.mac.find = null; open('mac', e.k) },
   filter:e => { const o = nav.mac.off; nav.mac.off = o.includes(e.x) ? o.filter(x => x !== e.x) : [...o, e.x] },

@@ -7,6 +7,7 @@ pub mod copying;
 pub mod desk;
 pub mod launcher;
 pub mod link;
+pub mod linked;
 pub mod lists;
 pub mod login;
 pub mod look;
