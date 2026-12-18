@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
   <link rel="stylesheet" href="/site.css">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"A conductor for the whole epic","description":"/k0-ultrawork turns one Claude Code session into a conductor: a session per story, driven from plan to merged work in order, tested and counter-checked.","url":"https://k0-board.com/features/ultrawork/","dateModified":"2026-12-16","isPartOf":{"@type":"WebSite","name":"k0","url":"https://k0-board.com/"},"about":{"@type":"SoftwareApplication","name":"k0","applicationCategory":"DeveloperApplication"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"A conductor for the whole epic","description":"/k0-ultrawork turns one Claude Code session into a conductor: a session per story, driven from plan to merged work in order, tested and counter-checked.","url":"https://k0-board.com/features/ultrawork/","dateModified":"2026-12-18","isPartOf":{"@type":"WebSite","name":"k0","url":"https://k0-board.com/"},"about":{"@type":"SoftwareApplication","name":"k0","applicationCategory":"DeveloperApplication"}}</script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -84,6 +84,16 @@ session finishes in its own <a href="/features/worktree/">worktree</a> and says 
 merges it, runs the tests on your branch, has the change read by an agent that wrote none of it,
 sends repairs back to the session that knows the code, and checks the story against every
 decision. The story goes to Review, and whatever was waiting on it starts.</p>
+<h2>One tab, and the sessions under it</h2>
+<p>The sessions the conductor drives do not fill the strip of tabs. Only the conductor has a tab; under
+its bar a row shows it and every session it drives, each with the dot of its state. A click brings one
+in front in the same tab, the conductor brings you back, and ✓ closes a story as its own <strong>Done</strong>
+does. Behind, the conductor's tab takes the colour of whichever session needs you most, so a question
+in one of them is never lost. The same holds for any story that waits on others by an
+<a href="/features/arrows/">arrow</a>, and for a story handed over to another repository: the one that waits
+keeps the tab. Found with <a href="/features/quick-find/">⌘K</a>, a driven session opens in its conductor's tab,
+and after a restart everything is back where it was. On the phone and the tablet the sessions stay
+one by one: the screen is small, and one at a time is right there.</p>
 <h2>How to use it</h2>
 <ol><li>Open the epic — find it with <a href="/features/quick-find/">⌘K</a>, or click the number of epics at the top of its column — and press <strong>Ultrawork</strong>. Or type <code>/k0-ultrawork K7</code> in a new session.</li><li>Answer once: <strong>how much rope</strong> (<em>interactive</em>, <em>checkpoint</em> or <em>autonomous</em>), <strong>how hard</strong> (two, three or five sessions at once) and <strong>when the plans are made</strong> (<em>as they come</em>, or <em>all first</em> so every question is asked in one sitting).</li><li>Answer the sessions it sends you to. Ask it <em>where are we?</em> whenever you like.</li><li>Press <strong>Done</strong> on the stories in Review when you are happy with them.</li></ol>
 <h2>Small print</h2>

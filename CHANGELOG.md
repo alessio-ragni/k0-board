@@ -6,6 +6,13 @@ backwards.
 
 ## [Unreleased]
 
+## [1.3.0] — 2026-12-18
+
+A session is given a new name from its own tab, without leaving it, and the sessions a conductor drives sit
+under it, in a row under its bar, instead of filling the strip. The pictures of a UAT take you
+straight to what to look at, and wait for you to turn them. The bar over the board is one thin row, what
+is said on the phone is never lost, and a `/` in the answer to a question lists the skills.
+
 ### Added
 
 - **Linked sessions sit under their root, with one tab.** A conductor of Ultrawork, a session that handed
@@ -14,15 +21,6 @@ backwards.
   its story as its own Done does, and the conductor's tab takes the colour of whichever of them needs you
   most. Found in the search, one opens in its conductor's tab, and after a restart everything is back where
   it was.
-
-## [1.3.0] — 2026-12-18
-
-A session is given a new name from its own tab, without leaving it. The pictures of a UAT take you
-straight to what to look at, and wait for you to turn them. The bar over the board is one thin row, what
-is said on the phone is never lost, and a `/` in the answer to a question lists the skills.
-
-### Added
-
 - **What you say on the phone is never lost.** It is kept on the phone first and goes to the Mac while you
   speak. If the Mac does not answer, the recording stays on the phone, even with the app closed, and is sent
   by itself when the Mac is back; its words land in the box you said them for. What you write in a box also

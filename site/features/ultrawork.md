@@ -5,7 +5,7 @@ summary: /k0-ultrawork turns one Claude Code session into a conductor: a session
 kicker: one session conducts
 order: 135
 since: 0.13.0
-updated: 2026-12-16
+updated: 2026-12-18
 related: worktree, arrows, backlog
 ---
 
@@ -33,6 +33,18 @@ session finishes in its own [worktree](/features/worktree/) and says it is ready
 merges it, runs the tests on your branch, has the change read by an agent that wrote none of it,
 sends repairs back to the session that knows the code, and checks the story against every
 decision. The story goes to Review, and whatever was waiting on it starts.
+
+## One tab, and the sessions under it
+
+The sessions the conductor drives do not fill the strip of tabs. Only the conductor has a tab; under
+its bar a row shows it and every session it drives, each with the dot of its state. A click brings one
+in front in the same tab, the conductor brings you back, and ✓ closes a story as its own **Done**
+does. Behind, the conductor's tab takes the colour of whichever session needs you most, so a question
+in one of them is never lost. The same holds for any story that waits on others by an
+[arrow](/features/arrows/), and for a story handed over to another repository: the one that waits
+keeps the tab. Found with [⌘K](/features/quick-find/), a driven session opens in its conductor's tab,
+and after a restart everything is back where it was. On the phone and the tablet the sessions stay
+one by one: the screen is small, and one at a time is right there.
 
 ## How to use it
 
