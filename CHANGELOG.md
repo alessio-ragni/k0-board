@@ -6,6 +6,20 @@ backwards.
 
 ## [Unreleased]
 
+### Added
+
+- **A block of commands can be run from where it is written.** Beside the copy icon, a block of terminal
+  commands in a conversation has Run: it opens Terminal in the session's folder and runs them there at once,
+  without copying and pasting.
+
+### Changed
+
+- **A file of the session's repository opens beside the conversation.** Clicked in a message, a plan or a
+  UAT, it is shown at half the width as one opened from Files, instead of in another app. A file outside the
+  repository, a PDF or an Office document still opens in its own app, and a folder in the Finder.
+- **The copy button of a block of code is its icon alone**, its name under the pointer; once clicked it turns
+  into a tick for a moment, so you know it copied.
+
 ## [1.3.0] — 2026-12-18
 
 A session is given a new name from its own tab, without leaving it, and the sessions a conductor drives sit

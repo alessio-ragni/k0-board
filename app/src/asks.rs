@@ -222,7 +222,7 @@ pub fn card(
                 )
             }),
         AskKind::Plan(plan) => card.child(
-            crate::session_view::with_copy(TextView::markdown(("plan", ix), crate::session_view::linkified(plan, cwd, cx)))
+            crate::session_view::with_code_actions(TextView::markdown(("plan", ix), crate::session_view::linkified(plan, cwd, cx)), cwd)
                 .selectable(true)
                 .on_link_click(crate::session_view::follow(cwd.to_path_buf())),
         ),

@@ -150,7 +150,9 @@ whenever the update changes, so it always says what is waiting.
 A page opens as a white tab with × and has no button of its own to leave it. What's New shows the
 latest version first, as plain readable text (never the raw `**` marks of the changelog), the
 earlier ones behind a button; Claude's write-up starts only from **Explain the differences**.
-A block of code carries a **Copy** button that looks like one: outline, icon, word.
+A block of code carries the **copy icon** alone, outlined, its name only under the pointer, and a tick for a
+moment once clicked; a block of commands for the terminal has **Run** beside it (`app/src/session_view.rs`,
+`with_code_actions`).
 
 ## Settings
 
@@ -227,6 +229,10 @@ follows it in the messages already on screen (one with something selected waits 
 go). The name written again right after the key (`K42 · Fix-It`, `K42 «Fix it»`) is shown once, only
 when it is the same name. A web address is a link wherever it is written, in code too and
 without its `https://` (`localhost:8084/admin`, `k0-board.com`); only a block of code is left alone.
+A file of the session's repository opens **beside the conversation**, half the width, as from Files; one
+outside it, a PDF or an Office document goes to its own app, a folder to the Finder.
+A block of code has the copy icon in its corner, and a block of commands (`bash`, `sh`, `zsh`, `shell`,
+`console`) **Run** too: Terminal, in the session's folder, the commands run at once.
 A `/command` the session knows is a link: a click puts it in
 the box after what is there, never in its place and never twice, with a space after it; ⌘-click sends it alone. `/` alone, or a path that names nothing, is never a link.
 

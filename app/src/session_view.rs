@@ -249,8 +249,29 @@ pub fn follow(cwd: PathBuf) -> Box<LinkHandler> {
             let send = gpui_kit::Modifiers::secondary(&event.modifiers(), cx);
             desk::command_clicked(command, send, cx)
         }
+        // A file of the session's own repository is read beside the conversation.
+        Destination::Open(path) | Destination::Reveal(path) if beside(&path, &cwd) => desk::file_clicked(path, cx),
         to => go(to, cx),
     })
+}
+
+/// Documents k0 cannot lay out itself: they go to the app that can, wherever they are.
+const NOT_BESIDE: [&str; 7] = ["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx"];
+
+/// Whether a file clicked in a conversation is read beside it: one inside the session's repository
+/// (the folder above with `.git`, or the session's folder), and not a document only its own app reads.
+pub fn beside(path: &std::path::Path, cwd: &std::path::Path) -> bool {
+    if !path.is_file() {
+        return false;
+    }
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_lowercase();
+    if NOT_BESIDE.contains(&ext.as_str()) {
+        return false;
+    }
+    let real = |p: &std::path::Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    let cwd = real(cwd);
+    let root = cwd.ancestors().find(|d| d.join(".git").exists()).unwrap_or(&cwd);
+    real(path).starts_with(root)
 }
 
 fn go(to: Destination, cx: &mut App) {
@@ -2564,7 +2585,7 @@ impl SessionView {
                             .gap_2()
                             .child(
                                 div().min_w_0().flex_1().child(
-                                    with_copy(TextView::new(&self.text(ix, &said, cx)))
+                                    with_code_actions(TextView::new(&self.text(ix, &said, cx)), self.cwd())
                                         .selectable(true)
                                         .on_link_click(follow(self.cwd().clone())),
                                 ),
@@ -2603,7 +2624,7 @@ impl SessionView {
                 }));
                 let frame = if open {
                     let said = linkified(&text, self.cwd(), cx);
-                    let words = with_copy(TextView::new(&self.text(ix, &said, cx)))
+                    let words = with_code_actions(TextView::new(&self.text(ix, &said, cx)), self.cwd())
                         .selectable(true)
                         .on_link_click(follow(self.cwd().clone()));
                     frame.items_start().child(div().min_w_0().flex_1().flex().flex_col().gap_1().child(who).child(words)).child(fold)
@@ -2616,7 +2637,7 @@ impl SessionView {
             }
             Item::Claude { text, live } => {
                 let text = if live { text } else { linkified(&text, self.cwd(), cx) };
-                with_copy(TextView::new(&self.answer_text(ix, &text, cx)))
+                with_code_actions(TextView::new(&self.answer_text(ix, &text, cx)), self.cwd())
                     .selectable(true)
                     .on_link_click(follow(self.cwd().clone()))
                     .into_any_element()
@@ -3803,18 +3824,67 @@ fn your_words(text: &str, pictures: usize, cwd: &std::path::Path, cx: &App) -> S
     if said.is_empty() { format!("*{count}*") } else { format!("{said}\n\n*{count}*") }
 }
 
-/// A Copy in the corner of every block of code: what is in the block goes to the clipboard.
-pub fn with_copy(view: TextView) -> TextView {
-    view.code_block_actions(|block, _, _| {
+/// The languages of a block that is a command for the terminal: it carries Run as well.
+const SHELLS: [&str; 6] = ["bash", "sh", "zsh", "shell", "console", "terminal"];
+
+/// What was copied last, and when: its button shows a tick for a moment.
+static COPIED: std::sync::Mutex<Option<(String, Instant)>> = std::sync::Mutex::new(None);
+const TICK: Duration = Duration::from_millis(1500);
+
+fn just_copied(code: &str) -> bool {
+    COPIED.lock().ok().and_then(|c| c.clone()).is_some_and(|(c, at)| c == code && at.elapsed() < TICK)
+}
+
+/// In the corner of every block of code, the copy icon: what is in the block goes to the clipboard,
+/// and the icon is a tick for a moment. A block of commands for the terminal has Run beside it, which
+/// runs them in Terminal, in the session's folder.
+pub fn with_code_actions(view: TextView, cwd: &std::path::Path) -> TextView {
+    let cwd = cwd.to_path_buf();
+    view.code_block_actions(move |block, _, _| {
         let code = block.code();
-        // A button that looks like one: its outline, the copy icon and the word.
-        Button::new("copy")
-            .icon(gpui_kit::component::IconName::Copy)
-            .label("Copy")
-            .xsmall()
-            .outline()
-            .tooltip("Copies what is in the block")
-            .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(code.to_string())))
+        let shell = block.lang().is_some_and(|l| SHELLS.contains(&l.to_lowercase().as_str()));
+        let copied = just_copied(&code);
+        let copy = {
+            let code = code.clone();
+            Button::new("copy")
+                .icon(if copied { gpui_kit::component::IconName::Check } else { gpui_kit::component::IconName::Copy })
+                .xsmall()
+                .outline()
+                .tooltip(if copied { "Copied" } else { "Copy" })
+                .on_click(move |_, window, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(code.to_string()));
+                    if let Ok(mut c) = COPIED.lock() {
+                        *c = Some((code.to_string(), Instant::now()));
+                    }
+                    window.refresh();
+                    // The tick goes back to the icon once its moment is over.
+                    let wait = cx.background_executor().timer(TICK);
+                    cx.spawn(async move |cx| {
+                        wait.await;
+                        cx.update(|cx| cx.refresh_windows()).ok();
+                    })
+                    .detach();
+                })
+        };
+        let cwd = cwd.clone();
+        div()
+            .flex()
+            .gap_1()
+            .when(shell, |d| {
+                d.child(
+                    Button::new("run")
+                        .icon(gpui_kit::component::IconName::SquareTerminal)
+                        .xsmall()
+                        .outline()
+                        .tooltip("Run in Terminal")
+                        .on_click(move |_, _, _| {
+                            if let Err(e) = crate::terminal::command(&cwd, &code) {
+                                eprintln!("k0: Terminal could not be opened: {e}");
+                            }
+                        }),
+                )
+            })
+            .child(copy)
     })
 }
 
@@ -4078,6 +4148,26 @@ fn model_name(id: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::first_line;
+
+    #[test]
+    fn a_file_of_the_repository_is_read_beside() {
+        let root = std::env::temp_dir().join(format!("k0-beside-{}", std::process::id()));
+        let repo = root.join("repo");
+        std::fs::create_dir_all(repo.join(".git")).unwrap();
+        std::fs::create_dir_all(repo.join("docs")).unwrap();
+        for f in ["docs/a.md", "run.sh", "b.pdf"] {
+            std::fs::write(repo.join(f), "x").unwrap();
+        }
+        std::fs::write(root.join("outside.md"), "x").unwrap();
+        // From a folder inside the repository, too.
+        let cwd = repo.join("docs");
+        assert!(super::beside(&repo.join("docs/a.md"), &cwd));
+        assert!(super::beside(&repo.join("run.sh"), &cwd));
+        assert!(!super::beside(&repo.join("b.pdf"), &cwd));
+        assert!(!super::beside(&repo.join("docs"), &cwd));
+        assert!(!super::beside(&root.join("outside.md"), &cwd));
+        std::fs::remove_dir_all(&root).ok();
+    }
 
     #[test]
     fn alive_and_saying_so() {
