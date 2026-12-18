@@ -1,7 +1,9 @@
 //! The cards Claude waits on: a question, a plan, a permission.
 
+use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::path::Path;
+use std::rc::Rc;
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Textarea, TextareaState};
@@ -19,6 +21,8 @@ use crate::session_view::SessionView;
 pub struct Draft {
     picked: Vec<BTreeSet<usize>>,
     written: Vec<Entity<TextareaState>>,
+    /// Where each box for one's own words was last drawn: the list under `/` is placed in it.
+    drawn: Vec<Rc<Cell<Bounds<Pixels>>>>,
     /// Where the arrows are on a card of questions: the question, and the line in it — a choice, or,
     /// after the last one, the box for one's own words. One past the last question is Answer.
     /// The question the arrows are on is the one being answered: one at a time, the next one
@@ -40,6 +44,7 @@ impl Draft {
         let questions = matches!(ask.kind, AskKind::Questions(_));
         Draft {
             picked: vec![BTreeSet::new(); hints.len()],
+            drawn: hints.iter().map(|_| Rc::default()).collect(),
             written: hints
                 .into_iter()
                 .map(|hint| {
@@ -106,6 +111,11 @@ impl Draft {
         self.written.get(ix)
     }
 
+    /// Where the box for the own words of this question was last drawn.
+    pub fn drawn(&self, ix: usize) -> Option<&Rc<Cell<Bounds<Pixels>>>> {
+        self.drawn.get(ix)
+    }
+
     pub fn written(&self, ix: usize, cx: &App) -> String {
         self.written[ix].read(cx).value().trim().to_string()
     }
@@ -162,7 +172,15 @@ impl Draft {
     }
 }
 
-pub fn card(ix: usize, ask: &Ask, draft: Option<&Draft>, cwd: &Path, cx: &mut Context<SessionView>) -> AnyElement {
+/// `list` is the list under a `/` open in the own words of one of its questions, with that question.
+pub fn card(
+    ix: usize,
+    ask: &Ask,
+    draft: Option<&Draft>,
+    mut list: Option<(usize, AnyElement)>,
+    cwd: &Path,
+    cx: &mut Context<SessionView>,
+) -> AnyElement {
     let open = ask.answered.is_none();
     // Questions answered: the answers alone, the questions have done their work.
     if let (AskKind::Questions(questions), Some(said)) = (&ask.kind, &ask.answered) {
@@ -189,7 +207,10 @@ pub fn card(ix: usize, ask: &Ask, draft: Option<&Draft>, cwd: &Path, cx: &mut Co
                     Some(d) if questions.len() > 1 && d.question() != q => {
                         summary(ix, q, question, questions.len(), &id, d, cx)
                     }
-                    _ => question_block(ix, q, question, questions.len(), &id, draft, cx),
+                    _ => {
+                        let list = list.take_if(|(at, _)| *at == q).map(|(_, list)| list);
+                        question_block(ix, q, question, questions.len(), &id, draft, list, cx)
+                    }
                 }
             }))
             .when(open && draft.is_some(), |d| {
@@ -342,6 +363,7 @@ fn question_block(
     count: usize,
     id: &str,
     draft: Option<&Draft>,
+    list: Option<AnyElement>,
     cx: &mut Context<SessionView>,
 ) -> Div {
     let muted = cx.theme().muted_foreground;
@@ -401,7 +423,7 @@ fn question_block(
             .rounded_md()
             .border_1()
             .border_color(if own { cx.theme().link } else { gpui_kit::transparent_black() })
-            .child(words_box(&draft.written[q], q, cx)),
+            .child(words_box(&draft.written[q], q, Some(draft.drawn[q].clone()), list, cx)),
     );
     // With many answers allowed a click cannot mean "done": this does.
     if question.many && q + 1 < count {
@@ -484,17 +506,28 @@ fn actions(ix: usize, ask: &Ask, draft: &Draft, id: &str, cx: &mut Context<Sessi
 
 /// A box for one's own words on a card: pictures and files can be pasted in it or dropped on it, as
 /// in the message box.
-fn words_box(input: &Entity<TextareaState>, n: usize, cx: &mut Context<SessionView>) -> impl IntoElement + use<> {
+/// Where it is drawn is kept in `drawn`, and `list` — the list under a `/` written in it — is placed
+/// from there.
+fn words_box(
+    input: &Entity<TextareaState>,
+    n: usize,
+    drawn: Option<Rc<Cell<Bounds<Pixels>>>>,
+    list: Option<AnyElement>,
+    cx: &mut Context<SessionView>,
+) -> impl IntoElement + use<> {
     let (view, words, under) = (cx.weak_entity(), input.clone(), input.clone());
     let (family, size) = look::body(cx);
     div()
         .id(("own-words", n))
         .test_support()
+        .relative()
         .w_full()
+        .when_some(drawn, |d, drawn| d.child(canvas(move |bounds, _, _| drawn.set(bounds), |_, _, _, _| {}).absolute().top_0().left_0().size_full()))
         .on_drop(cx.listener(move |this, paths: &ExternalPaths, window, cx| this.dropped_in_words(under.clone(), paths, window, cx)))
         .child(Textarea::new(input).font_family(family).text_size(size).on_paste(move |item, window, cx| {
             view.update(cx, |this, cx| this.paste_in_words(words.clone(), item, window, cx)).unwrap_or(false)
         }))
+        .children(list)
 }
 
 fn written_no(
@@ -504,7 +537,7 @@ fn written_no(
     id: String,
     cx: &mut Context<SessionView>,
 ) -> Div {
-    div().flex().items_end().gap_2().child(div().flex_1().child(words_box(input, 0, cx))).child(
+    div().flex().items_end().gap_2().child(div().flex_1().child(words_box(input, 0, None, None, cx))).child(
         Button::new(key).label(label).on_click(cx.listener(move |this, _, window, cx| this.reject(&id, window, cx))),
     )
 }

@@ -201,6 +201,7 @@ main{padding:22px 24px 40px}
 .choice small{display:block;color:var(--muted-foreground);font-size:14px;line-height:1.4}
 .choice[aria-checked=true] small{color:inherit;opacity:.75}
 .words,.no{display:flex;gap:8px;align-items:flex-end}
+.words{position:relative}
 .no .words{flex:1}
 textarea{flex:1;min-width:0;width:100%;background:var(--background);border:1px solid var(--border);border-radius:7px;padding:9px 12px;resize:none;display:block;line-height:1.4}
 ::placeholder{color:var(--muted-foreground);opacity:1}

@@ -96,7 +96,9 @@ and settings are all tabs or panels inside it.
   the box says goes with them, in one message that ends with the command, and the box is left empty.
   Folded, your message always shows the command it ends with.
 - A `/` opens the list of commands and skills wherever in the message it is written, right where the
-  `/` is; the one picked goes there and the rest of the message stays as it was.
+  `/` is; the one picked goes there and the rest of the message stays as it was. The same list opens in your
+  own words on a question of Claude's, with only what Claude reads in an answer: no setting and nothing
+  k0 does by itself, and nothing goes until you answer.
 - **A file dragged from the Finder** can be let go anywhere on the session, whose box lights up meanwhile: its name
   goes in the box as a mark, where the cursor is, and the writing goes on after it. Claude gets where the
   file is, not a copy: moved before Claude reads it, it is not found. Several at once, a folder, and a file copied and

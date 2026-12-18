@@ -71,7 +71,15 @@ function talk(s, d) {
 }
 
 function words(d, s, target, value, hint) {
-  return `<div class="words"><textarea rows="1" data-f="${d}:${s.key}:${target}" aria-label="${hint}" placeholder="${hint}">${esc(value)}</textarea>${d === 'mac' ? '' : b('mic', icon.mic, {d, k:s.key, x:target, c:'mic s', aria:'Speak instead of writing', off:!awake})}</div>`
+  return `<div class="words">${target === 'words' && d === 'mac' ? `<div class="pops" data-wpop="${d}">${wordsPop(s, d)}</div>` : ''}<textarea rows="1" data-f="${d}:${s.key}:${target}" aria-label="${hint}" placeholder="${hint}">${esc(value)}</textarea>${d === 'mac' ? '' : b('mic', icon.mic, {d, k:s.key, x:target, c:'mic s', aria:'Speak instead of writing', off:!awake})}</div>`
+}
+
+// The list under a slash in one's own words on a question, on the Mac: only what Claude reads in an
+// answer — no setting, nothing of k0's own.
+function wordsPop(s, d) {
+  const m = (s.ask.qs[s.ask.at].words || '').match(/(?:^|\s)(\/[\w-]*)$/)
+  const rows = m ? COMMANDS.filter(c => c[0].startsWith(m[1]) && !VALUES[c[0]] && !OWN.includes(c[0])) : []
+  return rows.length ? `<div class="pop">${rows.map(c => b('pick-word', `<span class="tick"></span><span>${c[0]}</span><small>${esc([c[1], c[2]].filter(Boolean).join(' — '))}</small>`, {d, k:s.key, x:c[0], c:'line'})).join('')}</div>` : ''
 }
 
 function card(s, d) {

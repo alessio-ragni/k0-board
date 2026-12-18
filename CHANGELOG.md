@@ -37,6 +37,10 @@ The bar over the board is one thin row, and the way back to the board is always 
 
 ### Fixed
 
+- **A `/` in your own words on a question opens the list of skills and commands**, as it does in the box under
+  the conversation: the arrows move in it, Tab or Enter put the one picked in your answer, Esc puts it away.
+  It offers only what Claude reads in an answer, not the settings, and picking one sends nothing. Until now
+  nothing opened there, and a skill's name had to be typed whole.
 - **The tabs with a star come back when k0 is opened again**, in their places and with their ⌘1, ⌘2, ⌘3,
   asleep until you write in them. Until now the star was kept, but the tab came back only after an update.
 
