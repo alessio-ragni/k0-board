@@ -3861,7 +3861,7 @@ pub fn with_code_actions(view: TextView, cwd: &std::path::Path) -> TextView {
                     let wait = cx.background_executor().timer(TICK);
                     cx.spawn(async move |cx| {
                         wait.await;
-                        cx.update(|cx| cx.refresh_windows()).ok();
+                        cx.update(|cx| cx.refresh_windows());
                     })
                     .detach();
                 })
