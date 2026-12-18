@@ -70,7 +70,11 @@ class Recordings {
   Future<void> push(Recording r) {
     final going = _pushing[r.id];
     if (going != null) return going;
-    final now = _push(r).whenComplete(() => _pushing.remove(r.id));
+    // A block, not an arrow: `remove` gives back this very future, and waiting on it would be waiting
+    // on oneself, for ever.
+    final now = _push(r).whenComplete(() {
+      _pushing.remove(r.id);
+    });
     _pushing[r.id] = now;
     return now;
   }
