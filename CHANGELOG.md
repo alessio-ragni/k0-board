@@ -35,6 +35,11 @@ The bar over the board is one thin row, and the way back to the board is always 
 - **The repository is picked in the title of Roadmap and Tickets**, the two views that need one. Board and List
   always show them all.
 
+### Fixed
+
+- **The tabs with a star come back when k0 is opened again**, in their places and with their ⌘1, ⌘2, ⌘3,
+  asleep until you write in them. Until now the star was kept, but the tab came back only after an update.
+
 ## [1.3.0] — 2026-12-17
 
 A session is given a new name from its own tab, without leaving it. The pictures of a UAT take you
