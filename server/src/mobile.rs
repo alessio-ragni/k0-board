@@ -53,6 +53,21 @@ struct Open {
     https: u16,
 }
 
+/// One line in `<k0 home>/logs/mobile.log`: what went wrong with a device, for whoever asks why later.
+/// It keeps about the last megabyte.
+pub fn jot(app: &App, what: &str) {
+    use std::io::Write as _;
+    let dir = app.cfg.k0_home.join("logs");
+    let file = dir.join("mobile.log");
+    if std::fs::metadata(&file).is_ok_and(|m| m.len() > 1_000_000) {
+        let _ = std::fs::rename(&file, dir.join("mobile.log.old"));
+    }
+    let line = format!("{} {}\n", js::iso(js::now()), what.replace('\n', " "));
+    let _ = std::fs::create_dir_all(&dir)
+        .and_then(|_| std::fs::OpenOptions::new().create(true).append(true).open(&file))
+        .and_then(|mut f| f.write_all(line.as_bytes()));
+}
+
 fn file(app: &App) -> PathBuf {
     app.cfg.k0_home.join("mobile.json")
 }
@@ -274,6 +289,7 @@ fn handle(app: &Arc<App>, mut request: tiny_http::Request, address: &str) {
     let url = request.url().to_string();
     let (path, query) = url.split_once('?').unwrap_or((&url, ""));
     let path = http::remove_dot_segments(path);
+    let path_said = path.clone();
     let query = http::parse_query(query);
     let method = request.method().as_str().to_uppercase();
     if !path.starts_with("/api/") {
@@ -294,6 +310,7 @@ fn handle(app: &Arc<App>, mut request: tiny_http::Request, address: &str) {
     }
     let mut body = Vec::new();
     let read = request.as_reader().take(MOST + 1).read_to_end(&mut body);
+    let who = device.as_ref().map(|d| d.name.clone());
     let reply = if read.is_err() || body.len() as u64 > MOST {
         Reply::json(413, &json!({"error": "That is too much at once."}))
     } else if path == "/api/pair" && method == "POST" {
@@ -304,6 +321,10 @@ fn handle(app: &Arc<App>, mut request: tiny_http::Request, address: &str) {
     } else {
         Reply::json(401, &json!({"error": "This device is not connected to k0."}))
     };
+    if reply.code >= 400 && reply.code != 401 {
+        let said = serde_json::from_slice::<Value>(&reply.body).ok().and_then(|v| v["error"].as_str().map(str::to_string));
+        jot(app, &format!("{} {} {path_said} from {}: {}", reply.code, method, who.as_deref().unwrap_or("a device not connected"), said.unwrap_or_default()));
+    }
     http::respond(request, reply, zip);
     if method != "GET" {
         tick::wake(app, 0);
@@ -315,7 +336,10 @@ fn pair(app: &App, body: &[u8], address: &str) -> Reply {
     let text = |key: &str| said[key].as_str().unwrap_or_default();
     let kind = text("kind");
     match app.svc.mobile.devices.pair(&file(app), text("code"), text("name"), kind, js::now()) {
-        Err(why) => Reply::json(403, &json!({"error": why})),
+        Err(why) => {
+            jot(app, &format!("pair refused: {why}"));
+            Reply::json(403, &json!({"error": why}))
+        }
         Ok((secret, device)) => {
             let mut out = json!({"device": device.id, "name": device.name});
             if kind != "web" {
@@ -348,7 +372,10 @@ fn answer(app: &App, asked: &Asked) -> Res {
         ("POST", ["story"]) => new_story(app, &asked.json()?),
         ("POST", ["story", id, "start"]) => start_story(app, id, &asked.json()?),
         ("POST", ["voice"]) => voice::begin(app, &asked.device.id),
-        ("POST", ["voice", id]) => voice::more(app, &asked.device.id, id, &asked.body),
+        ("POST", ["voice", id]) => {
+            let at = asked.query.iter().find(|(k, _)| k == "at").and_then(|(_, v)| v.parse().ok());
+            voice::more(app, &asked.device.id, id, at, &asked.body)
+        }
         ("POST", ["voice", id, "end"]) => voice::end(app, &asked.device.id, id),
         ("DELETE", ["voice", id]) => voice::forget(app, &asked.device.id, id),
         _ => send(404, json!({"error": "No such endpoint"})),

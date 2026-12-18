@@ -7,9 +7,12 @@ import 'package:http/http.dart' as http;
 
 /// What k0 said no to, in its own words.
 class Refused implements Exception {
-  Refused(this.code, this.why);
+  Refused(this.code, this.why, [this.said = const {}]);
   final int code;
   final String why;
+
+  /// The whole answer, for what it says beside the reason.
+  final Map<String, dynamic> said;
   @override
   String toString() => why;
 }
@@ -43,7 +46,7 @@ class Mac {
   Future<void> forget() async {
     _secret = '';
     if (kIsWeb) return;
-    for (final key in ['address', 'secret', 'home']) {
+    for (final key in ['address', 'secret', 'home', 'drafts']) {
       await _kept.delete(key: key);
     }
   }
@@ -54,6 +57,13 @@ class Mac {
   }
 
   Future<String?> recall() async => kIsWeb ? null : _kept.read(key: 'home');
+
+  /// Anything else kept on this device: what is being written, the recordings still to send.
+  /// A page keeps them in memory alone.
+  final Map<String, String> _page = {};
+  Future<void> keepAs(String key, String value) async =>
+      kIsWeb ? _page[key] = value : await _kept.write(key: 'keep-$key', value: value);
+  Future<String?> recallAs(String key) async => kIsWeb ? _page[key] : _kept.read(key: 'keep-$key');
 
   /// The app's own switches, kept on this device: the screen always on.
   Future<bool> flag(String name) async => await _kept.read(key: 'flag-$name') == 'on';
@@ -95,7 +105,7 @@ class Mac {
     if (answer.statusCode == 502 && said == null) throw Away();
     final map = said is Map<String, dynamic> ? said : <String, dynamic>{};
     if (answer.statusCode >= 400) {
-      throw Refused(answer.statusCode, map['error'] as String? ?? 'k0 could not do it (${answer.statusCode}).');
+      throw Refused(answer.statusCode, map['error'] as String? ?? 'k0 could not do it (${answer.statusCode}).', map);
     }
     return map;
   }

@@ -6,6 +6,7 @@ import 'package:flutter/painting.dart' show Color;
 
 import 'look.dart';
 import 'net.dart';
+import 'recording.dart';
 import 'session.dart';
 
 /// A story, and the session on it when there is one, as the Mac's board has them.
@@ -61,6 +62,12 @@ class Story {
 class Repo {
   const Repo(this.name, this.path);
   final String name, path;
+
+  // The same repository, however many times the Mac has been asked.
+  @override
+  bool operator ==(Object other) => other is Repo && other.path == path;
+  @override
+  int get hashCode => path.hashCode;
 }
 
 enum Place { home, stories, session, fresh, door }
@@ -95,8 +102,51 @@ class K0 extends ChangeNotifier {
   bool _asking = false, _paused = false;
   final Map<String, Session> _sessions = {};
 
-  /// What is being written to each session, kept while going from one to another.
+  /// What is being written to each session, and to a new story (`new`): kept on the device, so that
+  /// closing the app loses none of it.
   final Map<String, String> drafts = {};
+
+  /// Goes up when words said earlier land in a box: an open one takes them in.
+  int landed = 0;
+
+  /// Something to tell that is not a trouble.
+  String? told;
+
+  late final Recordings recordings = Recordings(mac);
+  Timer? _keeping;
+
+  /// Kept half a second after the last letter.
+  void keepDrafts() {
+    _keeping?.cancel();
+    _keeping = Timer(const Duration(milliseconds: 500), () {
+      drafts.removeWhere((_, text) => text.isEmpty);
+      unawaited(mac.keepAs('drafts', jsonEncode(drafts)));
+    });
+  }
+
+  /// What was said while the Mac could not hear it: sent now, and put in its box.
+  bool _delivering = false;
+  Future<void> _deliver() async {
+    if (_delivering) return;
+    _delivering = true;
+    try {
+      for (final r in recordings.waiting.where((r) => !r.open).toList()) {
+        final said = await recordings.finish(r);
+        if (said.isEmpty) continue;
+        drafts[r.target] = [drafts[r.target] ?? '', said].where((t) => t.isNotEmpty).join(' ');
+        landed++;
+        final when = DateTime.fromMillisecondsSinceEpoch(r.started);
+        told =
+            'What you said at ${when.hour}:${'${when.minute}'.padLeft(2, '0')} has been written down: it is in the box.';
+        keepDrafts();
+        notifyListeners();
+      }
+    } on Exception {
+      // Still away: next time.
+    } finally {
+      _delivering = false;
+    }
+  }
 
   static int get now => DateTime.now().millisecondsSinceEpoch;
 
@@ -144,6 +194,9 @@ class K0 extends ChangeNotifier {
       notifyListeners();
       return;
     }
+    final written = await mac.recallAs('drafts');
+    if (written != null) drafts.addAll((jsonDecode(written) as Map).cast<String, String>());
+    await recordings.load();
     final kept = await mac.recall();
     if (kept != null) _read(jsonDecode(kept) as Map<String, dynamic>);
     await look();
@@ -164,6 +217,7 @@ class K0 extends ChangeNotifier {
       paired = true;
       awake = true;
       heard = now;
+      if (recordings.waiting.any((r) => !r.open)) unawaited(_deliver());
       if (said['same'] != true) {
         _read(said);
         unawaited(mac.keep(jsonEncode(said)));
@@ -291,6 +345,7 @@ class K0 extends ChangeNotifier {
 
   void dismiss() {
     trouble = null;
+    told = null;
     notifyListeners();
   }
 }

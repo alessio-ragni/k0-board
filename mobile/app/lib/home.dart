@@ -121,10 +121,11 @@ class Note extends StatelessWidget {
 
   Future<void> _speak(BuildContext context) async {
     final id = story.session!;
-    final said = await listen(context, k0);
+    final said = await listen(context, k0, id);
     if (said == null || said.isEmpty) return;
     // Into the box, to be read before it goes.
     k0.drafts[id] = joined(k0.drafts[id] ?? '', said);
+    k0.keepDrafts();
     k0.go(Place.session, id);
   }
 
@@ -143,9 +144,15 @@ class Note extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (icon != null) Padding(padding: const EdgeInsets.only(right: 4), child: Icon(icon, size: 14, color: faint)),
+          if (icon != null)
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: Icon(icon, size: 14, color: faint),
+            ),
           // The icon alone needs a pointer to say its word, and a phone has none.
-          Flexible(child: Text(text, style: const TextStyle(fontSize: 12, color: faint))),
+          Flexible(
+            child: Text(text, style: const TextStyle(fontSize: 12, color: faint)),
+          ),
         ],
       ),
     );
@@ -345,6 +352,7 @@ class Home extends StatelessWidget {
           if (k0.awake && !k0.open)
             _Told('k0 is not open on your Mac', 'You can read, but nothing can be sent until somebody opens it there.'),
           if (k0.trouble case final why?) _Told('That did not work', why, Btn('OK', k0.dismiss)),
+          if (k0.told case final news?) _Told('Written down', news, Btn('OK', k0.dismiss)),
           if (k0.awake)
             ...body
           else
@@ -409,8 +417,26 @@ class Fresh extends StatefulWidget {
   State<Fresh> createState() => _FreshState();
 }
 
+/// The repository named in what was said: spaces, dashes and capitals do not count, and of two that
+/// fit (`k0` and `k0-board`) the longer one wins.
+Repo? named(String text, List<Repo> repos) {
+  String flat(String t) => t.toLowerCase().replaceAll(RegExp(r'[^\p{L}\p{N}]', unicode: true), '');
+  final said = flat(text);
+  final fit = repos.where((r) => flat(r.name).length > 1 && said.contains(flat(r.name))).toList()
+    ..sort((a, b) => flat(b.name).length.compareTo(flat(a.name).length));
+  return fit.firstOrNull;
+}
+
 class _FreshState extends State<Fresh> {
-  final _text = TextEditingController(), _title = TextEditingController();
+  late final _text = TextEditingController(text: k0.drafts['new'])..addListener(_kept);
+  final _title = TextEditingController();
+  late int _landed = k0.landed;
+
+  void _kept() {
+    k0.drafts['new'] = _text.text;
+    k0.keepDrafts();
+  }
+
   Repo? _repo;
   bool _read = false, _busy = false;
   K0 get k0 => widget.k0;
@@ -485,12 +511,16 @@ class _FreshState extends State<Fresh> {
     _title.text = titleOf(_text.text);
     // Where the last thing happened is the likeliest place for the next.
     final last = k0.story ?? k0.live.firstOrNull ?? k0.stories.firstOrNull;
-    _repo ??= k0.repos.where((r) => r.path == last?.raw['repo_path']).firstOrNull ?? k0.repos.firstOrNull;
+    _repo =
+        named(_text.text, k0.repos) ??
+        _repo ??
+        k0.repos.where((r) => r.path == last?.raw['repo_path']).firstOrNull ??
+        k0.repos.firstOrNull;
     setState(() => _read = true);
   }
 
   Future<void> _speak() async {
-    final said = await listen(context, k0);
+    final said = await listen(context, k0, 'new');
     if (said == null || said.isEmpty || !mounted) return;
     _text.text = joined(_text.text, said);
     _on();
@@ -506,6 +536,7 @@ class _FreshState extends State<Fresh> {
         wait: const Duration(seconds: 40),
       );
       await k0.look();
+      _text.clear();
       k0.go(Place.stories);
       if (!plan) return;
       final story = k0.stories.where((s) => s.id == made['id']).firstOrNull;
@@ -516,6 +547,11 @@ class _FreshState extends State<Fresh> {
 
   @override
   Widget build(BuildContext context) {
+    // Words said earlier land here when the Mac has written them down.
+    if (_landed != k0.landed) {
+      _landed = k0.landed;
+      if ((k0.drafts['new'] ?? '') != _text.text) _text.text = k0.drafts['new'] ?? '';
+    }
     const big = TextStyle(fontSize: 23, height: 1.25, fontWeight: FontWeight.w700),
         strong = TextStyle(fontSize: 15, fontWeight: FontWeight.w600);
     final p = Paper.of(context);
@@ -560,8 +596,10 @@ class _FreshState extends State<Fresh> {
                 Mic(
                   k0.canWrite
                       ? () async {
-                          final said = await listen(context, k0);
-                          if (said != null && mounted) _text.text = joined(_text.text, said);
+                          final said = await listen(context, k0, 'new');
+                          if (said == null || !mounted) return;
+                          _text.text = joined(_text.text, said);
+                          setState(() => _repo = named(_text.text, k0.repos) ?? _repo);
                         }
                       : null,
                   size: 44,
@@ -572,32 +610,20 @@ class _FreshState extends State<Fresh> {
           ),
           gap(),
           const Text('Repository', style: strong),
-          gap(7),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
+          gap(6),
+          // One line, already on the one that was named; the whole list only when it is opened.
+          DropdownButtonFormField<Repo>(
+            initialValue: _repo,
+            key: ValueKey(_repo?.path),
+            isExpanded: true,
+            items: [
               for (final r in k0.repos)
-                Semantics(
-                  button: true,
-                  selected: r == _repo,
-                  child: Material(
-                    color: r == _repo ? p.foreground : p.button,
-                    shape: StadiumBorder(side: BorderSide(color: r == _repo ? p.foreground : p.buttonEdge)),
-                    child: InkWell(
-                      customBorder: const StadiumBorder(),
-                      onTap: () => setState(() => _repo = r),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
-                        child: Text(
-                          r.name,
-                          style: TextStyle(fontSize: 15, color: r == _repo ? p.background : p.foreground),
-                        ),
-                      ),
-                    ),
-                  ),
+                DropdownMenuItem(
+                  value: r,
+                  child: Text(r.name, overflow: TextOverflow.ellipsis),
                 ),
             ],
+            onChanged: (r) => setState(() => _repo = r),
           ),
           gap(20),
           if (trouble != null)

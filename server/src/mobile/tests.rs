@@ -160,3 +160,22 @@ fn a_recording_is_a_wav_and_a_tap_is_nothing() {
     assert_eq!((&w[..4], &w[8..12], w.len()), (&b"RIFF"[..], &b"WAVE"[..], 48));
     assert_eq!(u32::from_le_bytes(w[40..44].try_into().unwrap()), 4);
 }
+
+#[test]
+fn a_recording_sent_again_is_kept_once_and_a_gap_is_asked_for() {
+    let s = scratch("mobile-pieces");
+    let id = "take";
+    s.app.svc.mobile.voice.test_take(id, "dev");
+    let more = |at: Option<usize>, n: usize| {
+        let r = voice::more(&s.app, "dev", id, at, &vec![1u8; n]).unwrap();
+        (r.code, serde_json::from_slice::<Value>(&r.body).unwrap()["have"].clone())
+    };
+    assert_eq!(more(Some(0), 10), (200, json!(10)));
+    assert_eq!(more(Some(0), 10), (200, json!(10)), "the same piece twice");
+    assert_eq!(more(Some(5), 10), (200, json!(15)), "half of it new");
+    assert_eq!(more(Some(30), 10), (409, json!(15)), "a gap: send again from 15");
+    assert_eq!(more(None, 5), (200, json!(20)));
+    assert_eq!(voice::more(&s.app, "another", id, Some(20), &[1]).unwrap().code, 404, "not another device's");
+    jot(&s.app, "a line");
+    assert!(std::fs::read_to_string(s.app.cfg.k0_home.join("logs/mobile.log")).unwrap().ends_with("a line\n"));
+}

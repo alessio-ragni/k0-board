@@ -37,7 +37,8 @@ Claude runs there: it connects to k0 on the Mac.
 - **Wherever one can write, one can speak.** With the box empty the big button is the microphone;
   with text in it, Send. What is said is written down by the Mac, not by the phone: the
   words come when one has finished, never while speaking, and there is always a way to write instead.
-  They land in the box and are read before they go.
+  They land in the box and are read before they go. **What is said is never lost**: it is kept on
+  the device until the Mac has written it down, and lands in its box later when the Mac was away.
 - The three answers to a plan, and Answer, stay over the box, within reach of the thumb. What a
   finger presses is at least 44 points high.
 - Verify and Done are in the list beside Next on the phone, in the bar where there is room.

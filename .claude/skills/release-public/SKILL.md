@@ -93,4 +93,21 @@ If the published candidate has today's date already, make the new one from tomor
 ## Reporting back
 
 The version, with the address of its release and whether the zip is on it; the verdict of the site;
-which branch this checkout is on now; anything skipped, and why.
+which branch this checkout is on now; anything skipped, and why. Then the lights, as below.
+
+## The lights
+
+The report ends with this table, every time, in the user's language, one line each and in this order.
+🟢 done, 🟡 done in part or waiting on something (say what), 🔴 tried and failed (say why), ⚪ not
+this command's or not planned. A line is never left out because it is grey.
+
+| | |
+|---|---|
+| Local release | ⚪ not this command: `/release-dev` prepared it |
+| Public release | 🟢 the tag, the release and its zip there; 🔴 with what failed |
+| Public site | 🟢 k0-board.com answers with the new pages; 🔴 with what failed |
+| iPhone update | ⚪ not this command: the phones get what `/release-dev` built |
+| Android update | ⚪ not this command: the phones get what `/release-dev` built |
+| Official Android app | ⚪ not planned: k0 Mobile does not go through the stores |
+| Official iPhone app | ⚪ not planned: k0 Mobile does not go through the stores |
+

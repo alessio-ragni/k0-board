@@ -130,7 +130,7 @@ function written(e) { const v = nav[e.d].voice; nav[e.d].voice = null; if (!v) r
 function put(d, k, x, text) {                      // where what was written or said belongs
   if (k === 'find') return void (nav.mac.find = text)
   if (k === 'files') return void (nav.mac.file_q = text)
-  if (k === 'new') return void (nav[d].form[x === 'title' ? 'title' : 'text'] = text)
+  if (k === 'new') return void (nav[d].form[x === 'title' ? 'title' : x === 'repo' ? 'repo' : 'text'] = text)
   const s = get(k); if (!s) return
   if (x === 'words' && s.ask && s.ask.qs) s.ask.qs[s.ask.at].words = text
   else if (x === 'no' && s.ask) s.ask.words = text
@@ -140,7 +140,10 @@ const value = (d, k, x) => { if (k === 'new') return nav[d].form.text; const s =
 function go(d, v, k) { const n = nav[d]; n.v = v; n.sheet = n.voice = n.menu = n.file = null; if (d === 'mac') { n.uat = false; n.look = null } if (k !== undefined) n.k = k; if (v === 'new') n.form = { text:'', title:'', repo:'site' } }
 const open = (d, k) => { const s = get(k); if (!s) return; if (s.st === 'none') return void (nav[d].sheet = k); delete seen[`${d}-${k}`]; splits(d) && nav[d].v === 'stories' ? (nav[d].k = k, nav[d].menu = null) : go(d, splits(d) ? 'home' : 'session', k) }
 const toBox = (d, k) => setTimeout(() => { const t = $(`[data-f="${d}:${k}:draft"]`); if (t) { t.focus({preventScroll:true}); t.setSelectionRange(t.value.length, t.value.length) } })
-function compose(d) { const f = nav[d].form; f.title = /footer/i.test(f.text) ? 'Fix-Footer-Links' : f.text.replace(/[^\p{L}\p{N} ]/gu, '').split(/\s+/).filter(w => w.length > 2).slice(0, 6).map(w => w[0].toUpperCase() + w.slice(1)).join('-') || 'New-Story' }
+// The repository named in what was said is the one picked; the longest name, when one holds another.
+const flat = t => t.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
+const namedRepo = t => REPOS.filter(r => flat(t).includes(flat(r))).sort((a, b) => b.length - a.length)[0]
+function compose(d) { const f = nav[d].form; f.repo = namedRepo(f.text) || f.repo; f.title = /footer/i.test(f.text) ? 'Fix-Footer-Links' : f.text.replace(/[^\p{L}\p{N} ]/gu, '').split(/\s+/).filter(w => w.length > 2).slice(0, 6).map(w => w[0].toUpperCase() + w.slice(1)).join('-') || 'New-Story' }
 // A command after what is written, which stays: never twice, and one without its story takes it.
 function joined(was, cmd) {
   const end = [cmd, cmd.split(' ')[0]].find(c => was.trimEnd() === c || was.trimEnd().endsWith(c) && /\s$/.test(was.trimEnd().slice(0, -c.length)))
@@ -179,7 +182,7 @@ const ACT = {
   // The Mac writes it down: the words are there at the end, not while one speaks.
   'voice-ok':e => { nav[e.d].voice.writing = true; clearTimeout(hearing); hearing = setTimeout(() => { written(e); draw() }, 900) },
   unlock:e => go(e.d, 'home'), screen:e => { nav[e.d].screen = !!e.x },
-  compose:e => compose(e.d), repo:e => { nav[e.d].form.repo = e.x }, create:e => { const f = nav[e.d].form, s = create(f.title.trim().replace(/\s+/g, '-'), f.text.trim(), f.repo, e.x); e.x ? go(e.d, splits(e.d) ? 'home' : 'session', s.key) : go(e.d, 'stories') },
+  compose:e => compose(e.d), create:e => { const f = nav[e.d].form, s = create(f.title.trim().replace(/\s+/g, '-'), f.text.trim(), f.repo, e.x); e.x ? go(e.d, splits(e.d) ? 'home' : 'session', s.key) : go(e.d, 'stories') },
   'car-open':carHome, 'car-home':carHome, 'car-park':() => { hush(); car = parked() },
   'car-cont':() => { if (car.cont) { car.cont = false; return carHome() } drive(); return false }, 'car-ask':() => { ask(); return false }, 'car-new':() => { carTalk('story', carStory(), NOT_MADE); return false },
   'car-group':e => { hush(); car.play = false; car.group = e.x; car.screen = 'list' }, 'car-item':e => { tapped(get(e.k)); return false },
