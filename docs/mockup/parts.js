@@ -19,6 +19,7 @@ const icon = {
   star:svg('<path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01z"/>', 14),
   mic:svg('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/>'), down:svg('<path d="M6 9l6 6 6-6"/>', 15),
   panel:svg('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/>', 19), copy:svg('<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a1 1 0 0 1 1-1h9"/>', 14),
+  check:svg('<path d="M20 6L9 17l-5-5"/>', 14), term:svg('<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 11l3-3-3-3M12 15h5" transform="translate(0 2)"/>', 14),
   plus:svg('<path d="M12 5v14M5 12h14"/>'), list:svg('<rect x="4" y="5" width="16" height="3.4" rx="1"/><rect x="4" y="10.3" width="16" height="3.4" rx="1"/><rect x="4" y="15.6" width="16" height="3.4" rx="1"/>'), go:svg('<path d="M7 5l11 7-11 7z"/>'), run:svg('<path d="M3 12h4l3 7 4-14 3 7h4"/>'), again:svg('<path d="M4 12a8 8 0 1 1 2.5 5.8M4 19v-5h5"/>', 20),
 }
 const stripped = h => h.replace(/<[^>]+>/g, '')
@@ -38,13 +39,14 @@ function note(s, d, o = {}) {
   return `<div class="note-wrap ${mic ? 'has-mic' : ''}">${b('open', `<div class="l1"><b>${s.key}</b><span>${stateOf(s)}</span><span>${s.repo} · ${s.ago}</span></div><div class="t">${esc(s.title)}</div><div class="w">${esc(wantsOf(s))}</div>${o.labels ? labels(s, d) : ''}`, {d, k:s.key, c:`note n-${onBoard(s)} ${o.slim ? 'slim' : ''} ${splits(d) && !['new', 'pair'].includes(nav[d].v) && nav[d].k === s.key ? 'here' : ''}`})}${mic ? b('mic', icon.mic, {d, k:s.key, x:'draft', c:'say', aria:`Speak to ${name(s)}`}) : ''}</div>`
 }
 
-// Claude's text: links, lists whose lines can be answered, code with its Copy.
+// Claude's text: links, lists whose lines can be answered, code with its copy icon, and Run on the Mac
+// for a block of commands (`<pre data-sh>`): only there is a Terminal to run them in.
 function claude(html, s, d) {
   html = html
     .replace(/<s>(K\d+)<\/s>/g, (_, k) => { const t = get(k); return t ? `<a role="link" tabindex="0" class="story" data-a="link" data-d="${d}" data-k="${k}">${esc(name(t))}<i class="dot n-${onBoard(t)}"></i></a>` : k })
     .replace(/<c>(.*?)<\/c>/g, (_, c) => `<a role="link" tabindex="0" data-a="cmd" data-d="${d}" data-k="${s.key}" data-x="${c}">${c}</a>`)
     .replace(/<f>(.*?)<\/f>/g, (_, f) => d === 'mac' ? `<a role="link" tabindex="0" data-a="file" data-d="mac" data-x="${f}">${f}</a>` : `<code>${f}</code>`)
-    .replace(/<pre>([\s\S]*?)<\/pre>/g, (_, c) => `<div class="code"><pre>${c}</pre>${b('copy', `${icon.copy} Copy`, {c:'copy', x:c})}</div>`)
+    .replace(/<pre( data-sh)?>([\s\S]*?)<\/pre>/g, (_, sh, c) => `<div class="code"><pre>${c}</pre><span class="acts">${sh && d === 'mac' ? b('none', icon.term, {c:'copy', aria:'Run in Terminal', more:'title="Run in Terminal"'}) : ''}${b('copy', icon.copy, {c:'copy', x:c, aria:'Copy', more:'title="Copy"'})}</span></div>`)
   return html.replace(/<(ol|ul)(?: start="(\d+)")?>([\s\S]*?)<\/\1>/g, (_, kind, from, body) => {
     let n = +(from || 1) - 1
     return `<${kind} class="lines-of">${body.replace(/<li>([\s\S]*?)<\/li>/g, (_, t) => { n++; const mark = kind === 'ol' ? n + '.' : '•', quote = `role="button" tabindex="0" aria-label="Answer this line" data-a="quote" data-d="${d}" data-k="${s.key}" data-x="${esc(`> ${kind === 'ol' ? mark + ' ' : ''}${stripped(t)}`)}"`, finger = d === 'phone' || d === 'tablet'

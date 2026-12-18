@@ -222,6 +222,11 @@ pub fn command_clicked(command: String, send: bool, cx: &mut App) {
     on_session(cx, move |s, w, cx| s.command_clicked(&command, send, w, cx));
 }
 
+/// A file of the repository clicked in a conversation: read beside it, in the session on screen.
+pub fn file_clicked(path: PathBuf, cx: &mut App) {
+    on_session(cx, move |s, _, cx| s.open_file(path, cx));
+}
+
 /// The marker of a line of a list clicked in a conversation, for the session on screen.
 pub fn line_clicked(quote: String, cx: &mut App) {
     on_session(cx, move |s, w, cx| s.quote_line(&quote, w, cx));

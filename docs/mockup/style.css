@@ -163,7 +163,8 @@ main{padding:22px 24px 40px}
 .cl a .dot{margin-left:5px}
 .code{position:relative;background:var(--muted);border:1px solid var(--border);border-radius:6px}
 .code pre{padding:12px 14px;font:13.5px/1.55 var(--mono);overflow-x:auto;scrollbar-width:none}
-.copy{position:absolute;right:7px;top:7px;background:var(--btn);border:1px solid var(--btn-edge);border-radius:6px;padding:3px 9px;font-size:13px;font-weight:550}
+.acts{position:absolute;right:7px;top:7px;display:flex;gap:4px}
+.copy{display:inline-flex;align-items:center;background:var(--btn);border:1px solid var(--btn-edge);border-radius:6px;padding:4px 6px}
 .lines-of{list-style:none;padding:0}
 .lines-of li{display:flex;gap:6px;padding:8px 2px;border-radius:6px}
 .mac .lines-of li{padding:2px}

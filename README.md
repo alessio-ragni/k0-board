@@ -229,7 +229,13 @@ question has something: the ones left empty go as *not answered*. Once answered,
   with a selection: as formatted text to what takes it (Word, Pages, a mail), and with WhatsApp's own
   marks (`*bold*`, `- line`) to what takes plain text only. A word, a command or a piece of one block
   of code is copied as it is. The formatted text is the Mac's only; Windows gets the marks.
-- Every block of code in an answer, in a plan or in your messages has a **Copy** in its corner.
+- Every block of code in an answer, in a plan or in your messages has the **copy icon** in its corner;
+  once clicked it is a tick for a moment. A block of commands (`bash`, `sh`, `zsh`, `shell`,
+  `console`) has **Run** beside it too: it opens Terminal in the session's folder and runs them there,
+  without asking (a console's `$ ` is taken off).
+- **A file of the session's repository**, clicked in a conversation, opens beside it, half the
+  width, as one opened from Files. One outside the repository, a PDF or an Office document opens in
+  its own app as before; a folder is shown in the Finder.
 - In **Plan** nothing asks for permission: the tools Claude uses go ahead as in *don't ask*; only
   its questions and its plan are cards.
 - On a question, ↑ ↓ and Enter work as soon as the tab is in front, even when the box does not
