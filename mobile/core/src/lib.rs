@@ -11,6 +11,8 @@
 
 use std::collections::HashSet;
 
+pub mod car;
+
 use k0_engine::commands::{self, Typing};
 use k0_engine::conversation::{Ask, AskKind, Change, Conversation, Item, Phase, RESUME, ToolState};
 use k0_engine::wire::{EFFORTS, Mode};
@@ -22,11 +24,13 @@ pub struct Talk {
     talk: Conversation,
     /// The lines that came with the history: heard live as well, they are not shown twice.
     seen: HashSet<String>,
+    /// The car, when this is the one the car talks to (`do: car`).
+    car: Option<Box<car::Car>>,
 }
 
 impl Default for Talk {
     fn default() -> Self {
-        Talk { talk: Conversation::new(Mode::Ask), seen: HashSet::new() }
+        Talk { talk: Conversation::new(Mode::Ask), seen: HashSet::new(), car: None }
     }
 }
 
@@ -64,6 +68,8 @@ impl Talk {
                 self.changed(before, &changes)
             }
             "view" => self.everything(),
+            // The car: everything about it is in car.rs.
+            "car" => self.car.get_or_insert_default().call(&ask["car"]),
             "typing" => self.typing(ask),
             "quote" => json!({"text": links::quote(ask["text"].as_str().unwrap_or_default(), ask["number"].as_str())}),
             other => json!({"error": format!("“{other}” is not something this does")}),
