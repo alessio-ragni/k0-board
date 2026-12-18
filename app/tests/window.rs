@@ -2617,6 +2617,54 @@ fn alive_while_working() {
     assert_eq!(r.view.read_with(&r.cx, |v, _| v.liveness()), None);
 }
 
+/// A skill named in the answer to a question: the list under `/` opens there as in the message box.
+fn the_list_under_a_slash_in_own_words() {
+    let mut r = rig(std::env::temp_dir(), stand_in(), Conversation::new(Mode::Plan), false);
+    r.turn("questions");
+    r.until("the commands", |v| !v.session().talk.commands.is_empty());
+    let ix = last_ask(&r.items());
+    let at = |r: &mut Rig| r.view.read_with(&r.cx, |v, _| v.question_at("q2"));
+    let words = |r: &mut Rig| r.view.read_with(&r.cx, |v, cx| v.words_text("q2", 1, cx));
+    r.click(SharedString::from(format!("choice-{ix}-0-1")));
+    assert_eq!(at(&mut r), Some(1), "the keyboard is in the own words of the second question");
+
+    // What k0 does by itself, or a setting, does nothing in an answer: not offered there.
+    r.write("/login");
+    assert!(!listed(&mut r), "no command of k0's in an answer");
+    for _ in 0.."/login".len() {
+        r.press("backspace");
+    }
+    assert_eq!(words(&mut r), Some(String::new()));
+
+    r.write("only the large ones, then /k0");
+    assert!(listed(&mut r), "a slash in one's own words opens the list");
+    let (list, boxed) = r.on(|w, cx| {
+        w.render_frame(cx);
+        (w.find("suggestions").bounds(), w.find(("own-words", 1usize)).bounds())
+    });
+    assert!(list.left() > boxed.left() + px(60.), "on the slash, not at the start of the box: {list:?} in {boxed:?}");
+    assert!(list.bottom() <= boxed.top() + px(20.), "above the line being written: {list:?} over {boxed:?}");
+    r.shot("the list in one's own words");
+    r.press("down");
+    r.press("up");
+    r.press("enter");
+    assert_eq!(words(&mut r).as_deref(), Some("only the large ones, then /k0-work "), "put where it was being written");
+    assert!(!listed(&mut r));
+    assert_eq!(at(&mut r), Some(1), "Enter took the line: the question is still open");
+    assert_eq!(r.phase(), Phase::Waiting, "and nothing was sent");
+    assert_eq!(input(&mut r), "", "nor written in the message box");
+
+    // Esc puts it away, and Tab takes a line as well.
+    r.write("or /k0");
+    assert!(listed(&mut r));
+    r.press("escape");
+    assert!(!listed(&mut r), "Esc puts the list away");
+    r.write("-w");
+    assert!(listed(&mut r), "and it comes back with what is typed next");
+    r.press("tab");
+    assert_eq!(words(&mut r).as_deref(), Some("only the large ones, then /k0-work or /k0-work "));
+}
+
 fn one_question_after_another() {
     let mut r = rig(std::env::temp_dir(), stand_in(), Conversation::new(Mode::Plan), false);
     r.turn("questions");
@@ -3844,6 +3892,7 @@ fn main() {
             ("the starred tabs come back", the_starred_tabs_come_back),
             ("updating and restarting", updating_and_restarting),
             ("the list under a slash", the_list_under_a_slash),
+            ("the list under a slash in one's own words", the_list_under_a_slash_in_own_words),
             ("sessions write to each other", sessions_write_to_each_other),
             ("the repository and the branch", the_repository_and_the_branch),
             ("signing in again", signing_in_again),

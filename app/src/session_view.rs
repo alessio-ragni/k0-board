@@ -162,6 +162,9 @@ pub struct SessionView {
     /// The box as it was left by the last thing typed, and the cursor in it: the list opens for
     /// what is being typed, not for a command the cursor merely goes by.
     typed_at: Option<(String, usize)>,
+    /// The box the list under `/` is for when it is not the message box: one's own words on a
+    /// card of questions.
+    listing: Option<Entity<TextareaState>>,
     /// Where the box was last drawn: the list is placed inside it, and goes where it goes.
     box_drawn: Rc<Cell<Bounds<Pixels>>>,
     /// The repository and the branch the session works on, as last read, and the folder read.
@@ -355,6 +358,7 @@ impl SessionView {
             near: Vec::new(),
             tagged: Vec::new(),
             typed_at: None,
+            listing: None,
             box_drawn: Rc::default(),
             place: None,
             place_of: None,
@@ -431,9 +435,10 @@ impl SessionView {
                 if this.input.read(cx).focus_handle(cx).is_focused(window) {
                     this.keys(&event.keystroke, window, cx);
                 } else if let Some(words) = this.focused_words(window, cx)
-                    && lists::key(&words, &event.keystroke, window, cx)
+                    && (this.words_keys(&words, &event.keystroke, window, cx) || lists::key(&words, &event.keystroke, window, cx))
                 {
-                    // A list in one's own words on a card goes on as it does in the message box.
+                    // A list in one's own words on a card goes on as it does in the message box:
+                    // the one under `/`, and a list being written.
                     cx.stop_propagation();
                     cx.notify();
                 } else if window.focused(cx).is_none() && !event.keystroke.modifiers.modified() && this.on_screen(cx) {
@@ -748,7 +753,10 @@ impl SessionView {
                     draft._subscriptions.push(cx.subscribe_in(&own, window, move |this, own, event, window, cx| {
                         match event {
                             InputEvent::PressEnter { shift: false, .. } if questions => this.own_words_done(&id, window, cx),
-                            InputEvent::Change => lists::typed(own, window, cx),
+                            InputEvent::Change => {
+                                lists::typed(own, window, cx);
+                                this.words_typed(own, window, cx);
+                            }
                             _ => {}
                         }
                     }));
@@ -1155,6 +1163,7 @@ impl SessionView {
     fn typed(&mut self, _: &Entity<TextareaState>, event: &InputEvent, window: &mut Window, cx: &mut Context<Self>) {
         match event {
             InputEvent::PressEnter { shift: false, .. } => {
+                self.listing = None;
                 // With the list open, Enter takes the line picked in it.
                 let list = self.suggestions(cx);
                 match list.get(self.chosen.min(list.len().saturating_sub(1))).cloned() {
@@ -1164,6 +1173,7 @@ impl SessionView {
             }
             InputEvent::Change => {
                 self.chosen = 0;
+                self.listing = None;
                 lists::typed(&self.input, window, cx);
                 let typed_at = {
                     let input = self.input.read(cx);
@@ -1412,7 +1422,8 @@ impl SessionView {
 
     /// What is being typed that a list is offered for, if anything is.
     fn typing(&self, cx: &App) -> Option<Typed> {
-        let input = self.input.read(cx);
+        let typing_box = self.typing_box();
+        let input = typing_box.read(cx);
         let (text, cursor) = self.typed_at.as_ref()?;
         if input.cursor() != *cursor || !input.selected_range().is_empty() || input.value().as_ref() != text.as_str() {
             return None;
@@ -1424,12 +1435,20 @@ impl SessionView {
     /// `@`, and what
     /// `/model `, `/effort ` and `/autocompact ` can be given after their names.
     fn suggestions(&mut self, cx: &mut Context<Self>) -> Vec<Suggestion> {
-        let text = self.input.read(cx).value().to_string();
+        let text = self.typing_box().read(cx).value().to_string();
         if self.put_away.as_deref() == Some(text.as_str()) {
             return Vec::new();
         }
         let talk = &self.session.talk;
-        let Some(Typed { what, range, leads, alone }) = self.typing(cx) else { return Vec::new() };
+        let Some(Typed { what, range, mut leads, mut alone }) = self.typing(cx) else { return Vec::new() };
+        // In one's own words on a card, only what Claude reads in an answer: no command of k0's,
+        // no setting, nothing sent by itself — and no other session to tag.
+        if self.listing.is_some() {
+            if !matches!(what, Typing::Command(_)) {
+                return Vec::new();
+            }
+            (leads, alone) = (false, false);
+        }
         match what {
             Typing::Command(typed) => {
                 // In the middle of a message only what Claude can read there: not what k0 does
@@ -1531,7 +1550,7 @@ impl SessionView {
             self.tagged.push((picked.label.clone(), n.peer.clone()));
         }
         let cursor = picked.range.start + picked.becomes.len();
-        lists::apply(&self.input, lists::Edit { range: picked.range, text: picked.becomes, cursor }, window, cx);
+        lists::apply(&self.typing_box(), lists::Edit { range: picked.range, text: picked.becomes, cursor }, window, cx);
         if enter && picked.sends {
             self.send(window, cx);
         }
@@ -1542,6 +1561,8 @@ impl SessionView {
     /// Esc to put it away — or, with no list, to stop Claude — and ↑ in an empty box for the last
     /// message, as in a terminal.
     fn keys(&mut self, stroke: &Keystroke, window: &mut Window, cx: &mut Context<Self>) {
+        // The keyboard is in the message box: a list left open in one's own words is not its own.
+        self.listing = None;
         let list = self.suggestions(cx);
         // Enter and Tab on a line of a list are for the list, unless the list under `/` is open.
         if list.is_empty() && lists::key(&self.input, stroke, window, cx) {
@@ -1554,18 +1575,10 @@ impl SessionView {
         }
         let key = stroke.key.as_str();
         if !list.is_empty() {
-            match key {
-                "down" => self.chosen = (self.chosen + 1) % list.len(),
-                "up" => self.chosen = (self.chosen + list.len() - 1) % list.len(),
-                "tab" => {
-                    let picked = list[self.chosen.min(list.len() - 1)].clone();
-                    self.take(picked, false, window, cx);
-                }
-                "escape" => self.put_away = Some(self.input.read(cx).value().to_string()),
-                _ => return,
+            if self.list_keys(&list, key, false, window, cx) {
+                cx.stop_propagation();
+                cx.notify();
             }
-            cx.stop_propagation();
-            cx.notify();
             return;
         }
         if self.input.read(cx).value().is_empty() && self.question_keys(key, window, cx) {
@@ -1592,19 +1605,87 @@ impl SessionView {
         }
     }
 
-    fn list(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// The arrows, Tab and Esc on an open list — and Enter, where the box does not take it first.
+    /// True when the key was for the list.
+    fn list_keys(&mut self, list: &[Suggestion], key: &str, enter: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let picked = list[self.chosen.min(list.len() - 1)].clone();
+        match key {
+            "down" => self.chosen = (self.chosen + 1) % list.len(),
+            "up" => self.chosen = (self.chosen + list.len() - 1) % list.len(),
+            "tab" => self.take(picked, false, window, cx),
+            "enter" if enter => self.take(picked, true, window, cx),
+            "escape" => self.put_away = Some(self.typing_box().read(cx).value().to_string()),
+            _ => return false,
+        }
+        true
+    }
+
+    /// The keys of one's own words on a card while the list under `/` is open in them: the same
+    /// as in the message box. True when the key was for the list.
+    fn words_keys(&mut self, words: &Entity<TextareaState>, stroke: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.listing.as_ref() != Some(words) || stroke.modifiers.modified() {
+            return false;
+        }
         let list = self.suggestions(cx);
+        !list.is_empty() && self.list_keys(&list, stroke.key.as_str(), true, window, cx)
+    }
+
+    /// The box the list under `/` is for: the message box, or one's own words on a card.
+    fn typing_box(&self) -> Entity<TextareaState> {
+        self.listing.clone().unwrap_or_else(|| self.input.clone())
+    }
+
+    /// Something typed in one's own words on a card: the list under `/` opens there as it does in
+    /// the message box.
+    fn words_typed(&mut self, own: &Entity<TextareaState>, window: &mut Window, cx: &mut Context<Self>) {
+        self.chosen = 0;
+        self.listing = Some(own.clone());
+        let typed_at = {
+            let input = own.read(cx);
+            (input.value().to_string(), input.cursor())
+        };
+        if commands::typing(&typed_at.0, typed_at.1).is_some() {
+            cx.on_next_frame(window, |_, _, cx| cx.notify());
+        }
+        self.typed_at = Some(typed_at);
+        cx.notify();
+    }
+
+    /// The list under a `/` in one's own words on this card: the question it is written in, and
+    /// the list, placed from the corner of that box as the message box's is from its own.
+    fn words_list(&mut self, id: &str, cx: &mut Context<Self>) -> Option<(usize, AnyElement)> {
+        let listing = self.listing.clone()?;
+        let draft = self.drafts.get(id)?;
+        let q = (0..draft.count_words()).find(|q| draft.words(*q) == Some(&listing))?;
+        let drawn = draft.drawn(q)?.get().origin;
+        let list = self.suggestions(cx);
+        if list.is_empty() {
+            return None;
+        }
+        let slash = list[self.chosen.min(list.len() - 1)].range.start;
+        let at = listing.read(cx).range_to_bounds(&(slash..slash)).map_or(Point::default(), |b| b.origin - drawn);
+        Some((q, self.panel(list, at, cx)))
+    }
+
+    fn list(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        // A list open in one's own words on a card is drawn there, not over this box.
+        let list = if self.listing.is_some() { Vec::new() } else { self.suggestions(cx) };
         if list.is_empty() {
             return self.hint(cx);
         }
+        // On the `/` itself, just above its line — told from the box's corner, so that a window made
+        // smaller or a box that moves takes the list along. At the corner, before it has been drawn.
+        let slash = list[self.chosen.min(list.len() - 1)].range.start;
+        let drawn = self.box_drawn.get().origin;
+        let at = self.input.read(cx).range_to_bounds(&(slash..slash)).map_or(Point::default(), |b| b.origin - drawn);
+        Some(self.panel(list, at, cx))
+    }
+
+    /// The list itself, just above `at`.
+    fn panel(&self, list: Vec<Suggestion>, at: Point<Pixels>, cx: &mut Context<Self>) -> AnyElement {
         let valued = list.iter().any(|s| s.picked);
         let chosen = self.chosen.min(list.len() - 1);
         let muted = cx.theme().muted_foreground;
-        // On the `/` itself, just above its line — told from the box's corner, so that a window made
-        // smaller or a box that moves takes the list along. At the corner, before it has been drawn.
-        let slash = list[chosen].range.start;
-        let drawn = self.box_drawn.get().origin;
-        let at = self.input.read(cx).range_to_bounds(&(slash..slash)).map_or(Point::default(), |b| b.origin - drawn);
         let shown: Vec<(usize, Suggestion)> =
             list.into_iter().enumerate().skip(chosen.saturating_sub(7)).take(8).collect();
         let panel = div()
@@ -1646,7 +1727,7 @@ impl SessionView {
             .offset(point(px(0.), px(-4.)))
             .snap_to_window_with_margin(px(8.))
             .child(panel);
-        Some(div().absolute().left(at.x).top(at.y).child(deferred(above)).into_any_element())
+        div().absolute().left(at.x).top(at.y).child(deferred(above)).into_any_element()
     }
 
     /// What the command just written waits for, in a line over the box: nothing to pick.
@@ -2541,7 +2622,10 @@ impl SessionView {
                     .into_any_element()
             }
             Item::Tool { .. } => self.steps_row(ix, cx),
-            Item::Ask(ask) => asks::card(ix, &ask, self.drafts.get(&ask.request_id), self.cwd(), cx),
+            Item::Ask(ask) => {
+                let list = self.words_list(&ask.request_id, cx);
+                asks::card(ix, &ask, self.drafts.get(&ask.request_id), list, self.cwd(), cx)
+            }
             Item::Notice { text, bad } => {
                 div().text_sm().text_color(if bad { cx.theme().danger } else { muted }).child(text).into_any_element()
             }

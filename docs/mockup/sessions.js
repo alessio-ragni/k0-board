@@ -83,6 +83,8 @@ const COMMANDS = [
 ]
 // The other sessions, under an @: found by letters in their order, scattered through the name.
 const others = (s, typed) => S.filter(o => o !== s && o.items.length && [...typed.toLowerCase()].reduce((at, c) => at < 0 ? at : `${o.key}-${o.title}`.toLowerCase().indexOf(c, at) + 1 || -1, 0) >= 0)
+// k0's own: commands only at the start of a message, never in an answer.
+const OWN = ['/plan', '/terminal']
 const VALUES = {
   '/model': [['opus', 'Opus 5.5'], ['sonnet', 'Sonnet 5.5'], ['haiku', 'Haiku 5.5']],
   '/effort': K0.efforts.map(e => [e, '']),
