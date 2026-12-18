@@ -75,6 +75,12 @@ Claude runs there: it connects to k0 on the Mac.
   has twelve lines; three screens deep; never the text of an answer; never "pick up your phone"; the
   audio is held only while it is used (`docs/mobile/carplay-request.md`).
 
+## Where the car is built
+
+The logic is `mobile/core/src/car.rs` and its tests; the CarPlay scene is
+`mobile/app/ios/Runner/CarScene.swift`, which only draws, speaks and carries. A change to what the
+car does is made in the core, tried there, and drawn in the mockup.
+
 ## Checklist
 
 - [ ] Is it in the mockup first, on every device, or with the reason why not?

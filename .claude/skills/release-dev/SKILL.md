@@ -108,6 +108,12 @@ it for Wireless debugging", see `docs/mobile/README.md`) or `failed` with why. A
 locked, or whose Developer Mode is off, is the usual why. Nothing here waits for a person: what was
 not reached is said, and the release goes on.
 
+**k0 Car comes with the iPhone's app**: nothing else is built or installed for it. After each iPhone
+the script says `carplay <name>: on`, or `off` and why — usually that the CarPlay permission is not
+yet on the App ID (`docs/mobile/README.md`, *k0 Car*). Check it on what was installed, not on the
+hope: `codesign -d --entitlements :- mobile/app/build/ios-device/Build/Products/Release-iphoneos/Runner.app`
+has `com.apple.developer.carplay-voice-based-conversation` when it is on.
+
 **8 · The site on localhost.** <http://localhost:8080> is this folder, served by the globe of the
 `k0` column. Down, start it from k0 (`POST /api/server` with `{"path": "<this folder>", "action":
 "start"}` on `127.0.0.1:4319`), so that it outlives this session. Ask for each page that changed:
@@ -134,9 +140,10 @@ this command's or not planned. A line is never left out because it is grey.
 | Public release | ⚪ not this command: `/release-public` |
 | Public site | ⚪ not this command: `/release-public` (the site on localhost is in the local line) |
 | iPhone update | from `scripts/mobile.sh phones` |
+| CarPlay | from its `carplay` lines: 🟢 on in every iPhone installed, 🟡 off (say why), 🔴 no iPhone installed |
 | Android update | from `scripts/mobile.sh phones` |
 | Official Android app | ⚪ not planned: k0 Mobile does not go through the stores |
 | Official iPhone app | ⚪ not planned: k0 Mobile does not go through the stores |
 
-The two device lines come from `scripts/mobile.sh phones`: 🟢 when every line it printed says
+The device lines and CarPlay's come from `scripts/mobile.sh phones`: 🟢 when every line it printed says
 `done`, 🟡 when one was skipped or one failed and another did not, 🔴 when nothing was installed.

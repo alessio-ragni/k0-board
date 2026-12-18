@@ -303,11 +303,11 @@ out, for tests and simulators.
 |---|---|
 | `POST /api/pair` | `{code, name, kind: iphone\|android\|web}` → `{device, name, secret}`, or for `web` a cookie (`HttpOnly`, `SameSite=Strict`, `Secure`) and no secret; 403 with the reason |
 | `GET /api/me`, `DELETE /api/me` | who this is, and whether the Mac can write down what is said; out |
-| `GET /api/home?since=<stamp>` | `{stories, repos, open, stamp, now}`, or `{same: true, stamp, now}`. A story has `stand` (`stopped ask approve turn work planning none`), `note` (the same words: the colour of its note on the board, kept while its session sleeps), `wants` (one line, worked out in code), `here` (false when it is open in a Terminal), `next`, `planned` |
+| `GET /api/home?since=<stamp>` | `{stories, repos, open, stamp, now}`, or `{same: true, stamp, now}`. A story has `stand` (`stopped ask approve turn work planning none`), `note` (the same words: the colour of its note on the board, kept while its session sleeps), `wants` (one line, worked out in code), `here` (false when it is open in a Terminal), `next`, `planned`. With `car=<language>` (`en`, `it`), asked by k0 Car, a session waiting on the person also has `spoken`: one or two sentences to read aloud, written once by Claude on the Mac (no tools, the small model, the subscription) and `null` until they are ready |
 | `GET /api/session/:id/stream` | as §4.6 |
 | `GET /api/session/:id/history` | `{lines, cut, cwd}`: the end of the transcript, only what is shown of it |
 | `POST /api/session/:id/send` | `{op}`; where the session runs is k0's to say. Pictures are dropped |
-| `POST /api/story` | `{title, text, repo_path}` |
+| `POST /api/story` | `{title, text, repo_path, type?}`; a `type` that is not one of k0's is left out |
 | `POST /api/story/:id/start` | `{command}` (`k0-discuss`, `k0-plan`, `k0-work`, `k0-ultrawork`, `k0-verify`) or `{resume: true}` |
 | `POST /api/voice`, `…/:id?at=<byte>`, `…/:id/end`, `DELETE …/:id` | a recording begun (`{id, rate}`); a piece of its sound (16-bit mono) from byte `at` → `{have}`, what was already there kept once, `409 {have}` when something before it is missing; its text (`{text, ms}`); thrown away. One waits an hour for its device. What fails is written in `<k0 home>/logs/mobile.log` |
 
