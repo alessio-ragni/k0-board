@@ -60,6 +60,10 @@ Claude runs there: it connects to k0 on the Mac.
 - The choices of a question are read by number, with "or tell me something else" at the end. Show
   choices opens them to be pressed, and k0 is silent while they are up.
 - A new story is guided: what, in which repository, of what type, then read back for a yes.
+- **Flat and solid**: full colours, no gradients, nothing raised. New story is grey; colour is for
+  the groups, which are the states' own. While k0 speaks or listens there is a moving sound wave and
+  nothing around it, so that it is never taken for a button. Light and dark follow the car.
+- k0 speaks and listens in the phone's language.
 - **It has to flow.** Numbers, "go", yes and no are understood in code, and the summary is ready before
   it is asked for.
 - **A plan, a permission or the closing of a story needs a clear yes to that very question.**
