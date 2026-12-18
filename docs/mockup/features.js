@@ -104,7 +104,7 @@ const FEATURES = [
     mac:'⌘K, over everything: stories, epics, repositories, past conversations. Under the box, the repositories with sessions open and how many: a click keeps only one, another brings back all.', phone:'No: the list holds every session, and Stories every story.', tablet:'No: as on the phone.', web:'No: as on the phone.', car:'No: you say the name.',
     shots:['search', 'search, one repository', 'finder', 'finder-epics'] },
   { id:'new', name:'A new story', scene:'new',
-    mac:'From the plus over a column. The title is six words at most, joined by dashes.', phone:'You say it, then read it back, then it is created and can start planning.', tablet:'As on the phone.', web:'As on the phone.', car:'New story, on the first screen. k0 asks what you want, in which repository and of what type, reads it back, and creates it after a yes.',
+    mac:'From the plus over a column. The title is six words at most, joined by dashes.', phone:'You say it, then read it back, then it is created and can start planning. The repository is one line to change, already on the one you named.', tablet:'As on the phone.', web:'As on the phone.', car:'New story, on the first screen. k0 asks what you want, in which repository and of what type, reads it back, and creates it after a yes.',
     shots:['new-menu', 'editor'] },
   { id:'drive', name:'Continuous, for a whole drive', scene:'waiting',
     mac:'No: you are in front of it, and the notifications say who needs you.', phone:'No: it is there to be looked at. One session at a time, when you want.', tablet:'No: as on the phone.', web:'No: as on the phone.',

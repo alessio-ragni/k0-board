@@ -4,6 +4,10 @@
 //! The sound arrives while the person is still speaking, so at the end there is only the writing to
 //! wait for. It is 16-bit mono at 16 kHz, kept in memory and then in one file, which goes as soon as
 //! it has been heard.
+//!
+//! A phone on a train loses the network: a piece may come twice, or not come, and is sent again.
+//! Each says where in the recording it begins (`at`), so nothing is kept twice and a gap is asked for
+//! again; the phone keeps the whole recording until the text has come back.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -18,8 +22,8 @@ use crate::services::{cloud, dictate};
 const RATE: u32 = 16_000;
 /// Ten minutes. Nobody says more than that at a phone in one go.
 const MOST: usize = RATE as usize * 2 * 60 * 10;
-/// One left hanging by a phone that lost the network.
-const STALE: i64 = 15 * 60_000;
+/// One left hanging by a phone that lost the network: it may come back to it within the hour.
+const STALE: i64 = 60 * 60_000;
 
 struct Take {
     device: String,
@@ -32,6 +36,13 @@ pub struct Voice {
     takes: Mutex<HashMap<String, Take>>,
 }
 
+impl Voice {
+    #[cfg(test)]
+    pub fn test_take(&self, id: &str, device: &str) {
+        self.takes.lock().unwrap().insert(id.into(), Take { device: device.into(), sound: Vec::new(), heard: js::now() });
+    }
+}
+
 /// Whether this Mac can write down what is said.
 pub fn ready(app: &App) -> bool {
     dictate::find_whisper(app).is_some() && dictate::find_model(app).is_some()
@@ -40,13 +51,14 @@ pub fn ready(app: &App) -> bool {
 pub fn begin(app: &App, device: &str) -> Res {
     // Whisper takes a moment to wake: it does it while the person speaks.
     if !ready(app) || dictate::warm(app).is_none() {
+        super::jot(app, "voice: no Whisper on this Mac");
         return send(503, json!({"error": "This Mac has no Whisper to write down what you say. Write it instead."}));
     }
     let now = js::now();
     let id = cloud::random_uuid();
     let mut takes = app.svc.mobile.voice.takes.lock().unwrap();
-    // One at a time for each device: a new one is in place of the one it had.
-    takes.retain(|_, t| t.device != device && now - t.heard < STALE);
+    // Several may wait, one per recording the phone could not finish; an hour later they are gone.
+    takes.retain(|_, t| now - t.heard < STALE);
     takes.insert(id.clone(), Take { device: device.into(), sound: Vec::new(), heard: now });
     send(200, json!({"id": id, "rate": RATE}))
 }
@@ -55,15 +67,24 @@ fn gone() -> Res {
     send(404, json!({"error": "k0 lost that recording. Say it again."}))
 }
 
-pub fn more(app: &App, device: &str, id: &str, sound: &[u8]) -> Res {
+/// A piece of the recording, from byte `at` on (the end, when not said). Answers how much is here.
+pub fn more(app: &App, device: &str, id: &str, at: Option<usize>, sound: &[u8]) -> Res {
     let mut takes = app.svc.mobile.voice.takes.lock().unwrap();
     let Some(take) = takes.get_mut(id).filter(|t| t.device == device) else { return gone() };
-    if take.sound.len() + sound.len() > MOST {
+    let have = take.sound.len();
+    let at = at.unwrap_or(have);
+    // Something in between did not arrive: the phone sends again from here.
+    if at > have {
+        return send(409, json!({"error": "A piece is missing.", "have": have}));
+    }
+    // Sent twice: what is already here is not kept again.
+    let new = sound.get(have - at..).unwrap_or_default();
+    if have + new.len() > MOST {
         return send(413, json!({"error": "Ten minutes is the most k0 can hear in one go."}));
     }
-    take.sound.extend_from_slice(sound);
+    take.sound.extend_from_slice(new);
     take.heard = js::now();
-    send(200, json!({"ok": true}))
+    send(200, json!({"ok": true, "have": take.sound.len()}))
 }
 
 pub fn forget(app: &App, device: &str, id: &str) -> Res {
@@ -91,7 +112,10 @@ pub fn end(app: &App, device: &str, id: &str) -> Res {
     std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&wav, wave(&take.sound))).map_err(|e| e.to_string())?;
     let said = dictate::transcribe_live(app, &json!({"wav": wav.to_string_lossy()}), dictate::Opts::default());
     match said["error"].as_str() {
-        Some(why) => send(502, json!({"error": why})),
+        Some(why) => {
+            super::jot(app, &format!("voice: Whisper did not write down {} s: {why}", take.sound.len() / (RATE as usize * 2)));
+            send(502, json!({"error": why}))
+        }
         None => send(200, json!({"text": said["text"], "ms": said["ms"]})),
     }
 }

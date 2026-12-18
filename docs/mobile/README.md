@@ -44,7 +44,14 @@ as any other app does (`docs/contract.md` §4.6). The names are provisional.
 - The app asks for a face or a finger when it opens and after five minutes it was not touched. With
   *Keep the screen on* it does not ask again until it is left. A browser has no such thing: there,
   being connected is what counts.
-- What is said travels to the Mac while one speaks, is written down there by Whisper and deleted.
+- What is said is kept on the device first, in a file, and goes to the Mac from there while one
+  speaks: each piece says where it begins, so a piece sent twice is kept once and a gap is asked for
+  again. If the Mac does not answer, the recording stays on the device — closing the app does not
+  lose it — and is sent by itself when the Mac is back; its words land in the box it was said for.
+  Whisper writes it down on the Mac, and then it is deleted on both.
+- What is written in a box stays on the device until it is sent.
+- What goes wrong with a device — an answer that is an error, a code refused, Whisper failing — is
+  written in `~/.k0/logs/mobile.log` on the Mac, with the device's name.
 
 ## Switching it on
 
@@ -54,6 +61,14 @@ as any other app does (`docs/contract.md` §4.6). The names are provisional.
 3. **Connect a device**: the app reads the square, a browser opens the address and writes the code.
 
 Before going out, leave the Mac in *Away* with k0 open: it cannot be woken from here.
+
+## New versions on the phones
+
+`/release-dev` ends with `scripts/mobile.sh phones`: every iPhone and Android device the Mac reaches
+gets the new app, and the report says which did. An iPhone is reached by cable or on the same Wi-Fi
+(once Xcode has seen it by cable). An Android device by cable, or on the same Wi-Fi once paired:
+Developer options → Wireless debugging → *Pair device with pairing code*, then on the Mac
+`adb pair <address:port> <code>`. The app's version is k0's.
 
 ## Building it
 

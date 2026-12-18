@@ -203,7 +203,22 @@ class _TalkViewState extends State<TalkView> {
 
   void _typed() {
     k0.drafts[session.id] = _box.text;
+    k0.keepDrafts();
     setState(() {});
+  }
+
+  /// Words said earlier, which reached the Mac only now, are already in the draft: the box shows them.
+  late int _landed = k0.landed;
+  void _takeLanded() {
+    if (_landed == k0.landed) return;
+    _landed = k0.landed;
+    final now = k0.drafts[session.id] ?? '';
+    if (now != _box.text) {
+      _box.value = TextEditingValue(
+        text: now,
+        selection: TextSelection.collapsed(offset: now.length),
+      );
+    }
   }
 
   void _news() {
@@ -278,7 +293,7 @@ class _TalkViewState extends State<TalkView> {
   }
 
   Future<void> _speak(TextEditingController into) async {
-    final said = await listen(context, k0);
+    final said = await listen(context, k0, session.id);
     if (said == null || said.isEmpty || !mounted) return;
     into.text = joined(into.text, said);
     into.selection = TextSelection.collapsed(offset: into.text.length);
@@ -1106,6 +1121,7 @@ class _TalkViewState extends State<TalkView> {
 
   @override
   Widget build(BuildContext context) {
+    _takeLanded();
     final p = Paper.of(context), rows = _rows;
     final trouble = k0.trouble;
     return Column(
@@ -1162,6 +1178,16 @@ class _TalkViewState extends State<TalkView> {
                       Expanded(
                         child: Text(trouble, style: TextStyle(color: p.danger)),
                       ),
+                      Quiet('OK', k0.dismiss),
+                    ],
+                  ),
+                ),
+              if (k0.told case final news?)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Row(
+                    children: [
+                      Expanded(child: Text(news, style: quiet(context, 15))),
                       Quiet('OK', k0.dismiss),
                     ],
                   ),

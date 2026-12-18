@@ -290,6 +290,7 @@ textarea{flex:1;min-width:0;width:100%;background:var(--background);border:1px s
 .form h2{font-size:23px;line-height:1.25}
 .form label,.lab{font-size:15px;font-weight:600;display:grid;gap:6px}
 .form textarea{font-weight:400;font-size:16px}
+.form select{border:1px solid var(--border);border-radius:9px;padding:11px 12px;background:var(--background);font:16px var(--sans);width:100%;min-height:46px}
 .form input{border:1px solid var(--border);border-radius:9px;padding:11px 12px;background:var(--background);font:600 17px var(--sans);width:100%;min-width:0}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:7px}
 .chips button{border:1px solid var(--btn-edge);border-radius:999px;padding:9px 15px;font-size:15px;background:var(--btn)}

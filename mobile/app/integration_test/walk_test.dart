@@ -70,7 +70,6 @@ void main() {
       await tap(find.textContaining('Waiting'));
     }
 
-
     // Claude's words, a line of a list quoted, the list under a slash.
     await tap(find.text('Try-The-Phone'));
     await until(find.text('Write to Claude'));

@@ -309,7 +309,7 @@ out, for tests and simulators.
 | `POST /api/session/:id/send` | `{op}`; where the session runs is k0's to say. Pictures are dropped |
 | `POST /api/story` | `{title, text, repo_path}` |
 | `POST /api/story/:id/start` | `{command}` (`k0-discuss`, `k0-plan`, `k0-work`, `k0-ultrawork`, `k0-verify`) or `{resume: true}` |
-| `POST /api/voice`, `…/:id`, `…/:id/end`, `DELETE …/:id` | a recording begun (`{id, rate}`), its sound in pieces (16-bit mono), its text (`{text, ms}`), thrown away |
+| `POST /api/voice`, `…/:id?at=<byte>`, `…/:id/end`, `DELETE …/:id` | a recording begun (`{id, rate}`); a piece of its sound (16-bit mono) from byte `at` → `{have}`, what was already there kept once, `409 {have}` when something before it is missing; its text (`{text, ms}`); thrown away. One waits an hour for its device. What fails is written in `<k0 home>/logs/mobile.log` |
 
 ## 5. Shapes (A)
 

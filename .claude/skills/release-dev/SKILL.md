@@ -96,6 +96,18 @@ closed the script would replace the app at once: do not run it, say so, and wait
 Check the staged copy, not the hope: its version in `Info.plist`, `codesign --verify --deep
 --strict`, and *k0 local signing* as its authority (signed ad hoc, Dictate loses its permissions).
 
+**7½ · k0 Mobile, on the phones.** After the button, so the phones carry what was pushed:
+
+```bash
+scripts/mobile.sh web       # the page a browser opens, served by the k0 just built
+scripts/mobile.sh phones    # every iPhone and Android device this Mac reaches, by cable or on its Wi-Fi
+```
+
+It prints a line per device: `done <version>`, `skipped` (nothing reachable: say "plug it in, or pair
+it for Wireless debugging", see `docs/mobile/README.md`) or `failed` with why. A phone that is
+locked, or whose Developer Mode is off, is the usual why. Nothing here waits for a person: what was
+not reached is said, and the release goes on.
+
 **8 · The site on localhost.** <http://localhost:8080> is this folder, served by the globe of the
 `k0` column. Down, start it from k0 (`POST /api/server` with `{"path": "<this folder>", "action":
 "start"}` on `127.0.0.1:4319`), so that it outlives this session. Ask for each page that changed:
@@ -108,4 +120,23 @@ Check the staged copy, not the hope: its version in `Info.plist`, `codesign --ve
 
 In the user's language, short: the number and why that one; what is new, in their words; the
 addresses on localhost worth opening; where the built files are; that the button is there; what was
-not tried. Last line: when it is right, `/release-public`.
+not tried. Then the lights, as below. Last line: when it is right, `/release-public`.
+
+## The lights
+
+The report ends with this table, every time, in the user's language, one line each and in this order.
+🟢 done, 🟡 done in part or waiting on something (say what), 🔴 tried and failed (say why), ⚪ not
+this command's or not planned. A line is never left out because it is grey.
+
+| | |
+|---|---|
+| Local release | 🟢 the version behind *Update k0*, the candidate pushed (🔴 when a check or a test stopped it) |
+| Public release | ⚪ not this command: `/release-public` |
+| Public site | ⚪ not this command: `/release-public` (the site on localhost is in the local line) |
+| iPhone update | from `scripts/mobile.sh phones` |
+| Android update | from `scripts/mobile.sh phones` |
+| Official Android app | ⚪ not planned: k0 Mobile does not go through the stores |
+| Official iPhone app | ⚪ not planned: k0 Mobile does not go through the stores |
+
+The two device lines come from `scripts/mobile.sh phones`: 🟢 when every line it printed says
+`done`, 🟡 when one was skipped or one failed and another did not, 🔴 when nothing was installed.

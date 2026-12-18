@@ -2,8 +2,11 @@
 # Builds k0 Mobile: the app for iPhone and Android, and the version a browser opens.
 #
 #   scripts/mobile.sh web                 the page k0 serves to a browser, into web-mobile/
-#   scripts/mobile.sh ios [device]        built, signed and put on an iPhone connected to this Mac
-#   scripts/mobile.sh android [device]    the same on an Android phone or tablet
+#   scripts/mobile.sh ios [device]        built, signed and put on every iPhone this Mac reaches, by cable
+#                                         or on the same Wi-Fi (or on the one named)
+#   scripts/mobile.sh android [device]    the same on every Android phone and tablet: by cable, or over
+#                                         Wi-Fi once paired with "Wireless debugging"
+#   scripts/mobile.sh phones              both, and a line for each device: what /release-dev reports
 #   scripts/mobile.sh simulator           the shared core for the iOS simulator (then `flutter run`)
 #   scripts/mobile.sh core                the shared core alone, for every device
 #
@@ -52,7 +55,73 @@ team() {
   [ -f "$file" ] || { echo "error: say which Apple team signs it: K0_APPLE_TEAM=XXXXXXXXXX scripts/mobile.sh ios" >&2; exit 1; }
 }
 
-on() { if [ -n "${1:-}" ]; then echo "-d $1"; fi; }
+# The app takes k0's own version, and a build number that only grows.
+version="$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' "$root/Cargo.toml" | head -1)"
+build=$(( $(date +%s) / 60 ))
+named=(--build-name="$version" --build-number="$build")
+adb="${ANDROID_HOME:-$HOME/Library/Android/sdk}/platform-tools/adb"
+
+# One line per device, for whoever reads the end: `phone <kind> <name>: <done|skipped|failed> <why>`.
+said() { echo "phone $*"; }
+
+iphones() { # the iPhones and iPads this Mac reaches now: "<udid> <name>"
+  local list; list="$(mktemp)"
+  xcrun devicectl list devices --json-output "$list" >/dev/null 2>&1 || { rm -f "$list"; return; }
+  python3 - "$list" <<'PY'
+import json, sys
+for d in json.load(open(sys.argv[1]))["result"]["devices"]:
+    c, h = d.get("connectionProperties", {}), d.get("hardwareProperties", {})
+    if h.get("platform") == "iOS" and c.get("pairingState") == "paired" and c.get("transportType") in ("wired", "localNetwork"):
+        print(h.get("udid", ""), d.get("deviceProperties", {}).get("name", "iPhone").replace(" ", "-"))
+PY
+  rm -f "$list"
+}
+
+androids() { # by cable, and those paired for Wireless debugging that are on this Wi-Fi now
+  "$adb" mdns services 2>/dev/null | awk '/_adb-tls-connect/ {print $NF}' | while read -r at; do "$adb" connect "$at" >/dev/null 2>&1; done
+  "$adb" devices 2>/dev/null | awk 'NR > 1 && $2 == "device" {print $1}'
+}
+
+ios_all() { # [one]
+  team
+  core_ios aarch64-apple-ios device
+  local found; found="$(if [ -n "${1:-}" ]; then echo "$1 ${1}"; else iphones; fi)"
+  [ -n "$found" ] || { said "iphone -: skipped no iPhone by cable or on this Wi-Fi"; return 0; }
+  (cd "$app" && flutter build ios --release --config-only "${named[@]}" >/dev/null)
+  local app_dir="$app/build/ios-device/Build/Products/Release-iphoneos/Runner.app" first=1
+  while read -r udid name; do
+    # By xcodebuild, not by Flutter: it also puts a phone never used before on the team's list, without
+    # which Apple signs nothing for it.
+    if [ $first = 1 ] || [ -n "${1:-}" ]; then
+      if ! (cd "$app/ios" && xcodebuild -quiet -workspace Runner.xcworkspace -scheme Runner -configuration Release \
+        -destination "id=$udid" -allowProvisioningUpdates -allowProvisioningDeviceRegistration -derivedDataPath ../build/ios-device build); then
+        said "iphone $name: failed could not build or sign"; continue
+      fi
+      first=0
+    fi
+    if xcrun devicectl device install app --device "$udid" "$app_dir" >/dev/null 2>&1; then
+      said "iphone $name: done $version"
+    else
+      said "iphone $name: failed could not install (locked, or Developer Mode off?)"
+    fi
+  done <<< "$found"
+}
+
+android_all() { # [one]
+  core_android
+  local found; found="${1:-$(androids)}"
+  [ -n "$found" ] || { said "android -: skipped nothing by cable or paired on this Wi-Fi"; return 0; }
+  (cd "$app" && flutter build apk --release "${named[@]}" >/dev/null) || { said "android -: failed could not build"; return 0; }
+  for serial in $found; do
+    local name; name="$("$adb" -s "$serial" shell getprop ro.product.model 2>/dev/null | tr -d '\r ' )"
+    if "$adb" -s "$serial" install -r "$app/build/app/outputs/flutter-apk/app-release.apk" >/dev/null 2>&1 &&
+      "$adb" -s "$serial" shell dumpsys package com.k0board.k0_mobile 2>/dev/null | grep -q "versionName=$version"; then
+      said "android ${name:-$serial}: done $version"
+    else
+      said "android ${name:-$serial}: failed could not install"
+    fi
+  done
+}
 
 case "${1:-}" in
   core) core_ios aarch64-apple-ios device; core_ios aarch64-apple-ios-sim simulator; core_android; core_web ;;
@@ -60,26 +129,13 @@ case "${1:-}" in
   web)
     core_web
     # Everything the page needs comes from the Mac: no address outside is ever asked.
-    (cd "$app" && flutter build web --release --no-web-resources-cdn --no-source-maps)
+    (cd "$app" && flutter build web --release --no-web-resources-cdn --no-source-maps "${named[@]}")
     rm -rf "$root/web-mobile"
     cp -R "$app/build/web" "$root/web-mobile"
     echo "Built: $root/web-mobile"
     ;;
-  ios)
-    team
-    core_ios aarch64-apple-ios device
-    phone="${2:-$(xcrun xctrace list devices 2>/dev/null | sed -n '/^== Devices ==/,/^== /p' | sed -nE 's/^.*(iPhone|iPad).*\(([0-9A-Fa-f-]{20,})\)$/\2/p' | head -1)}"
-    [ -n "$phone" ] || { echo "error: no iPhone is connected to this Mac" >&2; exit 1; }
-    # By xcodebuild, not by Flutter: it also puts a phone never used before on the team's list, without
-    # which Apple signs nothing for it.
-    (cd "$app" && flutter build ios --release --config-only)
-    (cd "$app/ios" && xcodebuild -quiet -workspace Runner.xcworkspace -scheme Runner -configuration Release -destination "id=$phone" \
-      -allowProvisioningUpdates -allowProvisioningDeviceRegistration -derivedDataPath ../build/ios-device build)
-    xcrun devicectl device install app --device "$phone" "$app/build/ios-device/Build/Products/Release-iphoneos/Runner.app"
-    ;;
-  android)
-    core_android
-    (cd "$app" && flutter build apk --release && flutter install --release $(on "${2:-}"))
-    ;;
-  *) sed -n '2,10p' "$0" >&2; exit 2 ;;
+  ios) ios_all "${2:-}" ;;
+  android) android_all "${2:-}" ;;
+  phones) ios_all; android_all ;;
+  *) sed -n '2,13p' "$0" >&2; exit 2 ;;
 esac
