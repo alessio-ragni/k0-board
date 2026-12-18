@@ -38,7 +38,8 @@ development version.
   given. Behind, a tab with a star shows it before its dot, as a mark and not a button (a click goes to
   the tab); one without shows nothing, so that the names have the room. Only these have ⌘1…⌘9. They stay
   in sight while the others scroll, take at most 60% of the bar and then scroll among themselves. The
-  star lasts across a restart, until the tab is closed. Tabs are never dragged.
+  star lasts until the tab is closed: when k0 is opened again those tabs come back by themselves, asleep
+  and in their places, and the others do not. Tabs are never dragged.
 - **A double click on a session's tab** changes its name in the tab itself: the key stays outside the box. Enter or a
   click elsewhere keeps it, Esc does not; what k0 refuses stays there with why.
 - **Pages** come after them: Settings, then the page open (What's New, Changelog, Usage, Files). A page

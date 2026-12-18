@@ -53,6 +53,8 @@ fn main() {
         if restoring {
             k0_desk::update::reopen_tabs(cx);
         }
+        // The tabs with a star come back however k0 was closed; after an update they are open already.
+        desk::reopen_starred(cx);
         // Newer versions, looked for now and every hour.
         k0_desk::update::start(cx);
         if behind {

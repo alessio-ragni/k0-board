@@ -635,6 +635,25 @@ pub fn open_behind(wanted: Wanted, cx: &mut App, then: impl FnOnce(Result<(), St
     .detach();
 }
 
+/// At start: the tabs that had a star come back behind what is in front, asleep, in their places.
+/// One with no conversation to go back to, or already open, is left as it is.
+pub fn reopen_starred(cx: &mut App) {
+    let starred = crate::memory::starred();
+    if starred.is_empty() {
+        return;
+    }
+    let known = crate::memory::all();
+    for id in starred {
+        if is_open(&id, cx) {
+            continue;
+        }
+        if let Some(one) = known.iter().find(|r| r.session_id == id) {
+            // Their places come from the stars, not from which of them is ready first.
+            open_behind(Wanted::remembered(one), cx, |_, _| {});
+        }
+    }
+}
+
 pub fn open(wanted: Wanted, cx: &mut App) {
     open_then(wanted, cx, |_, _| {});
 }

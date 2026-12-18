@@ -44,7 +44,8 @@ and settings are all tabs or panels inside it.
 - **A tab with a star stays next to k0.** The session in front has a star on the left of its tab: a click puts the
   tab right after the board's, behind those that have one already, and there it stays whatever its
   colour becomes and however the others scroll. **⌘1…⌘9 are these tabs**, and only these. Seen from
-  another tab, only those with a star show one; to take it away, go to the tab and click it again. A star lasts across a restart of k0 and while the session sleeps, until its tab
+  another tab, only those with a star show one; to take it away, go to the tab and click it again. Closed and opened again, k0
+  brings them back, asleep and in their places; the others stay closed. A star lasts while the session sleeps, until its tab
   is closed. Together they take at most 60% of the bar, then scroll among themselves.
 - **The other sessions' tabs** go by colour: a strong red first (*Stopped*: its Claude
   went away halfway), then red (a question for you),

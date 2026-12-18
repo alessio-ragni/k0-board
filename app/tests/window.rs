@@ -1743,6 +1743,54 @@ fn the_tabs_with_a_star() {
     assert_eq!(page(&mut r), id(&mut r, "K4-Fourth"), "the one that needs the person most comes in front");
 }
 
+/// k0 closed and opened again: the tabs with a star come back in their places, asleep, behind
+/// what is in front; the others do not.
+fn the_starred_tabs_come_back() {
+    let scratch = std::env::temp_dir().join(format!("k0-stars-{}", std::process::id()));
+    let claude_home = scratch.join("claude");
+    std::fs::create_dir_all(claude_home.join("projects/tmp")).unwrap();
+    let one = |name: &str| k0_desk::memory::Remembered {
+        session_id: uuid::Uuid::new_v4().to_string(),
+        cwd: std::env::temp_dir(),
+        name: name.into(),
+        mode: "plan".into(),
+        story: None,
+        model: None,
+        effort: None,
+        stopped: false,
+    };
+    let (first, second, third) = (one("K31-First"), one("K32-Second"), one("K33-Third"));
+    // Written down in one order, starred in another.
+    for r in [&first, &second, &third] {
+        let line = r#"{"type":"user","message":{"role":"user","content":"before k0 was closed"}}"#;
+        std::fs::write(claude_home.join(format!("projects/tmp/{}.jsonl", r.session_id)), format!("{line}\n")).unwrap();
+        k0_desk::memory::keep(r.clone()).unwrap();
+    }
+    unsafe { std::env::set_var("CLAUDE_CONFIG_DIR", &claude_home) };
+    let never = uuid::Uuid::new_v4().to_string();
+    k0_desk::memory::keep_starred([third.session_id.as_str(), never.as_str(), first.session_id.as_str(), second.session_id.as_str()].into_iter()).unwrap();
+
+    let mut r = desk_rig(vec![opening(std::env::temp_dir(), None, Conversation::new(Mode::Plan), true, "K30-Open")]);
+    let d = desk_of(&mut r);
+    let front = page(&mut r);
+    r.cx.update(desk::reopen_starred);
+    wait_for(&mut r, "the stars back", |r| tab_titles(r).len() == 4);
+    assert_eq!(tab_titles(&mut r), ["K33-Third", "K31-First", "K32-Second", "K30-Open"], "in their places, the others after");
+    assert_eq!(page(&mut r), front, "what was in front stays in front");
+    let asleep = r.cx.update(|cx| d.read(cx).starred().iter().all(|s| s.read(cx).session().talk.phase == Phase::Off));
+    assert!(asleep, "asleep until somebody writes");
+    r.press("cmd-1");
+    assert_eq!(page(&mut r), Page::Session(session_named(&mut r, "K33-Third").entity_id()));
+    // Asked again, nothing doubles.
+    r.cx.update(desk::reopen_starred);
+    r.settle();
+    assert_eq!(tab_titles(&mut r).len(), 4);
+    assert!(k0_desk::memory::starred().contains(&never), "a star with nothing behind it is left as it is");
+    r.shot("tabs, the stars back after a restart");
+    unsafe { std::env::remove_var("CLAUDE_CONFIG_DIR") };
+    let _ = std::fs::remove_dir_all(&scratch);
+}
+
 /// The tabs with a star stay in sight while the others scroll, and leave them room.
 fn the_starred_tabs_stay_in_sight() {
     let name = |n: usize| format!("K{n}-A-Name-Long-Enough-To-Be-Read-Whole");
@@ -3793,6 +3841,7 @@ fn main() {
             ("the tabs scroll", the_tabs_scroll),
             ("the tabs with a star", the_tabs_with_a_star),
             ("the starred tabs stay in sight", the_starred_tabs_stay_in_sight),
+            ("the starred tabs come back", the_starred_tabs_come_back),
             ("updating and restarting", updating_and_restarting),
             ("the list under a slash", the_list_under_a_slash),
             ("sessions write to each other", sessions_write_to_each_other),
