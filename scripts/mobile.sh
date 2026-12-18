@@ -103,7 +103,7 @@ ios_all() { # [one]
       if (cd "$app/ios" && "${build[@]}" CODE_SIGN_ENTITLEMENTS=Runner/CarPlay.entitlements build >/dev/null 2>&1); then
         car="on"
       elif (cd "$app/ios" && "${build[@]}" build); then
-        car="off the App ID does not have the CarPlay permission yet"
+        car="off Apple would not sign it with CarPlay: the permission has to be on the App ID, and Xcode has to know iOS 26.4 or later"
       else
         said "iphone $name: failed could not build or sign"; continue
       fi
