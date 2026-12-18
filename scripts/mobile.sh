@@ -7,6 +7,10 @@
 #   scripts/mobile.sh android [device]    the same on every Android phone and tablet: by cable, or over
 #                                         Wi-Fi once paired with "Wireless debugging"
 #   scripts/mobile.sh phones              both, and a line for each device: what /release-dev reports
+#
+# k0 Car is in the iPhone's app: it is signed with Apple's CarPlay permission when the App ID has it
+# (developer.apple.com → Identifiers → the app → CarPlay Voice Based Conversation), and without it
+# otherwise. Either way a line `carplay <name>: on|off <why>` says which went on the phone.
 #   scripts/mobile.sh simulator           the shared core for the iOS simulator (then `flutter run`)
 #   scripts/mobile.sh core                the shared core alone, for every device
 #
@@ -88,19 +92,26 @@ ios_all() { # [one]
   local found; found="$(if [ -n "${1:-}" ]; then echo "$1 ${1}"; else iphones; fi)"
   [ -n "$found" ] || { said "iphone -: skipped no iPhone by cable or on this Wi-Fi"; return 0; }
   (cd "$app" && flutter build ios --release --config-only "${named[@]}" >/dev/null)
-  local app_dir="$app/build/ios-device/Build/Products/Release-iphoneos/Runner.app" first=1
+  local app_dir="$app/build/ios-device/Build/Products/Release-iphoneos/Runner.app" first=1 car="off not built"
   while read -r udid name; do
     # By xcodebuild, not by Flutter: it also puts a phone never used before on the team's list, without
     # which Apple signs nothing for it.
     if [ $first = 1 ] || [ -n "${1:-}" ]; then
-      if ! (cd "$app/ios" && xcodebuild -quiet -workspace Runner.xcworkspace -scheme Runner -configuration Release \
-        -destination "id=$udid" -allowProvisioningUpdates -allowProvisioningDeviceRegistration -derivedDataPath ../build/ios-device build); then
+      local build=(xcodebuild -quiet -workspace Runner.xcworkspace -scheme Runner -configuration Release
+        -destination "id=$udid" -allowProvisioningUpdates -allowProvisioningDeviceRegistration -derivedDataPath ../build/ios-device)
+      # With the car first; Apple refuses to sign it until the permission is on the App ID.
+      if (cd "$app/ios" && "${build[@]}" CODE_SIGN_ENTITLEMENTS=Runner/CarPlay.entitlements build >/dev/null 2>&1); then
+        car="on"
+      elif (cd "$app/ios" && "${build[@]}" build); then
+        car="off the App ID does not have the CarPlay permission yet"
+      else
         said "iphone $name: failed could not build or sign"; continue
       fi
       first=0
     fi
     if xcrun devicectl device install app --device "$udid" "$app_dir" >/dev/null 2>&1; then
       said "iphone $name: done $version"
+      echo "carplay $name: $car"
     else
       said "iphone $name: failed could not install (locked, or Developer Mode off?)"
     fi

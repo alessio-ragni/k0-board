@@ -28,7 +28,9 @@ class Mac {
   Mac({http.Client? client}) : _client = client ?? http.Client();
 
   final http.Client _client;
-  static const _kept = FlutterSecureStorage();
+  // Readable once the phone has been unlocked after it was switched on: the car speaks to the Mac with
+  // the phone locked in a pocket (docs/mobile/README.md, k0 Car).
+  static const _kept = FlutterSecureStorage(iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock));
 
   /// `https://your-mac.tailnet.ts.net`. In a browser, the page's own.
   String address = '';
@@ -41,6 +43,14 @@ class Mac {
     }
     address = await _kept.read(key: 'address') ?? '';
     _secret = await _kept.read(key: 'secret') ?? '';
+    // Kept before the car was there, readable only while unlocked: written again, once, the new way.
+    if (_secret.isNotEmpty && !await flag('locked-readable')) {
+      for (final (key, value) in [('address', address), ('secret', _secret)]) {
+        await _kept.delete(key: key);
+        await _kept.write(key: key, value: value);
+      }
+      await setFlag('locked-readable', true);
+    }
   }
 
   Future<void> forget() async {

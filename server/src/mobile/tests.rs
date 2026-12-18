@@ -179,3 +179,42 @@ fn a_recording_sent_again_is_kept_once_and_a_gap_is_asked_for() {
     jot(&s.app, "a line");
     assert!(std::fs::read_to_string(s.app.cfg.k0_home.join("logs/mobile.log")).unwrap().ends_with("a line\n"));
 }
+
+#[test]
+fn a_story_made_in_the_car_has_its_type_and_an_unknown_one_is_left_out() {
+    let s = scratch("mobile-car-type");
+    let repo = s.repo("shop");
+    for (kind, kept) in [("Bug", "Bug"), ("Sandwich", "")] {
+        let (code, made) = ask(&s, "POST", "/api/story", json!({"title": "Footer-Links", "text": "Fix them.", "repo_path": repo, "type": kind}));
+        assert_eq!(code, 200, "{made}");
+        assert_eq!(made["type"], kept, "{made}");
+    }
+}
+
+#[test]
+fn what_the_car_says_is_written_once_by_claude_without_tools_on_the_subscription() {
+    let s = scratch("mobile-car-said");
+    let claude = s.home().join("claude");
+    std::fs::write(&claude, "").unwrap();
+    *s.app.svc.writer.claude.lock().unwrap() = Some(claude.to_string_lossy().into_owned());
+    s.fake.on_run(|c| c.program.ends_with("/claude").then(|| Output::success("It wants you to approve the new tab colours.\n")));
+    let car = &s.app.svc.mobile.car;
+    assert_eq!(car.of(&s.app, "s1", "5", "en", "A plan to approve: colour the tab"), None, "the first time it is only started");
+    let mut said = None;
+    for _ in 0..200 {
+        said = car.of(&s.app, "s1", "5", "en", "A plan to approve: colour the tab");
+        if said.is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(said.as_deref(), Some("It wants you to approve the new tab colours."));
+    let runs: Vec<_> = s.fake.calls().into_iter().filter_map(|c| match c { crate::services::run::Call::Run(c) => Some(c), _ => None }).collect();
+    assert_eq!(runs.len(), 1, "once, not at every look");
+    let c = &runs[0];
+    assert!(c.args.windows(2).any(|w| w == ["--tools", ""]) && c.args.windows(2).any(|w| w == ["--model", "haiku"]), "{:?}", c.args);
+    assert!(c.env_remove.iter().any(|e| e == "ANTHROPIC_API_KEY"), "never on a key");
+    // Moved on: asked again, in Italian too.
+    assert_eq!(car.of(&s.app, "s1", "9", "it", "Another"), None);
+    assert!(c.args[1].contains("English"));
+}

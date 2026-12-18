@@ -158,7 +158,7 @@ function carScreen(c = car, all = S, up = awake) {
   if (c.screen === 'dash') return `<div class="car">${dock(false)}<div class="dash">${'<span class="app"></span>'.repeat(5)}${b('car-open', '<span class="k0i">k0</span>k0', {c:'open', aria:'Open k0'})}${'<span class="app"></span>'.repeat(2)}</div></div>`
   if (c.screen === 'home') {
     const cell = (a, i, t, x, n) => b(a, `<span class="gi ${x ? 'g-' + x : ''}">${i}${n ? `<em>${n}</em>` : ''}</span>${t}`, {c:'cell', x})
-    return frame(b('car-ask', `${icon.mic} Talk`, {c:''}), c.cont ? 'Quiet until you’re needed' : 'k0', `<div class="cgrid">${cell('car-new', icon.plus, 'New story')}${Object.entries(GROUPS).map(([g, [t]]) => cell('car-group', ico(g), t, g, inGroup(g, all).length)).join('')}</div>`)
+    return frame(b('car-ask', `${icon.mic} Talk`, {c:''}), c.cont ? 'Quiet until you’re needed' : 'k0', `<div class="cgrid">${cell('car-new', icon.plus, 'New story', 'new')}${Object.entries(GROUPS).map(([g, [t]]) => cell('car-group', ico(g), t, g, inGroup(g, all).length)).join('')}</div>`)
   }
   if (c.screen === 'list') {
     const rows = inGroup(c.group, all).slice(0, 12)

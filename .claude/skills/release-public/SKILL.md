@@ -107,6 +107,7 @@ this command's or not planned. A line is never left out because it is grey.
 | Public release | 🟢 the tag, the release and its zip there; 🔴 with what failed |
 | Public site | 🟢 k0-board.com answers with the new pages; 🔴 with what failed |
 | iPhone update | ⚪ not this command: the phones get what `/release-dev` built |
+| CarPlay | ⚪ not this command: it is in the iPhone's app, which `/release-dev` installs |
 | Android update | ⚪ not this command: the phones get what `/release-dev` built |
 | Official Android app | ⚪ not planned: k0 Mobile does not go through the stores |
 | Official iPhone app | ⚪ not planned: k0 Mobile does not go through the stores |
