@@ -6,10 +6,22 @@ backwards.
 
 ## [Unreleased]
 
-The bar over the board is one thin row, and the way back to the board is always easy to find.
+## [1.3.0] — 2026-12-18
+
+A session is given a new name from its own tab, without leaving it. The pictures of a UAT take you
+straight to what to look at, and wait for you to turn them. The bar over the board is one thin row, what
+is said on the phone is never lost, and a `/` in the answer to a question lists the skills.
 
 ### Added
 
+- **What you say on the phone is never lost.** It is kept on the phone first and goes to the Mac while you
+  speak. If the Mac does not answer, the recording stays on the phone, even with the app closed, and is sent
+  by itself when the Mac is back; its words land in the box you said them for. What you write in a box also
+  stays on the phone until it is sent.
+- **The repository of a new story is one line on the phone**, already on the one you named while speaking,
+  and changed with a tap.
+- **k0 Mobile is updated with k0.** Preparing a new version also puts the app on every iPhone and Android
+  device the Mac reaches, by cable or on the same Wi-Fi, and says which ones got it.
 - **An icon for each type of story**: Bug, Feature, Change, Question, Chore. A note shows the icon alone, and
   its word when you stop the pointer on it.
 - **What k0 itself adds to your use of Claude, day by day.** Usage had one figure for the week; now there is a
@@ -19,6 +31,11 @@ The bar over the board is one thin row, and the way back to the board is always 
 - **The Log of a story writes itself.** When Claude finishes a step of its list, k0 has the smallest model write
   two or three lines: what is done and what is left. It happens outside your conversation, at a
   small part of what it cost before, and what it uses is counted in the figure above.
+- **Change a session's name from its tab**: double-click it, write, Enter. The number stays, and the new name
+  is on the board and wherever the story is named. Esc leaves it as it was. Nothing has to be closed, and
+  Claude goes on working.
+- **The pictures of a UAT say where to look.** A red number on each thing that matters, three at most, with a
+  thin line round it, and below the picture what each number is. They are cut closer too.
 
 ### Changed
 
@@ -34,6 +51,8 @@ The bar over the board is one thin row, and the way back to the board is always 
 - **Changelog and Usage are in the k0 menu**, at the top of the screen, and no longer in the bar.
 - **The repository is picked in the title of Roadmap and Tickets**, the two views that need one. Board and List
   always show them all.
+- **The pictures are turned by hand**, with two buttons and nothing else: **< 1/12 >**. Nothing moves by
+  itself any more; ← and → on the keyboard do the same.
 
 ### Fixed
 
@@ -43,28 +62,6 @@ The bar over the board is one thin row, and the way back to the board is always 
   nothing opened there, and a skill's name had to be typed whole.
 - **The tabs with a star come back when k0 is opened again**, in their places and with their ⌘1, ⌘2, ⌘3,
   asleep until you write in them. Until now the star was kept, but the tab came back only after an update.
-
-## [1.3.0] — 2026-12-17
-
-A session is given a new name from its own tab, without leaving it. The pictures of a UAT take you
-straight to what to look at, and wait for you to turn them. The stars no longer take the room of the
-names in the bar, and the choice about the weekend is quieter.
-
-### Added
-
-- **Change a session's name from its tab**: double-click it, write, Enter. The number stays, and the new name
-  is on the board and wherever the story is named. Esc leaves it as it was. Nothing has to be closed, and
-  Claude goes on working.
-- **The pictures of a UAT say where to look.** A red number on each thing that matters, three at most, with a
-  thin line round it, and below the picture what each number is. They are cut closer too.
-
-### Changed
-
-- **The pictures are turned by hand**, with two buttons and nothing else: **< 1/12 >**. Nothing moves by
-  itself any more; ← and → on the keyboard do the same.
-
-### Fixed
-
 - **The star is only on the tab in front.** In 1.2.0 every tab showed an empty one, and fewer names fitted
   in the bar. Now you go to a tab to give it a star, or to take it away. A tab that has one still shows it
   when you are elsewhere, and a click there only opens the tab.
