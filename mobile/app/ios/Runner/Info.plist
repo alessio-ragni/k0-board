@@ -28,6 +28,8 @@
 	<string>To read the square your Mac shows, once, when you connect this device.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>To open k0, where your sessions can be answered.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>In the car, what you say to k0 is written down on this phone, to answer your sessions.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>What you say goes to your own Mac, which writes it down. Nobody else hears it.</string>
 	<key>LSRequiresIPhoneOS</key>
@@ -38,6 +40,17 @@
 		<false/>
 		<key>UISceneConfigurations</key>
 		<dict>
+			<key>CPTemplateApplicationSceneSessionRoleApplication</key>
+			<array>
+				<dict>
+					<key>UISceneClassName</key>
+					<string>CPTemplateApplicationScene</string>
+					<key>UISceneConfigurationName</key>
+					<string>car</string>
+					<key>UISceneDelegateClassName</key>
+					<string>CarScene</string>
+				</dict>
+			</array>
 			<key>UIWindowSceneSessionRoleApplication</key>
 			<array>
 				<dict>
