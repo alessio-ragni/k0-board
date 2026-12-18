@@ -41,6 +41,14 @@ and settings are all tabs or panels inside it.
 - Stories and epics can be **Postponed** or **Discarded**, always with a reason. They leave the
   way of the work — *next*, Ultrawork and the epic's progress skip them — and sit under the
   **Out** filter, off until it is switched on.
+- **Linked sessions sit under their root.** A session that waits on others, by an arrow of the board,
+  is their root: a conductor of `/k0-ultrawork` and the sessions it drives, a session and the story it
+  handed over to another repository, any story and those it waits on. Only the root has a tab; under
+  its bar a row shows the root and every session linked to it, each with its state's dot. A click
+  brings one in front in the same tab, the root brings you back, and ✓ is a linked session's Done.
+  One linked to two roots is in both rows; one whose root is closed has its tab again; found in the
+  search it opens in its root's tab. The root's tab, behind, has the colour of the one in its family
+  that needs you most. After a restart the arrows put it all back.
 - **A tab with a star stays next to k0.** The session in front has a star on the left of its tab: a click puts the
   tab right after the board's, behind those that have one already, and there it stays whatever its
   colour becomes and however the others scroll. **⌘1…⌘9 are these tabs**, and only these. Seen from
@@ -478,6 +486,7 @@ board/    the board, drawn natively (Board, List, Roadmap, Tickets); it tells th
 mac/      the menu bar, notifications, Terminal helpers and k0 Dictate (docs/mac.md)
 app/      the window
   desk          the one window: tabs, ⌘ keys, the board's events, the switch
+  linked        which sessions sit under which, from the board's arrows: only roots have a tab
   launcher      the one search (⌘K)
   session_view  one conversation     asks      the cards Claude waits on
   pages         Changelog, Usage, What's New, a repository's files

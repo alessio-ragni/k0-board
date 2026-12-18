@@ -3755,6 +3755,8 @@ impl Render for SessionView {
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
             .child(self.header(cx))
+            // Under the bar, the sessions linked to this one's root, when it has any.
+            .children(desk::linked_row(cx.entity_id(), cx))
             .child(
                 div()
                     .id("session-body")

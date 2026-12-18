@@ -502,3 +502,11 @@ textarea{flex:1;min-width:0;width:100%;background:var(--background);border:1px s
 .show .count{min-width:5ch;text-align:center;font-weight:550}
 .show .big{flex:1;display:grid;place-items:center}.show .big .pic{width:min(420px,86%);height:200px;gap:14px;padding:0 40px}.show .big .pic i{height:14px}
 .show .told{display:grid;gap:8px;padding:0 20px 20px}.show .say{display:flex;align-items:center;gap:8px;font-weight:550}.show .told .pass{color:var(--day-under)}.show .told .fail{color:var(--day-over)}
+/* The sessions linked to a root, in a row under the bar: the root first, a click brings one in front. */
+.linked{display:flex;align-items:center;gap:6px;padding:6px 24px;border-bottom:1px solid var(--border);background:var(--background);overflow-x:auto;flex:none}
+.linked small{color:var(--muted-foreground);flex:none}
+.lchip{display:flex;align-items:center;flex:none;border:1px solid var(--border);border-radius:6px;font-size:13px}
+.lchip:not(.front):hover{background:var(--accent)}
+.lchip.front{background:var(--c);border-color:var(--c);color:#1f2328}
+.lchip button{display:flex;align-items:center;gap:6px;height:24px;padding:0 8px;white-space:nowrap}
+.lchip .ldone{padding:0 6px;opacity:.6}.lchip .ldone:hover{opacity:1}

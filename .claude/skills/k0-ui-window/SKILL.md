@@ -29,7 +29,8 @@ development version.
 
 ## The tab strip
 
-- **It is the title bar.** One bar: no second row of tabs under it.
+- **It is the title bar.** One bar: no second row of tabs under it. (The row of linked sessions
+  under a session's bar is not tabs: see *Linked sessions*.)
 - **The board** is always first, never closes, ⌘0. Its tab is **always filled**, in front or not, in the
   colour of the Update button: dark on light paper, light on dark. With it in front a line of that
   colour, 3 px, runs under the tabs the whole width: what a session's bar is to its tab.
@@ -60,6 +61,21 @@ development version.
   here, and opens the search.
 - **On the right, only the update**: the Update button when one is downloaded, or what it is
   doing. It never gets pushed out. Settings is not there: it is a page.
+
+## Linked sessions
+
+- **A session that waits on others is their root**: a conductor of `/k0-ultrawork` and the stories it
+  drives, a session and the story it handed over (`k0-handover`), any story and those its arrows
+  point to. Only sessions open in the window count (`app/src/linked.rs`).
+- **Only the root has a tab.** A linked session has none, even with a star; it gets its tab back once
+  no root of it is open. The root's tab, behind, has the colour of the most pressing of its family;
+  in front, the colour of the bar under it.
+- **Under the root's bar, a row**: the root first, in bold, then every linked session in one flat row,
+  each with its state's dot, the one in front filled with its colour. A click brings one in front in
+  the same tab; ✓ on a linked one is its Done, exactly as its own button. One under two roots is in
+  both rows, and its tab is the root it was gone to from.
+- Found in the search, from a link or a notification, a linked session opens in its root's tab.
+  Nothing is remembered for it: after a restart the arrows put everything back.
 
 ## The search
 

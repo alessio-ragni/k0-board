@@ -3,12 +3,19 @@
 
 // The sessions as the Mac shows them: those with a star first, in the order they were given it, then
 // the others by colour.
-const starred = () => nav.mac.stars.map(get).filter(s => s && s.st !== 'none')
+const starred = () => nav.mac.stars.map(get).filter(s => s && s.st !== 'none' && !rootsOf(s).length)
+// The root whose tab is in front: the session itself, or the root it was gone to from.
+function frontRoot() {
+  const n = nav.mac, s = n.v === 'session' && get(n.k)
+  if (!s) return null
+  const roots = rootsOf(s)
+  return roots.length ? roots.find(r => r.key === n.from) || roots[0] : s
+}
 function macStrip() {
-  const n = nav.mac, front = n.v === 'session' && get(n.k), stars = starred()
+  const n = nav.mac, front = frontRoot(), stars = starred()
   const tab = (s, i) => { const on = n.stars.includes(s.key); if (n.renaming === s.key) return `<span class="tab front st-${onBoard(s)}"><label class="naming">${s.key}-<input data-rename="${s.key}" value="${esc(s.title)}" aria-label="The name of ${s.key}"></label></span>`
     return `<span class="tab st-${onBoard(s)} ${s === front ? 'front' : ''}">${s === front ? b('star', icon.star, {d:'mac', k:s.key, c:'star ' + (on ? 'on' : ''), aria:on ? 'Remove the star' : 'Star: keep it next to k0', more:`title="${on ? 'Remove the star' : 'Star: keep it next to k0'}"`}) : ''}${b('open', `${s === front ? '' : `${on ? `<span class="starmark">${icon.star}</span>` : ''}<span class="dot st-${onBoard(s)}"></span>`}<span>${esc(name(s))}</span>${on && i < 9 ? `<kbd>⌘${i + 1}</kbd>` : ''}`, {d:'mac', k:s.key, c:'', aria:`${name(s)}, ${stateOf(s)}`})}${s === front ? b('untab', '×', {d:'mac', c:'x', aria:'Close the tab'}) : ''}</span>` }
-  return `<nav class="strip" aria-label="Tabs">${b('home', `k0 <kbd>${keyOf('0')}</kbd>`, {d:'mac', c:'board', aria:'The board'})}${stars.length ? `<div class="tabs starred" data-s="mac-stars" data-tabs>${stars.map(tab).join('')}</div>` : ''}<div class="tabs" data-s="mac-tabs" data-tabs>${live().filter(s => !n.stars.includes(s.key)).map(tab).join('')}</div>${b('find', '<span data-more></span>', {d:'mac', c:'more', aria:'Search every session'})}</nav>${front ? '' : '<div class="board-line"></div>'}`
+  return `<nav class="strip" aria-label="Tabs">${b('home', `k0 <kbd>${keyOf('0')}</kbd>`, {d:'mac', c:'board', aria:'The board'})}${stars.length ? `<div class="tabs starred" data-s="mac-stars" data-tabs>${stars.map(tab).join('')}</div>` : ''}<div class="tabs" data-s="mac-tabs" data-tabs>${tabbed().filter(s => !n.stars.includes(s.key)).map(tab).join('')}</div>${b('find', '<span data-more></span>', {d:'mac', c:'more', aria:'Search every session'})}</nav>${front ? '' : '<div class="board-line"></div>'}`
 }
 
 const heading = t => `<h6>${t}</h6>`
@@ -135,7 +142,15 @@ function findRepos() {
 }
 const search = () => nav.mac.find === null ? '' : `<div class="veil find" data-a="unfind" data-d="mac"><div class="sheet" role="dialog" aria-label="Search" data-a="stay"><div class="q"><input data-f="mac:find:q" placeholder="K42, a word of a title or of the notes, an epic, a repository, a session…" aria-label="Search" value="${esc(nav.mac.find)}">${b('none', 'Open a folder…', {})}</div><div class="repos">${findRepos()}</div><div class="hits" data-hits>${found()}</div><footer>↵ session&emsp;⌘↵ on the board&emsp;↑↓ move&emsp;esc close</footer></div></div>`
 
+// Under the bar of a root, or of one linked to it: the root, then every session under it. A click
+// brings one in front in the same tab; ✓ is its Done.
+function linkedRow(s) {
+  const root = frontRoot(), all = root ? [root, ...under(root)] : []
+  if (all.length < 2) return ''
+  const chip = m => `<span class="lchip ${m === s ? `front st-${onBoard(m)}` : ''}">${b('lopen', `${m === s ? '' : `<span class="dot st-${onBoard(m)}"></span>`}<span>${m === root ? `<b>${esc(name(m))}</b>` : esc(name(m))}</span>`, {d:'mac', k:m.key, x:root.key, c:'', aria:`${name(m)}, ${stateOf(m)}`})}${m === root ? '' : b('step', '✓', {d:'mac', k:m.key, x:'Done', c:'ldone', aria:`Done: close ${m.key}`})}</span>`
+  return `<nav class="linked" aria-label="Linked sessions"><small>${all.length - 1} linked</small>${all.map(chip).join('')}</nav>`
+}
 function mac() {
   const n = nav.mac, s = n.v === 'session' && get(n.k)
-  return `<div class="device mac">${macStrip()}${s ? `${bar(s, 'mac')}<div class="desk ${n.file || n.uat && s.uat ? 'reading' : n.panel ? 'with-panel' : ''}"><div class="right">${talk(s, 'mac')}${composer(s, 'mac')}</div>${n.file ? viewer(n.file) : n.uat && s.uat ? uat(s) : n.panel ? panel(s) : ''}</div>` : board()}${search()}</div>`
+  return `<div class="device mac">${macStrip()}${s ? `${bar(s, 'mac')}${linkedRow(s)}<div class="desk ${n.file || n.uat && s.uat ? 'reading' : n.panel ? 'with-panel' : ''}"><div class="right">${talk(s, 'mac')}${composer(s, 'mac')}</div>${n.file ? viewer(n.file) : n.uat && s.uat ? uat(s) : n.panel ? panel(s) : ''}</div>` : board()}${search()}</div>`
 }

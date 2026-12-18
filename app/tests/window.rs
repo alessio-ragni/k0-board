@@ -733,6 +733,47 @@ fn a_handover_is_a_click_away() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+/// A conductor and the sessions it drives: one tab, and a row under its bar to go from one to another.
+fn linked_sessions_under_their_root() {
+    let on = |story: i64, name: &str| {
+        let mut o = opening(std::env::temp_dir(), None, Conversation::new(Mode::Plan), false, name);
+        o.story = Some(story);
+        o
+    };
+    let mut r = desk_rig(vec![on(901, "K901-Ultrawork-Trial"), on(902, "K902-Engine-Tests"), on(903, "K903-Sign-Helper"), on(904, "K904-Elsewhere")]);
+    let d = desk_of(&mut r);
+    assert_eq!(tab_titles(&mut r).len(), 4, "no arrows, a tab each");
+    // The conductor waits on what it drives, and K904 waits on K903 too: K903 is under both.
+    r.cx.update(|cx| cx.set_global(desk::Arrows([(901, vec![902, 903]), (904, vec![903])].into())));
+    r.settle();
+    let mut titles = tab_titles(&mut r);
+    titles.sort();
+    assert_eq!(titles, vec!["K901-Ultrawork-Trial".to_string(), "K904-Elsewhere".to_string()], "only the roots have a tab");
+    let conductor = session_named(&mut r, "K901-Ultrawork-Trial");
+    r.on(|w, cx| d.update(cx, |d, cx| d.go_to(conductor.entity_id(), w, cx)));
+    r.view = conductor.clone();
+    assert!(shown(&mut r, "linked-row"), "the row under the conductor's bar");
+    r.shot("linked sessions under their root");
+    // A click on one of the row: it comes in front, and the conductor's tab stays the one in front.
+    r.click(("linked", 1usize));
+    r.settle();
+    let tests = session_named(&mut r, "K902-Engine-Tests");
+    assert_eq!(page(&mut r), Page::Session(tests.entity_id()));
+    assert_eq!(r.cx.update(|cx| d.read(cx).front_root()), Some(conductor.entity_id()));
+    r.view = tests.clone();
+    assert!(shown(&mut r, "linked-row"), "the row stays in sight");
+    r.shot("a linked session in front");
+    // The one under two roots is in both rows.
+    let other = session_named(&mut r, "K904-Elsewhere");
+    r.on(|w, cx| d.update(cx, |d, cx| d.go_to(other.entity_id(), w, cx)));
+    r.view = other.clone();
+    assert!(shown(&mut r, ("linked", 1usize)), "K903 under K904 too");
+    // The root closed, its sessions have their tabs again.
+    r.cx.update(|cx| cx.set_global(desk::Arrows(Default::default())));
+    r.settle();
+    assert_eq!(tab_titles(&mut r).len(), 4);
+}
+
 /// One colour for a story: its note's, on its tab, in Story, in a message, in ⌘K and under an `@`.
 fn one_colour_for_a_story() {
     use k0_desk::look;
@@ -3873,6 +3914,7 @@ fn main() {
             ("the files panel is dragged", the_files_panel_is_dragged),
             ("where it sits", where_it_sits),
             ("a handover is a click away", a_handover_is_a_click_away),
+            ("linked sessions under their root", linked_sessions_under_their_root),
             ("one colour for a story", one_colour_for_a_story),
             ("an epic is named like a story", an_epic_is_named_like_a_story),
             ("back and forward", back_and_forward),
