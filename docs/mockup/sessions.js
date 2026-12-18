@@ -63,13 +63,6 @@ const seed = () => [
       { title:'Making a PDF', steps:[{ does:'Press Export PDF', sees:'The PDF is in Downloads', st:'todo', test:true }, { does:'Open it on your phone', sees:'The page fits the screen', st:'blocked', note:'It needs your phone.' }, { does:'Close the file', sees:'The panel is back', st:'todo' }] }] },
     items:[ {you:'Open the files beside the conversation.'}, {cl:'<p>Done. A file opens on the right, or over the whole width.</p>'},
       {from:'K4-Pricing-Page', said:'Which command opens a file from the page?'}, {cl:'<p>I told K4: a click on its name is enough, no command is needed.</p>'} ] },
-  { key:'K20', title:'Ultrawork-Rust-Port', repo:'k0-desk', st:'turn', ago:'1 min', mode:'free', planned:true, effort:'high', model:'Opus 5.5', used:438, compacts:'1M', wants:'', tldr:'The conductor of Rust-Port: one session for each story left.',
-    epic:['K3', 'Rust-Port', 1, 4], before:[], after:[['K21', 'Engine-Tests', 'Working'], ['K22', 'Sign-Helper', 'Your turn']], not:[], tasks:[], files:[], drives:['K21', 'K22'],
-    items:[ {you:'/k0-ultrawork K3'}, {cl:'<p>Two sessions are open, one for each story left: <s>K21</s> and <s>K22</s>. They are in the row under this bar, not in the strip.</p>'} ] },
-  { key:'K21', title:'Engine-Tests', repo:'k0-desk', st:'work', ago:'2 min', mode:'free', planned:true, doing:'Running cargo test', since:Date.now() - 128e3, effort:'high', model:'Opus 5.5', used:96, compacts:'1M', wants:'', tldr:'The engine has its own tests.',
-    epic:['K3', 'Rust-Port', 1, 4], before:[], after:[], not:[], tasks:[], files:[], items:[ {you:'/k0-work K21'}, {steps:[['Bash', 'cargo test -p k0-engine', '']], live:true} ] },
-  { key:'K22', title:'Sign-Helper', repo:'k0-desk', st:'turn', ago:'6 min', mode:'free', planned:true, effort:'high', model:'Opus 5.5', used:150, compacts:'1M', wants:'', tldr:'The helper is signed with the app.',
-    epic:['K3', 'Rust-Port', 1, 4], before:[], after:[], not:[], tasks:[], files:[], items:[ {you:'/k0-work K22'}, {cl:'<p>The helper is signed and merged. Press Done when you have looked at it.</p>'} ] },
   { key:'K5', title:'Blog-Rss', repo:'site', st:'none', board:'Planned', planned:true, ago:'6 h', mode:'plan', wants:'', tldr:'The blog can be followed from a feed reader.', items:[] },
   { key:'K8', title:'Split-Invoice-Lines', repo:'payments', st:'none', board:'Backlog', ago:'2 d', mode:'plan', wants:'', tldr:'An invoice shows one line for each thing bought.', items:[] },
 ]
@@ -106,6 +99,17 @@ const get = k => S.find(s => s.key === k)
 const name = s => `${s.key}-${s.title}`
 const spoken = s => s.title.replace(/-/g, ' ')
 const live = () => S.filter(s => s.st !== 'none').sort((a, b) => ORDER.indexOf(a.st) - ORDER.indexOf(b.st))
+// A conductor and the two sessions it drives: on the page only in the scene of linked sessions, so that
+// the other scenes count the sessions they always did.
+const LINKED = () => [
+  { key:'K30', title:'Ultrawork-Rust-Port', repo:'k0-desk', st:'turn', ago:'1 min', mode:'free', planned:true, effort:'high', model:'Opus 5.5', used:438, compacts:'1M', wants:'', tldr:'The conductor of Rust-Port: one session for each story left.',
+    epic:['K3', 'Rust-Port', 1, 4], before:[], after:[['K31', 'Engine-Tests', 'Working'], ['K32', 'Sign-Helper', 'Your turn']], not:[], tasks:[], files:[], drives:['K31', 'K32'],
+    items:[ {you:'/k0-ultrawork K3'}, {cl:'<p>Two sessions are open, one for each story left: <s>K31</s> and <s>K32</s>. They are in the row under this bar, not in the strip.</p>'} ] },
+  { key:'K31', title:'Engine-Tests', repo:'k0-desk', st:'work', ago:'2 min', mode:'free', planned:true, doing:'Running cargo test', since:Date.now() - 128e3, effort:'high', model:'Opus 5.5', used:96, compacts:'1M', wants:'', tldr:'The engine has its own tests.',
+    epic:['K3', 'Rust-Port', 1, 4], before:[], after:[], not:[], tasks:[], files:[], items:[ {you:'/k0-work K31'}, {steps:[['Bash', 'cargo test -p k0-engine', '']], live:true} ] },
+  { key:'K32', title:'Sign-Helper', repo:'k0-desk', st:'turn', ago:'6 min', mode:'free', planned:true, effort:'high', model:'Opus 5.5', used:150, compacts:'1M', wants:'', tldr:'The helper is signed with the app.',
+    epic:['K3', 'Rust-Port', 1, 4], before:[], after:[], not:[], tasks:[], files:[], items:[ {you:'/k0-work K32'}, {cl:'<p>The helper is signed and merged. Press Done when you have looked at it.</p>'} ] },
+]
 // Who sits under whom, as the board's arrows say: `drives` are the stories a session waits on (a
 // conductor's, a handover's, any arrow). Only those with a session open count. One under a root has
 // no tab on the Mac: it is in the row under its root's bar, and under every root it is linked to.

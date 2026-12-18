@@ -1134,6 +1134,8 @@ pub struct DeskView {
     families: crate::linked::Families<EntityId>,
     /// The root a linked session in front was gone to from, when it is under more than one.
     entered_from: Option<EntityId>,
+    /// The arrows the board last had, so that only a change of them is written.
+    board_arrows: Option<HashMap<i64, Vec<i64>>>,
     renaming: Option<Renaming>,
     _subscriptions: Vec<Subscription>,
 }
@@ -1148,7 +1150,7 @@ impl DeskView {
             cx.subscribe_in(&board, window, Self::board_said),
             // The stories' names and states, for the links in the conversations, read again as the
             // board changes, whatever page is in front.
-            cx.observe(&board, |_, board, cx| {
+            cx.observe(&board, |this, board, cx| {
                 let board = board.read(cx);
                 if board.board().is_none() {
                     return;
@@ -1160,7 +1162,9 @@ impl DeskView {
                 if cx.try_global::<StoryNames>().is_none_or(|n| n.0 != names) {
                     cx.set_global(StoryNames(names));
                 }
-                if cx.try_global::<Arrows>().is_none_or(|a| *a != arrows) {
+                // Written only when the board's own arrows change, not at every round of it.
+                if this.board_arrows.as_ref() != Some(&arrows.0) {
+                    this.board_arrows = Some(arrows.0.clone());
                     cx.set_global(arrows);
                     cx.notify();
                 }
@@ -1201,6 +1205,7 @@ impl DeskView {
             waiting_since: HashMap::new(),
             families: crate::linked::Families::flat(&[]),
             entered_from: None,
+            board_arrows: None,
             clock: 0,
             page: Page::Board,
             back: Page::Board,

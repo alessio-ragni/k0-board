@@ -746,6 +746,8 @@ fn linked_sessions_under_their_root() {
     // The conductor waits on what it drives, and K904 waits on K903 too: K903 is under both.
     r.cx.update(|cx| cx.set_global(desk::Arrows([(901, vec![902, 903]), (904, vec![903])].into())));
     r.settle();
+    // The window reads the arrows again as it draws.
+    shown(&mut r, "session");
     let mut titles = tab_titles(&mut r);
     titles.sort();
     assert_eq!(titles, vec!["K901-Ultrawork-Trial".to_string(), "K904-Elsewhere".to_string()], "only the roots have a tab");
@@ -771,6 +773,7 @@ fn linked_sessions_under_their_root() {
     // The root closed, its sessions have their tabs again.
     r.cx.update(|cx| cx.set_global(desk::Arrows(Default::default())));
     r.settle();
+    shown(&mut r, "session");
     assert_eq!(tab_titles(&mut r).len(), 4);
 }
 
