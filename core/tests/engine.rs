@@ -1332,3 +1332,25 @@ fn a_uat_goes_into_the_file_of_its_story_and_comes_back() {
         }
     }
 }
+
+#[test]
+fn a_story_moves_to_the_repository_of_the_session_that_takes_it() {
+    let (db, _d) = fresh("move-repo");
+    let epic = db.create_epic(NewEpic { title: "e".into(), project_path: "/tmp/wrong".into(), ..Default::default() }).unwrap();
+    let s = db
+        .create_story(NewStory { title: "s".into(), project_path: "/tmp/wrong".into(), epic_id: Some(id(&epic)), ..Default::default() })
+        .unwrap();
+    let task = db.create_story(NewStory { title: "t".into(), project_path: "/tmp/wrong".into(), parent_story_id: Some(id(&s)), ..Default::default() }).unwrap();
+    let key = s["key"].clone();
+
+    let moved = db.move_story_repo(id(&s), "/tmp/right").unwrap();
+    assert_eq!(moved, vec![(id(&s), "/tmp/wrong".to_string()), (id(&task), "/tmp/wrong".to_string())]);
+    let now = db.get_story(id(&s)).unwrap().unwrap();
+    assert_eq!(now["project_path"], "/tmp/right");
+    assert_eq!(now["key"], key, "the key stays: one story, one number");
+    assert_eq!(now["epic_id"], Value::Null, "an epic of the repository left behind lets it go");
+    assert_eq!(db.get_story(id(&task)).unwrap().unwrap()["project_path"], "/tmp/right", "its tasks go with it");
+    assert_eq!(db.stories_of_project("/tmp/wrong").unwrap().len(), 0);
+
+    assert!(db.move_story_repo(id(&s), "/tmp/right").unwrap().is_empty(), "already there: nothing moves");
+}

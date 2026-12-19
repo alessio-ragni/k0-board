@@ -39,6 +39,17 @@ pub fn e(err: k0_core::Error) -> String {
     err.0
 }
 
+/// The `repo` an attaching session sent — the folder it works in — as the repository it belongs
+/// to: a worktree counts as the repository it came from. `None` when it sent none, or the folder
+/// is not there.
+fn attach_repo(app: &App, body: &Row) -> Option<String> {
+    let raw = js::s(body, "repo").map(js::trim).filter(|r| !r.is_empty())?.trim_end_matches('/').to_string();
+    if !std::path::Path::new(&raw).is_dir() {
+        return None;
+    }
+    services::sessions::repo_of(&raw, &mut Default::default(), &app.cfg.home)
+}
+
 fn row_or_null(r: Option<Row>) -> Value {
     r.map(Value::Object).unwrap_or(Value::Null)
 }
@@ -1033,11 +1044,26 @@ fn backlog_api(app: &App, db: &Db, req: &Req, seg: &[&str]) -> Res {
             return match backlog::attach_request(db, sid, &body).map_err(e)? {
                 Attach::No(code, msg) => send(code, json!({"error": msg})),
                 Attach::Yes { session_id, command, already } => {
-                    if !already {
-                        if let Some(old) = js::s(&story, "session_id") {
-                            watcher::forget_session(app, old);
+                    // The story goes where the session taking it works, its key unchanged.
+                    let moved = attach_repo(app, &body)
+                        .filter(|r| Some(r.as_str()) != js::s(&story, "project_path"))
+                        .map(|r| db.move_story_repo(sid, &r))
+                        .transpose()
+                        .map_err(e)?
+                        .unwrap_or_default();
+                    for (mid, from) in &moved {
+                        if app.backlog_on() {
+                            if let Some(key) = db.get_story(*mid).map_err(e)?.and_then(|s| js::s(&s, "key").map(String::from)) {
+                                mirror::remove_story(&key, from);
+                            }
                         }
-                        db.attach_session(sid, &session_id, Some(&command)).map_err(e)?;
+                        if *mid != sid {
+                            mirror_story(app, db, *mid);
+                        }
+                    }
+                    if !already {
+                        let left = services::launcher::take_over(app, db, sid, &session_id, Some(&command)).map_err(e)?;
+                        services::launcher::close_leftover_later(app, left, &session_id);
                         tick::tick_locked(app, db);
                     }
                     let out = json!({"ok": true, "story": row_or_null(db.get_story(sid).map_err(e)?), "session": row_or_null(db.current_session(sid).map_err(e)?)});

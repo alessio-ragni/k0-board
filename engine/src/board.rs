@@ -147,11 +147,12 @@ impl Board {
         Ok(stories)
     }
 
-    /// Ties a running session to its story, so the note on the board follows it.
-    pub fn attach(&self, story: i64, session_id: &str) -> Result<(), String> {
+    /// Ties a running session to its story, so the note on the board follows it. `repo` is the
+    /// folder the session works in: the story moves to that repository, its key unchanged.
+    pub fn attach(&self, story: i64, session_id: &str, repo: &str) -> Result<(), String> {
         // k0 wants to know what the session was opened to do, and has no word for "just opened".
         // This one has the same effect on the note: it goes to Working, as it does from Start.
-        let body = json!({ "session_id": session_id, "command": "k0-work" });
+        let body = json!({ "session_id": session_id, "command": "k0-work", "repo": repo });
         self.call("POST", &format!("/api/backlog/story/{story}/attach"), Some(&body), Duration::from_secs(15)).map(drop)
     }
 

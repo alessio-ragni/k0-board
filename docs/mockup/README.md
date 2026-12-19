@@ -45,3 +45,9 @@ up, so that the line is taken away.
 | `mac.js` | the Mac's tabs, side panel, board and search |
 | `car.js` | the car, pressed or spoken, and every screen of it side by side |
 | `page.js`, `style.css` | the page around them |
+
+## Not drawn, and why
+
+- **A story has one tab** (K1842): when another session takes a story, the old session's tab closes
+  and the story moves to the new session's repository with its key. Nothing new is drawn — there is
+  simply one tab fewer — so the mockup, which never shows two tabs for one story, already holds it.

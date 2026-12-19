@@ -377,12 +377,13 @@ pub fn register_dictate(port: u16, k0_home: &std::path::Path, home: &std::path::
 }
 
 /// Ties a session to its story, saying what it was opened to do (`k0-plan`), the way k0's
-/// buttons start it: `POST /api/backlog/story/:id/attach`.
-pub fn attach(story: i64, session_id: &str, command: &str) -> Result<(), String> {
+/// buttons start it: `POST /api/backlog/story/:id/attach`. `repo` is the folder the session works
+/// in: the story moves to that repository, its key unchanged, and the session it had is closed.
+pub fn attach(story: i64, session_id: &str, command: &str, repo: &str) -> Result<(), String> {
     if k0_engine::board::only_looking() {
         return Err(k0_engine::board::ONLY_LOOKING.into());
     }
-    let body = serde_json::json!({ "session_id": session_id, "command": command });
+    let body = serde_json::json!({ "session_id": session_id, "command": command, "repo": repo });
     match request(port(), "POST", &format!("/api/backlog/story/{story}/attach"), Some(&body), Duration::from_secs(15)) {
         Ok(a) if (200..300).contains(&a.code) => Ok(()),
         Ok(a) => Err(a.json()["error"].as_str().map(str::to_string).unwrap_or_else(|| format!("k0 answered {}", a.code))),
