@@ -627,8 +627,9 @@ fn a_story_taken_by_another_session_closes_the_old_tab_and_follows_its_repositor
     assert_eq!(closes[0]["session"], OLD, "the tab of the session that had it is closed");
 
     let db = s.app.db.lock().unwrap();
-    let alive: Vec<_> = db.list_sessions(id).unwrap().into_iter().filter(|r| r["alive"] == 1).collect();
-    assert_eq!(alive.len(), 1, "one story, one session");
+    let old = db.get_session_by_claude_id(OLD).unwrap().unwrap();
+    assert_eq!(old["alive"], 0, "the old session is let go");
+    assert_eq!(db.current_session(id).unwrap().unwrap()["session_id"], NEW, "one story, one session: the new one");
     assert!(db.stories_of_project(&wrong).unwrap().is_empty(), "and nothing left on the other board");
 }
 

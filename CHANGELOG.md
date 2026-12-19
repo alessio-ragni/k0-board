@@ -26,8 +26,8 @@ backwards.
   opened in the wrong repository and you started again in the right one — the first tab stayed open with
   the same key, its Claude still running. Now the old tab closes by itself, the story stays with the new
   session, and if that session works in another repository the story moves there with the same key and
-  leaves the other board. A tab that only ran `/clear` is left alone. Checked by the tests; tried in k0
-  Dev's window as described in the story.
+  leaves the other board. A tab that only ran `/clear` is left alone. Checked by the tests, not yet tried
+  in a real window.
 
 ## [1.3.0] — 2026-12-18
 
