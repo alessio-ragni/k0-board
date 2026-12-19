@@ -873,10 +873,11 @@ impl SessionView {
             self.attached = true;
             let id = self.session.launch.session_id.clone();
             let command = self.command.clone();
+            let repo = self.cwd().to_string_lossy().into_owned();
             let telling = cx.background_executor().spawn(async move {
                 match command {
-                    Some(command) => crate::serving::attach(story, &id, &command),
-                    None => desk::board().attach(story, &id),
+                    Some(command) => crate::serving::attach(story, &id, &command, &repo),
+                    None => desk::board().attach(story, &id, &repo),
                 }
             });
             cx.spawn_in(window, async move |this, cx| {

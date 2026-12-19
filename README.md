@@ -69,6 +69,11 @@ and settings are all tabs or panels inside it.
   **Restart to Update**). The window's rules are in `.claude/skills/k0-ui-window/SKILL.md`. At the end, *+N more* counts the tabs out of sight and the live
   sessions with no tab here (in a terminal, say), and opens the search, where they all are. ⌘⌥←
   goes back to where you were before — a session, the board, a page — and ⌘⌥→ forward again, as in a browser.
+- **A story has one session, and so one tab.** When another session takes a story — opened on it in
+  another folder, or started again from the board — the tab of the session that had it closes by
+  itself, and the story stays with the new one. If the new session works in another repository, the
+  story moves there with the same key (K1841 stays K1841), and leaves the other board. A session that
+  only ran `/clear` in the same tab is the same terminal, and nothing is closed.
 - **A session that stopped halfway is red until you go back to it.** When its Claude Code is closed
   from outside or crashes in the middle of something — at work, with a question open, or with a command, an
   agent or a timer still out — its tab says *Stopped*, goes before all the others, and the Mac sends a

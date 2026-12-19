@@ -1533,6 +1533,29 @@ impl Db {
         self.get_story(story_id)
     }
 
+    /// The story, and every story split out of it, now belongs to `repo`: a session working there
+    /// took it. The key stays — keys are numbered once for the whole machine, so it cannot meet
+    /// another story's. An epic of the repository left behind lets the story go. Returns the
+    /// stories that moved, each with the repository it came from, for their files to follow.
+    pub fn move_story_repo(&self, story_id: i64, repo: &str) -> Result<Vec<(i64, String)>> {
+        let rows = self.all(
+            "WITH RECURSIVE fam(id) AS (SELECT ? UNION SELECT s.id FROM story s JOIN fam ON s.parent_story_id = fam.id)
+             SELECT s.id, s.project_path FROM story s JOIN fam ON s.id = fam.id WHERE s.project_path <> ? ORDER BY s.id",
+            &[int(story_id), text(repo)],
+        )?;
+        let moved: Vec<(i64, String)> =
+            rows.iter().map(|r| (js::i(r, "id").unwrap_or(0), js::s(r, "project_path").unwrap_or("").to_string())).collect();
+        for (id, _) in &moved {
+            self.run(
+                "UPDATE story SET project_path = ?, updated_at = ?,
+                   epic_id = CASE WHEN (SELECT project_path FROM epic WHERE id = story.epic_id) = ? THEN epic_id ELSE NULL END
+                 WHERE id = ?",
+                &[text(repo), int(js::now()), text(repo), int(*id)],
+            )?;
+        }
+        Ok(moved)
+    }
+
     pub fn detach_session(&self, story_id: i64, previous: Option<&str>) -> Result<Option<Row>> {
         if let Some(cur) = self.current_session(story_id)? {
             let cur_id = js::i(&cur, "id").unwrap_or(0);
