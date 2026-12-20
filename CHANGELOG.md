@@ -6,35 +6,13 @@ backwards.
 
 ## [Unreleased]
 
-### Added
-
-- **A block of commands can be run from where it is written.** Beside the copy icon, a block of terminal
-  commands in a conversation has Run: it opens Terminal in the session's folder and runs them there at once,
-  without copying and pasting.
-
-### Changed
-
-- **A file of the session's repository opens beside the conversation.** Clicked in a message, a plan or a
-  UAT, it is shown at half the width as one opened from Files, instead of in another app. A file outside the
-  repository, a PDF or an Office document still opens in its own app, and a folder in the Finder.
-- **The copy button of a block of code is its icon alone**, its name under the pointer; once clicked it turns
-  into a tick for a moment, so you know it copied.
-
-### Fixed
-
-- **A story no longer shows up in two tabs.** When a second session took a story — say the first was
-  opened in the wrong repository and you started again in the right one — the first tab stayed open with
-  the same key, its Claude still running. Now the old tab closes by itself, the story stays with the new
-  session, and if that session works in another repository the story moves there with the same key and
-  leaves the other board. A tab that only ran `/clear` is left alone. Checked by the tests, not yet tried
-  in a real window.
-
-## [1.3.0] — 2026-12-18
+## [1.3.0] — 2026-12-20
 
 A session is given a new name from its own tab, without leaving it, and the sessions a conductor drives sit
 under it, in a row under its bar, instead of filling the strip. The pictures of a UAT take you
 straight to what to look at, and wait for you to turn them. The bar over the board is one thin row, what
-is said on the phone is never lost, and a `/` in the answer to a question lists the skills.
+is said on the phone is never lost, and a `/` in the answer to a question lists the skills. A file named in
+a conversation opens beside it, and a block of commands runs from where it is written.
 
 ### Added
 
@@ -66,6 +44,9 @@ is said on the phone is never lost, and a `/` in the answer to a question lists 
   Claude goes on working.
 - **The pictures of a UAT say where to look.** A red number on each thing that matters, three at most, with a
   thin line round it, and below the picture what each number is. They are cut closer too.
+- **A block of commands can be run from where it is written.** Beside the copy icon, a block of terminal
+  commands in a conversation has Run: it opens Terminal in the session's folder and runs them there at once,
+  without copying and pasting.
 
 ### Changed
 
@@ -83,6 +64,11 @@ is said on the phone is never lost, and a `/` in the answer to a question lists 
   always show them all.
 - **The pictures are turned by hand**, with two buttons and nothing else: **< 1/12 >**. Nothing moves by
   itself any more; ← and → on the keyboard do the same.
+- **A file of the session's repository opens beside the conversation.** Clicked in a message, a plan or a
+  UAT, it is shown at half the width as one opened from Files, instead of in another app. A file outside the
+  repository, a PDF or an Office document still opens in its own app, and a folder in the Finder.
+- **The copy button of a block of code is its icon alone**, its name under the pointer; once clicked it turns
+  into a tick for a moment, so you know it copied.
 
 ### Fixed
 
@@ -97,6 +83,16 @@ is said on the phone is never lost, and a `/` in the answer to a question lists 
   when you are elsewhere, and a click there only opens the tab.
 - **With the weekend or without it: the one in use is in bold**, with no grey box round it. The other is
   underlined under the pointer.
+- **A story no longer shows up in two tabs.** When a second session took a story — say the first was
+  opened in the wrong repository and you started again in the right one — the first tab stayed open with
+  the same key, its Claude still running. Now the old tab closes by itself, the story stays with the new
+  session, and if that session works in another repository the story moves there with the same key and
+  leaves the other board. A tab that only ran `/clear` is left alone. Checked by the tests, not yet tried
+  in a real window.
+- **k0 for Windows can be built again.** Parts of k0 written for the Mac alone — local midnight, private
+  files, ending a process, Dictate — stopped the trial copy for Windows from being made; on Windows they now
+  do the same with what Windows has, and Dictate stays off there. Nothing changes on the Mac. Checked by
+  building it, not yet tried on a Windows screen.
 
 ## [1.2.0] — 2026-12-17
 

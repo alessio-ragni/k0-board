@@ -6,7 +6,7 @@ kicker: double-click, you're there
 home: yes
 order: 60
 since: 0.1.0
-updated: 2026-12-17
+updated: 2026-12-20
 related: statuses, files, dictation
 ---
 
@@ -81,6 +81,12 @@ links and the space between paragraphs are still there. WhatsApp gets its own ma
 `- line`, and shows them as formatting. Where only plain text goes you see those marks as they are. A
 word, a command or a piece of one block of code is copied with none. On Windows there are only the
 marks, for now.
+
+## A block of commands, run where it is written
+
+A block of terminal commands in a conversation has two icons at its corner: copy, which turns into a
+tick for a moment once it copied, and **Run**, which opens Terminal in the session's folder and runs
+them there at once, without copying and pasting.
 
 ## Out to a terminal, and back
 
