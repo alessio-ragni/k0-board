@@ -736,7 +736,7 @@ pub fn fuzzy_score(text: &str, query: &str) -> Option<f32> {
     if q.is_empty() {
         return Some(0.0);
     }
-    let name: Vec<char> = text.rsplit('/').next().unwrap_or(text).chars().collect();
+    let name: Vec<char> = text.rsplit(|c: char| c == '/' || cfg!(windows) && c == '\\').next().unwrap_or(text).chars().collect();
     let low: Vec<char> = name.iter().flat_map(|c| c.to_lowercase()).collect();
     let (mut total, mut from, mut last) = (0f32, 0usize, -2i64);
     for ch in q.chars() {

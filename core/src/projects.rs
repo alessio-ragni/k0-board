@@ -33,8 +33,10 @@ pub fn is_dir(p: &str) -> bool {
 
 /// `path.basename`.
 pub fn project_name(p: &str) -> String {
-    let t = p.trim_end_matches('/');
-    t.rsplit('/').next().unwrap_or("").to_string()
+    // On Windows a path is cut at a backslash as well as at `/`.
+    let cut = |c: char| c == '/' || cfg!(windows) && c == '\\';
+    let t = p.trim_end_matches(cut);
+    t.rsplit(cut).next().unwrap_or("").to_string()
 }
 
 /// `path.extname`, lowercased.

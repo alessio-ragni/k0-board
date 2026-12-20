@@ -1450,7 +1450,7 @@ impl BoardView {
         if let Some(p) = self.projects.iter().find(|p| p.path == path) {
             return p.name.clone();
         }
-        self.board.as_ref().map(|b| b.name_of(path)).unwrap_or_else(|| path.rsplit('/').next().unwrap_or(path).into())
+        self.board.as_ref().map(|b| b.name_of(path)).unwrap_or_else(|| path.rsplit(|c: char| c == '/' || cfg!(windows) && c == '\\').next().unwrap_or(path).into())
     }
 
     pub(crate) fn editor_hits(&self, cx: &App) -> Vec<Project> {

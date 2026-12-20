@@ -85,8 +85,7 @@ fn git(app: &App, args: &[&str], timeout: Duration) -> Output {
 
 /// `path.basename(p)`.
 pub fn basename(p: &str) -> String {
-    let t = p.trim_end_matches('/');
-    t.rsplit('/').next().unwrap_or("").to_string()
+    crate::services::files::basename(p).to_string()
 }
 
 fn has_git(dir: &str) -> bool {
