@@ -89,10 +89,13 @@ a conversation opens beside it, and a block of commands runs from where it is wr
   session, and if that session works in another repository the story moves there with the same key and
   leaves the other board. A tab that only ran `/clear` is left alone. Checked by the tests, not yet tried
   in a real window.
-- **k0 for Windows can be built again.** Parts of k0 written for the Mac alone — local midnight, private
-  files, ending a process, Dictate — stopped the trial copy for Windows from being made; on Windows they now
-  do the same with what Windows has, and Dictate stays off there. Nothing changes on the Mac. Checked by
-  building it, not yet tried on a Windows screen.
+- **k0 for Windows can be built again, and works with Windows' own paths.** Parts of k0 written for the
+  Mac alone — local midnight, private files, ending a process, Dictate — stopped the trial copy for Windows
+  from being made; on Windows they now do the same with what Windows has, and Dictate stays off there. A
+  repository on a drive such as `C:` could not have stories, its files could not be opened or printed to
+  PDF, and it was named by its whole path; all of that works now. k0 Mobile does not reach a Windows
+  computer yet. On the Mac, a repository reached by another spelling of the same folder is recognised.
+  Checked by building it and by the window's tests run on Windows, not yet tried on a Windows screen.
 
 ## [1.2.0] — 2026-12-17
 
