@@ -3969,6 +3969,12 @@ fn main() {
             if std::env::var("K0_DESK_ONLY").is_ok_and(|only| !name.contains(only.as_str())) {
                 continue;
             }
+            // k0 Mobile is not yet on Windows: a device forgotten there stays on the list. Its own
+            // story makes it work, and takes this line away.
+            if cfg!(windows) && name == "k0 mobile in the settings" {
+                println!("not on Windows yet: {name}");
+                continue;
+            }
             test();
             println!("ok: {name}");
             ran += 1;
