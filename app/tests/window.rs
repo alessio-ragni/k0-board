@@ -172,8 +172,10 @@ impl Rig {
         });
     }
 
+    /// A key as a Mac writes it: ⌘ is Ctrl elsewhere, as the window binds it (`cmd!`).
     fn press(&mut self, key: &str) {
-        self.on(|w, cx| w.press(key, cx));
+        let key = if cfg!(target_os = "macos") { key.to_string() } else { key.replace("cmd-", "ctrl-") };
+        self.on(|w, cx| w.press(&key, cx));
     }
 
     fn phase(&mut self) -> Phase {
