@@ -165,7 +165,11 @@ fn main() {
                     // Closed from outside, as `pkill` does it: no word, no exit code.
                     "killed" => {
                         text("half a");
+                        #[cfg(unix)]
                         let _ = std::process::Command::new("kill").args(["-KILL", &std::process::id().to_string()]).status();
+                        // No signals on Windows: gone at once, with the code a shell gives a kill.
+                        #[cfg(not(unix))]
+                        std::process::exit(137);
                     }
                     "essay" => say(
                         json!({"type":"stream_event","parent_tool_use_id":null,"event":{"type":"content_block_start","content_block":{"type":"text"}}}),
