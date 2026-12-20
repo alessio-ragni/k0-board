@@ -3155,13 +3155,19 @@ struct OldK0 {
     pages: Arc<std::sync::Mutex<std::collections::HashMap<String, serde_json::Value>>>,
 }
 
+/// Text as it goes between the quotes of a JSON string: a Windows path's backslashes escaped.
+fn json_inner(text: &str) -> String {
+    let quoted = serde_json::to_string(text).unwrap();
+    quoted[1..quoted.len() - 1].to_string()
+}
+
 fn old_k0(root: &std::path::Path) -> OldK0 {
     use std::io::{BufRead as _, BufReader, Read as _, Write as _};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     assert!(port >= 47000);
     let board: serde_json::Value =
-        serde_json::from_str(&BOARD_FIXTURE.replace("/tmp/k0-board-fixture/", &format!("{}/", root.display()))).unwrap();
+        serde_json::from_str(&BOARD_FIXTURE.replace("/tmp/k0-board-fixture/", &json_inner(&format!("{}/", root.display())))).unwrap();
     for c in board["columns"].as_array().unwrap() {
         std::fs::create_dir_all(c["path"].as_str().unwrap()).unwrap();
     }
