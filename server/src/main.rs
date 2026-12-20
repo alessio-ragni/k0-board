@@ -6,6 +6,7 @@ fn main() {
     // SIGTERM, SIGINT and SIGHUP are taken by this thread alone, and turned into a clean stop:
     // the power mode released, the writer jobs and sync stopped — what index.js does on them.
     // SAFETY: plain libc signal-mask calls on a set built here, before any other thread exists.
+    #[cfg(unix)]
     let set = unsafe {
         let mut set: libc::sigset_t = std::mem::zeroed();
         libc::sigemptyset(&mut set);
@@ -25,9 +26,20 @@ fn main() {
         }
     };
     eprintln!("k0 — dashboard on http://localhost:{port}");
-    let mut sig: libc::c_int = 0;
-    // SAFETY: waits on the set blocked above.
-    unsafe { libc::sigwait(&set, &mut sig) };
-    handle.shutdown();
-    std::process::exit(0);
+    #[cfg(unix)]
+    {
+        let mut sig: libc::c_int = 0;
+        // SAFETY: waits on the set blocked above.
+        unsafe { libc::sigwait(&set, &mut sig) };
+        handle.shutdown();
+        std::process::exit(0);
+    }
+    // Windows has no such signals: Ctrl+C ends the process as it is.
+    #[cfg(not(unix))]
+    {
+        let _running = handle;
+        loop {
+            std::thread::park();
+        }
+    }
 }
