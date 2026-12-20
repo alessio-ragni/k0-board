@@ -290,11 +290,15 @@ fn resolve(base: &Path, rel: &str) -> PathBuf {
     let mut out = PathBuf::from("/");
     for c in joined.components() {
         match c {
+            // A Windows drive, `C:`, and its root: kept, or every path loses its drive and none
+            // is inside the repository any more.
+            Component::Prefix(drive) => out = PathBuf::from(drive.as_os_str()),
+            Component::RootDir => out.push(Component::RootDir),
             Component::ParentDir => {
                 out.pop();
             }
             Component::Normal(n) => out.push(n),
-            _ => {}
+            Component::CurDir => {}
         }
     }
     out

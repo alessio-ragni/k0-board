@@ -103,11 +103,14 @@ fn resolve(base: &str, p: &str) -> String {
     let mut out = PathBuf::from("/");
     for c in joined.components() {
         match c {
+            // A Windows drive and its root are kept, as `path.resolve` keeps them.
+            Component::Prefix(drive) => out = PathBuf::from(drive.as_os_str()),
+            Component::RootDir => out.push(Component::RootDir),
             Component::ParentDir => {
                 out.pop();
             }
             Component::Normal(n) => out.push(n),
-            _ => {}
+            Component::CurDir => {}
         }
     }
     out.to_string_lossy().into_owned()
