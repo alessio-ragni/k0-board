@@ -33,7 +33,8 @@ pub struct Config {
 
 impl Config {
     pub fn from_env() -> Config {
-        let home = PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| "/".into()));
+        // Windows has no HOME: the person's folder is USERPROFILE.
+        let home = PathBuf::from(std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")).unwrap_or_else(|_| "/".into()));
         let k0_home = std::env::var("K0_HOME").map(PathBuf::from).unwrap_or_else(|_| home.join(".k0"));
         let db = std::env::var("K0_DB")
             .ok()

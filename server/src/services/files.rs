@@ -107,8 +107,10 @@ pub fn extname(p: &str) -> &str {
 
 /// `path.basename(p)` (a trailing slash is ignored, as Node does).
 pub fn basename(p: &str) -> &str {
-    let p = p.trim_end_matches('/');
-    p.rsplit('/').next().unwrap_or("")
+    // On Windows a path is cut at a backslash as well as at `/`.
+    let cut = |c: char| c == '/' || cfg!(windows) && c == '\\';
+    let p = p.trim_end_matches(cut);
+    p.rsplit(cut).next().unwrap_or("")
 }
 
 fn ext_lower(p: &str) -> String {

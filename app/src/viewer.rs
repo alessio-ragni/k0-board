@@ -120,7 +120,9 @@ pub fn downloads() -> PathBuf {
     if let Some(d) = std::env::var_os("K0_DESK_DOWNLOADS").filter(|d| !d.is_empty()) {
         return PathBuf::from(d);
     }
-    PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("Downloads")
+    // Windows has no HOME: the person's folder is USERPROFILE.
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).unwrap_or_default();
+    PathBuf::from(home).join("Downloads")
 }
 
 /// `name` in `dir`, or `name (2)`, `name (3)`… when it is taken: an export never overwrites.
