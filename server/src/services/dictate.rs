@@ -221,20 +221,20 @@ pub fn find_model(app: &App) -> Option<String> {
 
 /// `findWhisper()`: on `PATH` first, then where Homebrew puts it (launchd's `PATH` has neither).
 pub fn find_whisper(app: &App) -> Option<String> {
-    use std::os::unix::fs::PermissionsExt;
     let dirs: Vec<PathBuf> = match app.svc.dictate.search.lock().unwrap().clone() {
         Some(d) => d,
         None => std::env::var("PATH")
             .unwrap_or_default()
-            .split(':')
+            .split(if cfg!(windows) { ';' } else { ':' })
             .map(PathBuf::from)
             .chain(["/opt/homebrew/bin".into(), "/usr/local/bin".into()])
             .collect(),
     };
+    let name = if cfg!(windows) { "whisper-server.exe" } else { "whisper-server" };
     dirs.iter()
         .filter(|d| !d.as_os_str().is_empty())
-        .map(|d| d.join("whisper-server"))
-        .find(|f| std::fs::metadata(f).map(|m| m.permissions().mode() & 0o111 != 0).unwrap_or(false))
+        .map(|d| d.join(name))
+        .find(|f| crate::services::run::is_executable(f))
         .map(|f| s(&f))
 }
 
