@@ -266,6 +266,13 @@ impl Projects {
                 return Ok(Some(repo.to_string()));
             }
         }
+        // The same folder written another way — on Windows `\\?\C:\…` beside `C:\…`, or a short
+        // name beside the long one: the folder on disk decides.
+        let Ok(real) = std::fs::canonicalize(repo) else { return Ok(None) };
+        let same = |p: &str| std::fs::canonicalize(p).is_ok_and(|q| q == real);
+        if self.list(db)?.iter().any(|p| same(&p.path)) {
+            return Ok(Some(repo.to_string()));
+        }
         Ok(None)
     }
 }
