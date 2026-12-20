@@ -616,7 +616,9 @@ mod tests {
         assert_eq!(staged(&dir, Some("100")), None, "gone into place: nothing more");
         let _ = std::fs::remove_dir_all(&dir);
     }
+    #[cfg(target_os = "macos")]
     use std::io::{BufRead as _, BufReader, Write as _};
+    #[cfg(target_os = "macos")]
     use std::net::TcpListener;
     use std::sync::Mutex;
 
@@ -629,6 +631,7 @@ mod tests {
 
     /// A release server on the loopback address, on a port of its own above 47000: the latest
     /// release says `version`, and its zip is `zip`.
+    #[cfg(target_os = "macos")]
     fn release_server(version: &str, zip: Vec<u8>, limited: bool) -> (String, Arc<Mutex<Vec<String>>>) {
         let listener = (47000..48000).find_map(|p| TcpListener::bind(("127.0.0.1", p)).ok()).expect("a free port");
         let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
@@ -672,10 +675,12 @@ mod tests {
     }
 
     /// A tiny app bundle, signed ad hoc, as the release workflow makes them; and its zip.
+    #[cfg(target_os = "macos")]
     fn signed_bundle(dir: &Path, marker: &str) -> (PathBuf, Vec<u8>) {
         signed_bundle_named(dir, "k0.app", marker)
     }
 
+    #[cfg(target_os = "macos")]
     fn signed_bundle_named(dir: &Path, name: &str, marker: &str) -> (PathBuf, Vec<u8>) {
         let app = dir.join(name);
         std::fs::create_dir_all(app.join("Contents/MacOS")).unwrap();
@@ -729,7 +734,9 @@ mod tests {
     }
 
     /// The machine, except that starting an app is only written down.
+    #[cfg(target_os = "macos")]
     struct NoLaunch(Mutex<Vec<(PathBuf, Vec<String>)>>);
+    #[cfg(target_os = "macos")]
     impl Effects for NoLaunch {
         fn get(&self, url: &str) -> Fetched {
             Machine.get(url)
@@ -766,6 +773,8 @@ mod tests {
         assert_eq!(UPDATE_REPO, "alessio-ragni/k0-board");
     }
 
+    // A signed app bundle and its zip are a Mac's: the update they prove is the Mac's.
+    #[cfg(target_os = "macos")]
     #[::core::prelude::v1::test]
     fn a_newer_release_is_downloaded_checked_and_swapped_in() {
         let dir = scratch("swap");
@@ -792,6 +801,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    // A signed app bundle and its zip are a Mac's: the update they prove is the Mac's.
+    #[cfg(target_os = "macos")]
     #[::core::prelude::v1::test]
     fn the_app_installed_as_k0_is_updated_where_it_is() {
         // `scripts/mac-app.sh --install` puts it at `~/Applications/k0.app`: a scratch home stands in.
@@ -825,6 +836,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    // A signed app bundle and its zip are a Mac's: the update they prove is the Mac's.
+    #[cfg(target_os = "macos")]
     #[::core::prelude::v1::test]
     fn nothing_newer_nothing_broken_and_no_noise_when_github_says_wait() {
         let dir = scratch("quiet");
