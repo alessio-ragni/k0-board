@@ -26,7 +26,7 @@ fn nothing_flashes_on_windows() {
     assert!(files.len() > 50, "the sources are there");
     let mut loud = Vec::new();
     for file in files {
-        let text = std::fs::read_to_string(&file).unwrap();
+        let text = std::fs::read_to_string(&file).unwrap().replace("\r\n", "\n");
         let text = text.split("#[cfg(test)]\nmod tests").next().unwrap();
         let lines: Vec<&str> = text.lines().collect();
         for (at, _) in lines.iter().enumerate().filter(|(_, l)| l.contains("Command::new(") && !l.trim_start().starts_with("//")) {

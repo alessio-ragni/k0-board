@@ -11,8 +11,8 @@ const stateCss = Object.entries(K0.states).map(([k, v]) => `--${k}:${v.colour}`)
 document.head.insertAdjacentHTML('beforeend', `<style>:root{${stateCss};${css(K0.paper.light)};${css(K0.days, 'day-')}}:root[data-theme=dark]{${css(K0.paper.dark)}}${Object.keys(K0.states).map(k => `.st-${k},.n-${k}{--c:var(--${k})}:root[data-theme=dark] :is(.st-${k},.n-${k}){--c:hsl(from var(--${k}) h calc(s * .85) calc(l * .9))}`).join('')}.st-none,.n-none{--c:var(--off)}.n-done{--c:${K0.notes.done}}.n-postponed,.n-out{--c:${K0.notes.postponed}}.n-discarded{--c:${K0.notes.discarded}}:root[data-theme=dark] .dot.n-discarded{box-shadow:inset 0 0 0 1px var(--muted-foreground)}</style>`)
 
 // ── Where a feature is shown, on each device ───────────────────────────────
-const KEY = { ask:'K12', plan:'K14', permission:'K2', turn:'K4', working:'K16', stopped:'K16', list:'K17', queue:'K12', commands:'K4', drop:'K4', mates:'K19', effort:'K4', steps:'K4', context:'K4', story:'K12', files:'K4', uat:'K19', stars:'K4', linked:'K30' }
-const ONLY_MAC = ['linked', 'stars', 'drop', 'context', 'story', 'files', 'uat', 'board', 'labels', 'tickets', 'search', 'first']
+const KEY = { ask:'K12', plan:'K14', permission:'K2', turn:'K4', working:'K16', stopped:'K16', list:'K17', queue:'K12', commands:'K4', drop:'K4', draw:'K4', mates:'K19', effort:'K4', steps:'K4', context:'K4', story:'K12', files:'K4', uat:'K19', stars:'K4', linked:'K30' }
+const ONLY_MAC = ['linked', 'stars', 'drop', 'draw', 'context', 'story', 'files', 'uat', 'board', 'labels', 'tickets', 'search', 'first']
 function scene(d, x) {
   const n = nav[d], k = KEY[x]
   if (x === 'linked' && !get('K30')) S = S.concat(LINKED())
@@ -28,6 +28,8 @@ function scene(d, x) {
     if (x === 'commands') put(d, k, 'draft', '/'); else if (/^\/[\w-]*\s?$/.test(draftOf(s, d))) put(d, k, 'draft', '')
     if (x === 'mates') put(d, k, 'draft', 'Ask @'); else if (/^Ask @[\w-]*$/.test(draftOf(s, d))) put(d, k, 'draft', '')
     if (x === 'drop') put(d, k, 'draft', '[Agenda.pdf] '); else if (draftOf(s, d) === '[Agenda.pdf] ') put(d, k, 'draft', '')
+    if (d === 'mac') n.drawing = x === 'draw' ? { pen:0, note:null, marks:MARKS() } : null
+    if (x === 'draw') put(d, k, 'draft', '[Image 1] '); else if (draftOf(s, d) === '[Image 1] ') put(d, k, 'draft', '')
     if (x === 'effort') big(d) ? n.menu = 'effort' : put(d, k, 'draft', '/effort ')
     if (x === 'steps') big(d) ? n.menu = 'steps' : n.sheet = k
     if (d === 'mac' && ['context', 'story', 'files'].includes(x)) { n.panel = true; n.tab = x }
@@ -169,6 +171,9 @@ const ACT = {
   power:e => { nav.mac.power = e.x; nav.mac.menu = null },
   tickets:e => { nav.mac.tickets = !!e.x; nav.mac.ticket = null }, ticket:e => { nav.mac.ticket = nav.mac.ticket === e.x ? null : e.x },
   panel:() => { nav.mac.panel = !nav.mac.panel }, ptab:e => { nav.mac.tab = e.x; nav.mac.menu = null }, only:() => { nav.mac.all = !nav.mac.all }, docs:() => { nav.mac.docs = !nav.mac.docs }, file:e => { nav.mac.file = e.x || null },
+  pen:e => { nav.mac.drawing.pen = +e.x }, mark:e => { const w = nav.mac.drawing; w.note = w.note === +e.x ? null : +e.x }, unmark:() => { const w = nav.mac.drawing; w.marks.pop(); w.note = null }, undraw:() => { nav.mac.drawing.open = false },
+  redraw:() => { nav.mac.drawing.open = true }, 'drop-picture':e => { nav.mac.drawing = null; put('mac', e.k, 'draft', draftOf(get(e.k), 'mac').replace('[Image 1] ', '')) },
+  point:(e, el, ev) => { const w = nav.mac.drawing, r = el.getBoundingClientRect(), n = (w.given = Math.max(w.given || 0, ...w.marks.map(m => m.n)) + 1); w.marks.push({ n, pen:w.pen, x:(ev.clientX - r.left) / r.width * 100, y:(ev.clientY - r.top) / r.height * 100, says:'' }); w.note = n },
   weekends:e => { nav.mac.weekends = !!e.x },
   ulook:e => { nav.mac.uat = true; nav.mac.look = e.x === '' ? null : e.x }, uat:e => { nav.mac.uat = !!e.x; nav.mac.look = null }, uyes:e => { get(e.k).uat.ok = true }, ufold:e => { const p = get(e.k).uat.parts[+e.x]; p.open = !(p.open ?? !p.steps.every(x => x.st === 'pass')) },
   utick:e => { const x = uatSteps(get(e.k)).find(x => x.n === e.x); x.st = x.st === 'pass' ? 'todo' : 'pass'; x.by = 'You'; delete x.note }, uwrong:e => { const x = uatSteps(get(e.k)).find(x => x.n === e.x); x.st = 'fail'; x.by = 'You'; ACT.quote({ d:'mac', k:e.k, x:`> ${x.n} ${x.does}` }) },

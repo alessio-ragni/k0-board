@@ -6,12 +6,30 @@ backwards.
 
 ## [Unreleased]
 
+A screenshot no longer needs words to say where to look: you draw on it in k0, or point at things while you
+speak, and Claude knows which thing each word is about.
+
 ### Added
 
+- **Draw on a picture before you send it.** Double-click a screenshot in the box and it opens large: draw with
+  the pen, in five colours, or click on a thing to point at it. Every mark gets a number by itself and a note of
+  its own, written or dictated. Claude gets the picture with the marks on it, and what you said of each.
+- **Speak and point.** With k0 Dictate listening, click on the picture while you talk: the words land in the box
+  with the numbers where you clicked, *this header (1) lower, and here (2) only the icon*. It goes on across several
+  screenshots, in one breath. On the Mac only: on Windows there are the pen and the written notes.
 - **A `/` opens on the commands you use most.** The five you gave most often in that repository in the last
   seven days come first, over a thin line, so `/` and Enter does the one you always do, and the arrows reach
   the others. Each repository has its own five, the same in all its sessions, and what you did before this
   version counts too. From the first letter you type, the list is the one you know. On the phone as well.
+
+### Changed
+
+- **A click on a small picture over the box no longer takes it out**: the × in its corner does.
+
+### Fixed
+
+- A long answer in your own words stays in sight while you write it: before, the box grew under the edge and had to be
+  scrolled by hand. Folded, it is one line inside the card, and no longer runs off its side.
 
 ## [1.3.0] — 2026-12-21
 

@@ -81,6 +81,9 @@ git branch -d <candidate> && git push origin --delete <candidate>
 If the published candidate has today's date already, make the new one from tomorrow's. `-d`, never
 `-D`: it refuses a branch that was not merged, and that refusal is worth hearing.
 
+**10 · Leave no gigabytes.** `scripts/clean.sh`, as in the last step of `/release-dev`: the checks of step 3 have
+filled the disk again. The builds in `dist/` stay. It runs even when the release stopped halfway.
+
 ## When it goes wrong
 
 | What you see | What to do |
@@ -93,7 +96,7 @@ If the published candidate has today's date already, make the new one from tomor
 ## Reporting back
 
 The version, with the address of its release and whether the zip is on it; the verdict of the site;
-which branch this checkout is on now; anything skipped, and why. Then the lights, as below.
+which branch this checkout is on now; how many gigabytes were given back; anything skipped, and why. Then the lights, as below.
 
 ## The lights
 

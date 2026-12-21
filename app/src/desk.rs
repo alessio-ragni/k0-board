@@ -64,8 +64,9 @@ pub const SHORTCUTS: [(&str, &str); 22] = [
 ];
 
 /// What a click does in a conversation, listed in Settings under the keys.
-pub const CLICKS: [(&str, &str); 5] = [
+pub const CLICKS: [(&str, &str); 6] = [
     ("Double click", "On the tab of a session: its name can be changed. Enter keeps it, Esc does not"),
+    ("Double click", "On a picture in the box: it opens to be drawn on, with numbers and notes"),
     ("Click", "On the number or the bullet of a line Claude wrote: the line is quoted in the box, ready for your comment"),
     ("Click", "On a command Claude wrote (/k0-verify K42): put in the box, ready to send"),
     ("⌘-click", "On a command: sent at once"),

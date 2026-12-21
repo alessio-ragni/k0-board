@@ -44,7 +44,7 @@ it is. They cannot be changed yet.
 | ⌘+ / ⌘− | Ctrl++ / Ctrl+− | Bigger or smaller text |
 | ⌘V | Ctrl+V | Paste — pictures and files too, in the box and in a question's own words |
 
-With the mouse: a double click on the tab of a session changes its name (Enter keeps it, Esc does not); a click on the star of the tab in front keeps the tab next to k0, and another lets it go; a click on a story named in the conversation opens it; a click on a command
+With the mouse: a double click on the tab of a session changes its name (Enter keeps it, Esc does not); a double click on a picture in the box opens it to be drawn on, where ⌘Z takes back the last thing drawn and Esc puts it away; a click on the star of the tab in front keeps the tab next to k0, and another lets it go; a click on a story named in the conversation opens it; a click on a command
 (`/k0-verify K42`) puts it in the box after what is there, with a space after it, and ⌘-click (Ctrl-click on Windows) sends it at once. A
 click on the number or the bullet of a line Claude wrote quotes the line in the box, ready for your
 comment; on its text, a click only selects.

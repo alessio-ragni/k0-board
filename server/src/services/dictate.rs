@@ -34,6 +34,13 @@ pub const HISTORY: usize = 10;
 const KEEP: usize = 200;
 const ALIVE: i64 = 15_000;
 const IDLE: i64 = 15 * 60_000;
+/// Hands-free closes by itself after ten minutes: older than this, nobody is listening any more and
+/// no phrase can still hold the mark.
+const LONGEST: i64 = 11 * 60_000;
+/// How much nearer (seconds) the end of a sentence counts, and of a part of one, when a number looks
+/// for its place: Whisper is less sure of its times beside a pause, and a pause is where one points.
+const SENTENCE: f64 = 0.35;
+const PART: f64 = 0.15;
 
 /// A nudge, not a setting: a first line in Italian with English in it keeps a short Italian phrase
 /// from being heard as Spanish.
@@ -124,6 +131,11 @@ pub struct State {
     idle_at: AtomicI64,
     idle_running: AtomicBool,
     download: Mutex<Download>,
+    /// The numbers put on the pictures of a message, and when (milliseconds): those put while
+    /// somebody was speaking are written among the words.
+    marks: Mutex<Vec<(i64, i64)>>,
+    /// Whether the helper is listening, and since when it has or has not been.
+    listening: Mutex<(i64, bool)>,
     /// For tests: where `whisper-server` is looked for instead of `PATH` and Homebrew's folders.
     pub search: Mutex<Option<Vec<PathBuf>>>,
 }
@@ -588,7 +600,13 @@ pub fn spoken(json: &Value) -> String {
 /// `unloop(text)`: a sentence Whisper got stuck on, said three or more times in a row, said once
 /// (the last copy, whose punctuation leads into what follows). Twice is left alone.
 pub fn unloop(text: &str) -> String {
-    let mut words: Vec<String> = text.split(' ').map(String::from).collect();
+    let words: Vec<&str> = text.split(' ').collect();
+    unlooped(&words).into_iter().map(|i| words[i]).collect::<Vec<_>>().join(" ")
+}
+
+/// The words `unloop` keeps, by their place.
+fn unlooped(all: &[&str]) -> Vec<usize> {
+    let mut words: Vec<usize> = (0..all.len()).collect();
     let key = |w: &str| {
         let l = w.to_lowercase();
         l.trim_end_matches(['.', ',', ';', ':', '!', '?', '…', '"', '\'', '«', '»', ')']).to_string()
@@ -597,7 +615,7 @@ pub fn unloop(text: &str) -> String {
         let mut i: isize = 0;
         while (i as usize) + 3 * n <= words.len() {
             let iu = i as usize;
-            let same = |words: &Vec<String>, a: usize, b: usize| (0..n).all(|k| key(&words[a + k]) == key(&words[b + k]));
+            let same = |words: &Vec<usize>, a: usize, b: usize| (0..n).all(|k| key(all[words[a + k]]) == key(all[words[b + k]]));
             let mut copies = 1;
             while iu + (copies + 1) * n <= words.len() && same(&words, iu, iu + copies * n) {
                 copies += 1;
@@ -609,7 +627,131 @@ pub fn unloop(text: &str) -> String {
             i += 1;
         }
     }
-    words.join(" ")
+    words
+}
+
+// ── Speaking and pointing ────────────────────────────────────────────────────
+
+/// A word, and when its end was said, in seconds from the start of the recording.
+type Said = (String, f64);
+
+/// The words of a whisper-server answer with their times: from its own `words`, which are pieces of
+/// words, or, without them, spread over the segment by their length.
+fn timed(json: &Value) -> Vec<Said> {
+    let num = |v: &Value, k: &str| v.get(k).and_then(Value::as_f64);
+    let mut letters: Vec<(char, f64)> = Vec::new();
+    for seg in json.get("segments").and_then(Value::as_array).into_iter().flatten() {
+        let pieces = seg.get("words").and_then(Value::as_array).filter(|w| !w.is_empty());
+        if let Some(pieces) = pieces {
+            for p in pieces {
+                let end = num(p, "end").unwrap_or(0.0);
+                letters.extend(js::str_or_empty(p.get("word")).chars().map(|c| (c, end)));
+            }
+        } else {
+            let text: Vec<char> = js::str_or_empty(seg.get("text")).chars().collect();
+            let (start, end) = (num(seg, "start").unwrap_or(0.0), num(seg, "end").unwrap_or(0.0));
+            let each = (end - start) / text.len().max(1) as f64;
+            letters.extend(text.into_iter().enumerate().map(|(i, c)| (c, start + each * (i + 1) as f64)));
+        }
+    }
+    let mut words: Vec<Said> = Vec::new();
+    let mut open = false;
+    for (c, at) in letters {
+        if js::is_js_space_pub(c) {
+            open = false;
+        } else if open {
+            let last = words.last_mut().unwrap();
+            last.0.push(c);
+            last.1 = at;
+        } else {
+            words.push((c.to_string(), at));
+            open = true;
+        }
+    }
+    words
+}
+
+/// The phrase with each number after the word that was being said when it was put: `marks` are the
+/// numbers with their seconds from the start of the recording.
+pub fn placed(words: &[Said], marks: &[(i64, f64)]) -> String {
+    let all: Vec<&str> = words.iter().map(|(w, _)| w.as_str()).collect();
+    let kept = unlooped(&all);
+    let mut marks = marks.to_vec();
+    marks.sort_by(|a, b| a.1.total_cmp(&b.1));
+    // How many of the words kept come before each number.
+    let after = |at: f64| -> usize {
+        std::iter::once((0, at - SENTENCE))
+            .chain(kept.iter().enumerate().map(|(i, w)| {
+                let word = all[*w];
+                let pause = if word.ends_with(['.', '?', '!', '…']) {
+                    SENTENCE
+                } else if word.ends_with([',', ';', ':']) {
+                    PART
+                } else {
+                    0.0
+                };
+                (i + 1, (words[*w].1 - at).abs() - pause)
+            }))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map_or(0, |(i, _)| i)
+    };
+    let places: Vec<(usize, i64)> = marks.iter().map(|(n, at)| (after(*at), *n)).collect();
+    let mut out: Vec<String> = Vec::new();
+    for i in 0..=kept.len() {
+        out.extend(places.iter().filter(|(p, _)| *p == i).map(|(_, n)| format!("({n})")));
+        if let Some(w) = kept.get(i) {
+            out.push(all[*w].to_string());
+        }
+    }
+    out.join(" ")
+}
+
+/// The numbers put during this phrase, taken out of the list: `from` is when the microphone opened,
+/// `seconds` how long it stayed open.
+fn marks_during(app: &App, body: &Value) -> Vec<(i64, f64)> {
+    let (Some(from), Some(seconds)) = (body.get("from").and_then(Value::as_f64), body.get("seconds").and_then(Value::as_f64)) else {
+        return vec![];
+    };
+    let mut list = app.svc.dictate.marks.lock().unwrap();
+    let mut during = vec![];
+    list.retain(|(n, at)| {
+        let when = (*at as f64 - from) / 1000.0;
+        let inside = (-0.5..=seconds + 0.5).contains(&when);
+        if inside {
+            during.push((*n, when.max(0.0)));
+        }
+        !inside
+    });
+    during
+}
+
+/// A number put on a picture, or taken off it. The answer says whether somebody is speaking.
+fn mark(app: &App, body: &Value) -> Value {
+    let state = &app.svc.dictate;
+    let now = js::now();
+    if let Some(n) = body.get("n").and_then(Value::as_i64).filter(|n| *n > 0) {
+        let mut list = state.marks.lock().unwrap();
+        list.retain(|(_, at)| now - at < LONGEST);
+        let gone = body.get("gone") == Some(&Value::Bool(true));
+        let fresh = body.get("fresh") != Some(&Value::Bool(false));
+        if gone || fresh {
+            list.retain(|(m, _)| *m != n);
+        }
+        if fresh && !gone {
+            list.push((n, body.get("at").and_then(Value::as_i64).unwrap_or(now)));
+        }
+    }
+    let (since, on) = *state.listening.lock().unwrap();
+    json!({"listening": on && now - since < LONGEST})
+}
+
+/// Apple's engine hears in the helper: its words come here only to have the numbers put among them.
+fn place(app: &App, body: &Value) -> Value {
+    let marks = marks_during(app, body);
+    if marks.is_empty() {
+        return json!({"text": null});
+    }
+    json!({"text": placed(&timed(&json!({"segments": [{"words": body.get("words")}]})), &marks)})
 }
 
 /// `invented(text)`: what Whisper says over silence, on its own. Inside a real sentence it stays.
@@ -638,23 +780,29 @@ pub fn transcribe_live(app: &App, body: &Value, opts: Opts) -> Value {
     }
     let started = js::now();
     let out = (|| -> Result<Value, String> {
+        let marks = marks_during(app, body);
         if let Some(run) = &opts.run {
-            return Ok(heard(&run(&wav)?, started));
+            return Ok(heard(&run(&wav)?, started, &marks));
         }
         let Some(w) = warm(app) else { return Ok(json!({"error": why_no_whisper(app)})) };
         if !w.wait_ready() {
             return Ok(json!({"error": "whisper-server did not start."}));
         }
-        Ok(heard(&inference(app, &w, &wav, true, body["lang"].as_str())?, started))
+        Ok(heard(&inference(app, &w, &wav, true, body["lang"].as_str())?, started, &marks))
     })()
     .unwrap_or_else(|e| json!({"error": e}));
     let _ = std::fs::remove_file(&wav);
     out
 }
 
-fn heard(json: &Value, started: i64) -> Value {
-    let text = spoken(json);
+fn heard(json: &Value, started: i64, marks: &[(i64, f64)]) -> Value {
+    let mut text = spoken(json);
     let inv = invented(&text);
+    if !inv && !marks.is_empty() {
+        let words = timed(json);
+        // No times at all: the numbers after everything, rather than lost.
+        text = if words.is_empty() { placed(&[(text, 0.0)], &marks.iter().map(|(n, _)| (*n, 1.0)).collect::<Vec<_>>()) } else { placed(&words, marks) };
+    }
     let mut m = Map::new();
     m.insert("text".into(), if inv { String::new() } else { text.clone() }.into());
     if inv && !text.is_empty() {
@@ -951,6 +1099,24 @@ pub fn api(app: &App, req: &Req, seg: &[&str]) -> Res {
             }
         }
         return send(200, state(app).get("dictation").cloned().unwrap_or(Value::Null));
+    }
+    // Speaking and pointing: the window says when a number was put on a picture, the helper when
+    // somebody is speaking.
+    if what == Some("marks") && m == "POST" {
+        return send(200, mark(app, &req.body()?));
+    }
+    if what == Some("listening") && m == "POST" {
+        let body = req.body()?;
+        let at = body.get("at").and_then(Value::as_f64).map_or_else(js::now, |v| v as i64);
+        let mut listening = app.svc.dictate.listening.lock().unwrap();
+        // A key tapped sends two of these at once, and they can arrive the wrong way round.
+        if at >= listening.0 {
+            *listening = (at, body.get("on") == Some(&Value::Bool(true)));
+        }
+        return send(200, json!({"ok": true}));
+    }
+    if what == Some("place") && m == "POST" {
+        return send(200, place(app, &req.body()?));
     }
     if what == Some("transcribe") && m == "POST" {
         let heard = transcribe_live(app, &req.body()?, Opts::default());

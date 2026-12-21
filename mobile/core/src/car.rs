@@ -241,7 +241,7 @@ impl Car {
         } else if let Some(what) = ev["deaf"].as_str() {
             // Nothing can be heard: said once, and the screen is still there to be pressed.
             self.cont = false;
-let why = if what == "mic" {
+            let why = if what == "mic" {
                 t(self.lang, "I have no microphone here. The buttons still work.", "Qui non ho il microfono. I pulsanti funzionano lo stesso.")
             } else {
                 t(self.lang, "Your Mac isn't writing down what you say. The buttons still work.", "Il tuo Mac non scrive quello che dici. I pulsanti funzionano lo stesso.")
