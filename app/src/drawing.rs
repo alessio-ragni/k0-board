@@ -117,7 +117,7 @@ enum Paint {
 
 /// How large the dot with the number is, on a picture of this size.
 fn radius(size: (u32, u32)) -> f32 {
-    (size.0.max(size.1) as f32 / 140.).max(9.)
+    (size.0.max(size.1) as f32 / 110.).max(9.)
 }
 
 /// Where the dot with the number goes: at the beginning of a line, and beside what is pointed at,
