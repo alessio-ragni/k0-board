@@ -8,9 +8,13 @@
 
 const FEATURES = [
   { id:'first', name:'The first time', scene:'first',
-    mac:'Where the board will be, a line for each thing k0 needs: Claude Code, your account, git, the folder with your projects. k0 looks by itself and each line turns green on its own; only the first one left has a button. Without Claude Code it stops there and says so. Every folder inside the one you choose is a project, and k0 reads nothing else. After that the page is never seen again; the folder is changed in Settings. On Windows git is needed, and there is no going on without it.',
+    mac:'Where the board will be, a line for each thing k0 needs: Claude Code, your Claude account, your k0 account, git, the folder with your projects. k0 looks by itself and each line turns green on its own; only the first one left has a button. Without Claude Code it stops there and says so. You sign in to k0 with GitHub or Google, in the browser, and until your account is open the page waits and goes on by itself; whoever is in already works with no network too. Every folder inside the one you choose is a project, and k0 reads nothing else. After that the page is never seen again; the folder is changed in Settings. On Windows git is needed, and there is no going on without it.',
     phone:'No: it connects to a k0 that is already set up on the computer.', tablet:'No: as on the phone.', web:'No: as on the phone.', car:'No: as on the phone.',
-    shots:['the first page, no Claude Code', 'the first page, the sign-in', 'the first page, the folder', 'the board after the first page'] },
+    shots:['the first page, no Claude Code', 'the first page, the sign-in', 'the first page, the k0 account', 'the first page, an account not open yet', 'the first page, the folder', 'the board after the first page'] },
+  { id:'report', name:'Reporting a problem', scene:'board',
+    mac:'A bug, always in the top corner on the right, with the update on its left when there is one; the k0 menu and Settings have it too. It opens a page: a note if you like, a line on what goes with it, the whole text for whoever wants to read it, and Send. Nothing leaves before. Then its number, and the page where you follow it; with no network k0 keeps it and sends it by itself. The page is not drawn here.',
+    phone:'No: what went wrong is written down on the computer, and it is sent from there.', tablet:'No: as on the phone.', web:'No: as on the phone.', car:'No: nothing to write while driving.',
+    shots:['report a problem', 'a problem sent', 'a problem that waits for the network'] },
   { id:'waiting', name:'Who waits for you', scene:'waiting',
     mac:'The board’s notes and the tabs, in the order of their colour: the strong red of one that stopped halfway, red, orange, yellow, blue, white. A story has the colour of its note wherever it is named; a session asleep keeps it.',
     phone:'The first screen. Each note says in one line what the session wants; one that only needs a word has a microphone.',

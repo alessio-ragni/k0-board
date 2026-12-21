@@ -36,6 +36,9 @@ struct Sb {
     page: usize,
     /// Files whose answer never comes.
     stuck: Vec<String>,
+    /// The problems reported: `None` for a cloud that has no door for them yet.
+    reports: Option<Vec<Value>>,
+    attached: Vec<Value>,
 }
 
 impl Sb {
@@ -70,7 +73,8 @@ fn answer(sb: &Mutex<Sb>, r: &HttpReq) -> Option<Result<HttpResp, String>> {
     let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
     let q = k0_server::http::parse_query(query);
     let param = |k: &str| q.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone()).unwrap_or_default();
-    let body: Value = r.body.as_ref().map(|b| serde_json::from_slice(b).unwrap()).unwrap_or(Value::Null);
+    // A file is not JSON.
+    let body: Value = r.body.as_ref().map(|b| serde_json::from_slice(b).unwrap_or(Value::Null)).unwrap_or(Value::Null);
     s.calls.push(format!("{} {path}", r.method));
     if header(r, "apikey") != Some("sb_publishable_test") {
         return reply(401, Some(json!({"message": "no key"})));
@@ -141,6 +145,34 @@ fn answer(sb: &Mutex<Sb>, r: &HttpReq) -> Option<Result<HttpResp, String>> {
             let n = s.next_ticket.unwrap().max(body["upto"].as_i64().unwrap() + 1);
             s.next_ticket = Some(n);
             reply(200, Some(json!(n)))
+        }
+        (_, "/rest/v1/rpc/k0_report_problem") if s.reports.is_some() => {
+            let all = s.reports.as_mut().unwrap();
+            let n = all.iter().position(|x| x["request"] == body["request"]).unwrap_or_else(|| {
+                all.push(body.clone());
+                all.len() - 1
+            });
+            let path = format!("ws1/{}/{}", body["request"].as_str().unwrap(), body["file"].as_str().unwrap());
+            reply(200, Some(json!({"space": "sp1", "ticket": body["request"], "key": format!("T{}", n + 1), "path": path})))
+        }
+        (_, "/rest/v1/rpc/k0_client_attach") => {
+            let name = format!("ws1/{}/{}", body["ticket"].as_str().unwrap(), body["file"].as_str().unwrap());
+            if !s.files.iter().any(|(k, _)| *k == name) {
+                return reply(404, Some(json!({"message": "This file has not arrived. Send it again."})));
+            }
+            s.attached.push(body.clone());
+            reply(200, Some(json!({})))
+        }
+        ("POST", p) if p.starts_with("/storage/v1/object/ticket-attachments/") => {
+            let name = p.rsplit_once("ticket-attachments/").unwrap().1.to_string();
+            if s.stuck.contains(&name) || s.stuck.iter().any(|f| f == "every file") {
+                return Some(Err("timed out".into()));
+            }
+            if s.files.iter().any(|(k, _)| *k == name) {
+                return reply(400, Some(json!({"statusCode": "409", "error": "Duplicate", "message": "The resource already exists"})));
+            }
+            s.files.push((name, r.body.clone().unwrap_or_default()));
+            reply(200, Some(json!({"Key": "x"})))
         }
         ("GET", p) if p.starts_with("/storage/v1/object/authenticated/ticket-attachments/") => {
             let name = p.rsplit_once("ticket-attachments/").unwrap().1;
@@ -227,6 +259,8 @@ fn world(name: &str) -> World {
         files: vec![],
         page: 0,
         stuck: vec![],
+        reports: None,
+        attached: vec![],
     }));
     let s2 = sb.clone();
     fake.on_http(move |r| answer(&s2, r));
@@ -525,8 +559,8 @@ fn signing_in_through_the_browser_then_a_round() {
     let (_, page) = k0_server::testing::call(app, "GET", "/auth/callback", None);
     assert!(page.as_str().unwrap().contains("came back without anything to sign in with"));
 
-    let (code, _) = k0_server::testing::call(app, "GET", "/auth/callback?code=good-code", None);
-    assert_eq!(code, 302, "the code is traded and the browser goes to the board");
+    let (code, page) = k0_server::testing::call(app, "GET", "/auth/callback?code=good-code", None);
+    assert_eq!((code, page.as_str().unwrap().contains("<h1>You are signed in</h1>")), (200, true), "the code is traded and the browser says so");
     let verifier = w.sb.lock().unwrap().verifier.clone().unwrap();
     let challenge = base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, Sha256::digest(verifier.as_bytes()));
     assert_eq!(challenge, p("code_challenge"), "the verifier sent with the code is the one behind the challenge");
@@ -1306,4 +1340,114 @@ fn a_file_that_never_answers_holds_nobody_up() {
     assert!(files[1]["local_path"].is_string(), "the next one came: {files}");
     let asked = w.sb.lock().unwrap().calls.iter().filter(|c| c.ends_with("k0_take_deposits")).count();
     assert_eq!(asked, 2, "and stories from outside were asked for each time");
+}
+
+// ── A problem with k0, reported ──────────────────────────────────────────────
+
+impl World {
+    fn takes_reports(&self) {
+        self.sb.lock().unwrap().reports = Some(vec![]);
+    }
+    fn waiting(&self) -> usize {
+        self.call("GET", "/api/report?text=no", None).1["waiting"].as_array().unwrap().len()
+    }
+    /// The next round tries again whatever waits, as if half a minute had gone by: a k0 just opened.
+    fn opened_again(&self) -> Arc<App> {
+        let app = App::open_with(Config { cloud: true, ..Config::scratch(&self.dir) }, self.fake.clone()).unwrap();
+        cloud::use_endpoint(&app, "https://cloud.test", "sb_publishable_test");
+        app
+    }
+}
+
+#[test]
+fn a_problem_goes_with_its_note_and_the_text_that_was_shown() {
+    let w = world("report");
+    w.takes_reports();
+    w.story("The secret title of a story", None);
+    assert_eq!(w.call("GET", "/api/report", None).1["account"], "out");
+    assert_eq!(w.call("POST", "/api/report", Some(json!({"note": "x"}))).0, 401, "nobody reports without an account");
+    assert!(w.sb.lock().unwrap().calls.iter().all(|c| !c.contains("report")) && w.waiting() == 0);
+
+    // Signed in and not let in yet is enough.
+    w.sb.lock().unwrap().approved = false;
+    w.sign_in();
+    let (_, shown) = w.call("GET", "/api/report", None);
+    assert_eq!(shown["account"], "waiting");
+    let text = shown["text"].as_str().unwrap();
+    assert!(text.starts_with(&format!("k0 {}\n", env!("CARGO_PKG_VERSION"))) && text.contains("Account: signed in, waiting to be let in\n"), "{text}");
+    assert!(text.contains("Board: 1 stories") && !text.contains("secret") && !text.contains("someone@example.com"), "{text}");
+    assert!(w.sb.lock().unwrap().reports.as_ref().unwrap().is_empty(), "looking sends nothing");
+
+    let (code, sent) = w.call("POST", "/api/report", Some(json!({"note": "  The map is empty.  ", "text": text})));
+    assert_eq!((code, &sent["state"], &sent["key"]), (200, &json!("sent"), &json!("T1")));
+    let id = sent["id"].as_str().unwrap();
+    assert_eq!(sent["url"], format!("https://k0-board.com/app/requests.html#sp1/{id}"));
+    {
+        let sb = w.sb.lock().unwrap();
+        assert_eq!(sb.reports.as_ref().unwrap()[0]["note"], "The map is empty.");
+        assert_eq!(String::from_utf8(sb.files[0].1.clone()).unwrap(), text, "word for word");
+        assert_eq!((sb.attached.len(), &sb.attached[0]["name"]), (1, &json!("k0-report.txt")));
+    }
+    let (_, now) = w.call("GET", "/api/report?text=no", None);
+    assert_eq!((&now["text"], &now["sent"][0]["key"], now["waiting"].as_array().unwrap().len()), (&Value::Null, &json!("T1"), 0));
+    let kept = std::fs::read_to_string(w.app.cfg.k0_home.join("reports").join(format!("{id}.json"))).unwrap();
+    assert!(!kept.contains("map is empty"), "its words do not stay here: {kept}");
+    assert_eq!(w.call("POST", "/api/report", Some(json!({"note": "x".repeat(10_001)}))).0, 400);
+}
+
+#[test]
+fn with_no_network_it_waits_and_leaves_by_itself_once() {
+    let w = world("report-offline");
+    w.takes_reports();
+    w.sign_in();
+    w.sb.lock().unwrap().up = false;
+    let (code, said) = w.call("POST", "/api/report", Some(json!({"note": ""})));
+    assert_eq!((code, &said["state"], &said["why"]), (200, &json!("waiting"), &json!("k0 Cloud cannot be reached.")));
+    sync::round(&w.app);
+    assert_eq!(w.waiting(), 1);
+
+    // k0 is closed and opened again; the network is back, but the file does not get there at first.
+    {
+        let mut sb = w.sb.lock().unwrap();
+        sb.up = true;
+        sb.stuck.push("every file".into());
+    }
+    let again = w.opened_again();
+    sync::round(&again);
+    assert_eq!((w.waiting(), w.sb.lock().unwrap().reports.as_ref().unwrap().len()), (1, 1), "the request is there, its file is not");
+    w.sb.lock().unwrap().stuck.clear();
+    let again = w.opened_again();
+    sync::round(&again);
+    sync::round(&again);
+    let sb = w.sb.lock().unwrap();
+    assert_eq!((sb.reports.as_ref().unwrap().len(), sb.files.len(), sb.attached.len()), (1, 1, 1), "one request, one file");
+    drop(sb);
+    assert_eq!(w.waiting(), 0);
+}
+
+#[test]
+fn a_cloud_without_that_door_keeps_the_report_here() {
+    let w = world("report-old-cloud");
+    w.sign_in();
+    let (_, said) = w.call("POST", "/api/report", Some(json!({"note": "x"})));
+    assert_eq!((&said["state"], &said["why"]), (&json!("waiting"), &json!("k0 Cloud is not taking reports yet.")));
+    assert_eq!(w.waiting(), 1);
+}
+
+#[test]
+fn a_file_taken_away_in_the_cloud_goes_from_here_too() {
+    let w = world("report-swept");
+    w.sb.lock().unwrap().next_ticket = Some(1);
+    w.link_up(1);
+    let row = |n: u32| json!({"ticket_id_uid": uid(1), "name": "k0-report.txt", "mime": "text/plain", "size": 4, "storage_path": format!("ws1/{}/{}", uid(1), uid(n)), "at": 1});
+    w.sb.lock().unwrap().files.push((format!("ws1/{}/{}", uid(1), uid(9)), b"text".to_vec()));
+    w.from_client("ticket_attachment", 9, row(9));
+    w.round();
+    let file = w.app.cfg.k0_home.join("cache/attachments").join(uid(1)).join(format!("{}.txt", uid(9)));
+    assert!(file.is_file(), "{}", file.display());
+    let before = w.outbox();
+    w.gone("ticket_attachment", 9);
+    w.round();
+    assert!(!file.exists());
+    assert_eq!(w.outbox(), before, "and nothing goes back up about it");
 }

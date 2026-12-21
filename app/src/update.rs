@@ -524,6 +524,9 @@ pub fn state(cx: &App) -> State {
 /// Says what the updater knows, to the bar and to the server.
 pub fn set(state: State, cx: &mut App) {
     ensure(cx);
+    if let State::Failed(_) = &state {
+        k0_core::journal::note("The update did not go through", "");
+    }
     let (latest, ready) = match &state {
         State::Ready { version, .. } | State::Waiting { version, .. } | State::Asking { version, .. } => (Some(version.clone()), true),
         State::Fetching(version) => (Some(version.clone()), false),

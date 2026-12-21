@@ -1,6 +1,7 @@
 //! k0 in one window — the board, the Claude Code sessions in tabs, the search, the
 //! settings and k0's other pages — with k0's server inside it.
 
+pub mod account;
 pub mod asks;
 pub mod context_panel;
 pub mod copying;
@@ -18,6 +19,7 @@ pub mod menubar;
 pub mod mobile;
 pub mod pages;
 pub mod peers;
+pub mod report;
 pub mod serving;
 pub mod session_view;
 pub mod settings;

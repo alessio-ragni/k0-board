@@ -83,7 +83,7 @@ client's page; a program that forwards them sends them.
 
 ### Files
 
-PNG, JPEG, WebP, GIF, HEIC and PDF, up to 10 MB. Make up an id for the file (a UUID), then:
+PNG, JPEG, WebP, GIF, HEIC, PDF and plain text, up to 10 MB. Make up an id for the file (a UUID), then:
 
 1. `k0_ticket_upload_path {ticket, file}` → the path.
 2. `POST /storage/v1/object/ticket-attachments/<path>` at the same address, with the file as the body, its

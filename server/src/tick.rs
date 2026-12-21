@@ -215,6 +215,9 @@ pub fn tick_locked(app: &App, db: &Db) -> HashMap<String, Live> {
     if due(app, "pictures", 24 * HOUR) {
         crate::api::forget_old_pictures(app, db);
     }
+    if due(app, "journal", HOUR) {
+        k0_core::journal::trim(&app.cfg.k0_home);
+    }
     if due(app, "update", HOUR) {
         update::check(app);
     }

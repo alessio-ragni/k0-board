@@ -2,7 +2,7 @@
 //! board's place until everything is there, and is never seen again after that.
 //!
 //! Claude Code first: k0 works through it and does not install it, so without it the page stops
-//! there and says so. Then the sign-in, git, and the folder the projects are in, which is all k0
+//! there and says so. Then the sign-in to it, the k0 account, git, and the folder the projects are in, which is all k0
 //! reads. Each line turns green on its own; only the first one left has something to press.
 
 use std::path::PathBuf;
@@ -46,6 +46,11 @@ pub struct Found {
     pub path: String,
     /// Why Claude Code could not be given k0's commands.
     pub commands: Option<String>,
+    /// What `/api/setup` says of the k0 account: `in`, `out`, `waiting` to be let in, `unknown`
+    /// while k0 Cloud has not said, `off` where it is not used.
+    pub account: Option<String>,
+    /// The board was sent to the account already, this time round.
+    moving: bool,
 }
 
 /// The lines, in their order.
@@ -53,17 +58,19 @@ pub struct Found {
 pub enum Step {
     Claude,
     SignIn,
+    Account,
     Git,
     Folder,
 }
 
-pub const STEPS: [Step; 4] = [Step::Claude, Step::SignIn, Step::Git, Step::Folder];
+pub const STEPS: [Step; 5] = [Step::Claude, Step::SignIn, Step::Account, Step::Git, Step::Folder];
 
 impl Found {
     fn done(&self, step: Step, without_git: bool) -> bool {
         match step {
             Step::Claude => self.claude == Some(true),
             Step::SignIn => self.signed_in == Some(true),
+            Step::Account => matches!(self.account.as_deref(), Some("in" | "off")),
             Step::Git => self.git == Some(true) || without_git,
             Step::Folder => matches!(self.folder.as_deref(), Some("chosen" | "home")),
         }
@@ -76,8 +83,11 @@ impl Found {
 
     /// Whether somebody who has used k0 has to be stopped here. A sign-in that ran out is not a
     /// reason: the session it stops has its own button. Nor is git, where it can be done without.
+    /// The k0 account is one, but only when it is certain: with no network the last answer stands, and
+    /// `unknown` stops nobody.
     fn stops(&self) -> bool {
         self.claude == Some(false)
+            || matches!(self.account.as_deref(), Some("out" | "waiting"))
             || matches!(self.folder.as_deref(), Some("unchosen" | "missing"))
             || git_needed() && self.git == Some(false)
     }
@@ -113,6 +123,7 @@ fn look(port: u16, before: Found) -> Found {
         claude: Some(claude.is_some()),
         signed_in,
         git: Some(before.git == Some(true) || k0_engine::launch::git_here()),
+        moving: before.moving,
         ..Found::default()
     };
     match serving::get(port, "/api/setup") {
@@ -121,9 +132,20 @@ fn look(port: u16, before: Found) -> Found {
             now.folder = said["folder"].as_str().map(str::to_string);
             now.path = said["projects_root"].as_str().unwrap_or_default().to_string();
             now.commands = said["commands_trouble"].as_str().map(str::to_string);
+            // A k0 from before the account was asked here says nothing of it, and stops nobody.
+            now.account = Some(said["account"].as_str().unwrap_or("off").to_string());
+            // Stories made before signing in: they are given the account's numbers and go up, with a
+            // copy of the board kept first. One that does not go through is asked again at the next start.
+            if now.account.as_deref() == Some("in") && said["needs_move"] == true && !before.moving {
+                let _ = serving::request(port, "POST", "/api/cloud/move", Some(&json!({})), Duration::from_secs(120));
+                now.moving = true;
+            }
         }
         // A k0 that does not know the question has a board of its own already.
-        Ok(a) if a.code == 404 => now.folder = Some("home".into()),
+        Ok(a) if a.code == 404 => {
+            now.folder = Some("home".into());
+            now.account = Some("off".into());
+        }
         _ => {}
     }
     now
@@ -139,6 +161,8 @@ pub struct SetupView {
     without_folder: bool,
     /// The terminal for the sign-in was opened.
     signing: bool,
+    /// The browser was opened for the k0 account.
+    joining: bool,
     trouble: Option<String>,
     _looking: Task<()>,
 }
@@ -164,6 +188,7 @@ impl SetupView {
             without_git: false,
             without_folder: false,
             signing: false,
+            joining: false,
             trouble: None,
             _looking: looking,
         }
@@ -254,12 +279,14 @@ impl SetupView {
         let (id, title) = match step {
             Step::Claude => ("setup-claude", "Claude Code"),
             Step::SignIn => ("setup-sign-in", "Your Claude account"),
+            Step::Account => ("setup-account", "Your k0 account"),
             Step::Git => ("setup-git", "Git"),
             Step::Folder => ("setup-folder", "Your projects"),
         };
         let looking = match step {
             Step::Claude => found.claude.is_none(),
             Step::SignIn => found.signed_in.is_none(),
+            Step::Account => matches!(found.account.as_deref(), None | Some("unknown")),
             Step::Git => found.git.is_none(),
             Step::Folder => found.folder.is_none(),
         };
@@ -273,6 +300,15 @@ impl SetupView {
             Step::SignIn if !here || looking => "Claude Code signed in with your account.".into(),
             Step::SignIn if self.signing => "Finish in the browser. When it says you are signed in, come back here and close the terminal.".into(),
             Step::SignIn => "A terminal opens, and from it your browser, where you sign in. It is the only time you need one.".into(),
+            Step::Account if found.account.as_deref() == Some("off") => "k0 Cloud is switched off on this computer.".into(),
+            Step::Account if done => "You are signed in, and your account is open.".into(),
+            Step::Account if found.account.as_deref() == Some("waiting") => {
+                "You are signed in. Accounts are opened one at a time: yours is waiting, and k0 goes on by itself as soon as it is open.".into()
+            }
+            Step::Account if here && found.account.as_deref() == Some("unknown") => "Asking k0 Cloud who you are…".into(),
+            Step::Account if here && looking => "Starting k0…".into(),
+            Step::Account if here && self.joining => "Finish in the browser. When it says you are signed in, k0 goes on by itself.".into(),
+            Step::Account => "Your board is kept with it, and found again on any computer. You sign in once, in the browser.".into(),
             Step::Git if found.git == Some(true) => "It is on this computer.".into(),
             Step::Git if done => "Going on without it: no branches and no separate copies to work in.".into(),
             Step::Git if !here || looking => "What keeps the versions of your files.".into(),
@@ -302,6 +338,11 @@ impl SetupView {
                         .primary()
                         .on_click(cx.listener(|this, _, _, cx| this.sign_in(cx))),
                 ],
+                Step::Account if found.account.as_deref() == Some("waiting") => Vec::new(),
+                Step::Account => crate::account::buttons(self.port, cx, |this, went, _| {
+                    this.joining = went.is_ok();
+                    this.trouble = went.err();
+                }),
                 Step::Git => {
                     let install = Button::new("setup-git-how").label("Install Git").primary().on_click(move |_, _, cx| {
                         if mac {
@@ -524,7 +565,7 @@ mod tests {
     use super::*;
 
     fn all() -> Found {
-        Found { claude: Some(true), signed_in: Some(true), git: Some(true), folder: Some("chosen".into()), ..Found::default() }
+        Found { claude: Some(true), signed_in: Some(true), account: Some("in".into()), git: Some(true), folder: Some("chosen".into()), ..Found::default() }
     }
 
     #[::core::prelude::v1::test]
@@ -532,6 +573,10 @@ mod tests {
         assert_eq!(Found::default().next(false), Some(Step::Claude));
         assert_eq!(Found { claude: Some(false), folder: Some("chosen".into()), ..all() }.next(false), Some(Step::Claude), "nothing goes on without it");
         assert_eq!(Found { signed_in: Some(false), ..all() }.next(false), Some(Step::SignIn));
+        for not_in in ["out", "waiting", "unknown"] {
+            assert_eq!(Found { account: Some(not_in.into()), ..all() }.next(false), Some(Step::Account), "{not_in}");
+        }
+        assert_eq!(Found { account: Some("off".into()), ..all() }.next(false), None);
         assert_eq!(Found { git: Some(false), ..all() }.next(false), Some(Step::Git));
         assert_eq!(Found { git: Some(false), ..all() }.next(true), None);
         assert_eq!(Found { folder: Some("unchosen".into()), ..all() }.next(false), Some(Step::Folder));
@@ -542,6 +587,8 @@ mod tests {
     fn who_uses_k0_already_is_stopped_only_when_it_cannot_work() {
         assert!(!Found { folder: Some("home".into()), ..all() }.stops(), "a k0 from before goes on as it was");
         assert!(!Found { signed_in: Some(false), ..all() }.stops());
+        assert!(Found { account: Some("out".into()), ..all() }.stops() && Found { account: Some("waiting".into()), ..all() }.stops());
+        assert!(!Found { account: Some("unknown".into()), ..all() }.stops() && !Found { account: None, ..all() }.stops(), "only when it is certain");
         assert!(Found { claude: Some(false), ..all() }.stops());
         assert!(Found { folder: Some("missing".into()), ..all() }.stops());
         assert_eq!(Found { git: Some(false), ..all() }.stops(), cfg!(windows));

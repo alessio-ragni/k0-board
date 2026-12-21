@@ -16,6 +16,10 @@ use crate::process::{Claude, Incoming};
 use crate::relay::{self, Op, Tap};
 use crate::wire::{self, Mode, Picture};
 
+/// Told when a process ends that nobody asked to end, with its code and nothing it said: for k0's
+/// record of what went wrong. Set once, by the app.
+pub static ENDED: std::sync::OnceLock<fn(Option<i32>)> = std::sync::OnceLock::new();
+
 /// Called from another thread with what came out and the number of the process it came out of.
 pub type Sink = Arc<dyn Fn(u64, Incoming) + Send + Sync>;
 
@@ -363,6 +367,9 @@ impl Session {
                     self.launch.resume = true;
                 }
                 if !std::mem::take(&mut self.leaving) {
+                    if let Some(told) = ENDED.get() {
+                        told(code);
+                    }
                     return self.talk.closed(code, &complaint, false);
                 }
                 // Somebody wrote while it was on its way out: the next one starts now.

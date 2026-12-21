@@ -19,6 +19,7 @@ use crate::http::{Reply, Req};
 use crate::services::run::HttpReq;
 use crate::services::sync;
 use base64::Engine;
+use k0_core::journal;
 use k0_core::js::{self, Row};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -198,7 +199,13 @@ pub fn machine(app: &App) -> String {
 // ── Being online ─────────────────────────────────────────────────────────────
 
 fn heard(app: &App, ok: bool, error: Option<&str>) {
-    *app.svc.cloud.heard.lock().unwrap() = (Some(ok), if ok { None } else { error.map(String::from) });
+    let was = std::mem::replace(&mut *app.svc.cloud.heard.lock().unwrap(), (Some(ok), if ok { None } else { error.map(String::from) }));
+    // Only when it changes: with no network it is asked every few seconds.
+    match (was.0, ok) {
+        (Some(true) | None, false) => journal::note_in(&app.cfg.k0_home, "k0 Cloud does not answer", ""),
+        (Some(false), true) => journal::note_in(&app.cfg.k0_home, "k0 Cloud answers again", ""),
+        _ => {}
+    }
 }
 
 #[derive(Default)]
@@ -305,7 +312,7 @@ pub fn finish_login(app: &App, code: &str) -> CloudResult<Value> {
         let mut p = app.svc.cloud.pending.lock().unwrap();
         match p.take() {
             Some((v, at)) if js::now() - at <= 15 * 60_000 => v,
-            _ => return Err(CloudError::new("This sign-in has expired. Start it again from the board.")),
+            _ => return Err(CloudError::new("This sign-in has expired. Start it again from k0.")),
         }
     };
     let data = request(
@@ -445,6 +452,23 @@ pub fn me(app: &App) -> Value {
 /// `approved()`.
 pub fn approved(app: &App) -> bool {
     js::opt_truthy(me(app).get("approved"))
+}
+
+/// How this computer stands with k0 Cloud, without asking it: `off` (switched off here), `out` (not
+/// signed in), `waiting` (signed in, not let in yet), `in`, or `unknown`: signed in, and k0 Cloud
+/// has not said who it is yet.
+pub fn account(app: &App) -> &'static str {
+    if !enabled(app) {
+        "off"
+    } else if !linked(app) {
+        "out"
+    } else if me(app).is_null() {
+        "unknown"
+    } else if approved(app) {
+        "in"
+    } else {
+        "waiting"
+    }
 }
 
 /// `workspace()`.
@@ -591,6 +615,31 @@ pub fn attachment(app: &App, path: &str) -> CloudResult<Vec<u8>> {
     match app.run.http(&req) {
         Ok(r) if r.ok() => Ok(r.body),
         Ok(r) => Err(CloudError { message: format!("k0 Cloud did not give this file (HTTP {}).", r.status), status: Some(r.status), offline: false }),
+        Err(_) => Err(CloudError { message: "offline".into(), status: None, offline: true }),
+    }
+}
+
+/// Calls one of the cloud's functions as whoever is signed in.
+pub fn rpc(app: &App, function: &str, body: Value) -> CloudResult<Value> {
+    authed(app, "POST", &format!("/rest/v1/rpc/{function}"), Opts { body: Some(body), ..Default::default() })
+}
+
+/// Sends a file to where the cloud said it goes. One that is there already is not sent again.
+pub fn send_attachment(app: &App, path: &str, mime: &str, bytes: &[u8]) -> CloudResult<()> {
+    let Some(t) = token(app)? else {
+        return Err(CloudError { message: "Not signed in.".into(), status: Some(401), offline: false });
+    };
+    let req = HttpReq::new("POST", format!("{}/storage/v1/object/{ATTACHMENTS}/{path}", base(app)))
+        .header("apikey", api_key(app))
+        .header("authorization", format!("Bearer {t}"))
+        .header("content-type", mime)
+        .body(bytes)
+        .timeout(FILE_TIMEOUT);
+    match app.run.http(&req) {
+        Ok(r) if r.ok() => Ok(()),
+        // Storage answers 400, with 409 in the words, for a file that has arrived before.
+        Ok(r) if r.status == 409 || r.json().is_ok_and(|v| v["statusCode"] == "409" || v["error"] == "Duplicate") => Ok(()),
+        Ok(r) => Err(CloudError { message: format!("k0 Cloud did not take the file (HTTP {}).", r.status), status: Some(r.status), offline: false }),
         Err(_) => Err(CloudError { message: "offline".into(), status: None, offline: true }),
     }
 }
@@ -761,9 +810,13 @@ fn escape(t: &str) -> String {
     out
 }
 
+/// What the browser says when it comes back. It stands by itself: k0's window is another program,
+/// and there is nothing here to go to.
 fn page(title: &str, line: &str) -> Reply {
     let html = format!(
-        "<!doctype html><meta charset=\"utf-8\"><title>{title}</title>\n<link rel=\"stylesheet\" href=\"/base.css\"><body class=\"auth-page\"><main><h1>{title}</h1><p>{line}</p>\n<p><a href=\"/\">Back to the board</a></p></main></body>"
+        "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>{title} · k0</title>\n\
+         <style>:root{{color-scheme:light dark}}body{{font:17px/1.55 system-ui,sans-serif;max-width:560px;margin:18vh auto 0;padding:0 24px}}h1{{font-size:26px}}</style>\n\
+         <main><h1>{title}</h1><p>{line}</p></main></html>"
     );
     Reply::raw(
         200,
@@ -786,7 +839,7 @@ pub fn auth_callback(app: &App, req: &Req) -> Reply {
     let Some(code) = param("code") else {
         return page(
             "Not signed in",
-            "The sign-in came back without anything to sign in with. Start it again from the board.",
+            "The sign-in came back without anything to sign in with. Start it again from k0.",
         );
     };
     match finish_login(app, code) {
@@ -796,7 +849,14 @@ pub fn auth_callback(app: &App, req: &Req) -> Reply {
             std::thread::spawn(move || {
                 sync::round(&me);
             });
-            Reply::raw(302, vec![("location".into(), "/".into())], vec![])
+            if approved(app) {
+                page("You are signed in", "Close this page and go back to k0: it goes on by itself.")
+            } else {
+                page(
+                    "You are signed in",
+                    "Accounts are opened one at a time, and yours is waiting. Close this page: k0 goes on by itself as soon as it is open.",
+                )
+            }
         }
         Err(e) => page("Not signed in", &escape(&e.message)),
     }

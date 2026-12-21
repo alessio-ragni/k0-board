@@ -1,5 +1,5 @@
 #!/bin/sh
-# Takes the page of the requests back, and then the tickets API, in that order, on a Supabase on this
+# Takes the reports of problems back, then the page of the requests, and then the tickets API, on a Supabase on this
 # computer (never the one online), and compares what is left each time with a database that never had
 # it. It resets that database, more than once.
 #
@@ -22,6 +22,14 @@ select 'policy', schemaname, tablename, policyname, roles, cmd, qual, with_check
 select 'grant', table_name, column_name, grantee, privilege_type from information_schema.column_privileges where table_schema = 'public';
 S
 }
+BAD=0
+# Applied last, so taken back first: on a database of its own, that has everything.
+supabase db reset --version 20261217090000 >/dev/null 2>&1; look > "$TMP/before"
+supabase db reset --version 20261221140000 >/dev/null 2>&1; look > "$TMP/after"
+psql "$DB_URL" -v ON_ERROR_STOP=1 -1 -qAt -f supabase/rollback/20261221140000_k0_problem_reports.sql >/dev/null
+look > "$TMP/without"
+if cmp -s "$TMP/before" "$TMP/after"; then echo "FAIL the reports changed nothing?"; BAD=1; fi
+if diff "$TMP/before" "$TMP/without"; then echo "ok   the reports go, and the rest is as it was"; else echo "FAIL without the reports it is not as it was"; BAD=1; fi
 supabase db reset --version 20261216180000 >/dev/null 2>&1
 look > "$TMP/never"
 supabase db reset --version 20261216200000 >/dev/null 2>&1
@@ -37,7 +45,6 @@ insert into client_acts (account_id, kind) select id, 'change' from accounts;
 insert into client_seen (account_id, workspace_id, ticket, mark) select a.id, w.id, gen_random_uuid(), 'New 0 0' from accounts a, workspaces w;
 insert into ticket_webhooks (workspace_id, space_uid, url, events, secret_id) select w.id, gen_random_uuid(), 'https://example.com', '{ticket.created}', vault.create_secret('x', 'k0_webhook_x') from workspaces w;
 S
-BAD=0
 if psql "$DB_URL" -v ON_ERROR_STOP=1 -1 -qAt -f supabase/rollback/20261216210000_k0_portal.sql >/dev/null; then look > "$TMP/api"; else : > "$TMP/api"; fi
 if cmp -s "$TMP/with" "$TMP/portal"; then echo "FAIL the portal changed nothing?"; BAD=1; fi
 if diff "$TMP/with" "$TMP/api"; then echo "ok   the portal goes, and the API is as it was"; else echo "FAIL without the portal it is not as it was"; BAD=1; fi

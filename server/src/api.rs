@@ -9,7 +9,7 @@ use k0_core::backlog::{self, Attach, Link};
 use k0_core::db::NewStory;
 use k0_core::js::{self, Row};
 use k0_core::projects::{locale_compare, on_disk, project_name};
-use k0_core::{Db, mirror, names};
+use k0_core::{Db, journal, mirror, names};
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
 
@@ -443,7 +443,12 @@ pub(crate) fn on_the_tab(app: &App, session: &str, body: &Value) -> Res {
 pub fn api(app: &App, req: &Req) -> Reply {
     match route(app, req) {
         Ok(r) => r,
-        Err(msg) => Reply::json(500, &json!({"error": msg})),
+        Err(msg) => {
+            // The route and nothing after it: what follows is somebody's story or folder.
+            let what = req.path.split('/').nth(2).unwrap_or("");
+            journal::note_in(&app.cfg.k0_home, "k0 answered with an error", &format!("{} /api/{what}", req.method));
+            Reply::json(500, &json!({"error": msg}))
+        }
     }
 }
 
@@ -498,6 +503,9 @@ fn route(app: &App, req: &Req) -> Res {
     }
     if resource == Some("setup") && id_raw.is_none() && (get || post) {
         return services::setup::api(app, req);
+    }
+    if resource == Some("report") && id_raw.is_none() && (get || post) {
+        return services::report::api(app, req);
     }
     if resource == Some("spaces") && id_raw.is_none() && get {
         return send(200, services::sync::spaces(app).map_err(e)?);

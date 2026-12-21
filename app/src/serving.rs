@@ -442,6 +442,9 @@ pub fn start(cfg: k0_server::Config, cx: &mut App) {
     let looking = cx.background_executor().spawn(async move { launch(cfg) });
     cx.spawn(async move |cx| {
         let (role, handle) = looking.await;
+        if matches!(role, ServerRole::Failed(_)) {
+            k0_core::journal::note("k0's server did not start", "");
+        }
         cx.update(|cx| {
             let s = cx.global_mut::<Serving>();
             s.role = role.clone();
@@ -454,6 +457,7 @@ pub fn start(cfg: k0_server::Config, cx: &mut App) {
             cx.background_executor()
                 .spawn(async move {
                     if let Err(why) = register_dictate(port, &k0_home, &home) {
+                        k0_core::journal::note("k0 Dictate did not start", "");
                         eprintln!("k0 Dictate: {why}");
                     }
                 })
