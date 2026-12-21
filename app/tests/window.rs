@@ -287,8 +287,8 @@ fn answering_with_clicks() {
     let mut r = rig(std::env::temp_dir(), stand_in(), Conversation::new(Mode::Plan), false);
     r.turn("question");
     let ix = last_ask(&r.items());
-    r.click(("answer", ix));
-    assert_eq!(r.phase(), Phase::Waiting, "nothing picked, nothing sent");
+    assert!(!shown(&mut r, ("answer", ix)) && !shown(&mut r, ("pinned-answer", ix)), "nothing picked, no Answer");
+    assert!(shown(&mut r, ("show-question", ix)), "the question stays over the box");
     r.click(SharedString::from(format!("choice-{ix}-0-0")));
     r.click(SharedString::from(format!("choice-{ix}-0-1")));
     r.click(("answer", ix));
@@ -2719,12 +2719,20 @@ fn one_question_after_another() {
     assert_eq!(at(&mut r), Some(0));
     r.click(SharedString::from(format!("choice-{ix}-0-1")));
     assert_eq!(at(&mut r), Some(1), "the next question comes up by itself");
+    assert!(!shown(&mut r, ("answer", ix)) && !shown(&mut r, ("pinned-answer", ix)), "one answer of two: no Answer");
+    r.shot("one answer of two, no Answer");
     assert!(shown(&mut r, SharedString::from(format!("choice-{ix}-1-0"))));
     assert!(!shown(&mut r, SharedString::from(format!("choice-{ix}-0-0"))), "the one answered folds");
     assert!(!r.cx.update(|cx| r.view.read(cx).outlined("q2", cx)));
     // The keyboard went with it: what is typed is that question's own words.
     r.write("only the large ones, please");
     assert!(r.cx.update(|cx| r.view.read(cx).outlined("q2", cx)), "own words: the yellow outline");
+    assert!(shown(&mut r, ("answer", ix)) && shown(&mut r, ("pinned-answer", ix)), "words alone are an answer");
+    for _ in 0.."only the large ones, please".len() {
+        r.press("backspace");
+    }
+    assert!(!shown(&mut r, ("answer", ix)) && !shown(&mut r, ("pinned-answer", ix)), "taken back, Answer goes");
+    r.write("only the large ones, please");
     r.click(SharedString::from(format!("choice-{ix}-1-1")));
     r.shot("questions");
     r.click(("answer", ix));
@@ -2734,6 +2742,29 @@ fn one_question_after_another() {
         r#"yes {"Which colour?":"Blue","Which sizes?":"Large — only the large ones, please"}"#,
         "the choice and the words, both"
     );
+}
+
+/// Enter goes to the question left without an answer, also one that was skipped, and sends only
+/// when none is.
+fn enter_finds_the_question_left() {
+    let mut r = rig(std::env::temp_dir(), stand_in(), Conversation::new(Mode::Plan), false);
+    r.turn("questions");
+    let ix = last_ask(&r.items());
+    let view = r.view.clone();
+    let at = |r: &mut Rig| r.view.read_with(&r.cx, |v, _| v.question_at("q2"));
+    r.on(|w, cx| view.update(cx, |v, cx| v.go_to_question("q2", 1, w, cx)));
+    r.write("any");
+    r.press("enter");
+    assert_eq!(at(&mut r), Some(0), "back to the one skipped");
+    assert_eq!(r.phase(), Phase::Waiting);
+    r.press("enter");
+    assert_eq!(at(&mut r), Some(0), "the only one missing: Enter on it, empty, stays");
+    assert_eq!(r.phase(), Phase::Waiting, "and sends nothing");
+    assert!(!shown(&mut r, ("answer", ix)));
+    r.write("green");
+    r.press("enter");
+    r.until("answered", |v| v.session().talk.phase == Phase::Idle);
+    assert_eq!(said(&r.items()), r#"yes {"Which colour?":"green","Which sizes?":"any"}"#);
 }
 
 fn reading_a_file() {
@@ -3910,6 +3941,7 @@ fn main() {
             ("a session stopped halfway", a_session_stopped_halfway),
             ("alive while working", alive_while_working),
             ("one question after another", one_question_after_another),
+            ("Enter finds the question left", enter_finds_the_question_left),
             ("reading a file", reading_a_file),
             ("settings and sizes", settings_and_sizes),
             ("answering with clicks", answering_with_clicks),

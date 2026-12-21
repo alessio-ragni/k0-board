@@ -167,9 +167,13 @@ function say(s, text) {
   works(s, 'Thinking', 3600, () => turn(s, '<p>Done. Tell me how it looks to you.</p>', 'Has finished what you asked.'))
 }
 const plainly = c => c[0].replace(' (Recommended)', '')
-const answerable = s => s.ask.qs.some(q => q.picked.length || q.words.trim())
+const given = q => q.picked.length || q.words.trim()
+const answerable = s => s.ask.qs.every(given)     // until then Answer is not there
+// The next question without an answer: after this one, then from the first. -1 when no other is missing one.
+const missing = a => { const n = a.qs.length; for (let i = 1; i < n; i++) if (!given(a.qs[(a.at + i) % n])) return (a.at + i) % n; return -1 }
 function answer(s) {
-  closeAsk(s, s.ask.qs.map(q => [q.picked.map(i => plainly(q.choices[i])).join(', '), q.words.trim()].filter(Boolean).join(' — ') || '(not answered)'))
+  if (!answerable(s)) return
+  closeAsk(s, s.ask.qs.map(q => [q.picked.map(i => plainly(q.choices[i])).join(', '), q.words.trim()].filter(Boolean).join(' — ')))
   works(s, 'Editing kanban.rs', 4200, () => turn(s, '<p>Done, as you answered. The tests pass.</p>', 'Has done it the way you answered.'))
 }
 function approvePlan(s, mode) { s.mode = mode; s.planned = true; closeAsk(s, ['Approved: ' + K0.modes[mode].name]); works(s, 'Doing step 1 of 3', 5200, () => turn(s, '<p>The plan is done and the tests pass.</p>', 'The plan is done.')) }
