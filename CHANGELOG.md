@@ -16,6 +16,13 @@ backwards.
 
 ### Changed
 
+- **On a Mac, k0 opens without macOS standing in the way.** It is signed by its developer, Alessio Ragni, and
+  checked by Apple before it comes out; until now macOS refused it at first and you had to insist. The first
+  update to a signed version makes macOS ask once more for the Microphone and Accessibility, if you dictate; the
+  ones after it do not.
+- **k0 for Windows is looked at by Microsoft Defender before it comes out**, and a version it takes for a threat is
+  not published. It is still not signed, so Windows can warn before opening it, and the antivirus of a computer can
+  still be wrong about it: tell us, and we report the mistake to Microsoft.
 - **k0 asks for your k0 account the first time.** You sign in with GitHub or Google, in the browser, and k0 goes on by
   itself once the account is open. Who used k0 without one is asked once: the stories already there go up, may
   get new K numbers, and a copy of the board is kept first. If you are signed in already nothing changes, with no

@@ -70,15 +70,26 @@ pub trait Effects: Send + Sync {
     fn sign_locally(&self, _bundle: &Path) -> Result<bool, String> {
         Ok(false)
     }
+    /// Whether the bundle carries the Developer ID signature k0's releases have.
+    fn signed_for_everybody(&self, _bundle: &Path) -> bool {
+        false
+    }
+    /// Has macOS ask again for k0 Dictate's permissions, when the bundle about to take the running
+    /// one's place is signed by somebody else: it would show them on and refuse them.
+    fn permissions_follow(&self, _running: &Path, _fresh: &Path) {}
 }
 
 /// What a bundle goes through before it takes the running one's place: it has to verify as it
-/// came; then it is signed with this Mac's certificate — a release is signed ad hoc, and k0
-/// Dictate would lose its Microphone and Accessibility grants — and has to verify again. A
+/// came. Signed with the Developer ID certificate, as releases are, it stays as it is. Otherwise —
+/// a release from before, a build of this Mac — it is signed with this Mac's certificate, or k0
+/// Dictate would lose its Microphone and Accessibility grants, and has to verify again. A
 /// signature that cannot be made leaves the release as it came: k0 updates all the same, and the
 /// answer says Dictate needs a rebuild.
 pub fn prepare(fx: &dyn Effects, bundle: &Path) -> Result<Option<String>, String> {
     fx.verify(bundle)?;
+    if fx.signed_for_everybody(bundle) {
+        return Ok(None);
+    }
     match fx.sign_locally(bundle) {
         Ok(_) => {
             fx.verify(bundle)?;
@@ -127,6 +138,17 @@ impl Effects for Machine {
         let home = k0_engine::launch::home();
         let k0_home = k0_mac::dictate::k0_home(std::env::var("K0_HOME").ok().as_deref(), &home);
         k0_mac::dictate::sign_locally(bundle, &k0_home)
+    }
+
+    fn signed_for_everybody(&self, bundle: &Path) -> bool {
+        k0_mac::dictate::check_release_signature(bundle).run().is_ok()
+    }
+
+    fn permissions_follow(&self, running: &Path, fresh: &Path) {
+        use k0_mac::dictate::{forget_permissions, grants_are_lost, helper_requirement};
+        if grants_are_lost(helper_requirement(running).as_deref(), helper_requirement(fresh).as_deref()) {
+            forget_permissions();
+        }
     }
 
     fn launch(&self, bundle: &Path, args: &[&str]) -> Result<(), String> {
@@ -570,6 +592,10 @@ fn restart_now(bundle: &Path, cx: &mut App) {
     if let Err(why) = swap(&app, bundle, &previous()) {
         return set(State::Failed(format!("The update could not be put in place: {why}")), cx);
     }
+    // Once it is in place: an update that failed leaves the permissions alone.
+    if let Some(name) = app.file_name() {
+        fx.permissions_follow(&previous().join(name), &app);
+    }
     if let Some(warning) = warning {
         // Said by the new k0 on its first look: kept where it reads it.
         let _ = std::fs::write(folder().join("warning"), warning);
@@ -703,7 +729,7 @@ mod tests {
     }
 
     /// Writes down what was done to a bundle, in order.
-    struct Diary(Mutex<Vec<&'static str>>, Result<bool, String>);
+    struct Diary(Mutex<Vec<&'static str>>, Result<bool, String>, bool);
     impl Effects for Diary {
         fn get(&self, _: &str) -> Fetched {
             Fetched::Failed("offline".into())
@@ -722,19 +748,39 @@ mod tests {
             self.0.lock().unwrap().push("sign");
             self.1.clone()
         }
+        fn signed_for_everybody(&self, _: &Path) -> bool {
+            self.2
+        }
     }
 
     #[::core::prelude::v1::test]
-    fn a_release_is_signed_with_this_macs_certificate_between_two_checks() {
-        let fx = Diary(Mutex::new(Vec::new()), Ok(true));
+    fn a_build_with_no_developer_id_is_signed_with_this_macs_certificate_between_two_checks() {
+        let fx = Diary(Mutex::new(Vec::new()), Ok(true), false);
         assert_eq!(prepare(&fx, Path::new("/x/k0.app")), Ok(None));
         assert_eq!(*fx.0.lock().unwrap(), ["verify", "sign", "verify"]);
         // No certificate: nothing signed, nothing said.
-        assert_eq!(prepare(&Diary(Mutex::new(Vec::new()), Ok(false)), Path::new("/x")), Ok(None));
+        assert_eq!(prepare(&Diary(Mutex::new(Vec::new()), Ok(false), false), Path::new("/x")), Ok(None));
         // A signature that fails: k0 updates all the same, and says what Dictate needs.
-        let failed = Diary(Mutex::new(Vec::new()), Err("locked".into()));
+        let failed = Diary(Mutex::new(Vec::new()), Err("locked".into()), false);
         assert!(prepare(&failed, Path::new("/x")).unwrap().is_some_and(|w| w.contains("mac-app.sh")));
         assert_eq!(*failed.0.lock().unwrap(), ["verify", "sign"]);
+    }
+
+    #[::core::prelude::v1::test]
+    fn a_release_keeps_the_signature_it_came_with() {
+        let fx = Diary(Mutex::new(Vec::new()), Ok(true), true);
+        assert_eq!(prepare(&fx, Path::new("/x/k0.app")), Ok(None));
+        assert_eq!(*fx.0.lock().unwrap(), ["verify"], "checked, and never signed over");
+    }
+
+    // An ad hoc bundle is nobody's release: the machine itself says so.
+    #[cfg(target_os = "macos")]
+    #[::core::prelude::v1::test]
+    fn an_ad_hoc_bundle_is_not_a_release() {
+        let dir = scratch("adhoc");
+        let (app, _) = signed_bundle(&dir, "ad hoc");
+        assert!(Machine.verify(&app).is_ok() && !Machine.signed_for_everybody(&app));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// The machine, except that starting an app is only written down.
