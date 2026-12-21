@@ -2250,7 +2250,9 @@ fn updating_and_restarting() {
         r.click("update-k0");
         r.click("update-now");
         assert_eq!(QUITS.load(std::sync::atomic::Ordering::SeqCst), quits, "started: {starts}");
-        assert_eq!(shown(&mut r, "update-said"), !starts, "started: {starts}");
+        let says = r.cx.update(|cx| matches!(update::state(cx), State::Note(why) if why.contains("99.2.0") && why.contains("blocked")));
+        assert_eq!(says, !starts, "started: {starts}");
+        assert!(starts || shown(&mut r, "update-said"), "said in the bar");
     }
     assert_eq!(std::fs::read_to_string(update::previous().join("k0-desk.exe")).unwrap(), "99.1.0", "the one before kept");
     let _ = std::fs::remove_file(update::folder().join("expected"));

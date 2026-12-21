@@ -5,7 +5,7 @@ summary: k0 finds its own updates and installs them when you say so; a What's Ne
 kicker: after an update
 order: 80
 since: 0.5.0
-updated: 2026-12-17
+updated: 2026-12-21
 related: changelog, usage
 ---
 
@@ -23,6 +23,9 @@ k0 looks for a newer release when it starts and every hour after, downloads it, 
 it updates at once; with some, it asks: **Wait** until they finish, or **Update now**. Either way k0
 comes back with every tab that was open, each on its conversation, and the version before is kept
 aside.
+
+It is the same on Windows: what is checked there is that the download is the very file that was published.
+If a new version cannot be put in place, the one you had opens again and says so.
 
 ## How it shows up
 
