@@ -5,7 +5,7 @@ summary: k0 Cloud keeps a copy of your Claude Code board: read it in a browser, 
 kicker: a copy, not a move
 order: 140
 since: 0.6.0
-updated: 2026-12-16
+updated: 2026-12-21
 related: backlog, statuses, views
 ---
 
@@ -44,10 +44,11 @@ given its real number, oldest first.
 
 ## How to use it
 
-1. The Mac app has no button to sign in yet. On a computer where an earlier k0 was signed in, it
-   finds that sign-in and goes on syncing; on a new one the board stays local for now.
-2. k0 Cloud is in early access: until your account is approved nothing is sent. k0 notices the
-   approval by itself.
+1. The first time, k0 asks you to sign in with **GitHub** or **Google**, in the browser. On a computer where you
+   were signed in already it asks nothing.
+2. k0 is in early access: until your account is open k0 waits on its first page, and goes on by itself as
+   soon as it is. A board made before signing in goes up then: its stories may get new K numbers, and a copy
+   of the board as it was is kept on your computer.
 3. Open `k0-board.com/app/` anywhere and sign in with **GitHub** or **Google** to read the board.
    There is no password of k0's own. It is read-only: the board is edited from k0 on your
    computer.
@@ -75,5 +76,5 @@ A key reaches the requests of one project and never your stories.
 
 ## Small print
 
-The board needs no account: without one everything stays on this machine and works the same.
-`K0_CLOUD=off` in the environment k0 starts in switches the cloud off entirely.
+k0 is not used without an account, but it does not need the network: once you are in, the board and the sessions
+work with no connection, and what changed goes up when it is back.

@@ -6,12 +6,11 @@ backwards.
 
 ## [Unreleased]
 
-### Fixed
+## [1.5.0] — 2026-12-21
 
-- **The bar says the branch Claude is really working on.** When a session worked on another branch, in a copy of
-  the repository made by hand, its bar still said `main`. Now it has the branch of the folder Claude writes in, with
-  the red *worktree* label beside it, and the phone, the tablet and the web have the same branch. Going into a plain
-  subfolder no longer brings that label up.
+When something in k0 goes wrong, one click tells us, with the technical details added for you and shown before they
+leave. k0 now asks for your account the first time and is not used without one. The Mac opens k0 without
+objecting, and k0 on Windows updates itself.
 
 ### Added
 
@@ -37,13 +36,17 @@ backwards.
 - **k0 for Windows is looked at by Microsoft Defender before it comes out**, and a version it takes for a threat is
   not published. It is still not signed, so Windows can warn before opening it, and the antivirus of a computer can
   still be wrong about it: tell us, and we report the mistake to Microsoft.
-- **k0 asks for your k0 account the first time.** You sign in with GitHub or Google, in the browser, and k0 goes on by
-  itself once the account is open. Who used k0 without one is asked once: the stories already there go up, may
-  get new K numbers, and a copy of the board is kept first. If you are signed in already nothing changes, with no
-  network either.
+- **k0 is used with a k0 account, and asks for it the first time.** Until now it could be used without one. You
+  sign in with GitHub or Google, in the browser, and k0 goes on by itself once the account is open. Who used k0
+  without one is asked once: the stories already there go up, may get new K numbers, and a copy of the board is
+  kept first. If you are signed in already nothing changes, with no network either.
 
 ### Fixed
 
+- **The bar says the branch Claude is really working on.** When a session worked on another branch, in a copy of
+  the repository made by hand, its bar still said `main`. Now it has the branch of the folder Claude writes in, with
+  the red *worktree* label beside it, and the phone, the tablet and the web have the same branch. Going into a plain
+  subfolder no longer brings that label up.
 - **Signing in ends on a page that says so.** The browser used to stop at *Not found*, although it had worked.
 
 ## [1.4.0] — 2026-12-21
