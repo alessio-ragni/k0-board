@@ -75,11 +75,15 @@ fn opening(cwd: PathBuf, claude: Option<PathBuf>, past: Conversation, resume: bo
 }
 
 fn rig(cwd: PathBuf, claude: Option<PathBuf>, past: Conversation, resume: bool) -> Rig {
+    rig_of(size(px(1440.), px(900.)), cwd, claude, past, resume)
+}
+
+fn rig_of(room: Size<Pixels>, cwd: PathBuf, claude: Option<PathBuf>, past: Conversation, resume: bool) -> Rig {
     let mut cx = app();
     let opening = opening(cwd, claude, past, resume, "K42-Trial");
     let mut made = None;
     let window = cx
-        .open_window(size(px(1440.), px(900.)), |window, cx| {
+        .open_window(room, |window, cx| {
             let view = cx.new(|cx| SessionView::new(opening, window, cx));
             made = Some(view.clone());
             cx.new(|cx| base::Root::new(view, window, cx))
@@ -467,8 +471,7 @@ fn a_picture_is_drawn_on() {
 
 /// A long answer in one's own words stays in sight while it is written, and folds to one line.
 fn a_long_answer_stays_in_sight() {
-    let mut r = rig(std::env::temp_dir(), stand_in(), Conversation::new(Mode::Plan), false);
-    r.on(|w, _| w.resize(size(px(900.), px(520.))));
+    let mut r = rig_of(size(px(900.), px(560.)), std::env::temp_dir(), stand_in(), Conversation::new(Mode::Plan), false);
     r.turn("questions");
     let ix = last_ask(&r.items());
     let view = r.view.clone();
@@ -4165,7 +4168,7 @@ fn k0_mobile_in_the_settings() {
     wait_for(&mut r, "k0 Mobile in the settings", |r| there(r, "mobile"));
     let down = |r: &mut Rig| r.on(|w, cx| {
         w.render_frame(cx);
-        w.scroll("theme-dark", ScrollDelta::Pixels(point(px(0.), px(-420.))), cx);
+        w.scroll("theme-dark", ScrollDelta::Pixels(point(px(0.), px(-840.))), cx);
     });
     down(&mut r);
     r.click("mobile-on");

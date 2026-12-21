@@ -112,10 +112,17 @@ impl Transcript {
             if names.is_empty() {
                 continue;
             }
-            let Some(repo) = said["cwd"].as_str().and_then(|cwd| sessions::repo_of(cwd, repos, home)) else { continue };
+            let Some(repo) = said["cwd"].as_str().and_then(|cwd| place(cwd, repos, home)) else { continue };
             self.given.extend(names.into_iter().map(|name| Given { repo: repo.clone(), name, at }));
         }
     }
+}
+
+/// The repository of a folder, by the one name it has on the disk: Claude Code writes down where a
+/// link leads, k0 the way it was given.
+fn place(folder: &str, repos: &mut HashMap<String, Option<String>>, home: &Path) -> Option<String> {
+    let repo = sessions::repo_of(folder, repos, home)?;
+    Some(std::fs::canonicalize(&repo).map_or(repo, |real| real.to_string_lossy().into_owned()))
 }
 
 /// The commands a person gave in a message, each once. Not what a skill, another session, a task
@@ -156,7 +163,7 @@ fn commands_in(said: &Value) -> Vec<String> {
 /// The commands used in the repository of a folder, the most used first.
 pub fn commands(app: &App, folder: &str) -> Vec<String> {
     let home = &app.cfg.home;
-    let Some(repo) = sessions::repo_of(folder, &mut HashMap::new(), home) else { return Vec::new() };
+    let Some(repo) = place(folder, &mut HashMap::new(), home) else { return Vec::new() };
     let now = js::now();
     let mut counted = app.svc.recent.0.lock().unwrap();
     counted.look(&watcher::projects_dir(app), home, now);
@@ -204,6 +211,11 @@ mod tests {
         for repo in [&shop, &site] {
             std::fs::create_dir_all(repo.join(".git")).unwrap();
         }
+        assert_eq!(
+            place(&shop.to_string_lossy(), &mut HashMap::new(), &home),
+            place(&shop.canonicalize().unwrap().to_string_lossy(), &mut HashMap::new(), &home),
+            "one repository, however it is reached"
+        );
         // Gone since: what was done in it still counts for its repository.
         let tree = shop.join(".claude/worktrees/K1-x");
         let mut old = command(&shop, "old");
@@ -211,7 +223,7 @@ mod tests {
         write(&root.join("a/one.jsonl"), &[command(&shop, "k0-plan"), command(&shop, "k0-done"), old.clone(), old]);
         write(&root.join("b/two.jsonl"), &[said(&tree, 500, "it works, then /k0-done"), command(&site, "release")]);
         let mut counted = Counted::default();
-        let ranked = |c: &Counted, repo: &Path| c.ranked(&repo.to_string_lossy(), NOW);
+        let ranked = |c: &Counted, repo: &Path| c.ranked(&place(&repo.to_string_lossy(), &mut HashMap::new(), &home).unwrap(), NOW);
         counted.look(&root, &home, NOW);
         assert_eq!(ranked(&counted, &shop), ["k0-done", "k0-plan"], "two sessions, one count");
         assert_eq!(ranked(&counted, &site), ["release"], "each repository its own");
@@ -223,7 +235,7 @@ mod tests {
         assert_eq!(counted.0.values().map(|t| t.given.len()).sum::<usize>(), 6);
 
         // A week later nothing is left.
-        assert!(counted.ranked(&shop.to_string_lossy(), NOW + WEEK + 1).is_empty());
+        assert!(counted.ranked(&place(&shop.to_string_lossy(), &mut HashMap::new(), &home).unwrap(), NOW + WEEK + 1).is_empty());
         let _ = std::fs::remove_dir_all(home);
     }
 
@@ -232,7 +244,7 @@ mod tests {
         let one = |text: &str| commands_in(&said(Path::new("/r"), 0, text));
         assert_eq!(one("if it works /branch-commit-push, then /k0-done."), ["branch-commit-push", "k0-done"]);
         assert_eq!(one("/k0-done /k0-done"), ["k0-done"], "once for each message");
-        assert_eq!(one("look in /Users/admin/k0 and and/or 15/12"), Vec::<String>::new());
+        assert_eq!(one("look in /srv/shop/k0 and and/or 15/12"), Vec::<String>::new());
         assert_eq!(one("> 4. Or run /k0-verify first.\n\nyes"), Vec::<String>::new(), "a line quoted from Claude");
         for (key, value) in [("isMeta", json!(true)), ("isSidechain", json!(true)), ("isCompactSummary", json!(true)), ("origin", json!({"kind": "peer"}))] {
             let mut line = said(Path::new("/r"), 0, "/k0-done");
