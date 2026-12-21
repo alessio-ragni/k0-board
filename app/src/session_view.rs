@@ -1630,7 +1630,7 @@ impl SessionView {
         self.listing = None;
         let list = self.suggestions(cx);
         // A picture is being drawn on: Undo is for what was drawn last, Esc puts it away.
-        if self.drawing_open && self.drew_last && stroke.key == "z" && stroke.modifiers.secondary() && !stroke.modifiers.shift {
+        if self.drawing_open && self.drew_last && stroke.key == "z" && stroke.modifiers.secondary(cx) && !stroke.modifiers.shift {
             if let Some(drawing) = &self.drawing {
                 drawing.update(cx, |d, cx| d.undo(cx));
             }

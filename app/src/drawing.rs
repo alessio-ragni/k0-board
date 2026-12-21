@@ -816,7 +816,9 @@ impl Render for DrawingView {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use std::io::Cursor;
+
+    use super::{Marks, burn, dot, legend, radius, size_of};
 
     const SIZE: (u32, u32) = (1000, 500);
 
