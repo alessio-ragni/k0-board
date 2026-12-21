@@ -9,7 +9,8 @@ fn rust(dir: &Path, out: &mut Vec<PathBuf>) {
         let path = e.path();
         if path.is_dir() {
             rust(&path, out);
-        } else if path.extension().is_some_and(|x| x == "rs") && !path.ends_with("tests.rs") {
+        } else if path.extension().is_some_and(|x| x == "rs") && !path.ends_with("tests.rs") && !path.ends_with("app/src/terminal.rs") {
+            // `terminal.rs` opens a terminal on purpose.
             out.push(path);
         }
     }

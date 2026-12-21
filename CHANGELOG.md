@@ -16,6 +16,18 @@ a conversation opens beside it, and a block of commands runs from where it is wr
 
 ### Added
 
+- **The first time, k0 says what is missing.** A new k0 opens on a short list: Claude Code, your account, git,
+  the folder with your projects. It checks each by itself and goes on when it is there; only the first one left
+  has a button. Without Claude Code it stops and says so, since k0 works through it. Who already uses k0 on a
+  Mac does not see it.
+- **You choose the folder your projects are in**, and k0 reads only that one: every folder inside is a project on
+  the board, with git or without. Until now it went through your whole home folder. It is changed in Settings,
+  under Projects; on a Mac that already had k0, everything stays as it was until you choose one there.
+- **k0 brings its own commands.** Plan, Work, Done and the others send Claude Code commands that a new computer
+  did not have, and nothing happened. Now k0 puts them there and keeps them up to date. One that you already
+  had, or changed, is left alone.
+- **An installer for Windows**, with no administrator needed. It is not signed yet, so Windows warns before
+  opening it, and a new version is installed by hand.
 - **Linked sessions sit under their root, with one tab.** A conductor of Ultrawork, a session that handed
   work over, or any story that waits on others keeps its tab; the sessions it waits on leave the strip and
   show in a row under its bar, each with its state. A click brings one in front in the same tab, ✓ closes
@@ -100,6 +112,9 @@ a conversation opens beside it, and a block of commands runs from where it is wr
   PDF, and it was named by its whole path; all of that works now. k0 Mobile does not reach a Windows
   computer yet. On the Mac, a repository reached by another spelling of the same folder is recognised.
   Checked by building it and by the window's tests run on Windows, not yet tried on a Windows screen.
+- **On Windows, no more black windows that open and vanish.** They were the small programs k0 runs in the
+  background every few seconds. The times on the board are those of the computer's clock, too. Checked with
+  k0's tests on Windows, not yet by somebody in front of a screen.
 
 ## [1.2.0] — 2026-12-17
 

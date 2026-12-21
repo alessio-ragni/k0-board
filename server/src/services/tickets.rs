@@ -13,7 +13,7 @@ use crate::services::sync;
 use k0_core::db::TICKET_TABLES;
 use k0_core::js::{self, Row};
 use k0_core::tickets::{self, NewTicket};
-use k0_core::{Db, backlog, mirror};
+use k0_core::{Db, mirror};
 use rusqlite::types::Value as SqlV;
 use serde_json::{Value, json};
 use std::collections::HashSet;
