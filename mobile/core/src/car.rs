@@ -95,6 +95,9 @@ pub struct Car {
     /// What was said and is being thought about, and which time it is: a late answer is not taken.
     thinking: Option<String>,
     thought: usize,
+    /// The last thing k0 said, and whether it has heard itself: then it cannot be spoken over.
+    said: String,
+    heard_itself: bool,
     stories: Vec<Value>,
     repos: Vec<(String, String)>,
     /// The sessions followed live: who is blocked, so that a question is known before it is opened.
@@ -130,6 +133,8 @@ impl Default for Car {
             heard_them: false,
             thinking: None,
             thought: 0,
+            said: String::new(),
+            heard_itself: false,
             stories: Vec::new(),
             repos: Vec::new(),
             talks: HashMap::new(),
@@ -233,6 +238,16 @@ impl Car {
             }
         } else if let Some(a) = ev["tap"].as_str() {
             self.tap(a, &ev["x"]);
+        } else if ev["deaf"] == true {
+            // Nothing can be written down: said once, and the screen is still there.
+            self.cont = false;
+            let why = t(self.lang, "I can't write down what you say: Whisper isn't answering on your Mac.", "Non riesco a scrivere quello che dici: Whisper sul Mac non risponde.");
+            self.utter(Topic::Said, why, false);
+        } else if ev["over"] == true && ev["heard"].as_str().is_some_and(|h| self.itself(h)) {
+            // It heard its own voice, and stopped for it: said again, and from now on only a touch stops it.
+            self.heard_itself = true;
+            let listen = !matches!(self.topic, Some(Topic::Said));
+            self.speak(self.said.clone(), listen);
         } else if let Some(h) = ev["heard"].as_str() {
             self.listening = false;
             self.heard(h.trim());
@@ -1246,7 +1261,14 @@ impl Car {
 
     // ── Talking ──────────────────────────────────────────────────────────────
 
+    /// Whether what was heard over k0 is k0: nearly every word of it is in what it was saying.
+    fn itself(&self, h: &str) -> bool {
+        let (h, said) = (words(h), words(&self.said));
+        h.len() > 2 && h.iter().filter(|w| said.contains(w)).count() * 10 >= h.len() * 8
+    }
+
     fn speak(&mut self, text: String, then_listen: bool) {
+        self.said = text.clone();
         self.say = Some(text);
         self.then_listen = then_listen;
         self.listening = false;
@@ -1351,6 +1373,7 @@ impl Car {
             "send": std::mem::take(&mut self.send),
             "follow": self.follow,
             "continuous": self.cont,
+            "over": !self.heard_itself,
             // The language of what is said now, and of the word that is expected.
             "lang": if self.lang == Lang::It { "it" } else { "en" },
         })
@@ -1968,6 +1991,19 @@ mod tests {
         assert_eq!(o["send"][0]["body"]["op"]["text"], "vai");
         // Even when it only had something to tell.
         assert_eq!(tap(&mut c, "hush", "")["listen"], true);
+    }
+
+    #[test]
+    fn when_it_hears_itself_it_says_it_again_and_only_a_touch_stops_it() {
+        let mut c = on_the_plan();
+        let said = c.said.clone();
+        c.call(&json!({"interrupt": true}));
+        let o = c.call(&json!({"heard": "has its plan ready it wants something", "over": true}));
+        assert_eq!((&o["say"], &o["over"]), (&json!(said), &json!(false)));
+        let mut c = on_the_plan();
+        c.call(&json!({"interrupt": true}));
+        let o = c.call(&json!({"heard": "yes", "over": true}));
+        assert_eq!(o["send"][0]["body"]["op"]["op"], "approve_plan", "a real word over it is heard");
     }
 
     #[test]
