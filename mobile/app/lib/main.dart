@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'core.dart';
 import 'door.dart';
+import 'drive.dart';
 import 'home.dart';
 import 'look.dart';
 import 'model.dart';
@@ -76,16 +77,16 @@ class _AppState extends State<App> with WidgetsBindingObserver {
     home: ListenableBuilder(
       listenable: Listenable.merge([k0, lock]),
       builder: (context, _) {
-        final p = Paper.of(context);
+        final p = Paper.of(context), driving = k0.place == Place.drive && k0.paired == true && !lock.locked;
         return Listener(
           onPointerDown: (_) => lock.touched(),
           child: Scaffold(
-            backgroundColor: p.titleBar,
+            backgroundColor: driving ? driveEdge(context) : p.titleBar,
             // Over the screen's top edge the bar's colour, under its bottom the paper.
             body: SafeArea(
               bottom: false,
               child: ColoredBox(
-                color: p.background,
+                color: driving ? driveEdge(context) : p.background,
                 child: SafeArea(
                   top: false,
                   child: lock.locked
@@ -93,6 +94,7 @@ class _AppState extends State<App> with WidgetsBindingObserver {
                       : switch (k0.paired) {
                           null => const Center(child: CircularProgressIndicator()),
                           false => Pairing(k0),
+                          true when k0.place == Place.drive => DriveMode(k0, lock: lock),
                           true => LayoutBuilder(
                             builder: (context, box) => box.maxWidth >= roomForTwo ? _wide(p) : _narrow(),
                           ),

@@ -70,7 +70,7 @@ class Repo {
   int get hashCode => path.hashCode;
 }
 
-enum Place { home, stories, session, fresh, door }
+enum Place { home, stories, session, fresh, door, drive }
 
 /// Everything the app knows: what the Mac says, and where the person is.
 class K0 extends ChangeNotifier {

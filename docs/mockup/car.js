@@ -6,6 +6,9 @@
 //
 // One version, pressed or spoken. Nothing is said until something is pressed. With Continuous on, k0
 // goes on by itself for the whole drive: it says who is blocked, one at a time, and is quiet between.
+//
+// It is a conversation: whatever is not a number, a yes, a no or a stop goes to a Claude on the Mac,
+// which answers in a sentence or two. The phone's and the tablet's driving mode are these same screens.
 
 const SVG = { yes:'<path d="M5 12.5l4.5 4.5L19 7.5"/>', no:'<path d="M6 6l12 12M18 6L6 18"/>', later:'<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>', stop:'<rect x="6.5" y="6.5" width="11" height="11" rx="2"/>',
   approve:'<path d="M12 3l7.5 3v5.5c0 4.6-3.2 8-7.5 9.5-4.3-1.5-7.5-4.9-7.5-9.5V6z"/><path d="M8.7 12l2.4 2.4 4.3-4.6"/>', answer:'<path d="M4 5h16v11.5H12L7.5 20.5v-4H4z"/><path d="M10 9a2 2 0 1 1 2.6 1.9c-.4.2-.6.5-.6 1M12 14h.01"/>', finished:'<path d="M6 21V4M6 5h12l-2.5 4L18 13H6"/>' }
@@ -82,6 +85,8 @@ const TALKS = {
   drive:{ name:'Continuous', go:() => drive() },
   question:{ name:'Answer a question', key:'K12' }, plan:{ name:'Approve a plan', key:'K14', o:{ vague:true } }, permit:{ name:'Allow a command', key:'K2' },
   stopped:{ name:'One that stopped halfway', key:'K16', before:() => fall(get('K16')) }, go:{ name:'Say go', key:'K4' }, close:{ name:'Close a story', key:'K19' },
+  ask:{ name:'Ask it something', go:() => { const s = get('K14'), l = about(s); carTalk('ask-it', [l[0], {you:'Wait, which files does it change?'}, {think:true}, {k0:'Two: the one that draws the tabs, and the one with the colours.', ui:l[0].ui}, {you:'Fine, looks good to me, go ahead with it.'}, {think:true}, {k0:'Is that a yes?', ui:l[0].ui}, ...l.slice(1)], refused(s), s.key) } },
+  enough:{ name:'Say stop', go:() => { car.cont = true; const s = get('K12'); carTalk('enough', [asks(s)[0], {you:'Stop.', fx:() => { car.cont = false }}, {note:'It stops in the middle of a word. Continuous is off, and stays off until you turn it on again.', quiet:true}], '', s.key) } },
   story:{ name:'Create a story', go:() => carTalk('story', carStory(), NOT_MADE) },
 }
 function jump(x) { const t = TALKS[x]; if (t.before) t.before(); t.go ? t.go() : tapped(get(t.key), x, t.o) }
@@ -122,15 +127,16 @@ function advance() {
   if (ended()) { const l = car.cont && more(); if (!l) { carHome(); return draw() } car.steps = l; car.i = -1 }
   const s = car.steps[++car.i], text = typeof s.k0 === 'function' ? s.k0() : s.k0
   if (s.fx) s.fx()
-  car.log.push({ k0:text, you:s.you, note:s.note })
-  if (s.quiet) car.screen = 'home'
+  if (!s.think) car.log.push({ k0:text, you:s.you, note:s.note })
+  if (s.think) { car.screen = 'voice'; car.ui = { ...car.ui, mode:'thinking' } }
+  else if (s.quiet) car.screen = 'home'
   else if (!s.note) { car.screen = 'voice'; car.ui = { ...(s.ui || car.ui), mode:s.you ? 'listening' : 'speaking' } }
   draw(); if (car.play) wait(text, s)
 }
 const VOICES = ['Ava', 'Zoe', 'Allison', 'Samantha', 'Daniel']
 function wait(text, s) {
   const run = car.steps, at = car.i, go = () => { if (car.play && car.steps === run && car.i === at) ended() && !car.cont ? (carHome(), draw()) : advance() }
-  const len = (text || s.you || s.note).length, quick = 1000 + len * 46
+  const len = (text || s.you || s.note || '').length, quick = 1000 + len * 46
   if (sound && text && 'speechSynthesis' in window) {                 // only a voice on this computer
     const l = speechSynthesis.getVoices().filter(v => v.localService && v.lang.startsWith('en')), v = VOICES.map(n => l.find(v => v.name.startsWith(n))).find(Boolean) || l[0]
     if (v) { const u = new SpeechSynthesisUtterance(text); u.voice = v; u.onend = () => setTimeout(go, 250); speechSynthesis.speak(u); tick = setTimeout(go, 5000 + len * 110); return }
@@ -149,16 +155,18 @@ function answerWith(idxs, words) {
 }
 
 // ── The screens ────────────────────────────────────────────────────────────
-function carScreen(c = car, all = S, up = awake) {
-  const dock = in_ => `<div class="dock"><span>9:41</span><span class="app"></span><span class="app"></span>${in_ ? '<span class="k0i">k0</span>' : '<span class="app"></span>'}${b('car-park', '', {c:'hm', aria:'The car’s home screen'})}</div>`
+// `d`: on the phone or the tablet, where there is a way out instead of the car's own strip.
+function carScreen(c = car, all = S, up = awake, d = '') {
+  const dock = in_ => d ? '' : `<div class="dock"><span>9:41</span><span class="app"></span><span class="app"></span>${in_ ? '<span class="k0i">k0</span>' : '<span class="app"></span>'}${b('car-park', '', {c:'hm', aria:'The car’s home screen'})}</div>`
   const pill = b('car-cont', `<span class="lamp"></span>Continuous`, {c:'cont', more:`aria-pressed="${c.cont}"`})
-  const frame = (left, title, body, right = pill) => `<div class="car">${dock(true)}<div class="cv"><div class="cnav">${left}<b>${esc(title)}</b>${right}</div>${body}</div></div>`
+  const cls = `car ${d ? 'drive' : ''} ${d === 'phone' ? 'up' : ''}`, leave = d ? b('drive-leave', ico('no'), {d, c:'leave', aria:'Leave the driving mode'}) : ''
+  const frame = (left, title, body, right = pill) => `<div class="${cls}">${dock(true)}<div class="cv"><div class="cnav">${left}<b>${esc(title)}</b>${right}</div>${body}</div></div>`
   const home = b('car-home', 'Home', {c:''})
-  if (!up) return `<div class="car">${dock(true)}<div class="calert"><div><h3>Your Mac isn’t answering</h3><p>Nothing has been sent.</p>${b('wake', 'Try again', {c:''})}</div></div></div>`
-  if (c.screen === 'dash') return `<div class="car">${dock(false)}<div class="dash">${'<span class="app"></span>'.repeat(5)}${b('car-open', '<span class="k0i">k0</span>k0', {c:'open', aria:'Open k0'})}${'<span class="app"></span>'.repeat(2)}</div></div>`
-  if (c.screen === 'home') {
+  if (!up) return `<div class="${cls}">${dock(true)}<div class="calert"><div><h3>Your Mac isn’t answering</h3><p>Nothing has been sent.</p>${b('wake', 'Try again', {c:''})}${leave}</div></div></div>`
+  if (c.screen === 'dash' && !d) return `<div class="car">${dock(false)}<div class="dash">${'<span class="app"></span>'.repeat(5)}${b('car-open', '<span class="k0i">k0</span>k0', {c:'open', aria:'Open k0'})}${'<span class="app"></span>'.repeat(2)}</div></div>`
+  if (c.screen === 'home' || c.screen === 'dash') {
     const cell = (a, i, t, x, n) => b(a, `<span class="gi ${x ? 'g-' + x : ''}">${i}${n ? `<em>${n}</em>` : ''}</span>${t}`, {c:'cell', x})
-    return frame(b('car-ask', `${icon.mic} Talk`, {c:''}), c.cont ? 'Quiet until you’re needed' : 'k0', `<div class="cgrid">${cell('car-new', icon.plus, 'New story', 'new')}${Object.entries(GROUPS).map(([g, [t]]) => cell('car-group', ico(g), t, g, inGroup(g, all).length)).join('')}</div>`)
+    return frame(leave + b('car-ask', `${icon.mic} Talk`, {c:''}), c.cont ? 'Quiet until you’re needed' : 'k0', `<div class="cgrid">${cell('car-new', icon.plus, 'New story', 'new')}${Object.entries(GROUPS).map(([g, [t]]) => cell('car-group', ico(g), t, g, inGroup(g, all).length)).join('')}</div>`)
   }
   if (c.screen === 'list') {
     const rows = inGroup(c.group, all).slice(0, 12)
@@ -168,7 +176,7 @@ function carScreen(c = car, all = S, up = awake) {
     const q = c.q, row = (a, n, t, x, on) => b(a, `<span class="num">${on ? '✓' : n}</span><span><b>${esc(t)}</b></span>`, {x, c:on ? 'on' : '', more:q.many && a === 'car-pick' ? `aria-pressed="${!!on}"` : ''})
     return frame(b('car-back', 'Back', {c:''}), q.many ? 'Choose one or more' : 'Choose one', `<div class="clist" data-s="car-choices">${q.opts.map((t, i) => row('car-pick', i + 1, t.replace(' (Recommended)', ''), i, c.picks.includes(i))).join('')}${row('car-else', icon.mic, 'Something else')}</div>`, q.many ? b('car-send', 'Send', {c:'send', off:!c.picks.length}) : pill)
   }
-  return frame(home, '', `<div class="cvoice"><h3>${esc(c.ui.title)}</h3><div class="ring ${c.ui.mode}" role="status" aria-label="${c.ui.mode === 'speaking' ? 'k0 is speaking' : 'k0 is listening'}"><div class="wave">${'<i></i>'.repeat(5)}</div></div><div class="cbtns">${c.ui.btns.map(([a, t, i]) => b(a, `<span>${ico(i)}</span>${t}`, {c:i})).join('')}</div></div>`)
+  return frame(home, '', `<div class="cvoice"><h3>${esc(c.ui.title)}</h3>${b('car-hush', `<div class="wave">${'<i></i>'.repeat(5)}</div>`, {c:`ring ${c.ui.mode}`, aria:{ speaking:'k0 is speaking: press to speak instead', listening:'k0 is listening', thinking:'k0 is thinking' }[c.ui.mode]})}<div class="cbtns">${c.ui.btns.map(([a, t, i]) => b(a, `<span>${ico(i)}</span>${t}`, {c:i})).join('')}</div></div>`)
 }
 
 // Every screen there is, side by side, as they are at the start.
@@ -181,6 +189,7 @@ function carGallery() {
     ['Finished', 'Your turn, or in review. Never the closed ones.', at('list', { group:'finished' })],
     ['A question', 'k0 reads the choices by number, and asks which.', speak(on(by('K12'), [CHOICES, LATER]))],
     ['k0 listens', 'The same screen, in blue. Say the number, or anything else.', speak(on(by('K12'), [CHOICES, LATER]), 'listening')],
+    ['k0 thinks', 'For what is not a yes, a no or a number: about three seconds after you stop.', speak(on(by('K14'), YES_NO), 'thinking')],
     ['Show choices', 'To press them instead. k0 is silent while this is up.', at('choices', { q:{ opts:by('K12').ask.qs[0].choices.map(c => c[0]), many:true }, picks:[0, 2] })],
     ['A plan', 'k0 sums it up, then only a clear yes approves it.', speak(on(by('K14'), YES_NO))],
     ['A permission', 'The same, and only ever this once.', speak(on(by('K2'), YES_NO))],

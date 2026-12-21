@@ -30,7 +30,8 @@ The whole experience is a spoken conversation.
   and *Continuous* are in the corners. Each one leads to the voice control screen.
 - With *Continuous* on, the app speaks by itself for the whole drive. It says which session needs the
   developer and what it asks, listens to the answer, and goes on to the next. When nobody needs an
-  answer it is silent, and other audio comes back.
+  answer it is silent, and other audio comes back. The driver can speak over it at any moment, and
+  *Stop*, said or pressed, ends it.
 - The app says in one or two sentences what a session needs, and the driver answers aloud: the number
   of a choice, "go", or a short instruction.
 - The driver can also dictate a new task, which the app reads back before creating it.
@@ -58,12 +59,13 @@ The hierarchy is never deeper than three templates, the root included.
 
 The audio session is active only while the app is speaking or listening, and recording happens only
 with the voice control template on screen. Other audio comes back as soon as the exchange is over.
-Speech is recognised and spoken with the system's own services.
+The app speaks with the system's own voices. What the driver says is written down by a speech model on
+the user's own computer, and single words such as "stop" by the system's on-device recognition.
 
 ## Privacy
 
-The app connects only to the user's own computer, over their private network. There, what was said
-goes as text to the coding assistant the user already runs. The recordings are not kept.
+The app connects only to the user's own computer, over their private network. The recording goes there
+to be written down, and its text to the coding assistant the user already runs. The recordings are not kept.
 
 ## Availability
 

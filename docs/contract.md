@@ -317,7 +317,10 @@ out, for tests and simulators.
 | `POST /api/session/:id/send` | `{op}`; where the session runs is k0's to say. Pictures are dropped |
 | `POST /api/story` | `{title, text, repo_path, type?}`; a `type` that is not one of k0's is left out |
 | `POST /api/story/:id/start` | `{command}` (`k0-discuss`, `k0-plan`, `k0-work`, `k0-ultrawork`, `k0-verify`) or `{resume: true}` |
-| `POST /api/voice`, `…/:id?at=<byte>`, `…/:id/end`, `DELETE …/:id` | a recording begun (`{id, rate}`); a piece of its sound (16-bit mono) from byte `at` → `{have}`, what was already there kept once, `409 {have}` when something before it is missing; its text (`{text, ms}`); thrown away. One waits an hour for its device. What fails is written in `<k0 home>/logs/mobile.log` |
+| `POST /api/voice`, `…/:id?at=<byte>`, `…/:id/end?lang=<it\|en>`, `DELETE …/:id` | a recording begun (`{id, rate}`); a piece of its sound (16-bit mono) from byte `at` → `{have}`, what was already there kept once, `409 {have}` when something before it is missing; its text (`{text, ms, lang}`; `lang` in the address is used only for a phrase under two and a half seconds, whose language Whisper cannot tell); thrown away. One waits an hour for its device. What fails is written in `<k0 home>/logs/mobile.log` |
+| `POST /api/drive`, `DELETE /api/drive` | somebody begins to drive: Whisper and the Claude to talk with are woken; they stopped |
+| `POST /api/drive/turn` | `{said, lang, state}` → `{say, lang, do: {kind, key?, text?, title?, repo?, type?}}`: what a small Claude with no tools makes of what was said, on the subscription (`server/src/mobile/drive.rs`). It does nothing: the core decides. `504` after six seconds, and the car goes on without it |
+| `POST /api/log` | `{what}`: a line in `<k0 home>/logs/mobile.log`, with the device's name: what went wrong with the sound, above all |
 
 ## 5. Shapes (A)
 

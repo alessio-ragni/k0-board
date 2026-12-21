@@ -20,7 +20,7 @@ function list(d) {
   const sw = `<div class="seg">${b('home', `Waiting${w.length ? ' ' + w.length : ''}`, {d, c:'', more:`aria-pressed="${!stories}"`})}${b('stories', 'Stories', {d, c:'', more:`aria-pressed="${stories}"`})}</div>`
   if (stories) return `<div class="scroll home" data-s="${d}-stories">${sw}${gone(d)}${b('new', 'New story', {d, c:'btn p full', off:!awake})}${REPOS.map(r => { const l = S.filter(s => s.repo === r).sort((x, y) => (ORDER.indexOf(x.st) + 9) % 9 - (ORDER.indexOf(y.st) + 9) % 9); return l.length ? `<div class="group">${r}</div><div class="${dim}">${l.map(s => note(s, d, {slim:true, labels:true})).join('')}</div>` : '' }).join('')}</div>`
   const head = w.length ? `${NUMBER[w.length] || w.length} ${w.length > 1 ? 'sessions wait' : 'session waits'} for you` : rest.some(s => s.st === 'work') ? 'Nothing waits for you. Claude is at work.' : 'Nothing waits for you.'
-  return `<div class="scroll home" data-s="${d}-home">${sw}${gone(d)}<h2 class="count">${head}</h2><div class="${dim}">${w.map(s => note(s, d, {mic:true})).join('')}</div>${rest.length ? `<div class="group">Nothing to do here</div><div class="${dim}">${rest.map(s => note(s, d, {slim:true})).join('')}</div>` : ''}${b('pair', 'Connection to your Mac', {d, c:'linkbtn'})}</div>`
+  return `<div class="scroll home" data-s="${d}-home">${sw}${gone(d)}<div class="counted"><h2 class="count">${head}</h2>${d === 'web' ? '' : b('drive', 'Drive', {d})}</div><div class="${dim}">${w.map(s => note(s, d, {mic:true})).join('')}</div>${rest.length ? `<div class="group">Nothing to do here</div><div class="${dim}">${rest.map(s => note(s, d, {slim:true})).join('')}</div>` : ''}${b('pair', 'Connection to your Mac', {d, c:'linkbtn'})}</div>`
 }
 
 function sheet(d) {
@@ -39,7 +39,7 @@ function newStory(d) {
 const qr = () => { let h = '', r = 7; for (let i = 0; i < 121; i++) { r = (r * 73 + 41) % 997; const x = i % 11, y = i / 11 | 0, c = (x < 3 && y < 3) || (x > 7 && y < 3) || (x < 3 && y > 7); h += `<i class="${c || r % 2 ? 'x' : ''}"></i>` } return h }
 function pairing(d) {
   if (nav[d].paired === false) return `<div class="scroll form"><h2>Connect to your Mac</h2><ol><li>On the Mac, open k0 and go to <b>Settings → k0 Mobile</b>.</li><li>${d === 'web' ? 'Turn it on, press <b>Connect a device</b>, and write here the code it shows.' : 'Turn it on, press <b>Connect a device</b>, and point this device at the square.'}</li></ol>${d === 'web' ? '<label>Code<input value="K0-7Q4-XM2" aria-label="Code"></label>' : `<div class="scan"><div class="qr">${qr()}</div></div>`}<p class="quiet">The Mac and this device have to be on the same Tailscale network. Nothing goes through k0 Cloud.</p>${b('paired', d === 'web' ? 'Connect' : 'The code was read', {d, c:'btn p full'})}</div>`
-  return `<div class="scroll form"><h2>${awake ? 'Connected to your Mac' : 'Your Mac isn’t answering'}</h2><p>${awake ? 'Through Tailscale. Only devices you connected from the Mac can come in.' : 'It may be asleep, switched off or offline. k0 can’t wake it from here.'}</p><p>Before you go out, leave the Mac in <b>Away</b>, with k0 open.</p>${awake ? '' : b('wake', 'Try again', {d, c:'btn p full'})}${d === 'phone' ? `<div><b class="lab">In the car, k0 opens on</b><div class="chips">${['voice', 'buttons'].map(x => b('car-kind', x === 'voice' ? 'Voice' : 'Buttons', {x, c:'', more:`aria-pressed="${car.kind === x}"`})).join('')}</div></div>` : ''}<div><b class="lab">Keep the screen on</b><p class="quiet">${d === 'web' ? 'For as long as this page is in sight.' : 'For as long as k0 is open here. It does not ask for your face or your finger again until you leave it.'}</p><div class="chips">${[['On', 1], ['Off', '']].map(x => b('screen', x[0], {d, x:x[1], c:'', more:`aria-pressed="${!!nav[d].screen === !!x[1]}"`})).join('')}</div></div>${b('unpair', 'Disconnect this device', {d, c:'btn red full'})}${b('home', 'Close', {d, c:'btn full'})}</div>`
+  return `<div class="scroll form"><h2>${awake ? 'Connected to your Mac' : 'Your Mac isn’t answering'}</h2><p>${awake ? 'Through Tailscale. Only devices you connected from the Mac can come in.' : 'It may be asleep, switched off or offline. k0 can’t wake it from here.'}</p><p>Before you go out, leave the Mac in <b>Away</b>, with k0 open.</p>${awake ? '' : b('wake', 'Try again', {d, c:'btn p full'})}<div><b class="lab">Keep the screen on</b><p class="quiet">${d === 'web' ? 'For as long as this page is in sight.' : 'For as long as k0 is open here. It does not ask for your face or your finger again until you leave it.'}</p><div class="chips">${[['On', 1], ['Off', '']].map(x => b('screen', x[0], {d, x:x[1], c:'', more:`aria-pressed="${!!nav[d].screen === !!x[1]}"`})).join('')}</div></div>${b('unpair', 'Disconnect this device', {d, c:'btn red full'})}${b('home', 'Close', {d, c:'btn full'})}</div>`
 }
 
 const locked = d => `<div class="locked"><b>k0</b>${b('unlock', 'Unlock', {d, c:'btn p'})}</div>`
@@ -47,11 +47,13 @@ const locked = d => `<div class="locked"><b>k0</b>${b('unlock', 'Unlock', {d, c:
 function narrow(d) {
   const n = nav[d], s = get(n.k)
   if (n.v === 'lock') return locked(d)
+  if (n.v === 'drive') return carScreen(car, S, awake, d)
   return (n.v === 'pair' ? pairing(d) : strip(d) + (n.v === 'new' ? newStory(d) : n.v === 'session' && s ? session(s, d) : list(d))) + sheet(d)
 }
 function wide(d) {
   const n = nav[d], s = get(n.k) || live()[0]
   if (n.v === 'lock') return locked(d)
+  if (n.v === 'drive') return carScreen(car, S, awake, d)
   return `<div class="split"><div class="left">${list(d)}</div><div class="right">${n.v === 'pair' ? pairing(d) : n.v === 'new' ? newStory(d) : s ? session(s, d) : ''}</div></div>${sheet(d)}`
 }
 const sys = '<div class="sys"><span>9:41</span><i></i></div>'

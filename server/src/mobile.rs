@@ -13,6 +13,7 @@
 
 pub mod car;
 pub mod devices;
+pub mod drive;
 pub mod voice;
 pub mod wants;
 
@@ -41,6 +42,7 @@ pub struct State {
     pub devices: devices::Devices,
     wants: wants::Wants,
     car: car::Summaries,
+    drive: drive::Drive,
     voice: voice::Voice,
     open: Mutex<Option<Open>>,
     /// Why it is not reachable although it is switched on, in words for the person.
@@ -381,8 +383,19 @@ fn answer(app: &App, asked: &Asked) -> Res {
             let at = asked.query.iter().find(|(k, _)| k == "at").and_then(|(_, v)| v.parse().ok());
             voice::more(app, &asked.device.id, id, at, &asked.body)
         }
-        ("POST", ["voice", id, "end"]) => voice::end(app, &asked.device.id, id),
+        ("POST", ["voice", id, "end"]) => {
+            voice::end(app, &asked.device.id, id, asked.query.iter().find(|(k, _)| k == "lang").map(|(_, v)| v.as_str()))
+        }
         ("DELETE", ["voice", id]) => voice::forget(app, &asked.device.id, id),
+        ("POST", ["drive"]) => drive::warm(app),
+        ("POST", ["drive", "turn"]) => drive::turn(app, &asked.json()?),
+        ("DELETE", ["drive"]) => drive::over(app),
+        // What went wrong on the device, where nobody can read it: the sound of the car, above all.
+        ("POST", ["log"]) => {
+            let what: String = asked.json()?["what"].as_str().unwrap_or_default().chars().take(400).collect();
+            jot(app, &format!("{}: {what}", asked.device.name));
+            send(200, json!({"ok": true}))
+        }
         _ => send(404, json!({"error": "No such endpoint"})),
     }
 }

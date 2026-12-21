@@ -444,6 +444,15 @@ textarea{flex:1;min-width:0;width:100%;background:var(--background);border:1px s
 .calert h3{font-size:28px}.calert p{font-size:19px;color:var(--car-muted)}
 .calert button{min-width:360px;min-height:66px;border-radius:33px;background:var(--car-line);font-size:21px;font-weight:600;text-align:center}
 .with-notes+.notes{margin-top:40px}
+.ring.thinking{color:var(--car-muted)}.ring.thinking .wave i{animation-duration:2.4s;max-height:26px}
+.counted{display:flex;align-items:flex-start;gap:10px}.counted .count{flex:1}
+.car.drive{width:100%;height:auto;flex:1;min-height:0;border-radius:0;box-shadow:none}
+.cnav>.leave{min-width:54px;width:54px;padding:0}
+.calert .leave{min-width:54px!important;width:54px}
+.drive.up .cnav{flex-wrap:wrap;justify-content:space-between;padding:14px 14px 4px}.drive.up .cnav>button{min-width:0;padding:0 16px;font-size:16px;min-height:48px}.drive.up .cnav>.leave{width:48px;padding:0;margin-right:-4px}
+.drive.up .cnav>.cont{margin-left:auto}.drive.up .cnav b{order:9;flex:1 0 100%;font-size:19px;padding:8px 0}
+.drive.up .cgrid{grid-template-columns:1fr 1fr;row-gap:34px}.drive.up .cgrid .cell{font-size:19px}
+.drive.up .cbtns{gap:40px}
 .shots{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:26px 22px;margin-top:14px}
 .shots figure{margin:0;min-width:0}.shots .car{box-shadow:0 0 0 12px #17181b;margin:12px;width:776px}
 .shots .wave i{animation:none;height:44px}.shots .wave i:nth-child(2n){height:90px}

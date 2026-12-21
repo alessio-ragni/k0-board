@@ -377,7 +377,7 @@ fn transcribe(app: &App, id: &str, released_at: f64, opts: Opts) {
         if !w.wait_ready() {
             return Ok(json!({"error": "whisper-server did not start."}));
         }
-        let json = inference(app, &w, &wav, false)?;
+        let json = inference(app, &w, &wav, false, None)?;
         Ok(json!({"text": spoken(&json), "lang": json.get("language").filter(|v| !v.is_null()).cloned().unwrap_or("".into())}))
     })()
     .unwrap_or_else(|e| json!({"error": e}));
@@ -398,7 +398,7 @@ fn transcribe(app: &App, id: &str, released_at: f64, opts: Opts) {
 
 /// The recording, posted to whisper-server's `/inference` as a form, the way Node's `FormData`
 /// sends it.
-fn inference(app: &App, w: &Whisper, wav: &Path, with_prompt: bool) -> Result<Value, String> {
+fn inference(app: &App, w: &Whisper, wav: &Path, with_prompt: bool, lang: Option<&str>) -> Result<Value, String> {
     let audio = std::fs::read(wav).map_err(|e| e.to_string())?;
     let boundary = format!("----k0FormBoundary{}", crate::services::cloud::random_uuid().replace('-', ""));
     let mut body = Vec::new();
@@ -420,6 +420,9 @@ fn inference(app: &App, w: &Whisper, wav: &Path, with_prompt: bool) -> Result<Va
     field("temperature", "0");
     if with_prompt {
         field("prompt", PROMPT);
+    }
+    if let Some(lang) = lang {
+        field("language", lang);
     }
     let mut all = parts;
     all.extend_from_slice(&body);
@@ -785,7 +788,7 @@ pub fn transcribe_live(app: &App, body: &Value, opts: Opts) -> Value {
         if !w.wait_ready() {
             return Ok(json!({"error": "whisper-server did not start."}));
         }
-        Ok(heard(&inference(app, &w, &wav, true)?, started, &marks))
+        Ok(heard(&inference(app, &w, &wav, true, body["lang"].as_str())?, started, &marks))
     })()
     .unwrap_or_else(|e| json!({"error": e}));
     let _ = std::fs::remove_file(&wav);

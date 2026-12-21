@@ -39,6 +39,7 @@ function scene(d, x) {
   }
   if (d === 'mac') { if (x === 'search') { n.find = ''; n.find_repo = null; return } if (x === 'pair') return; go('mac', 'home'); if (x === 'first') { n.first = 0; n.tickets = false; return } n.tickets = x === 'tickets'; n.ticket = n.tickets ? 'T12' : null; if (x === 'labels') n.menu = 'module'; return }
   if (x === 'pair') n.paired = false
+  if (x === 'drive') return ACT.drive({ d })
   if (x === 'screen') n.paired = true
   go(d, { waiting:'home', screen:'pair' }[x] || x)
 }
@@ -48,7 +49,7 @@ function inFront(d) {
   const n = nav[d], s = get(n.k)
   if (d === 'mac' && n.find !== null) return 'search'
   if (d === 'mac' && n.v === 'home' && n.first != null) return 'first'
-  if (n.v === 'new') return 'new'; if (n.v === 'pair') return n.paired === false ? 'reach' : 'screen'; if (n.v === 'lock') return 'lock'; if (n.v === 'stories') return 'board'
+  if (n.v === 'drive') return 'driving'; if (n.v === 'new') return 'new'; if (n.v === 'pair') return n.paired === false ? 'reach' : 'screen'; if (n.v === 'lock') return 'lock'; if (n.v === 'stories') return 'board'
   if (n.v === 'home' && !splits(d)) return d === 'mac' ? n.tickets ? 'tickets' : 'board' : 'waiting'
   return !s ? 'waiting' : s.ask ? { questions:'question', plan:'plan', permission:'permission' }[s.ask.type] : s.st === 'stopped' ? 'stopped' : s.st === 'work' ? 'steps' : s.key === 'K17' ? 'line' : 'talk'
 }
@@ -65,7 +66,7 @@ const carSide = () => `<div class="notes"><h2>In the car</h2><p class="here">${c
   <div class="jump">${Object.entries(TALKS).map(([i, t]) => b('car-talk', t.name, {x:i, c:'', more:`aria-pressed="${car.d === i}"`})).join('')}</div>
   <div class="play">${car.steps ? b('car-play', car.play ? 'Pause' : 'Play', {c:'btn p'}) + b('car-next', 'Next line') : ''}${b('sound', sound ? 'Turn the voice off' : 'Turn the voice on')}</div>
   <div class="lines" data-s="lines" data-talk aria-live="polite">${car.log.map((l, i) => `<div class="${l.you ? 'me' : l.note ? 'aside' : ''} ${i === car.log.length - 1 ? 'now' : ''}">${l.note ? '' : `<b>${l.you ? 'You' : 'k0'}</b>  `}${esc(l.k0 || l.you || l.note)}</div>`).join('') || '<div>Open k0 on the car’s screen, or pick a conversation above. What is said is written here, never in the car.</div>'}</div></div>`
-const carRules = () => `<div class="notes"><h3>What holds everywhere in the car</h3><ul>${['k0 says nothing until you press something. With Continuous on it speaks by itself, but only for who is blocked: a plan, a permission, a question, one that stopped halfway.', 'It always begins with which session it is, and in which repository.', 'It never interrupts. You finish the session you are on, then comes the one that has waited longest.', 'Plans, permissions and closing a story need a clear yes to that very question. Anything else counts as no.', 'Answers and “go” are sent at once, and k0 repeats what it sent.', 'Apple wants the voice screen up while k0 speaks or listens: a title, two big buttons and the two corners. Lists and grids come before and after, and those scroll and can be pressed.', 'Apple does not allow the text of an answer on the car’s screen. Names, states and short choices are what is there.', 'The microphone is on only while k0 listens. In between, the music comes back. There are no warning sounds.', 'k0 speaks and listens in the phone’s language. It is English here because the repository is.'].map(x => `<li>${x}</li>`).join('')}</ul></div>`
+const carRules = () => `<div class="notes"><h3>What holds everywhere in the car</h3><ul>${['It is a conversation. Say it in your own words, ask about the plan or the question, and k0 answers in a sentence or two. A small Claude on your Mac does the understanding, on your own subscription.', 'A number, a yes, a no and a stop are understood at once, without it.', 'You can speak over k0, or touch the wave: it stops in the middle of a word and listens.', 'Stop, said or pressed, turns Continuous off for good.', 'It speaks Italian or English, whichever you spoke last. Until you speak, the language of the session.', 'k0 says nothing until you press something. With Continuous on it speaks by itself, but only for who is blocked: a plan, a permission, a question, one that stopped halfway.', 'With no CarPlay, the same screens are the driving mode of the phone and the tablet: Drive, on the first screen.', 'It always begins with which session it is, and in which repository.', 'It never interrupts. You finish the session you are on, then comes the one that has waited longest.', 'Plans, permissions and closing a story need a clear yes to that very question, understood by k0 itself and never by Claude.', 'Answers and “go” are sent at once, and k0 repeats what it sent.', 'Apple wants the voice screen up while k0 speaks or listens: a title, two big buttons and the two corners. Lists and grids come before and after, and those scroll and can be pressed.', 'Apple does not allow the text of an answer on the car’s screen. Names, states and short choices are what is there.', 'The microphone is on only while k0 listens. In between, the music comes back. There are no warning sounds.', 'What is said is written down by Whisper on your Mac; k0 speaks with the phone’s own voice.'].map(x => `<li>${x}</li>`).join('')}</ul></div>`
 const table = () => `<div class="notes"><h2>Every feature, on every device</h2><p class="here">Press one to see it. When k0 changes, this list changes with it.</p><div class="scroll-x"><table><thead><tr><th></th>${Object.values(DEVICE).map(x => `<th>${x}</th>`).join('')}</tr></thead><tbody>${FEATURES.map(f => `<tr><th>${f.name}</th>${Object.keys(DEVICE).map(d => { const no = f[d].startsWith('No: '), t = no ? f[d].slice(4) : f[d]; return `<td class="${no ? 'absent' : ''}">${no ? `<b>Not here.</b> ${t[0].toUpperCase() + t.slice(1)}` : d === 'car' || d === 'mac' && f.id === 'reach' ? t : `${t} ${b('see', 'See it', {d, x:f.id, c:'see'})}`}</td>` }).join('')}</tr>`).join('')}</tbody></table></div></div>${ahead()}`
 
 function page() {
@@ -192,7 +193,8 @@ const ACT = {
   'voice-ok':e => { nav[e.d].voice.writing = true; clearTimeout(hearing); hearing = setTimeout(() => { written(e); draw() }, 900) },
   unlock:e => go(e.d, 'home'), screen:e => { nav[e.d].screen = !!e.x },
   compose:e => compose(e.d), create:e => { const f = nav[e.d].form, s = create(f.title.trim().replace(/\s+/g, '-'), f.text.trim(), f.repo, e.x); e.x ? go(e.d, splits(e.d) ? 'home' : 'session', s.key) : go(e.d, 'stories') },
-  'car-open':carHome, 'car-home':carHome, 'car-park':() => { hush(); car = parked() },
+  drive:e => { hush(); car = parked(); car.screen = 'home'; go(e.d, 'drive') }, 'drive-leave':e => { hush(); car = parked(); go(e.d, 'home') },
+  'car-open':carHome, 'car-home':() => { car.cont = false; carHome() }, 'car-hush':() => { hush(); if (!ended()) { car.play = true; advance() } return false }, 'car-park':() => { hush(); car = parked() },
   'car-cont':() => { if (car.cont) { car.cont = false; return carHome() } drive(); return false }, 'car-ask':() => { ask(); return false }, 'car-new':() => { carTalk('story', carStory(), NOT_MADE); return false },
   'car-group':e => { hush(); car.play = false; car.group = e.x; car.screen = 'list' }, 'car-item':e => { tapped(get(e.k)); return false },
   'car-talk':e => { ACT.reset(); jump(e.x); return false },
@@ -206,7 +208,7 @@ const ACT = {
   'car-next':() => { hush(); car.play = false; advance(); return false }, sound:() => { sound = !sound; if (!sound && 'speechSynthesis' in window) speechSynthesis.cancel() },
 }
 
-const MOVES = ['open', 'link', 'home', 'stories', 'new', 'pair', 'find', 'unfind', 'hit', 'untab', 'tickets', 'step', 'create', 'paired', 'answer', 'plan', 'allow', 'send']
+const MOVES = ['drive', 'drive-leave', 'open', 'link', 'home', 'stories', 'new', 'pair', 'find', 'unfind', 'hit', 'untab', 'tickets', 'step', 'create', 'paired', 'answer', 'plan', 'allow', 'send']
 document.addEventListener('click', ev => { const el = ev.target.closest('[data-a]'); if (!el || el.disabled) return; if (MOVES.includes(el.dataset.a)) feature = null; if (ACT[el.dataset.a]({ d:el.dataset.d, k:el.dataset.k, x:el.dataset.x }, el, ev) !== false) draw() })
 // A double click on a tab: its name is changed there, and the key stays out of it.
 const naming = () => $('[data-rename]')

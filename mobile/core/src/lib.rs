@@ -12,6 +12,7 @@
 use std::collections::HashSet;
 
 pub mod car;
+pub mod ear;
 
 use k0_engine::commands::{self, Typing};
 use k0_engine::conversation::{Ask, AskKind, Change, Conversation, Item, Phase, RESUME, ToolState};
@@ -28,11 +29,13 @@ pub struct Talk {
     recent: Vec<String>,
     /// The car, when this is the one the car talks to (`do: car`).
     car: Option<Box<car::Car>>,
+    /// When somebody begins to speak to it and when they have finished (`do: ear`).
+    ear: ear::Ear,
 }
 
 impl Default for Talk {
     fn default() -> Self {
-        Talk { talk: Conversation::new(Mode::Ask), seen: HashSet::new(), recent: Vec::new(), car: None }
+        Talk { talk: Conversation::new(Mode::Ask), seen: HashSet::new(), recent: Vec::new(), car: None, ear: ear::Ear::default() }
     }
 }
 
@@ -72,6 +75,7 @@ impl Talk {
             }
             "view" => self.everything(),
             // The car: everything about it is in car.rs.
+            "ear" => self.ear.call(&ask["ear"]),
             "car" => self.car.get_or_insert_default().call(&ask["car"]),
             "typing" => self.typing(ask),
             "quote" => json!({"text": links::quote(ask["text"].as_str().unwrap_or_default(), ask["number"].as_str())}),
