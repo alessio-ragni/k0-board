@@ -8,7 +8,7 @@ use std::rc::Rc;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Textarea, TextareaState};
 use gpui_kit::component::text::TextView;
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use k0_engine::conversation::{Ask, AskKind, Question};
@@ -71,22 +71,33 @@ impl Draft {
         self.at.0.min(self.count.saturating_sub(1))
     }
 
-    /// Up or down one line, across the questions and on to Answer.
-    pub fn step(&mut self, questions: &[Question], down: bool) {
+    /// Up or down one line, across the questions and on to Answer, once it is there.
+    pub fn step(&mut self, questions: &[Question], down: bool, cx: &App) {
+        let ready = self.answers(questions, cx).is_some();
         let lines: Vec<(usize, usize)> = questions
             .iter()
             .enumerate()
             .flat_map(|(q, question)| (0..=question.choices.len()).map(move |c| (q, c)))
-            .chain([(questions.len(), 0)])
+            .chain(ready.then_some((questions.len(), 0)))
             .collect();
         let now = lines.iter().position(|l| *l == self.at).unwrap_or(0);
         let next = if down { (now + 1).min(lines.len() - 1) } else { now.saturating_sub(1) };
         self.at = lines[next];
     }
 
-    /// On to the first line of the next question, or to Answer after the last.
-    pub fn next_question(&mut self, questions: &[Question]) {
-        self.at = ((self.at.0 + 1).min(questions.len()), 0);
+    /// The next question still without an answer: after this one, then from the first. Nothing
+    /// when no other is missing one.
+    pub fn next_missing(&self, questions: &[Question], from: usize, cx: &App) -> Option<usize> {
+        let said = self.said(questions, cx);
+        (1..said.len()).map(|n| (from + n) % said.len()).find(|q| said[*q].is_empty())
+    }
+
+    /// An answer taken back while the arrows were on Answer: they go back to the last question.
+    pub fn settle(&mut self, questions: &[Question], cx: &App) {
+        if self.at.0 >= questions.len() && self.answers(questions, cx).is_none() {
+            let last = self.question();
+            self.at = (last, questions.get(last).map_or(0, |q| q.choices.len()));
+        }
     }
 
     /// Picked with Enter: a single choice is set, never taken back; one of many is turned over.
@@ -150,25 +161,14 @@ impl Draft {
             .collect()
     }
 
-    /// The answers to send: one per question, as soon as at least one has something — a question
-    /// left empty goes as not answered, as Claude Code itself lets it. Nothing while none has.
+    /// The answers to send: one per question, a choice, words of one's own, or both. Nothing while
+    /// even one question has neither: Answer is not there until then.
     pub fn answers(&self, questions: &[Question], cx: &App) -> Option<Vec<(String, String)>> {
         let said = self.said(questions, cx);
-        if said.iter().all(|a| a.is_empty()) {
+        if said.iter().any(|a| a.is_empty()) {
             return None;
         }
-        Some(
-            questions
-                .iter()
-                .zip(said)
-                .map(|(q, a)| (q.text.clone(), if a.is_empty() { "(not answered)".to_string() } else { a }))
-                .collect(),
-        )
-    }
-
-    /// Every question has something: after the last one, the answers go by themselves.
-    pub fn all_answered(&self, questions: &[Question], cx: &App) -> bool {
-        self.said(questions, cx).iter().all(|a| !a.is_empty())
+        Some(questions.iter().zip(said).map(|(q, a)| (q.text.clone(), a)).collect())
     }
 }
 
@@ -209,7 +209,8 @@ pub fn card(
                     }
                     _ => {
                         let list = list.take_if(|(at, _)| *at == q).map(|(_, list)| list);
-                        question_block(ix, q, question, questions.len(), &id, draft, list, cx)
+                        let next = draft.and_then(|d| d.next_missing(questions, q, cx));
+                        question_block(ix, q, question, questions.len(), next, &id, draft, list, cx)
                     }
                 }
             }))
@@ -250,6 +251,12 @@ pub fn card(
     if matches!(ask.kind, AskKind::Plan(_)) {
         return card.into_any_element();
     }
+    // Answer is there only once every question has its answer.
+    if let AskKind::Questions(questions) = &ask.kind
+        && draft.answers(questions, cx).is_none()
+    {
+        return card.into_any_element();
+    }
     card.child(actions(ix, ask, draft, &id, cx)).into_any_element()
 }
 
@@ -277,7 +284,7 @@ fn answers_only(ix: usize, questions: &[Question], input: &serde_json::Value, sa
 }
 
 /// What stays in sight over the message box while a card waits: a plan's answers, or the question
-/// with its Answer on the left and a way back to the card. It stays whatever else is written,
+/// with a way back to the card, and Answer on the left once every question has its answer. It stays whatever else is written,
 /// until the card has its answer or Claude takes it back.
 pub fn pinned(ix: usize, ask: &Ask, draft: &Draft, cx: &mut Context<SessionView>) -> Option<AnyElement> {
     if ask.answered.is_some() {
@@ -297,13 +304,14 @@ pub fn pinned(ix: usize, ask: &Ask, draft: &Draft, cx: &mut Context<SessionView>
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(
-                        Button::new(("pinned-answer", ix))
-                            .label("Answer")
-                            .primary()
-                            .disabled(!ready)
-                            .on_click(cx.listener(move |this, _, window, cx| this.answer(&answer, window, cx))),
-                    )
+                    .when(ready, |d| {
+                        d.child(
+                            Button::new(("pinned-answer", ix))
+                                .label("Answer")
+                                .primary()
+                                .on_click(cx.listener(move |this, _, window, cx| this.answer(&answer, window, cx))),
+                        )
+                    })
                     .child(div().min_w_0().flex_1().truncate().child(format!("Claude asks: {count}{text}")))
                     .child(
                         Button::new(("show-question", ix))
@@ -361,6 +369,7 @@ fn question_block(
     q: usize,
     question: &Question,
     count: usize,
+    next: Option<usize>,
     id: &str,
     draft: Option<&Draft>,
     list: Option<AnyElement>,
@@ -426,7 +435,7 @@ fn question_block(
             .child(words_box(&draft.written[q], q, Some(draft.drawn[q].clone()), list, cx)),
     );
     // With many answers allowed a click cannot mean "done": this does.
-    if question.many && q + 1 < count {
+    if let Some(next) = next.filter(|_| question.many) {
         let id = id.to_string();
         return block.child(
             // As wide as its words, like Answer: a button, not one more line to choose.
@@ -434,7 +443,7 @@ fn question_block(
                 Button::new(SharedString::from(format!("next-{ix}-{q}")))
                     .label("Next question  →")
                     .primary()
-                    .on_click(cx.listener(move |this, _, window, cx| this.go_to_question(&id, q + 1, window, cx))),
+                    .on_click(cx.listener(move |this, _, window, cx| this.go_to_question(&id, next, window, cx))),
             ),
         );
     }
@@ -446,7 +455,6 @@ fn actions(ix: usize, ask: &Ask, draft: &Draft, id: &str, cx: &mut Context<Sessi
     let own = |id: &str| id.to_string();
     match &ask.kind {
         AskKind::Questions(questions) => {
-            let ready = draft.answers(questions, cx).is_some();
             let here = draft.at.0 >= questions.len();
             let id = own(id);
             row.child(
@@ -458,7 +466,6 @@ fn actions(ix: usize, ask: &Ask, draft: &Draft, id: &str, cx: &mut Context<Sessi
                         Button::new(("answer", ix))
                             .label("Answer")
                             .primary()
-                            .disabled(!ready)
                             .on_click(cx.listener(move |this, _, window, cx| this.answer(&id, window, cx))),
                     ),
             )

@@ -1670,6 +1670,13 @@ impl SessionView {
             cx.on_next_frame(window, |_, _, cx| cx.notify());
         }
         self.typed_at = Some(typed_at);
+        // Words are an answer: with them Answer comes, and without them it goes.
+        if let Some((id, questions)) = self.open_questions()
+            && let Some(draft) = self.drafts.get_mut(&id)
+        {
+            draft.settle(&questions, cx);
+            self.remeasure_card(&id, cx);
+        }
         cx.notify();
     }
 
@@ -1951,16 +1958,18 @@ impl SessionView {
         }
     }
 
-    /// A choice clicked. With one answer to give, the card moves on to its next question.
+    /// A choice clicked. With one answer to give, the card moves on to the next question without one.
     pub fn pick(&mut self, id: &str, question: usize, choice: usize, many: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let count = self.questions(id).map_or(0, |q| q.len());
+        let Some(questions) = self.questions(id) else { return };
         let Some(draft) = self.drafts.get_mut(id) else { return };
         draft.pick(question, choice, many);
         // The arrows go where the click was.
         draft.at = (question, choice);
-        if !many && question + 1 < count && draft.answered(question) {
-            self.go_to_question(id, question + 1, window, cx);
+        let next = draft.next_missing(&questions, question, cx).filter(|_| !many && draft.answered(question));
+        if let Some(next) = next {
+            self.go_to_question(id, next, window, cx);
         }
+        self.remeasure_card(id, cx);
         cx.notify();
     }
 
@@ -2249,7 +2258,7 @@ impl SessionView {
         match key {
             "down" | "up" => {
                 let before = draft.question();
-                draft.step(&questions, key == "down");
+                draft.step(&questions, key == "down", cx);
                 let after = draft.question();
                 // Another question came up: if the keyboard was in the words of the one that
                 // folded, it goes to the words of this one.
@@ -2285,6 +2294,7 @@ impl SessionView {
                     }
                 } else if question.many {
                     draft.choose(q, c, true);
+                    self.remeasure_card(&id, cx);
                 } else if key == "enter" {
                     draft.choose(q, c, false);
                     self.question_done(&id, &questions, window, cx);
@@ -2297,25 +2307,30 @@ impl SessionView {
         true
     }
 
-    /// On to the next question, brought forward as a click would; after the last, the answers
-    /// go by themselves if every question has one — otherwise Answer sends what there is.
+    /// On to the next question without an answer, brought forward as a click would. When none is
+    /// missing the answers go by themselves; when only this one is, it stays where it is.
     fn question_done(&mut self, id: &str, questions: &[k0_engine::conversation::Question], window: &mut Window, cx: &mut Context<Self>) {
-        let Some(draft) = self.drafts.get_mut(id) else { return };
-        draft.next_question(questions);
-        let next = draft.at.0;
-        if next < questions.len() {
+        let Some(draft) = self.drafts.get(id) else { return };
+        let now = draft.question();
+        if let Some(next) = draft.next_missing(questions, now, cx) {
             // The keyboard goes with the question only from the words of the one before.
-            let in_words = draft.words(next - 1).is_some_and(|w| w.read(cx).focus_handle(cx).is_focused(window));
+            let in_words = draft.words(now).is_some_and(|w| w.read(cx).focus_handle(cx).is_focused(window));
             self.go_to_question(id, next, window, cx);
             if !in_words {
                 self.input.update(cx, |input, cx| input.focus(window, cx));
             }
-        } else if draft.all_answered(questions, cx) {
+        } else {
+            // Nothing goes while this one is still empty.
             self.answer(id, window, cx);
-        } else if let Some(row) = self.ask_row(id) {
-            self.scroll.update(cx, |s, cx| s.remeasure_items(row..row + 1, cx));
         }
         cx.notify();
+    }
+
+    /// A card is as tall as what is on it: Answer and Next question come and go.
+    fn remeasure_card(&mut self, id: &str, cx: &mut Context<Self>) {
+        if let Some(row) = self.ask_row(id) {
+            self.scroll.update(cx, |s, cx| s.remeasure_items(row..row + 1, cx));
+        }
     }
 
     /// Enter in the box for one's own words: on to the next question, whose own words come next.
@@ -3497,7 +3512,7 @@ impl SessionView {
     }
 
     /// The card Claude waits on, kept in sight over the box: a plan's answers, or the question
-    /// with its Answer. It stays until the card has its answer or Claude takes it back.
+    /// with its Answer once all have one. It stays until the card has its answer or Claude takes it back.
     fn pinned(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let ix = self.session.talk.open_ask()?;
         let Item::Ask(ask) = &self.session.talk.items[ix] else { return None };

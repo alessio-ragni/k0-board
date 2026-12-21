@@ -87,13 +87,13 @@ function wordsPop(s, d) {
 function card(s, d) {
   const a = s.ask
   if (a.type === 'questions') {
-    const n = a.qs.length, last = a.at === n - 1
+    const n = a.qs.length, next = missing(a)
     const line = (p, i) => b('q', `<span>${i + 1}/${n}</span><span>${esc(p.q)}</span><b>${esc([p.picked.map(c => plainly(p.choices[c])).join(', '), p.words].filter(Boolean).join(' — '))}</b>`, {d, k:s.key, x:i, c:'prev'})
     const open = q => `<div class="ask"><h4>${n > 1 ? `${a.at + 1}/${n}&ensp;` : ''}${esc(q.q)}</h4><span class="hint">${q.many ? 'pick as many as you like' : 'pick one'}</span></div>
       ${q.choices.map((c, i) => b('pick', `<span class="box">${q.many ? (q.picked.includes(i) ? '☑' : '☐') : (q.picked.includes(i) ? '●' : '○')}</span><span>${esc(c[0])}<small>${esc(c[1])}</small></span>`, {d, k:s.key, x:i, c:'choice', off:!awake, more:`role="${q.many ? 'checkbox' : 'radio'}" aria-checked="${q.picked.includes(i)}"`})).join('')}
       ${words(d, s, 'words', q.words, 'Or answer in your own words')}`
     return `<section class="card st-${onBoard(s)}" data-card>${a.qs.map((q, i) => i === a.at ? open(q) : line(q, i)).join('')}${d === 'mac' ? '<span class="hint">↑↓ to move, Enter to choose — or click</span>' : ''}
-      ${!last ? b('q', 'Next question <span aria-hidden="true">→</span>', {d, k:s.key, x:a.at + 1, c:'btn p act', off:!awake}) : big(d) ? b('answer', 'Answer', {d, k:s.key, c:'btn p act', off:!awake || !answerable(s), more:'data-answer'}) : ''}</section>`
+      ${next >= 0 ? b('q', 'Next question <span aria-hidden="true">→</span>', {d, k:s.key, x:next, c:'btn p act', off:!awake}) : big(d) && answerable(s) ? b('answer', 'Answer', {d, k:s.key, c:'btn p act', off:!awake}) : ''}</section>`
   }
   if (a.type === 'plan') return `<section class="card st-${onBoard(s)}" data-card><h4>${esc(a.title)}</h4><div class="cl">${a.body}</div></section>`
   return `<section class="card st-${onBoard(s)}" data-card><h4>Claude wants to use ${a.tool}</h4><div>${esc(a.about)}</div><pre class="cmd">${esc(a.cmd)}</pre>
@@ -127,7 +127,7 @@ function composer(s, d) {
   if (!awake && d !== 'mac') return `<div class="foot st-off"><div class="asleep" role="status"><b>Your Mac isn’t answering</b>You can read, but not write, until it is back.<br>${b('wake', 'Try again', {d})}</div></div>`
   const draft = draftOf(s, d), mac = d === 'mac', wide = big(d), a = s.ask, next = nextOn(s, d), kbd = k => mac ? ` <kbd>${keyOf(k)}</kbd>` : ''
   const pin = !a ? '' : a.type === 'plan' ? `<div class="go">${b('plan', "Go, don't ask", {d, k:s.key, x:'free', c:'btn p'})}${b('plan', 'Go, edits allowed', {d, k:s.key, x:'edits'})}${b('plan', wide ? 'Go, ask me each time' : 'Go, ask me', {d, k:s.key, x:'ask'})}${wide ? '<span class="quiet">or write below what should change</span>' : ''}</div>`
-    : a.type === 'questions' ? `<div class="row">${b('answer', 'Answer', {d, k:s.key, c:a.at < a.qs.length - 1 ? 'btn' : 'btn p', off:!answerable(s), more:'data-answer'})}<span class="claude-asks">Claude asks: ${a.qs.length > 1 ? `${a.at + 1}/${a.qs.length} ` : ''}${esc(a.qs[a.at].q)}</span>${wide ? b('show', 'Show', {d, k:s.key, c:'plain'}) : ''}</div>` : ''
+    : a.type === 'questions' ? `<div class="row">${answerable(s) ? b('answer', 'Answer', {d, k:s.key, c:'btn p'}) : ''}<span class="claude-asks">Claude asks: ${a.qs.length > 1 ? `${a.at + 1}/${a.qs.length} ` : ''}${esc(a.qs[a.at].q)}</span>${wide ? b('show', 'Show', {d, k:s.key, c:'plain'}) : ''}</div>` : ''
   const back = s.st === 'stopped' ? b('resume', 'Resume', {d, k:s.key, c:'btn p'}) : ''
   const hint = mac || !a ? 'Write to Claude' : a.type === 'plan' ? 'What should change' : 'Goes after you answer'
   const alive = s.st === 'work' ? `<div class="alive" role="status"><span class="pulse"></span><span>${esc(s.doing)} · <span data-since="${s.since}">${clock(s.since)}</span></span></div>` : ''

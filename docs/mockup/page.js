@@ -172,7 +172,7 @@ const ACT = {
   udo:e => { doStep('mac', e.k, 'UAT') },
   fold:e => { const i = get(e.k).items[+e.x]; i.open = !i.open }, copy:(e, el) => { navigator.clipboard && navigator.clipboard.writeText(el.closest('.code').querySelector('pre').textContent).catch(() => {}); el.innerHTML = icon.check; el.title = 'Copied'; setTimeout(() => { if (el.isConnected) { el.innerHTML = icon.copy; el.title = 'Copy' } }, 1500); return false },
   cmd:(e, el, ev) => { const s = get(e.k); if (ev.metaKey || ev.ctrlKey) return say(s, e.x); put(e.d, e.k, 'draft', joined(draftOf(s, e.d), e.x) + ' '); toBox(e.d, e.k) },
-  pick:e => { const a = get(e.k).ask, q = a.qs[a.at], i = +e.x; if (q.many) q.picked = q.picked.includes(i) ? q.picked.filter(x => x !== i) : [...q.picked, i].sort(); else { q.picked = [i]; if (a.at < a.qs.length - 1) a.at++ } },
+  pick:e => { const a = get(e.k).ask, q = a.qs[a.at], i = +e.x; if (q.many) q.picked = q.picked.includes(i) ? q.picked.filter(x => x !== i) : [...q.picked, i].sort(); else { q.picked = [i]; const next = missing(a); if (next >= 0) a.at = next } },
   q:e => { get(e.k).ask.at = +e.x }, show:e => { const c = $(`[data-s="${e.d}-${e.k}"] [data-card]`); if (c) c.scrollIntoView({block:'nearest'}); return false }, answer:e => answer(get(e.k)), plan:e => approvePlan(get(e.k), e.x), allow:e => { const s = get(e.k); permit(s, e.x, s.ask.words.trim()) },
   send:e => { const s = get(e.k), t = value(e.d, e.k, 'draft'); if (t.trim()) { put(e.d, e.k, 'draft', ''); say(s, t) } },
   quote:e => { const was = value(e.d, e.k, 'draft').trimEnd(); put(e.d, e.k, 'draft', (was ? was + '\n\n' : '') + e.x + '\n\n'); toBox(e.d, e.k) },
@@ -214,13 +214,13 @@ document.addEventListener('dblclick', ev => { const el = ev.target.closest('.mac
 document.addEventListener('focusout', ev => { if (ev.target.dataset && ev.target.dataset.rename) setTimeout(() => named(true)) })
 document.addEventListener('input', ev => {
   const f = ev.target.dataset.f; if (!f) return
-  const [d, k, x] = f.split(':'), had = x === 'draft' && ready(value(d, k, x))
+  const [d, k, x] = f.split(':'), had = x === 'draft' && ready(value(d, k, x)), full = x === 'words' && answerable(get(k))
   put(d, k, x, ev.target.value)
   if (ev.target.rows === 1) grow(ev.target)
   if (k === 'find') $('[data-hits]').innerHTML = found()
   else if (k === 'files') draw()
   else if (k === 'new') document.querySelectorAll('[data-cont]').forEach(e => e.disabled = !nav[d].form.text.trim())
-  else if (x === 'words') { document.querySelectorAll('[data-answer]').forEach(e => e.disabled = !answerable(get(k))); const p = $(`[data-wpop="${d}"]`); if (p) p.innerHTML = wordsPop(get(k), d) }
+  else if (x === 'words') { if (full !== answerable(get(k))) return draw(); const p = $(`[data-wpop="${d}"]`); if (p) p.innerHTML = wordsPop(get(k), d) }
   else if (x === 'draft') { nav[d].menu = null; if (d !== 'mac' && had !== ready(ev.target.value)) draw(); else { const p = $(`[data-pop="${d}"]`); if (p) p.innerHTML = popup(get(k), d) } }
 })
 // A file dragged in, on the Mac: let go anywhere on the session, its name goes in the box.

@@ -6,6 +6,13 @@ backwards.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Answer is there only when every question has its answer** — a choice, your own words, or both. Until now
+  it lit up at the first one, and the questions you had not reached went to Claude as *not answered*. Enter,
+  or a click on a choice, takes you to the next question still without an answer, even one you had skipped;
+  with none left, Enter sends. The same on the phone, the tablet and the web.
+
 ## [1.3.0] — 2026-12-20
 
 A session is given a new name from its own tab, without leaving it, and the sessions a conductor drives sit
