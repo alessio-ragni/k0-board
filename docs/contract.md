@@ -222,6 +222,10 @@ count as live idle sessions for the watching loop while connected. Orders (`open
 | `POST /api/files/exist`, `GET /api/files?repo=&story=&only=&q=&nerd=` | files.js |
 | `GET /api/file?repo=&path=`, `GET /api/file/raw`, `GET /api/file/pdf`, `POST /api/file/reveal`, `POST /api/file/save` | files.js, pdf.js |
 | `/api/dictate/...` | dictate.js |
+| `POST /api/dictate/listening` | Rust only: `{on, at}`, the helper has begun or stopped listening (`at` in ms: the latest wins) → `{ok:true}` |
+| `POST /api/dictate/marks` | Rust only: `{n, at}`, number `n` was put on a picture at `at` (ms); `gone: true` takes it back, `fresh: false` changes nothing → `{listening}` |
+| `POST /api/dictate/transcribe` | with `from` (ms, when the microphone opened) and `seconds`, the numbers put meanwhile are in the text as `(n)`, once |
+| `POST /api/dictate/place` | Rust only, for Apple's engine: `{words:[{word, end}], from, seconds}` → `{text}`, `null` with no number to put |
 | `GET /api/cloud`, `POST /api/cloud/login|logout|sync`, `GET|POST /api/cloud/move` | cloud.js, sync.js; in Rust the status also has `deposits_error`, why a story left from outside could not be written, or `null` |
 | `GET /auth/callback?code=|error=` | cloud.js: exchanges the code, attaches sync, `302 /`; or an HTML page "Not signed in" |
 | `POST /api/story/:id/focus|close|start|resume`, `POST /api/backlog/story/:id/start`, `POST /api/backlog/epic/start`, `POST /api/backlog/epic/:id/start`, `POST /api/backlog/worktree` | launcher.js, worktree.js, git.js |

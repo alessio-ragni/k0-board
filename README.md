@@ -116,6 +116,14 @@ and settings are all tabs or panels inside it.
   goes in the box as a mark, where the cursor is, and the writing goes on after it. Claude gets where the
   file is, not a copy: moved before Claude reads it, it is not found. Several at once, a folder, and a file copied and
   pasted with ⌘V do the same; a PNG, JPEG, GIF or WebP goes as a picture. In the message sent, the name opens the file.
+- **A picture in the box can be drawn on**: a double click opens it in the conversation's place, the box still under it.
+  Draw with the pen, in five colours, or click on a thing to point at it. Each mark gets its number by itself, strokes
+  that follow each other closely are one mark, and a note opens beside it: write it or dictate it, Enter, and on to the
+  next. **Or speak and point**: with k0 Dictate listening (Mac), no note opens, and what you say lands in the box with the numbers
+  where you clicked — *this header (1) lower, and here (2) only the icon*. A screenshot pasted meanwhile
+  comes in front, a click on a small picture goes to it, and the numbers go on from one to the next. ⌘Z takes back the last thing drawn, a
+  click on a number opens its note, Esc puts the picture away with everything on it. Claude gets the pictures as you
+  drew on them, and under your words a line for each number: which picture, where, and its note. The × on a small picture takes it out.
 - At the bottom left, **Send** (⌘↵), then the **Mode** (a click, or ⌘M, goes between Plan and Don't ask, the two in use; ⌘⇧M goes
   through all four, coloured as Claude Code colours them), then, on a story, its **next step**: *Next: Plan* until it
   has a plan, *Next: Work* after, *Next: UAT* once a UAT is ready to be done. A click does it; the ▾ beside it lists every step in order with a
@@ -182,7 +190,8 @@ and settings are all tabs or panels inside it.
   and words of your own typed beside a choice go along with it. Enter goes on to the
   next question without an answer, and **Answer** is there only once every question has one: a choice, your
   own words, or both. Once answered, a card of questions
-  keeps only its answers, one per line. Long questions wrap. Pictures can be pasted.
+  keeps only its answers, one per line. Long questions wrap. Pictures can be pasted. A long
+  answer stays in sight while you write it, and folds to one line.
 - Lists write themselves in every box: "- " becomes a bullet, "1. " starts a numbered list,
   Enter — or Shift-Enter — goes on with the list and ends it on an empty line, Tab and Shift-Tab
   move a line in and out by four spaces (a numbered line moved in starts again at 1). A new line is scrolled

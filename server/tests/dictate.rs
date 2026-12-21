@@ -258,6 +258,78 @@ fn spoken_text() {
     assert_eq!(dictate::spoken(&json!({})), "", "nothing heard is an empty phrase");
 }
 
+/// A whisper-server answer with its pieces of words and their times, as one really came back.
+fn pointed_at() -> Value {
+    json!({"language": "it", "segments": [
+        {"text": " Questo header?", "start": 0.0, "end": 0.6, "words": [
+            {"word": " Questo", "start": 0.04, "end": 0.13}, {"word": " header", "start": 0.25, "end": 0.48}, {"word": "?", "start": 0.48, "end": 0.6}]},
+        {"text": " Lo voglio più basso, e qui?", "start": 0.6, "end": 3.12, "words": [
+            {"word": " Lo", "start": 0.64, "end": 0.73}, {"word": " vog", "start": 0.85, "end": 1.1}, {"word": "lio", "start": 1.1, "end": 1.24},
+            {"word": " più", "start": 1.24, "end": 1.81}, {"word": " bas", "start": 2.05, "end": 2.11}, {"word": "so", "start": 2.11, "end": 2.31},
+            {"word": ",", "start": 2.31, "end": 2.47}, {"word": " e", "start": 2.57, "end": 2.64}, {"word": " qui", "start": 2.64, "end": 2.88},
+            {"word": "?", "start": 2.88, "end": 3.12}]},
+        {"text": " Lascia solo l'icona.", "start": 3.12, "end": 4.41}]})
+}
+
+#[test]
+fn speaking_and_pointing() {
+    let s = k0_server::testing::scratch("dictate-marks");
+    let app = &s.app;
+    let live = s.dir.join("k0/dictate/live");
+    std::fs::create_dir_all(&live).unwrap();
+    let from = k0_core::js::now() - 5000;
+    let mark = |body: Value| s.call("POST", "/api/dictate/marks", Some(body));
+    let phrase = |from: Option<i64>| {
+        let wav = live.join("400.wav");
+        std::fs::write(&wav, "RIFF").unwrap();
+        let mut body = json!({"wav": wav.to_string_lossy()});
+        if let Some(from) = from {
+            body["from"] = from.into();
+            body["seconds"] = 4.5.into();
+        }
+        let run: dictate::RunFn = Arc::new(|_: &Path| Ok(pointed_at()));
+        dictate::transcribe_live(app, &body, Opts { run: Some(run) })["text"].as_str().unwrap().to_string()
+    };
+    let plain = "Questo header? Lo voglio più basso, e qui? Lascia solo l'icona.";
+    assert_eq!(phrase(Some(from)), plain, "nothing pointed at: the text as ever");
+
+    // ── Whether somebody is speaking ──
+    assert_eq!(mark(json!({"n": 1, "at": from + 1000})), (200, json!({"listening": false})));
+    let listen = |on: bool, at: i64| s.call("POST", "/api/dictate/listening", Some(json!({"on": on, "at": at})));
+    listen(true, from);
+    assert_eq!(mark(json!({"n": 2, "at": from + 2950})).1["listening"], true);
+    listen(false, from + 20);
+    listen(true, from + 10);
+    assert_eq!(mark(json!({"n": 2, "at": from + 2950})).1["listening"], false, "told in the wrong order, the last thing that happened counts");
+
+    // ── The numbers among the words ──
+    mark(json!({"n": 3, "at": from + 2960}));
+    mark(json!({"n": 4, "at": from + 4400}));
+    mark(json!({"n": 5, "at": from + 3000}));
+    mark(json!({"n": 5, "gone": true}));
+    mark(json!({"n": 6, "at": from - 3000}));
+    mark(json!({"n": 7, "at": from}));
+    mark(json!({"n": 4, "at": from + 100, "fresh": false}));
+    assert_eq!(
+        phrase(Some(from)),
+        "(7) Questo header? (1) Lo voglio più basso, e qui? (2) (3) Lascia solo l'icona. (4)",
+        "in the pause, two at once, at both ends; not the one taken away, nor the one put before speaking"
+    );
+    assert_eq!(phrase(Some(from)), plain, "each number is written once");
+    mark(json!({"n": 8, "at": from + 1000}));
+    assert_eq!(phrase(None), plain, "a helper that does not say when: the text as ever");
+
+    // ── A sentence Whisper got stuck on takes no number away ──
+    let many: Vec<(String, f64)> = (0..5).flat_map(|i| ["go", "right", "there."].iter().enumerate().map(move |(k, w)| (w.to_string(), (i * 3 + k + 1) as f64))).collect();
+    assert_eq!(dictate::placed(&many, &[(1, 2.1), (2, 14.9)]), "(1) go right there. (2)");
+
+    // ── Apple's engine: its words come to have the numbers put among them ──
+    let words = json!([{"word": "Questo ", "end": 0.4}, {"word": "header ", "end": 1.0}, {"word": "più basso", "end": 2.0}]);
+    let place = |from: i64| s.call("POST", "/api/dictate/place", Some(json!({"words": words, "from": from, "seconds": 2.5})));
+    assert_eq!(place(from), (200, json!({"text": "Questo header (8) più basso"})));
+    assert_eq!(place(from), (200, json!({"text": null})), "no number: the helper keeps its own text");
+}
+
 #[test]
 fn a_sentence_whisper_got_stuck_on() {
     let lp = "So you need to do each time a different way.";

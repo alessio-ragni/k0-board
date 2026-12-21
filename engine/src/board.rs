@@ -172,6 +172,19 @@ impl Board {
         self.call("POST", &format!("/api/story/{story}/{what}"), Some(&json!({})), Duration::from_secs(60)).map(drop)
     }
 
+    /// A number put on a picture at this moment (milliseconds). True when somebody is dictating: k0
+    /// then writes it among the words said around it. `fresh` is false for one more stroke of a mark
+    /// k0 has already been told of.
+    pub fn pointed(&self, n: usize, at: i64, fresh: bool) -> Result<bool, String> {
+        let body = json!({ "n": n, "at": at, "fresh": fresh });
+        Ok(self.call("POST", "/api/dictate/marks", Some(&body), Duration::from_secs(2))?["listening"] == true)
+    }
+
+    /// A number taken off its picture: it is no longer written among the words.
+    pub fn not_pointed(&self, n: usize) -> Result<(), String> {
+        self.call("POST", "/api/dictate/marks", Some(&json!({ "n": n, "gone": true })), Duration::from_secs(2)).map(drop)
+    }
+
     /// Whether k0 opens its sessions in K0 Desk.
     pub fn desk_enabled(&self) -> Result<bool, String> {
         Ok(self.call("GET", "/api/desk", None, Duration::from_secs(5))?["enabled"] == true)

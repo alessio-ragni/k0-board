@@ -91,7 +91,8 @@ fn placed(mark: &Mark, size: (u32, u32), room: Bounds<Pixels>) -> Bounds<Pixels>
     )
 }
 
-fn fitted(size: (u32, u32), room: Bounds<Pixels>) -> Bounds<Pixels> {
+/// Where a picture of this size is drawn in the room it has.
+pub(crate) fn fitted(size: (u32, u32), room: Bounds<Pixels>) -> Bounds<Pixels> {
     ObjectFit::ScaleDown.get_bounds(room, gpui_kit::size(DevicePixels(size.0 as i32), DevicePixels(size.1 as i32)))
 }
 

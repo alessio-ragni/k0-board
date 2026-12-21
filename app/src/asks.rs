@@ -338,6 +338,8 @@ fn summary(ix: usize, q: usize, question: &Question, count: usize, id: &str, dra
     let own = draft.written(q, cx);
     let mut said = picked.join(", ");
     if !own.is_empty() {
+        // On one line, however many were written.
+        let own = own.split_whitespace().collect::<Vec<_>>().join(" ");
         said = if said.is_empty() { own } else { format!("{said} — {own}") };
     }
     let muted = cx.theme().muted_foreground;
@@ -357,7 +359,8 @@ fn summary(ix: usize, q: usize, question: &Question, count: usize, id: &str, dra
             .hover(|s| s.bg(cx.theme().accent))
             .child(div().flex_none().text_sm().text_color(muted).child(format!("{}/{count}", q + 1)))
             .child(div().flex_1().min_w_0().truncate().child(question.text.clone()))
-            .child(div().flex_none().text_color(if said.is_empty() { muted } else { cx.theme().foreground }).child(
+            // Never past the edge of the card: a long answer is cut, and a click shows it whole.
+            .child(div().flex_shrink_0().max_w(relative(0.6)).truncate().text_color(if said.is_empty() { muted } else { cx.theme().foreground }).child(
                 if said.is_empty() { "—".to_string() } else { said },
             ))
             .on_click(cx.listener(move |this, _, window, cx| this.go_to_question(&id, q, window, cx))),

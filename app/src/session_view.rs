@@ -32,6 +32,7 @@ use k0_engine::wire::{self, Mode, Picture};
 
 use crate::asks::{self, Draft};
 use crate::desk::{self, Opening};
+use crate::drawing::{DrawingEvent, DrawingView};
 use crate::memory::{self, Remembered};
 use crate::peers::{self, Near};
 use crate::uat_view::{UatEvent, UatView};
@@ -119,6 +120,13 @@ pub struct SessionView {
     /// The pictures pasted in the box, each with the number of its `[Image n]` in the text.
     pictures: Vec<(usize, Arc<Image>)>,
     next_picture: usize,
+    /// What is drawn on them, and whether one of them has the conversation's place to be drawn on.
+    drawing: Option<Entity<DrawingView>>,
+    drawing_open: bool,
+    /// The last thing done was on a picture, not in the box: Undo is for the picture.
+    drew_last: bool,
+    /// Something was just written in one's own words on a card: until then they are kept in sight.
+    keep_words: Option<Instant>,
     files_shown: bool,
     /// Connected: this conversation's Claude runs in k0, and this window — k0 Dev — only shows it
     /// and sends what is done here to k0 (`relay`). It never starts a Claude of its own.
@@ -353,6 +361,10 @@ impl SessionView {
             input: input.clone(),
             pictures: Vec::new(),
             next_picture: 1,
+            drawing: None,
+            drawing_open: false,
+            drew_last: false,
+            keep_words: None,
             files_shown: memory::files_shown(),
             watching: opening.watching,
             linked: false,
@@ -455,6 +467,14 @@ impl SessionView {
             let _ = this.update(cx, |this, cx| {
                 if this.input.read(cx).focus_handle(cx).is_focused(window) {
                     this.keys(&event.keystroke, window, cx);
+                } else if this.drawing.as_ref().is_some_and(|d| d.read(cx).note_focused(window, cx)) {
+                    // Esc in the note of a mark shuts the note, not the picture.
+                    if event.keystroke.key == "escape"
+                        && let Some(drawing) = this.drawing.clone()
+                    {
+                        drawing.update(cx, |d, cx| d.close_note(cx));
+                        cx.stop_propagation();
+                    }
                 } else if let Some(words) = this.focused_words(window, cx)
                     && (this.words_keys(&words, &event.keystroke, window, cx) || lists::key(&words, &event.keystroke, window, cx))
                 {
@@ -1213,6 +1233,7 @@ impl SessionView {
                 self.typed_at = Some(typed_at);
                 // On the value in use, so that Enter by itself changes nothing.
                 self.chosen = self.suggestions(cx).iter().position(|s| s.picked).unwrap_or(0);
+                self.drew_last = false;
                 self.forget_unnamed_pictures(cx);
                 // By the time the sentence is finished, Claude has been awake for a while.
                 let asleep = self.session.talk.phase == Phase::Off && self.session.launch.resume;
@@ -1586,6 +1607,19 @@ impl SessionView {
         // The keyboard is in the message box: a list left open in one's own words is not its own.
         self.listing = None;
         let list = self.suggestions(cx);
+        // A picture is being drawn on: Undo is for what was drawn last, Esc puts it away.
+        if self.drawing_open && self.drew_last && stroke.key == "z" && stroke.modifiers.secondary() && !stroke.modifiers.shift {
+            if let Some(drawing) = &self.drawing {
+                drawing.update(cx, |d, cx| d.undo(cx));
+            }
+            cx.stop_propagation();
+            return;
+        }
+        if self.drawing_open && list.is_empty() && stroke.key == "escape" && !stroke.modifiers.modified() {
+            self.close_drawing(window, cx);
+            cx.stop_propagation();
+            return;
+        }
         // Enter and Tab on a line of a list are for the list, unless the list under `/` is open.
         if list.is_empty() && lists::key(&self.input, stroke, window, cx) {
             cx.stop_propagation();
@@ -1662,6 +1696,8 @@ impl SessionView {
     fn words_typed(&mut self, own: &Entity<TextareaState>, window: &mut Window, cx: &mut Context<Self>) {
         self.chosen = 0;
         self.listing = Some(own.clone());
+        // The box grows a moment after what is written in it.
+        self.keep_words = Some(Instant::now() + Duration::from_millis(400));
         let typed_at = {
             let input = own.read(cx);
             (input.value().to_string(), input.cursor())
@@ -2117,6 +2153,10 @@ impl SessionView {
                     let n = self.next_picture;
                     self.next_picture += 1;
                     self.pictures.push((n, picture));
+                    // One is being drawn on: the new one is, next. Not while the box hands it over.
+                    if self.drawing_open {
+                        cx.defer_in(window, move |this, window, cx| this.draw_on(n, window, cx));
+                    }
                     InlineToken::new(picture_id(n), wire::picture_mark(n))
                 }
                 Brought::File(path) => file_token(&path),
@@ -2213,13 +2253,70 @@ impl SessionView {
             return;
         }
         let named: Vec<usize> = self.named_pictures(cx).into_iter().map(|(_, n)| n).collect();
+        let before = self.pictures.len();
         self.pictures.retain(|(n, _)| named.contains(n));
+        if self.pictures.len() != before {
+            self.pictures_changed(cx);
+        }
+    }
+
+    /// The picture takes the conversation's place, to be drawn on.
+    pub fn draw_on(&mut self, n: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let drawing = match &self.drawing {
+            Some(drawing) => drawing.clone(),
+            None => {
+                let drawing = cx.new(DrawingView::new);
+                cx.subscribe_in(&drawing, window, |this, _, event, window, cx| match event {
+                    DrawingEvent::Close => this.close_drawing(window, cx),
+                    DrawingEvent::ToBox => {
+                        this.drew_last = true;
+                        this.focus_input(window, cx);
+                        cx.notify();
+                    }
+                })
+                .detach();
+                self.drawing = Some(drawing.clone());
+                drawing
+            }
+        };
+        let pictures = self.pictures.clone();
+        drawing.update(cx, |d, cx| {
+            d.follow(&pictures, cx);
+            d.show(n, cx);
+        });
+        self.drawing_open = true;
+        self.focus_input(window, cx);
+        cx.notify();
+    }
+
+    fn close_drawing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.drawing_open = false;
+        self.drew_last = false;
+        self.focus_input(window, cx);
+        cx.notify();
+    }
+
+    /// What is drawn on, for as long as it is on the screen.
+    pub fn drawing(&self) -> Option<&Entity<DrawingView>> {
+        self.drawing.as_ref().filter(|_| self.drawing_open)
+    }
+
+    fn pictures_changed(&mut self, cx: &mut Context<Self>) {
+        if self.pictures.is_empty() {
+            self.drawing_open = false;
+        }
+        if let Some(drawing) = &self.drawing {
+            let pictures = self.pictures.clone();
+            drawing.update(cx, |d, cx| d.follow(&pictures, cx));
+        }
+        cx.notify();
     }
 
     /// A thumbnail clicked away takes its `[Image n]` out of the text with it.
     fn drop_picture(&mut self, n: usize, window: &mut Window, cx: &mut Context<Self>) {
         let range = self.named_pictures(cx).into_iter().find(|(_, p)| *p == n).map(|(r, _)| r);
         self.pictures.retain(|(p, _)| *p != n);
+        self.pictures_changed(cx);
         if let Some(range) = range {
             self.input.update(cx, |input, cx| {
                 // The space that came with it goes as well.
@@ -2237,17 +2334,27 @@ impl SessionView {
         let named = self.named_pictures(cx);
         let mut text = String::with_capacity(raw.len());
         let mut pictures = Vec::new();
+        let mut going = Vec::new();
+        let drawing = self.drawing.take();
+        self.drawing_open = false;
+        self.drew_last = false;
         let mut from = 0;
         for (range, n) in named {
             let Some((_, image)) = self.pictures.iter().find(|(p, _)| *p == n) else { continue };
-            pictures.push(Picture { media_type: image.format.mime_type().to_string(), bytes: image.bytes.clone() });
+            // Drawn on, it goes with what was drawn.
+            pictures.push(match drawing.as_ref().and_then(|d| d.read(cx).finished(n)) {
+                Some(bytes) => Picture { media_type: "image/png".into(), bytes },
+                None => Picture { media_type: image.format.mime_type().to_string(), bytes: image.bytes.clone() },
+            });
+            going.push(n);
             text.push_str(&raw[from..range.start]);
             text.push_str(&wire::picture_mark(pictures.len()));
             from = range.end;
         }
         text.push_str(&raw[from..]);
         self.pictures.clear();
-        (text.trim().to_string(), pictures)
+        let legend = drawing.map(|d| d.read(cx).legend(&going)).unwrap_or_default();
+        (with_legend(text.trim(), &legend), pictures)
     }
 
     /// The arrows, Enter and the space bar on the question Claude is waiting on, while the box
@@ -2350,6 +2457,27 @@ impl SessionView {
             let w = w.read(cx);
             w.focus_handle(cx).is_focused(window) && w.value().is_empty()
         })
+    }
+
+    /// The box being written in on a card was drawn, with this part of the conversation in sight:
+    /// when its end is lower than that, the conversation goes up by as much as is missing.
+    fn follow_words(&mut self, seen: Bounds<Pixels>, cx: &mut Context<Self>) {
+        const AIR: Pixels = px(12.);
+        if !self.keep_words.is_some_and(|until| Instant::now() < until) {
+            self.keep_words = None;
+            return;
+        }
+        let Some((id, _)) = self.open_questions() else { return };
+        let Some(drawn) = self.drafts.get(&id).and_then(|d| d.drawn(d.question())).map(|d| d.get()) else { return };
+        let missing = drawn.bottom() + AIR - seen.bottom();
+        if missing > px(0.5) {
+            self.scroll.update(cx, |s, cx| {
+                let mut top = s.logical_scroll_top();
+                top.offset_in_item += missing;
+                s.scroll_to_offset(top, cx);
+            });
+            cx.notify();
+        }
     }
 
     /// The box for one's own words on a card, when it has the keyboard.
@@ -3461,6 +3589,51 @@ impl SessionView {
             .child(div().flex_1().min_h_0().child(uat.clone()))
     }
 
+    /// A picture of the message: a double click opens it to be drawn on, the × takes it out. While
+    /// one is being drawn on, a click goes to another.
+    fn thumbnail(&self, n: usize, picture: &Arc<Image>, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let count = self.drawing.as_ref().map_or(0, |d| d.read(cx).count(n));
+        let front = self.drawing().is_some_and(|d| d.read(cx).shown() == n);
+        let corner = || div().absolute().px_1().text_xs().bg(cx.theme().background);
+        div()
+            .id(("picture", n))
+            .role(Role::Button)
+            .aria_label(if count > 0 { format!("{}, {count} marks", wire::picture_mark(n)) } else { wire::picture_mark(n) })
+            .test_support()
+            .relative()
+            .size(px(64.))
+            .rounded_md()
+            .overflow_hidden()
+            .border_1()
+            .border_color(if front { cx.theme().foreground } else { cx.theme().border })
+            .cursor_pointer()
+            .tooltip(|window, cx| Tooltip::new("Double click to draw on it").build(window, cx))
+            .child(img(picture.clone()).size_full().object_fit(ObjectFit::Cover))
+            .child(corner().top_0().left_0().rounded_br_md().child(format!("({n})")))
+            .when(count > 0, |d| d.child(corner().bottom_0().left_0().rounded_tr_md().child(format!("✎ {count}"))))
+            .child(
+                corner()
+                    .id(("picture-remove", n))
+                    .role(Role::Button)
+                    .aria_label("Take the picture out")
+                    .test_support()
+                    .top_0()
+                    .right_0()
+                    .rounded_bl_md()
+                    .hover(|s| s.bg(cx.theme().accent))
+                    .child("×")
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.drop_picture(n, window, cx);
+                    })),
+            )
+            .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
+                if this.drawing_open || e.click_count() == 2 {
+                    this.draw_on(n, window, cx);
+                }
+            }))
+    }
+
     /// The line that says Claude is alive while it works.
     fn alive(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let said = self.liveness()?;
@@ -3590,31 +3763,7 @@ impl SessionView {
             .gap_2()
             .when_some(queued, |d, q| d.child(q))
             .when(!self.pictures.is_empty(), |d| {
-                d.child(div().flex().gap_2().children(self.pictures.iter().map(|(n, picture)| {
-                    let n = *n;
-                    div()
-                        .id(("picture", n))
-                        .relative()
-                        .size(px(64.))
-                        .rounded_md()
-                        .overflow_hidden()
-                        .border_1()
-                        .border_color(cx.theme().border)
-                        .cursor_pointer()
-                        .child(img(picture.clone()).size_full().object_fit(ObjectFit::Cover))
-                        .child(
-                            div()
-                                .absolute()
-                                .top_0()
-                                .left_0()
-                                .px_1()
-                                .rounded_br_md()
-                                .text_xs()
-                                .bg(cx.theme().background)
-                                .child(format!("({n})")),
-                        )
-                        .on_click(cx.listener(move |this, _, window, cx| this.drop_picture(n, window, cx)))
-                })))
+                d.child(div().flex().gap_2().children(self.pictures.iter().map(|(n, picture)| self.thumbnail(*n, picture, cx))))
             })
             .when(signed_out, |d| {
                 d.child(
@@ -3745,10 +3894,12 @@ impl SessionView {
 impl Render for SessionView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let this = cx.weak_entity();
+        let words_of = this.clone();
         let empty = self.rows.is_empty();
         let muted = cx.theme().muted_foreground;
-        let viewer = self.viewer.clone();
-        let uat = self.uat().filter(|_| viewer.is_none()).cloned();
+        let drawing = self.drawing().cloned();
+        let viewer = self.viewer.clone().filter(|_| drawing.is_none());
+        let uat = self.uat().filter(|_| viewer.is_none() && drawing.is_none()).cloned();
         let wide = (viewer.is_some() || uat.is_some()) && self.viewer_wide;
         let menu = self.menu.filter(|m| *m != Menu::Compact).map(|m| self.menu_panel(m, cx));
         let (family, size) = look::body(cx);
@@ -3762,10 +3913,13 @@ impl Render for SessionView {
             .when(self.cut, |d| {
                 d.child(div().px_6().py_1().text_sm().text_color(muted).child("This conversation is long: only its last part is shown. Claude remembers it as always."))
             })
-            .child(if empty {
+            .child(if let Some(drawing) = drawing {
+                div().id("drawing").test_support().flex_1().min_h_0().child(drawing).into_any_element()
+            } else if empty {
                 div().flex_1().px_6().py_4().text_color(muted).child("Say what you want done.").into_any_element()
             } else {
                 div()
+                    .relative()
                     .flex_1()
                     .min_h_0()
                     .child(
@@ -3776,6 +3930,7 @@ impl Render for SessionView {
                         .with_jump_button_label("Back to the end")
                         .size_full(),
                     )
+                    .child(canvas(|_, _, _| {}, move |seen, _, window, cx| keep_words_in_sight(&words_of, seen, window, cx)).absolute().inset_0().size_full())
                     .into_any_element()
             })
             .child(self.composer(cx));
@@ -4102,6 +4257,15 @@ fn brought(item: &ClipboardItem) -> Vec<Brought> {
     all
 }
 
+/// Looked at after every drawing of the conversation, and done once the drawing is over: nothing
+/// moves in the middle of one.
+fn keep_words_in_sight(view: &WeakEntity<SessionView>, seen: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+    if view.upgrade().is_some_and(|v| v.read(cx).keep_words.is_some()) {
+        let view = view.clone();
+        window.defer(cx, move |_, cx| drop(view.update(cx, |this, cx| this.follow_words(seen, cx))));
+    }
+}
+
 /// While the last thing done in the window was typing, gpui takes nothing to be under the pointer,
 /// and a file dragged in does not count as the mouse moving: it would be let go on nothing. The
 /// same move, said again as the mouse's own, puts that right.
@@ -4138,6 +4302,17 @@ fn short_name(name: &str) -> String {
     let start: String = letters[..LONGEST - END - 1].iter().collect();
     let end: String = letters[letters.len() - END..].iter().collect();
     format!("{}…{}", start.trim_end(), end.trim_start())
+}
+
+/// What a message says, and under it what the numbers on its pictures are. A k0 action stays the last
+/// thing it says.
+fn with_legend(text: &str, legend: &str) -> String {
+    if legend.is_empty() {
+        return text.to_string();
+    }
+    let action = commands::ending(text).unwrap_or_default();
+    let said = text[..text.len() - action.len()].trim_end();
+    [said, legend, action].into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join("\n\n")
 }
 
 fn picture_id(n: usize) -> String {

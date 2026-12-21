@@ -189,6 +189,12 @@ There is no Done button anywhere: a page closes with its ×.
   held over the session, the box's edge turns the colour of the text. A question's own words take what is dropped on
   them. Shown in the conversation it is its name, a link.
 
+- **A picture in the box** is small over it, with its number, its × and how many marks it has. A double click gives it the
+  conversation's place (`app/src/drawing.rs`): the box stays under it with the keyboard, so that what is dictated goes there. The pens, Undo and
+  Close are on top. A mark has its number at once and its note beside it, except while somebody dictates: then the
+  number goes among the words. The numbers go on across the pictures of a message and are never given twice. What is on the
+  screen and what Claude gets are painted by the same code.
+
 - **The list under `/`** opens wherever in the message a `/` begins a word, and stands on that `/`,
   above its line. What is picked goes there and nothing else in the box moves; it is sent at once
   only when it is the whole message. What k0 does itself (`/login`, `/exit`) and `/model` are

@@ -515,3 +515,14 @@ textarea{flex:1;min-width:0;width:100%;background:var(--background);border:1px s
 .first ol{list-style:none;margin:0;padding:0}.first li{display:flex;gap:16px;padding:16px 0;border-bottom:1px solid var(--border);color:var(--muted-foreground)}.first li:is(.done,.now) b{color:var(--foreground)}
 .first li i{flex:none;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font:600 13px/1 inherit;font-style:normal;background:var(--muted)}.first .done i{background:#16a34a;color:#fff}.first .now i{background:var(--primary);color:var(--on-primary)}
 .first li p{margin:2px 0 0;font-size:14px}.first li .btn{margin-top:10px;min-height:32px}
+
+/* Drawing on a picture */
+.drawing{flex:1;min-height:0;display:flex;flex-direction:column}.drawing header{display:flex;align-items:center;gap:8px;padding:8px 20px;border-bottom:1px solid var(--border)}
+.pen{width:22px;height:22px;padding:2px;border-radius:50%;border:2px solid transparent}.pen.on{border-color:var(--foreground)}.pen i{display:block;width:100%;height:100%;border-radius:50%}
+.paper{flex:1;min-height:0;display:grid;place-items:center;padding:12px}.sheet-of{position:relative;width:min(100%,760px);aspect-ratio:16/9;max-height:100%;border:1px solid var(--border);background:#fafaf8;cursor:crosshair}
+.sheet-of u{position:absolute;inset:0 0 auto;height:12%;background:#203e82}.sheet-of>i{position:absolute;left:5%;top:28%;width:55%;height:2.5%;background:#bebeba}.sheet-of>i:nth-of-type(2){top:38%;width:48%}.sheet-of>i:nth-of-type(3){top:48%;width:40%}
+.sheet-of>em{position:absolute;left:77%;top:24%;width:17%;height:9%;background:#203e82}.sheet-of svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.sheet-of path{fill:none;stroke-width:3;vector-effect:non-scaling-stroke;stroke-linecap:round;stroke-linejoin:round}
+.mark{position:absolute;z-index:1}.mark button{position:absolute;left:-11px;top:-11px;width:22px;height:22px;padding:0;border-radius:50%;border:1.5px solid #fff;background:var(--p);color:#fff;font-size:11px;font-weight:700}.mark button.dark{color:#1f1f1f}
+.mnote{position:absolute;left:18px;top:12px;width:210px;padding:6px 10px;border:1px solid var(--border);border-radius:8px;background:var(--background);color:var(--foreground);box-shadow:0 6px 20px #0003;font-size:13px}
+.thumbs{display:flex;gap:8px;padding-bottom:8px}.thumb{position:relative;width:64px;height:64px;border:1px solid var(--border);border-radius:6px;overflow:hidden;background:linear-gradient(#203e82 18%,#fafaf8 18%)}.thumb>button:first-child{width:100%;height:100%;display:block;text-align:left}
+.thumb small,.thumb em,.thumb .x{position:absolute;background:var(--background);color:var(--foreground);font-size:11px;font-style:normal;padding:0 4px;line-height:16px}.thumb small{left:0;top:0}.thumb em{left:0;bottom:0}.thumb .x{right:0;top:0}
