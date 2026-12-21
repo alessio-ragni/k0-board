@@ -919,6 +919,7 @@ pub fn start(app: &App) {
                         .cloned()
                         .or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string()))
                         .unwrap_or_default();
+                    k0_core::journal::note_in(&app.cfg.k0_home, "Reading what the sessions consumed stumbled", "");
                     eprintln!("k0 — reading what the sessions consumed stumbled: {why}");
                     Duration::from_secs(60)
                 }

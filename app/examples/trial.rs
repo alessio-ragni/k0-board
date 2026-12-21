@@ -169,6 +169,7 @@ impl Trial {
             let action: Box<dyn Action> = match item {
                 "Usage" => Box::new(desk::ShowUsage),
                 "Changelog" => Box::new(desk::ShowChangelog),
+                "Report a Problem…" => Box::new(desk::ReportProblem),
                 _ => return Err(format!("{item} is not in the k0 menu")),
             };
             self.cx.update(desk::bind_menu);

@@ -12,7 +12,7 @@ one thing: break one and the window starts to feel like several apps glued toget
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────────────────┐
-│ ● ● ●  [k0 ⌘0] [★● K42-Name ⌘1] [Settings ×] [What's New ×] [● K7-Other] +3 more   [Update k0 (1.2.3)] │  ← title bar = tab strip
+│ ● ● ●  [k0 ⌘0] [★● K42-Name ⌘1] [Settings ×] [What's New ×] [● K7-Other] +3 more   [Update k0 (1.2.3)] [bug] │  ← title bar = tab strip
 ├──────────────────────────────────────────────────────────────────────────────────────┤
 │ Your turn · repo/branch                                               [Verify ⌘⇧V] [Done ⌘⇧D] [▮] │  ← a session's bar (sessions only)
 │                                                                                      │
@@ -21,7 +21,7 @@ one thing: break one and the window starts to feel like several apps glued toget
 │ [ box you write in ]                                                                 │
 │ [Send ⌘↵] [Mode: Plan ⌘M] [Next: Plan ⌘⇧P][▾]                    Effort · Model      │  ← composer
 └──────────────────────────────────────────────────────────────────────────────────────┘
-k0 menu: About k0 · Check for Updates… / Restart to Update · Settings… · Board · Search · Changelog · Usage · Quit
+k0 menu: About k0 · Check for Updates… / Restart to Update · Settings… · Board · Search · Changelog · Usage · Report a Problem… · Quit
 ```
 
 k0 Dev adds one yellow line above it all, clear of the window's three buttons, saying it is the
@@ -43,7 +43,7 @@ development version.
   and in their places, and the others do not. Tabs are never dragged.
 - **A double click on a session's tab** changes its name in the tab itself: the key stays outside the box. Enter or a
   click elsewhere keeps it, Esc does not; what k0 refuses stays there with why.
-- **Pages** come after them: Settings, then the page open (What's New, Changelog, Usage, Files). A page
+- **Pages** come after them: Settings, then the page open (What's New, Changelog, Usage, Report a Problem, Files). A page
   is a **white tab with ×**. It stays open while other tabs are in front, until its × is pressed;
   closing it brings back the tab that was in front before.
 - **The other sessions** follow, in the order of their colour (a strong red, *Stopped*, for one whose
@@ -59,8 +59,9 @@ development version.
   brings it into sight; after that it can be scrolled away, and no redraw brings it back.
 - **+N more** counts the sessions' tabs not wholly in sight and the live sessions that have no tab
   here, and opens the search.
-- **On the right, only the update**: the Update button when one is downloaded, or what it is
-  doing. It never gets pushed out. Settings is not there: it is a page.
+- **On the right, the bug and the update**: the bug is always there, the last thing in the corner, and opens
+  Report a Problem; at its left the Update button when one is downloaded, or what it is doing. Neither
+  gets pushed out. Settings is not there: it is a page.
 
 ## Linked sessions
 
@@ -143,13 +144,14 @@ in a message, in Story, in ⌘K and under an `@`, the pill in List, in Roadmap a
 A k0 nobody has used shows it **in the board's place**, under the board's own tab: no page of its own, no ×, no
 way round it. A line for each thing k0 needs (`app/src/setup.rs`), looked at by itself; green when it is there, and a
 button only on the first one left. It says what to do in a sentence, never in steps. It goes for good once every
-line is green, and comes back only if k0 cannot work: no Claude Code, or the folder of the projects gone.
+line is green, and comes back only if k0 cannot work: no Claude Code, the folder of the projects gone, or no k0
+account that is open. For the account only a certain answer counts: with no network nobody is stopped.
 
 ## The k0 menu
 
 About k0 (opens What's New, which carries the version), the update item — **Check for Updates…**
 while nothing is waiting, **Restart to Update** once something is (k0 only; k0 Dev is updated by
-hand) — Settings… (⌘,), Board, Search, Changelog, Usage, **Quit** (just Quit, never "Quit k0"). The menu is rebuilt
+hand) — Settings… (⌘,), Board, Search, Changelog, Usage, **Report a Problem…**, **Quit** (just Quit, never "Quit k0"). The menu is rebuilt
 whenever the update changes, so it always says what is waiting.
 
 ## Pages
@@ -274,7 +276,7 @@ table (`SHORTCUTS` in `app/src/desk.rs`).
 
 1. Nothing opens on top of the window: a new screen is a page, with a tab and a ×.
 2. No Done, Close or Back buttons inside pages: the tab's × is the one way out.
-3. Nothing pushes the update off the title bar; tabs give way first.
+3. Nothing pushes the bug or the update off the title bar; tabs give way first.
 4. A button is always filled, never white with an outline: that is for what is picked or written in. Filled for what acts on the session (Send, Mode, Verify,
    Done), grey for the next step.
 5. A new key follows the scheme above and goes into `SHORTCUTS`; a new menu item goes into

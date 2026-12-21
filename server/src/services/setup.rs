@@ -4,6 +4,7 @@
 use crate::App;
 use crate::api::{Res, body_obj, send};
 use crate::http::Req;
+use crate::services::{cloud, sync};
 use k0_core::Db;
 use k0_core::projects::Scope;
 use serde_json::{Map, Value, json};
@@ -65,14 +66,18 @@ pub fn repo_of(app: &App, db: &Db, raw: Option<&Value>) -> k0_core::Result<Optio
     Ok(app.projects.list(db)?.into_iter().find(|p| p.path == dir).map(|p| p.path))
 }
 
-/// `folder`: `chosen`, `missing` (chosen, and not there now), `unchosen`, or `home`.
+/// `folder`: `chosen`, `missing` (chosen, and not there now), `unchosen`, or `home`. `account`: how
+/// this computer stands with k0 Cloud (`cloud::account`); `needs_move`: the board was made before
+/// signing in and still has to be given the account's numbers.
 fn said(app: &App) -> Value {
     let (folder, path) = match app.projects.scope() {
         Scope::Home => ("home", app.cfg.home.to_string_lossy().into_owned()),
         Scope::Unchosen => ("unchosen", String::new()),
         Scope::Folder(p) => (if p.is_dir() { "chosen" } else { "missing" }, p.to_string_lossy().into_owned()),
     };
-    json!({"folder": folder, "projects_root": path, "commands_trouble": *app.svc.setup.trouble.lock().unwrap()})
+    let needs_move = sync::needs_move(app, &app.db.lock().unwrap());
+    json!({"folder": folder, "projects_root": path, "commands_trouble": *app.svc.setup.trouble.lock().unwrap(),
+        "account": cloud::account(app), "needs_move": needs_move})
 }
 
 pub fn api(app: &App, req: &Req) -> Res {

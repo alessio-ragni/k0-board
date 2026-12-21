@@ -94,8 +94,8 @@ make one for a client, because *Remove* could not take it back.
 
 To read one: `GET /storage/v1/object/authenticated/ticket-attachments/<path>`, with the same headers.
 
-PNG, JPEG, WebP, GIF, HEIC and PDF, 10 MB each. SVG and HTML are refused because they can carry a
-script. The type is the one the browser declares: show a file as a picture or a download, never as
+PNG, JPEG, WebP, GIF, HEIC and PDF, 10 MB each. Plain text too, for the record k0
+sends with a problem. SVG and HTML are refused because they can carry a script. The type is the one the browser declares: show a file as a picture or a download, never as
 a page.
 
 ## Limits

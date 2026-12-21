@@ -31,7 +31,7 @@ actions!(
     [
         ShowBoard, Tab1, Tab2, Tab3, Tab4, Tab5, Tab6, Tab7, Tab8, Tab9, Search, OpenSettings, Bigger, Smaller, ToggleFiles,
         VerifyStory, DoneStory, NextMode, Back, Forward, DiscussStory, PlanStory, WorkStory, EveryMode, Quit, CheckForUpdates, RestartToUpdate, AboutK0,
-        ShowChangelog, ShowUsage,
+        ShowChangelog, ShowUsage, ReportProblem,
         UltraworkStory, UatStory
     ]
 );
@@ -256,6 +256,8 @@ pub fn set_menus(cx: &mut App) {
         MenuItem::action("Changelog", ShowChangelog),
         MenuItem::action("Usage", ShowUsage),
         MenuItem::separator(),
+        MenuItem::action("Report a Problem…", ReportProblem),
+        MenuItem::separator(),
         MenuItem::action("Quit", Quit),
     ]);
     cx.set_menus([Menu { name: "k0".into(), items, disabled: false }]);
@@ -269,6 +271,7 @@ pub fn bind_menu(cx: &mut App) {
     cx.on_action(|_: &AboutK0, cx| on_desk(cx, |d, _, cx| d.open_page(Kind::WhatsNew, cx)));
     cx.on_action(|_: &ShowChangelog, cx| on_desk(cx, |d, _, cx| d.open_page(Kind::Changelog, cx)));
     cx.on_action(|_: &ShowUsage, cx| on_desk(cx, |d, _, cx| d.open_page(Kind::Usage, cx)));
+    cx.on_action(|_: &ReportProblem, cx| on_desk(cx, |d, _, cx| d.open_page(Kind::Report, cx)));
     let key = if cfg!(target_os = "macos") { "cmd-q" } else { "ctrl-q" };
     cx.bind_keys([KeyBinding::new(key, Quit, None)]);
     set_menus(cx);
@@ -896,6 +899,27 @@ fn update_label(version: &str) -> String {
 
 /// The calm line in the title bar once an update is downloaded: Restart, which waits for the
 /// sessions at work, and Force restart, which does not.
+/// The way to say that something is wrong, always in the corner.
+fn report_button(cx: &mut Context<DeskView>) -> AnyElement {
+    let (muted, over) = (cx.theme().muted_foreground, cx.theme().accent);
+    div()
+        .id("report-problem")
+        .test_support()
+        .role(Role::Button)
+        .aria_label("Report a Problem")
+        .flex_none()
+        .size(px(26.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_md()
+        .hover(move |s| s.bg(over))
+        .tooltip(|window, cx| Tooltip::new("Report a Problem").build(window, cx))
+        .child(k0_board_view::glyph::glyph(k0_board_view::glyph::Glyph::Bug, px(17.), muted))
+        .on_click(cx.listener(|this, _, _, cx| this.open_page(Kind::Report, cx)))
+        .into_any_element()
+}
+
 fn update_notice(cx: &mut Context<DeskView>) -> Option<AnyElement> {
     use crate::update::{self, State};
     let muted = cx.theme().muted_foreground;
@@ -1312,6 +1336,10 @@ impl DeskView {
 
     /// One of k0's other pages, under the tabs.
     pub fn open_page(&mut self, kind: Kind, cx: &mut Context<Self>) {
+        // A report being written is not begun again: what is in its note stays.
+        if kind == Kind::Report && self.extra.as_ref().is_some_and(|p| p.read(cx).kind == kind) {
+            return self.show(Page::Other, cx);
+        }
         let port = cx.try_global::<serving::Serving>().map_or_else(serving::port, |s| s.port);
         let page = cx.new(|cx| PageView::new(kind, port, cx));
         let subscription = cx.subscribe(&page, |this, _, event: &PageEvent, cx| match event {
@@ -2120,8 +2148,17 @@ impl DeskView {
                     .gap_2()
                     // No gap around "+N more": its room is all it takes from the strip.
                     .child(div().flex().flex_1().min_w_0().h_full().items_center().child(board.mr_1()).children(starred).child(bar).children(more).child(measure))
-                    // On the right only the update, when there is one; Settings is in the k0 menu and on ⌘,.
-                    .child(div().flex().flex_none().items_center().gap_2().children(update_notice(cx).map(|n| div().max_w(px(UPDATE_WIDEST)).overflow_hidden().child(n)))),
+                    // On the right the update, when there is one, and always the bug, the last of all;
+                    // Settings is in the k0 menu and on ⌘,.
+                    .child(
+                        div()
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .gap_2()
+                            .children(update_notice(cx).map(|n| div().max_w(px(UPDATE_WIDEST)).overflow_hidden().child(n)))
+                            .child(report_button(cx)),
+                    ),
             ),
         )
     }
@@ -2378,6 +2415,14 @@ impl DeskView {
                                 .child(div().w(px(120.)).flex_none().font_weight(FontWeight::MEDIUM).child(how))
                                 .child(div().child(*what))
                         })),
+                    ))
+                    .child(row("Problems", "Something in k0 does not work as it should? Tell whoever makes it: you see what is sent, and nothing leaves before you press Send.").child(
+                        div().flex().child(
+                            Button::new("settings-report")
+                                .label("Report a Problem…")
+                                .outline()
+                                .on_click(cx.listener(|this, _, _, cx| this.open_page(Kind::Report, cx))),
+                        ),
                     ))
                     .child(row("k0's server", "Where the board is read from.").child(
                         div().text_sm().child(server_said(&serving::role(cx), cx.try_global::<serving::Serving>().map_or_else(serving::port, |s| s.port))),

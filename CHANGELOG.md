@@ -6,6 +6,14 @@ backwards.
 
 ## [Unreleased]
 
+### Added
+
+- **Report a problem in one click.** A small bug is always in the top corner of the window, and in the k0 menu and
+  Settings too. Write a note if you like and press Send: k0 adds the technical details by itself. You can read
+  exactly what goes before it does, and nothing goes unless you press. No conversations, no code, no titles, no
+  folders. You get a number and follow it on the page of your requests. With no network, k0 keeps it and
+  sends it later.
+
 ### Changed
 
 - **On a Mac, k0 opens without macOS standing in the way.** It is signed by its developer, Alessio Ragni, and
@@ -15,6 +23,14 @@ backwards.
 - **k0 for Windows is looked at by Microsoft Defender before it comes out**, and a version it takes for a threat is
   not published. It is still not signed, so Windows can warn before opening it, and the antivirus of a computer can
   still be wrong about it: tell us, and we report the mistake to Microsoft.
+- **k0 asks for your k0 account the first time.** You sign in with GitHub or Google, in the browser, and k0 goes on by
+  itself once the account is open. Who used k0 without one is asked once: the stories already there go up, may
+  get new K numbers, and a copy of the board is kept first. If you are signed in already nothing changes, with no
+  network either.
+
+### Fixed
+
+- **Signing in ends on a page that says so.** The browser used to stop at *Not found*, although it had worked.
 
 ## [1.4.0] — 2026-12-21
 

@@ -24,6 +24,8 @@ pub enum Kind {
     Changelog,
     Usage,
     WhatsNew,
+    /// A problem with k0, to be sent to whoever makes it.
+    Report,
     /// The files of a repository, the changed ones first.
     Files { project: PathBuf },
 }
@@ -35,6 +37,7 @@ impl Kind {
             "changelog" => Some(Kind::Changelog),
             "usage" => Some(Kind::Usage),
             "whatsnew" => Some(Kind::WhatsNew),
+            "report" => Some(Kind::Report),
             _ => None,
         }
     }
@@ -44,6 +47,7 @@ impl Kind {
             Kind::Changelog => "Changelog".into(),
             Kind::Usage => "Usage".into(),
             Kind::WhatsNew => format!("What's New · k0 {}", crate::update::VERSION),
+            Kind::Report => "Report a Problem".into(),
             Kind::Files { project } => format!("Files · {}", name_of(project)),
         }
     }
@@ -54,6 +58,7 @@ impl Kind {
             Kind::Changelog => "What you have been doing: commits, uncommitted work and stories, repository by repository.",
             Kind::Usage => "What your sessions consumed: tokens and their price, by day, model, repository and session.",
             Kind::WhatsNew => "What changed in k0 since you last looked.",
+            Kind::Report => "Something in k0 does not work as it should. Tell whoever makes it.",
             Kind::Files { .. } => "Every file of the repository, the changed ones first. Click one to read it.",
         }
     }
@@ -76,7 +81,7 @@ impl Kind {
                 format!("/api/usage?from={}&to={now_ms}", now_ms - days * 86_400_000)
             }
             Kind::WhatsNew => "/api/whatsnew".into(),
-            Kind::Files { .. } => return None,
+            Kind::Report | Kind::Files { .. } => return None,
         })
     }
 
@@ -570,6 +575,8 @@ pub struct PageView {
     /// What's New: the versions before the latest shown too.
     earlier: bool,
     file: Option<Entity<Viewer>>,
+    /// Report a Problem: made when it is first drawn, as the search of Files.
+    report: Option<Entity<crate::report::ReportView>>,
     _poll: Option<Task<()>>,
 }
 
@@ -577,8 +584,11 @@ impl PageView {
     pub fn new(kind: Kind, port: u16, cx: &mut Context<Self>) -> Self {
         let choice = kind.choices().first().map(|(k, _)| k.to_string()).unwrap_or_default();
         let mut this =
-            PageView { kind, port, choice, loaded: Loaded::Loading, writing: Writing::Idle, written: None, query: None, only_modified: false, earlier: false, file: None, _poll: None };
-        this.load(cx);
+            PageView { kind, port, choice, loaded: Loaded::Loading, writing: Writing::Idle, written: None, query: None, only_modified: false, earlier: false, file: None, report: None, _poll: None };
+        // This one asks for what it needs by itself.
+        if this.kind != Kind::Report {
+            this.load(cx);
+        }
         this
     }
 
@@ -588,6 +598,10 @@ impl PageView {
 
     pub fn file(&self) -> Option<&Entity<Viewer>> {
         self.file.as_ref()
+    }
+
+    pub fn report(&self) -> Option<&Entity<crate::report::ReportView>> {
+        self.report.as_ref()
     }
 
     /// Shows this answer as if the server had given it: the tests, and the pictures.
@@ -732,7 +746,7 @@ impl PageView {
                 Kind::Changelog => self.changelog_body(&changelog(&v), cx),
                 Kind::Usage => self.usage_body(&usage(&v), cx),
                 Kind::WhatsNew => self.whats_new_body(&whats_new(&v), cx),
-                Kind::Files { .. } => div().into_any_element(),
+                Kind::Report | Kind::Files { .. } => div().into_any_element(),
             },
             Loaded::Files(list) => self.files_body(&list, cx),
         }
@@ -743,6 +757,7 @@ impl PageView {
             Kind::Changelog => "the history of your repositories",
             Kind::Usage => "what your sessions consume",
             Kind::WhatsNew => "the list of its releases",
+            Kind::Report => "the problems reported",
             Kind::Files { .. } => "the files of the repository",
         }
     }
@@ -1081,10 +1096,17 @@ impl Render for PageView {
             cx.subscribe(&query, |_, _, _: &InputEvent, cx| cx.notify()).detach();
             self.query = Some(query);
         }
+        if self.kind == Kind::Report && self.report.is_none() {
+            let port = self.port;
+            self.report = Some(cx.new(|cx| crate::report::ReportView::new(port, window, cx)));
+        }
         let muted = cx.theme().muted_foreground;
         let choices = self.kind.choices();
         let chosen = self.choice.clone();
-        let body = self.body(cx);
+        let body = match &self.report {
+            Some(report) => report.clone().into_any_element(),
+            None => self.body(cx),
+        };
         let head = div()
             .flex()
             .items_center()
