@@ -346,6 +346,156 @@ fn a_picture_is_pasted() {
     assert_eq!(said(&r.items()), "new 1: pictures");
 }
 
+/// A screenshot of a page: a dark header, some lines, a button.
+fn a_screenshot() -> Image {
+    let mut page = image::RgbaImage::from_pixel(1600, 900, image::Rgba([250, 250, 248, 255]));
+    let mut block = |x: u32, y: u32, w: u32, h: u32, c: [u8; 3]| {
+        for (px, py) in (x..x + w).flat_map(|x| (y..y + h).map(move |y| (x, y))) {
+            page.put_pixel(px, py, image::Rgba([c[0], c[1], c[2], 255]));
+        }
+    };
+    block(0, 0, 1600, 110, [32, 62, 130]);
+    for i in 0..6 {
+        block(80, 220 + i * 60, 900 - i * 70, 18, [190, 190, 186]);
+    }
+    block(1240, 220, 260, 70, [32, 62, 130]);
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    page.write_to(&mut bytes, image::ImageFormat::Png).unwrap();
+    Image::from_bytes(ImageFormat::Png, bytes.into_inner())
+}
+
+/// The pen, down at the first of these places of the picture's room, through the others and up:
+/// each is a part of the room's width and height. One place alone is a click.
+fn draw(r: &mut Rig, through: &[(f32, f32)], button: MouseButton) {
+    let room = r.on(|w, cx| {
+        w.render_frame(cx);
+        w.find("drawing-room").bounds()
+    });
+    let at = |p: &(f32, f32)| room.origin + point(room.size.width * p.0, room.size.height * p.1);
+    let (first, last) = (at(&through[0]), at(through.last().unwrap()));
+    r.on(|w, cx| w.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: first, ..Default::default() }), cx));
+    r.on(|w, cx| w.dispatch_event(PlatformInput::MouseDown(MouseDownEvent { button, position: first, click_count: 1, ..Default::default() }), cx));
+    for p in &through[1..] {
+        r.on(|w, cx| w.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: at(p), pressed_button: Some(button), ..Default::default() }), cx));
+    }
+    r.on(|w, cx| w.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button, position: last, click_count: 1, ..Default::default() }), cx));
+}
+
+/// Waits until the note of this number is open, or none is.
+fn noting(r: &mut Rig, n: Option<usize>) {
+    let end = Instant::now() + Duration::from_secs(10);
+    let now = |r: &mut Rig| r.view.read_with(&r.cx, |v, cx| v.drawing().and_then(|d| d.read(cx).noting()));
+    while now(r) != n {
+        assert!(Instant::now() < end, "the note of {n:?} never opened, but {:?}", now(r));
+        r.settle();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn a_picture_is_drawn_on() {
+    let mut r = rig(std::env::temp_dir(), stand_in(), Conversation::new(Mode::Plan), false);
+    r.until("ready", |v| v.session().talk.phase == Phase::Idle);
+    let twice = |r: &mut Rig, n: usize| {
+        r.on(|w, cx| {
+            w.render_frame(cx);
+            w.click_with_options(("picture", n), ClickOptions::new().with_count(2), cx);
+        })
+    };
+    let marks = |r: &mut Rig| r.view.read_with(&r.cx, |v, cx| v.drawing().map_or(0, |d| d.read(cx).marks().all.len()));
+    let paste = |r: &mut Rig| {
+        r.cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_image(&a_screenshot())));
+        r.press("cmd-v");
+    };
+    paste(&mut r);
+    // One click does nothing to it any more: only the × takes it out.
+    r.click(("picture", 1usize));
+    assert!(shown(&mut r, ("picture", 1usize)) && !shown(&mut r, "drawing"));
+    twice(&mut r, 1);
+    assert!(shown(&mut r, "drawing") && shown(&mut r, "composer-box"), "in the conversation's place, over the box");
+
+    // An arrow in three strokes is one mark, and its note opens once the pen rests.
+    draw(&mut r, &[(0.3, 0.1), (0.31, 0.2), (0.3, 0.35)], MouseButton::Left);
+    draw(&mut r, &[(0.28, 0.3), (0.3, 0.35)], MouseButton::Left);
+    draw(&mut r, &[(0.32, 0.3), (0.3, 0.35)], MouseButton::Left);
+    assert_eq!(marks(&mut r), 1);
+    noting(&mut r, Some(1));
+    r.write("lower than this");
+    r.shot("a note on a mark");
+    r.press("enter");
+    noting(&mut r, None);
+
+    // Pointing, with Control held as when one speaks: the right button on a Mac. The note is at once there.
+    r.click(("pen", 1usize));
+    draw(&mut r, &[(0.8, 0.3)], MouseButton::Right);
+    noting(&mut r, Some(2));
+    r.write("only the icon");
+    r.press("escape");
+    noting(&mut r, None);
+    assert!(shown(&mut r, "drawing"), "Esc shut the note, not the picture");
+    // Undo takes the last one, and its number is not given again.
+    draw(&mut r, &[(0.5, 0.8)], MouseButton::Left);
+    noting(&mut r, Some(3));
+    r.press("enter");
+    r.press("cmd-z");
+    assert_eq!(marks(&mut r), 2);
+
+    // Another picture pasted meanwhile is the one in front, and the numbers go on.
+    paste(&mut r);
+    r.until("the second picture", |v| v.drawing().is_some());
+    assert_eq!(r.view.read_with(&r.cx, |v, cx| v.drawing().map(|d| d.read(cx).shown())), Some(2));
+    draw(&mut r, &[(0.4, 0.5)], MouseButton::Left);
+    noting(&mut r, Some(4));
+    r.press("enter");
+    r.write("do these");
+    r.click(("picture", 1usize));
+    r.shot("drawing on a picture");
+    r.press("escape");
+    assert!(!shown(&mut r, "drawing"));
+    r.shot("a message with pictures drawn on");
+    r.press("enter");
+    r.until("turn", |v| v.session().talk.phase == Phase::Idle && v.session().talk.items.len() == 2);
+    let Item::You { text, pictures: 2 } = &r.items()[0] else { panic!("{:?}", r.items()[0]) };
+    assert!(text.starts_with("[Image 1] [Image 2] do these\n\nThe numbers on the pictures:\n(1) drawn on [Image 1], "), "{text}");
+    assert!(text.contains(": lower than this\n(2) a point on [Image 1], ") && text.contains(": only the icon\n(4) a point on [Image 2], "), "{text}");
+
+    // The × takes the picture and its name out.
+    paste(&mut r);
+    r.click(("picture-remove", 1usize));
+    assert!(!shown(&mut r, ("picture", 1usize)));
+    assert_eq!(r.view.read_with(&r.cx, |v, cx| v.input_text(cx)).trim(), "");
+}
+
+/// A long answer in one's own words stays in sight while it is written, and folds to one line.
+fn a_long_answer_stays_in_sight() {
+    let mut r = rig(std::env::temp_dir(), stand_in(), Conversation::new(Mode::Plan), false);
+    r.on(|w, _| w.resize(size(px(900.), px(520.))));
+    r.turn("questions");
+    let ix = last_ask(&r.items());
+    let view = r.view.clone();
+    r.on(|w, cx| view.update(cx, |v, cx| v.go_to_question("q2", 1, w, cx)));
+    for i in 0..7 {
+        r.write(&format!("line {i} of an answer that goes on for quite a while and then some more"));
+        r.press("shift-enter");
+    }
+    r.write("the end");
+    for _ in 0..4 {
+        r.on(|w, cx| w.render_frame(cx));
+    }
+    let (words, composer) = r.on(|w, cx| {
+        w.render_frame(cx);
+        (w.find(("own-words", 1usize)).bounds(), w.find("pinned").bounds())
+    });
+    assert!(words.bottom() <= composer.top() + px(1.), "the box ends at {:?}, under {:?}", words.bottom(), composer.top());
+    r.shot("a long answer being written");
+    r.on(|w, cx| view.update(cx, |v, cx| v.go_to_question("q2", 0, w, cx)));
+    let folded = r.on(|w, cx| {
+        w.render_frame(cx);
+        w.find(SharedString::from(format!("question-{ix}-1"))).bounds()
+    });
+    assert!(folded.size.height < px(60.), "one line, however many were written: {:?}", folded.size);
+    r.shot("a long answer folded");
+}
+
 /// Files held over an element and let go there, as the Finder does it.
 fn drop_on(r: &mut Rig, id: impl Into<ElementId>, files: &[PathBuf]) {
     let id = id.into();
@@ -4089,6 +4239,8 @@ fn main() {
             ("a window reopened sleeps until somebody writes", a_window_reopened_sleeps_until_somebody_writes),
             ("answering with keys", answering_with_keys),
             ("a picture is pasted", a_picture_is_pasted),
+            ("a picture is drawn on", a_picture_is_drawn_on),
+            ("a long answer stays in sight", a_long_answer_stays_in_sight),
             ("a file is dropped", a_file_is_dropped),
             ("a file dropped in own words", a_file_dropped_in_own_words),
             ("lists write themselves", lists_write_themselves),

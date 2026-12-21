@@ -60,7 +60,7 @@ setting is on.
 
 ### k0 Dictate
 
-The Swift sources are copied unchanged from the old k0 (`mac/dictate/K0Dictate.swift`, `Info.plist`).
+The Swift sources began as a copy of the old k0's (`mac/dictate/K0Dictate.swift`, `Info.plist`).
 `mac/dictate/build.sh` builds the unsigned helper. `scripts/mac-app.sh` places it at:
 
 ```
@@ -101,6 +101,13 @@ Inside `k0.app`, the helper is k0's to macOS: the microphone and speech recognit
 for in k0's name, so k0's own `Info.plist` carries `NSMicrophoneUsageDescription` and
 `NSSpeechRecognitionUsageDescription` (the helper's words). Without them macOS stops the helper
 the moment it starts, every time, with the same `OS_REASON_TCC` — however it is signed.
+
+**Speaking and pointing.** While somebody draws on a picture in k0, the helper says when it starts and stops
+listening (`/api/dictate/listening`) and the window says when each number was put (`/api/dictate/marks`). With the recording the helper
+sends the moment the microphone really opened, and the server writes each number after the word being said then:
+Whisper gives a time for every piece of a word, right to about half a second and least sure beside a pause, so the
+end of a sentence counts as nearer (`placed` in `server/src/services/dictate.rs`). Apple's engine hears in the helper, which sends its words with their times to
+have the numbers put in.
 
 The helper still talks to the board over HTTP: `127.0.0.1:$K0_PORT`, routes `/api/dictate/*`.
 The Rust server has to serve them, as `server/dictate.js` does in the old k0. Dictation needs macOS 26

@@ -161,7 +161,16 @@ function firstPage(n) {
   const line = ([name, done, todo, go], i) => `<li class="${i < n.first ? 'done' : i === n.first ? 'now' : ''}"><i>${i < n.first ? '✓' : i + 1}</i><div><b>${name}</b><p>${i < n.first ? done : todo}</p>${i === n.first ? b('first', go, {d:'mac', c:'btn p'}) : ''}</div></li>`
   return `<div class="first"><h2>Welcome to k0</h2><p>A few things have to be in place. k0 checks them by itself, and asks you only for what it cannot do.</p><ol>${FIRST.map(line).join('')}</ol></div>`
 }
+// A picture of the message, in the conversation's place, drawn on: each mark has its number, and a note when one wants.
+const PENS = [['Red', '#e03131'], ['Blue', '#1c7ed6'], ['Green', '#2f9e44'], ['Yellow', '#f5c400'], ['Black', '#1f1f1f']]
+const MARKS = () => [{ n:1, pen:0, x:30, y:9, line:'M30 9 C31 16 29 24 30 34 M27.5 29 L30 34 L32.5 29', says:'lower than this' }, { n:2, pen:0, x:78, y:20, says:'only the icon, like the others' }]
+function drawing(s) {
+  const w = nav.mac.drawing, dots = w.marks.map(m => `<span class="mark" style="left:${m.x}%;top:${m.y}%;--p:${PENS[m.pen][1]}">${b('mark', m.n, {d:'mac', k:s.key, x:m.n, c:PENS[m.pen][0] === 'Yellow' ? 'dark' : '', aria:`The note of ${m.n}`})}${w.note === m.n ? `<span class="mnote"><b>(${m.n})</b> ${esc(m.says) || '<i>A note, then Enter</i>'}</span>` : ''}</span>`).join('')
+  return `<div class="drawing"><header><b>[Image 1]</b><span class="quiet">Draw, or click on a thing to point at it</span><span class="grow"></span>${PENS.map((p, i) => b('pen', `<i style="background:${p[1]}"></i>`, {d:'mac', x:i, c:'pen' + (w.pen === i ? ' on' : ''), aria:p[0]})).join('')}${b('unmark', 'Undo', {d:'mac', c:'plain', off:!w.marks.length})}${b('undraw', 'Close', {d:'mac', c:'plain'})}</header>
+    <div class="paper"><div class="sheet-of" data-a="point" data-d="mac"><u></u><i></i><i></i><i></i><em></em><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${w.marks.filter(m => m.line).map(m => `<path d="${m.line}" stroke="${PENS[m.pen][1]}"/>`).join('')}</svg>${dots}</div></div></div>`
+}
+const thumb = s => nav.mac.drawing ? `<div class="thumbs"><span class="thumb">${b('redraw', '<small>(1)</small>', {d:'mac', k:s.key, c:'', aria:'[Image 1]: a double click opens it to be drawn on'})}${nav.mac.drawing.marks.length ? `<em>✎ ${nav.mac.drawing.marks.length}</em>` : ''}${b('drop-picture', '×', {d:'mac', k:s.key, c:'x', aria:'Take the picture out'})}</span></div>` : ''
 function mac() {
   const n = nav.mac, s = n.v === 'session' && get(n.k)
-  return `<div class="device mac">${macStrip()}${s ? `${bar(s, 'mac')}${linkedRow(s)}<div class="desk ${n.file || n.uat && s.uat ? 'reading' : n.panel ? 'with-panel' : ''}"><div class="right">${talk(s, 'mac')}${composer(s, 'mac')}</div>${n.file ? viewer(n.file) : n.uat && s.uat ? uat(s) : n.panel ? panel(s) : ''}</div>` : n.first != null ? firstPage(n) : board()}${search()}</div>`
+  return `<div class="device mac">${macStrip()}${s ? `${bar(s, 'mac')}${linkedRow(s)}<div class="desk ${n.file || n.uat && s.uat ? 'reading' : n.panel ? 'with-panel' : ''}"><div class="right">${n.drawing && n.drawing.open !== false ? drawing(s) : talk(s, 'mac')}${composer(s, 'mac')}</div>${n.file ? viewer(n.file) : n.uat && s.uat ? uat(s) : n.panel ? panel(s) : ''}</div>` : n.first != null ? firstPage(n) : board()}${search()}</div>`
 }

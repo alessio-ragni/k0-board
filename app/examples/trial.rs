@@ -21,7 +21,8 @@
 //! ```
 //!
 //! `"setup": true` opens on the first page of a k0 nobody has used, and `{ "folder": "/work" }` chooses the
-//! projects' folder there. `{ "menu": "Usage" }` opens a page of the k0 menu. An id is written as it is in the source; one with a number is `["week-day", 3]`. A click goes in the
+//! projects' folder there. `{ "paste": "/work/page.png" }` pastes a picture, and `{ "drag": "drawing-room", "through": [[60, 40], [200, 90]] }`
+//! draws over an element, from its corner; one place alone is a click. `{ "menu": "Usage" }` opens a page of the k0 menu. An id is written as it is in the source; one with a number is `["week-day", 3]`. A click goes in the
 //! middle of it, or where `at` says from its corner (`"at": [60, 10]`): a link in a line of text; `"times": 2` makes it a double one. `says` is looked
 //! for in what a screen reader would be told. `look` is what to look at in the picture, three things at
 //! most, each with a few words: the picture is cut close round them, and k0 draws a red number on each.
@@ -138,6 +139,24 @@ impl Trial {
                 w.render_frame(cx);
                 w.input(text, cx);
             });
+        } else if let Some(file) = what["paste"].as_str() {
+            let bytes = std::fs::read(file).map_err(|e| format!("{file}: {e}"))?;
+            let picture = Image::from_bytes(ImageFormat::Png, bytes);
+            self.cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_image(&picture)));
+            self.on(|w, cx| w.press(if cfg!(target_os = "macos") { "cmd-v" } else { "ctrl-v" }, cx));
+        } else if let Some(id) = what.get("drag") {
+            self.wait(id, "")?;
+            let corner = self.find(id).ok_or("it is not on the screen")?.bounds().origin;
+            let n = |v: &Value| px(v.as_f64().unwrap_or_default() as f32);
+            let through: Vec<Point<Pixels>> = what["through"].as_array().into_iter().flatten().map(|p| corner + point(n(&p[0]), n(&p[1]))).collect();
+            let (Some(first), Some(last)) = (through.first().copied(), through.last().copied()) else { return Err("nowhere to draw".into()) };
+            let button = MouseButton::Left;
+            self.on(|w, cx| w.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: first, ..Default::default() }), cx));
+            self.on(|w, cx| w.dispatch_event(PlatformInput::MouseDown(MouseDownEvent { button, position: first, click_count: 1, ..Default::default() }), cx));
+            for position in through.into_iter().skip(1) {
+                self.on(|w, cx| w.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position, pressed_button: Some(button), ..Default::default() }), cx));
+            }
+            self.on(|w, cx| w.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button, position: last, click_count: 1, ..Default::default() }), cx));
         } else if let Some(id) = what.get("wait") {
             self.wait(id, what["says"].as_str().unwrap_or_default())?;
         } else if let Some(seconds) = what["sleep"].as_f64() {
