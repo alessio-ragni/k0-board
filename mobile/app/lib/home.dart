@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'drive.dart';
 import 'look.dart';
 import 'markdown.dart';
 import 'model.dart';
@@ -321,7 +322,15 @@ class Home extends StatelessWidget {
         : [
             Padding(
               padding: const EdgeInsets.fromLTRB(2, 2, 2, 14),
-              child: Text(head, style: const TextStyle(fontSize: 25, height: 1.2, fontWeight: FontWeight.w700)),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Text(head, style: const TextStyle(fontSize: 25, height: 1.2, fontWeight: FontWeight.w700)),
+                  ),
+                  if (canDrive) ...[const SizedBox(width: 10), Btn('Drive', () => k0.go(Place.drive))],
+                ],
+              ),
             ),
             for (final s in waiting) Note(k0, s, mic: true, here: here(s)),
             if (rest.isNotEmpty) group('Nothing to do here'),

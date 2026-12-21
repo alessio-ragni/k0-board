@@ -1325,7 +1325,7 @@ impl Car {
         let cont = json!({"action": "continuous", "label": t(l, "Continuous", "Continua"), "on": self.cont});
         let home = json!({"action": "home", "label": t(l, "Home", "Home")});
         let screen = if self.away {
-            json!({"kind": "away", "title": t(l, "Your Mac isn't answering", "Il tuo Mac non risponde"), "about": t(l, "Nothing has been sent.", "Non è stato inviato niente.")})
+            json!({"kind": "away", "title": t(l, "Your Mac isn't answering", "Il tuo Mac non risponde"), "about": t(l, "Nothing has been sent.", "Non è stato inviato niente."), "again": t(l, "Try again", "Riprova")})
         } else {
             match &self.screen {
                 Screen::Home => json!({
@@ -1361,7 +1361,7 @@ impl Car {
                     "kind": "voice",
                     "title": self.title,
                     "mode": if self.thinking.is_some() { "thinking" } else if self.listening { "listening" } else { "speaking" },
-                    "left": home, "right": cont,
+                    "left": home, "right": cont, "stop": {"action": "stop", "label": "Stop"},
                     "buttons": self.buttons.iter().map(|(a, label)| json!({"action": a, "label": label})).collect::<Vec<_>>(),
                 }),
             }

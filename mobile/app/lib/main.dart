@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'core.dart';
 import 'door.dart';
+import 'drive.dart';
 import 'home.dart';
 import 'look.dart';
 import 'model.dart';
@@ -93,6 +94,7 @@ class _AppState extends State<App> with WidgetsBindingObserver {
                       : switch (k0.paired) {
                           null => const Center(child: CircularProgressIndicator()),
                           false => Pairing(k0),
+                          true when k0.place == Place.drive => DriveMode(k0, lock: lock),
                           true => LayoutBuilder(
                             builder: (context, box) => box.maxWidth >= roomForTwo ? _wide(p) : _narrow(),
                           ),
