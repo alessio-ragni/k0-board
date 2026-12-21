@@ -8,8 +8,8 @@
 #
 # What goes: target/ and mobile/app/build; the same folders of a worktree nobody has built in for two
 # days; any other build folder of k0's under the temporary folders; what the tests left there more than
-# a day ago. Every one of them is made again by a build. Nothing goes while something is being built,
-# or runs from there: other sessions work in this same folder.
+# a day ago. Every one of them is made again by a build. A folder something is being built in, or runs
+# from, is left, and the exit code is 3: other sessions work here too. Run it again later.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root="$(pwd -P)"
@@ -18,18 +18,36 @@ common="$(cd "$(git rev-parse --git-common-dir)" && pwd -P)"
 dry=false
 [ "${1:-}" = "--dry" ] && dry=true
 
-busy="$(ps -axo pid=,command= | grep -E '(^|/| )(cargo|rustc|xcodebuild|gradle|flutter)( |$)|/target/(debug|release|mobile)/' | grep -vE 'grep|clean\.sh' | cut -c1-140 || true)"
-if [ -n "$busy" ] && ! $dry; then
-  echo "error: something is being built, or runs from a build. Nothing was taken away; run it again later:" >&2
-  echo "$busy" >&2
-  exit 3
-fi
+# A program that runs from the folder, or a build at work in the tree it belongs to. A worktree is a
+# tree of its own: a session building in one does not keep the others from being cleaned.
+builders="$(ps -axo pid=,comm= | awk '{n=$2; sub(/.*\//, "", n)} n ~ /^(cargo|rustc|xcodebuild|flutter|dart|java)$/ {print $1}')"
+at_work=""
+for pid in $builders; do
+  at_work+="$(lsof -a -d cwd -p "$pid" -Fn 2>/dev/null | sed -n 's/^n//p')"$'\n'
+done
+in_use() { # <build folder> <the tree it is made from>
+  if ps -axo command= | grep -F "$1/" | grep -qvE '^grep|clean\.sh'; then return 0; fi
+  local where
+  while read -r where; do
+    case "$where/" in
+      "$2"/.claude/worktrees/*) [ "$2" = "$root" ] || return 0 ;;
+      "$2"/*) return 0 ;;
+    esac
+  done <<< "$at_work"
+  return 1
+}
+kept=0
 
 kb() { du -sk "$1" 2>/dev/null | cut -f1; }
 free() { df -k "$root" | awk 'NR==2 {print $4}'; }
 gb() { awk -v k="$1" 'BEGIN {printf "%.1f GB", k / 1048576}'; }
 total=0
-gone() { # <folder>
+gone() { # <folder> <the tree it is made from>
+  if in_use "$1" "${2:-$1}"; then
+    kept=1
+    echo "kept, in use now: $(gb "$(kb "$1")")  ${1/#$HOME/~}"
+    return
+  fi
   local size; size="$(kb "$1")"; size="${size:-0}"
   total=$((total + size))
   echo "$(gb "$size")  ${1/#$HOME/~}"
@@ -39,12 +57,12 @@ gone() { # <folder>
 made_by_cargo() { [ -f "$1/CACHEDIR.TAG" ] && grep -q cargo "$1/CACHEDIR.TAG"; }
 
 before="$(free)"
-if made_by_cargo target; then gone "$root/target"; fi
-[ -d mobile/app/build ] && gone "$root/mobile/app/build"
+if made_by_cargo target; then gone "$root/target" "$root"; fi
+[ -d mobile/app/build ] && gone "$root/mobile/app/build" "$root"
 
 while read -r tree; do
   [ "$tree" = "$root" ] && continue
-  if made_by_cargo "$tree/target" && [ -z "$(find "$tree/target" -maxdepth 3 -mmin -2880 -print -quit)" ]; then gone "$tree/target"; fi
+  if made_by_cargo "$tree/target" && [ -z "$(find "$tree/target" -maxdepth 3 -mmin -2880 -print -quit)" ]; then gone "$tree/target" "$tree"; fi
 done < <(git worktree list --porcelain | sed -n 's/^worktree //p')
 
 temp="$(cd "${TMPDIR:-/tmp}" && pwd -P)"
@@ -68,3 +86,4 @@ fi
 rm -f "$old"
 
 if $dry; then echo "would give back about $(gb "$total")"; else echo "$(gb "$total") taken away; free now: $(gb "$(free)") (it was $(gb "$before"))"; fi
+[ "$kept" = 0 ] || exit 3

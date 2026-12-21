@@ -130,9 +130,9 @@ scripts/clean.sh           # --dry says what would go
 ```
 
 It takes away what compiling left (`target/`, `mobile/app/build`, build folders under the temporary ones, what
-the tests left) and keeps the builds: `dist/`, the k0 in use, the one behind **Update k0**. When it says that
-something is being built, another session is at work: wait for it to end and run it again, never delete by
-hand under it; if it does not end, say in the report how much is still there. A tool installed only for this run
+the tests left) and keeps the builds: `dist/`, the k0 in use, the one behind **Update k0**. A folder it says it
+kept is in use by another session: run it again when that one ends, never delete by hand under it; if it does
+not end, say in the report how much is still there. A tool installed only for this run
 (a compiler, a simulator) is uninstalled too. A build made elsewhere goes under a folder whose name begins with
 `k0` in the temporary one, or the script cannot find it.
 
