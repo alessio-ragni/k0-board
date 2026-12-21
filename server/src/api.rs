@@ -496,6 +496,9 @@ fn route(app: &App, req: &Req) -> Res {
         let list: Vec<Value> = app.projects.list(&db).map_err(e)?.iter().map(|p| Value::Object(p.to_json())).collect();
         return send(200, Value::Array(list));
     }
+    if resource == Some("setup") && id_raw.is_none() && (get || post) {
+        return services::setup::api(app, req);
+    }
     if resource == Some("spaces") && id_raw.is_none() && get {
         return send(200, services::sync::spaces(app).map_err(e)?);
     }
@@ -790,7 +793,7 @@ fn backlog_api(app: &App, db: &Db, req: &Req, seg: &[&str]) -> Res {
     let on = app.backlog_on();
 
     if kind.is_none() && get {
-        let Some(repo) = backlog::backlog_repo(db, req.param("repo").map(Value::from).as_ref()).map_err(e)? else {
+        let Some(repo) = crate::services::setup::repo_of(app, db, req.param("repo").map(Value::from).as_ref()).map_err(e)? else {
             return no_repo();
         };
         let back = mirror::import_repo(db, &repo);
@@ -813,7 +816,7 @@ fn backlog_api(app: &App, db: &Db, req: &Req, seg: &[&str]) -> Res {
         let mut story: Option<Row> = None;
         let mut asker: Option<String> = body.get("session_id").filter(|v| !v.is_null()).map(js::to_string);
         if body.get("key").map(js::truthy).unwrap_or(false) {
-            let repo = backlog::backlog_repo(db, body.get("repo")).map_err(e)?;
+            let repo = crate::services::setup::repo_of(app, db, body.get("repo")).map_err(e)?;
             story = match &repo {
                 Some(r) => backlog::story_by_key(db, r, body.get("key")).map_err(e)?,
                 None => None,
@@ -883,7 +886,7 @@ fn backlog_api(app: &App, db: &Db, req: &Req, seg: &[&str]) -> Res {
     }
 
     if kind == Some("next") && get {
-        let Some(repo) = backlog::backlog_repo(db, req.param("repo").map(Value::from).as_ref()).map_err(e)? else {
+        let Some(repo) = crate::services::setup::repo_of(app, db, req.param("repo").map(Value::from).as_ref()).map_err(e)? else {
             return no_repo();
         };
         return send(200, backlog::next(db, &repo).map_err(e)?);
@@ -893,7 +896,7 @@ fn backlog_api(app: &App, db: &Db, req: &Req, seg: &[&str]) -> Res {
         if req.param("repo").map(|r| r.is_empty()).unwrap_or(true) {
             return send(400, json!({"error": "Say which repository: /api/backlog/roadmap?repo=<its path>."}));
         }
-        let Some(repo) = backlog::backlog_repo(db, req.param("repo").map(Value::from).as_ref()).map_err(e)? else {
+        let Some(repo) = crate::services::setup::repo_of(app, db, req.param("repo").map(Value::from).as_ref()).map_err(e)? else {
             return no_repo();
         };
         return send(200, backlog::roadmap(db, &repo).map_err(e)?);
@@ -905,7 +908,7 @@ fn backlog_api(app: &App, db: &Db, req: &Req, seg: &[&str]) -> Res {
         if let Err(r) = fix_title(&mut body) {
             return Ok(r);
         }
-        let repo = backlog::backlog_repo(db, body.get("project_path")).map_err(e)?;
+        let repo = crate::services::setup::repo_of(app, db, body.get("project_path")).map_err(e)?;
         let title = title_of(&body, "body")?;
         let (Some(title), Some(repo)) = (title, repo) else {
             return send(400, json!({"error": "Title and a known repository are required"}));
@@ -982,7 +985,7 @@ fn backlog_api(app: &App, db: &Db, req: &Req, seg: &[&str]) -> Res {
         if let Err(r) = fix_title(&mut body) {
             return Ok(r);
         }
-        let repo = backlog::backlog_repo(db, body.get("project_path")).map_err(e)?;
+        let repo = crate::services::setup::repo_of(app, db, body.get("project_path")).map_err(e)?;
         let title = title_of(&body, "body")?;
         let (Some(title), Some(repo)) = (title, repo) else {
             return send(400, json!({"error": "Title and a known repository are required"}));

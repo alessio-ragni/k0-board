@@ -323,6 +323,29 @@ as k0's in sky blue; `scripts/icons.sh` makes both icons from `assets/icon.svg` 
 `assets/icon-dev.svg`. Work goes on from k0's sessions as always; when the build in
 k0 Dev is right, `scripts/mac-app.sh --promote` makes it into k0 and stages it for **Update k0**.
 
+## The first time
+
+A k0 nobody has used opens on a page with four lines, in the board's place: Claude Code, the sign-in, git, and the
+folder the projects are in. k0 looks at each by itself every two seconds and the line turns green; only the
+first one left has a button.
+
+- **Without Claude Code it stops there** and says so. k0 works through it and does not install it.
+- **The sign-in** opens `claude auth login` in a terminal, and from it the browser.
+- **Git** can be done without on a Mac. On Windows it cannot: k0's commands are written for Bash, which Claude
+  Code finds in Git for Windows.
+- **The folder** is the only thing k0 reads: every folder directly inside it is a project on the board, git or
+  not. It is `projectsRoot` in `~/.k0/config.json` and is changed in **Settings → Projects**. A Mac that had k0
+  before this was asked goes on as it was, reading the home folder, until one is chosen there.
+
+k0 carries its own `k0-*` commands and puts them in `~/.claude/skills`, where Claude Code reads them; a new
+version brings them up to date. One that was there already, or that you changed, is never touched.
+
+## On Windows
+
+`scripts/windows/k0.iss` makes the installer with Inno Setup, for the person alone and with no administrator:
+`.github/workflows/build.yml`, started by hand, tries it on Windows and leaves it among its files, and a release carries it. It
+is not signed yet, so Windows warns before opening it, and a new version is installed by hand.
+
 ## k0's server, one at a time
 
 k0 carries its HTTP API (`127.0.0.1:4319`, or `K0_PORT`) — the one the skills, the board
@@ -562,7 +585,7 @@ K0_DESK_LIVE=47123 K0_DESK_LIVE_NOTE=<id of a note with arrows> \
 ## What it cannot do yet
 
 - The server inside answers every route of old k0's API; what it does differently on purpose, and
-  what is not ported (the installer, Linux and Windows, the web board), is in
+  what is not ported (Linux, the web board), is in
   `docs/contract.md` §10–12.
 - Mods do not draw here, `k0-links` and the status line included. `!` to run a shell command is
   not there.

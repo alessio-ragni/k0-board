@@ -84,6 +84,8 @@ and `state_since`. `publicStory`, `publicEpic`, `storyView` etc. are the shapes 
 | `GET /api/board?since=<stamp>` | A (git, servers, machine, mode, update, platform are B hooks) | `{...settled, stamp, ...living}`; when `since` equals the sha1 (base64url) of `JSON.stringify(settled)`: `{same: true, stamp, ...living}` |
 | `GET /api/status` | A | `{urgent, waiting: [{id,title,project,status,window}], mode}` |
 | `GET /api/projects` | A | `listProjects()`: `[{name, path, last_used, known}]` |
+| `GET /api/setup` | Rust only | `{folder, projects_root, commands_trouble}`: `folder` is `chosen`, `missing` (chosen, not there now), `unchosen` (nobody has said yet: `listProjects()` reads nothing) or `home` (a k0 from before it was asked, on a Mac); `commands_trouble` is why the `k0-*` commands could not be put in `~/.claude/skills`, or null |
+| `POST /api/setup` | Rust only | `{projects_root}`, an absolute folder that is there (400 with a sentence otherwise), kept as `projectsRoot` in `config.json`. From then on the projects are the folders directly inside it, git or not, but for hidden ones and what tools leave behind, and the repositories that have stories |
 | `GET /api/spaces` | Rust only | the projects brought down from k0 Cloud: `[{uid, name, repos: [{uid, name, path, paths}], modules: [{name, hint}], types: ["…"], validate_days}]` (`types` are only those it adds; `validate_days` is null when it says nothing, and then it is 7); `paths` are all the folders a repository is in here (clones with the same origin are one repository), `path` the first; `name` and `path` are `null`, and `paths` empty, for a repository this machine does not have |
 
 `settled` = `{columns, stories, projects, closeIdleAfterHours, platform, update, backlog, epics, types}`:
@@ -122,7 +124,8 @@ With `"backlog": false` in config every address here answers `200` with
 `{enabled:false, epics:[], stories:[], story:null, waiting_for:[], blocked:[], why:"The k0 backlog is switched off. Delete the \"backlog\" line from ~/.k0/config.json to have it back."}`.
 
 **Repository guard (`backlogRepo`)**: an absolute path that already has stories or epics, or an
-existing directory containing `.git` (file or folder). Else null.
+existing directory containing `.git` (file or folder). In Rust also a folder of the one chosen for
+the projects, git or not. Else null.
 
 | Method, path | Body / query | Answer and effects |
 |---|---|---|

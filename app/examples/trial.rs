@@ -20,7 +20,8 @@
 //!                "look": [ { "id": "weekend-out", "says": "The count in force" } ], "note": "The other count is in force." } ] }
 //! ```
 //!
-//! `{ "menu": "Usage" }` opens a page of the k0 menu. An id is written as it is in the source; one with a number is `["week-day", 3]`. A click goes in the
+//! `"setup": true` opens on the first page of a k0 nobody has used, and `{ "folder": "/work" }` chooses the
+//! projects' folder there. `{ "menu": "Usage" }` opens a page of the k0 menu. An id is written as it is in the source; one with a number is `["week-day", 3]`. A click goes in the
 //! middle of it, or where `at` says from its corner (`"at": [60, 10]`): a link in a line of text; `"times": 2` makes it a double one. `says` is looked
 //! for in what a screen reader would be told. `look` is what to look at in the picture, three things at
 //! most, each with a few words: the picture is cut close round them, and k0 draws a red number on each.
@@ -153,6 +154,14 @@ impl Trial {
             };
             self.cx.update(desk::bind_menu);
             self.on(|w, cx| w.dispatch_action(action, cx));
+        } else if let Some(folder) = what["folder"].as_str() {
+            // The system's own window to choose a folder cannot be drawn: what it would have answered.
+            let folder = PathBuf::from(folder);
+            self.on(|_, cx| {
+                let view = desk::desk(cx).and_then(|(_, d)| d.read(cx).setup().cloned());
+                view.map(|v| v.update(cx, |v, cx| v.choose(folder, cx)))
+            })
+            .ok_or("the first page is not there")?;
         } else if let Some(story) = what["open"].as_str() {
             self.open(story)?;
         } else if let Some(wanted) = what.get("settings") {
@@ -326,6 +335,10 @@ fn main() {
         desk::init(cx);
         // What is copied in a trial stays in the trial.
         k0_desk::copying::init(cx, |copied, cx| cx.write_to_clipboard(ClipboardItem::new_string(copied.plain)));
+        // `"setup": true`: what a k0 nobody has used shows first.
+        if spec["setup"] == true {
+            k0_desk::setup::init(cx);
+        }
         settings::change(cx, |s| s.theme = if dark { settings::ThemeChoice::Dark } else { settings::ThemeChoice::Light });
         desk::open_window(cx);
     });

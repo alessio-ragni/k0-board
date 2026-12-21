@@ -828,7 +828,7 @@ pub fn backlog_api(app: &App, req: &Req, seg: &[&str]) -> Option<Res> {
 /// `POST /api/backlog/epic/start`: a session running `/k0-epic` in a repository, with no row.
 fn epic_start(app: &App, req: &Req) -> Res {
     let body = body_obj(&req.body()?, "project_path")?;
-    let repo = backlog::backlog_repo(&app.db.lock().unwrap(), body.get("project_path")).map_err(e)?;
+    let repo = crate::services::setup::repo_of(app, &app.db.lock().unwrap(), body.get("project_path")).map_err(e)?;
     let Some(repo) = repo else {
         return send(400, json!({"error": "That is not a repository k0 can put a backlog in."}));
     };

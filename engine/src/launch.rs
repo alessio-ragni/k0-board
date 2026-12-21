@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 
 use crate::wire::Mode;
 
@@ -77,6 +77,7 @@ pub fn keep_search_path_in(file: PathBuf) {
 fn ask_shell() -> String {
     let own = std::env::var("PATH").unwrap_or_default();
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
+    // Mac only, and Linux.
     let out = Command::new(shell)
         .args(["-lic", "printf '__K0__%s__K0__' \"$PATH\""])
         .stdin(Stdio::null())
@@ -88,6 +89,99 @@ fn ask_shell() -> String {
         .unwrap_or(own)
 }
 
+/// Where Windows programs k0 needs are installed: looked in even when the `PATH` this program was
+/// started with is older than they are.
+fn windows_places() -> Vec<PathBuf> {
+    if !cfg!(windows) {
+        return Vec::new();
+    }
+    let under = |var: &str, rest: &str| std::env::var_os(var).map(|d| PathBuf::from(d).join(rest));
+    [
+        Some(home().join(".local").join("bin")),
+        under("APPDATA", "npm"),
+        under("ProgramFiles", "Git\\cmd"),
+        under("LOCALAPPDATA", "Programs\\Git\\cmd"),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+/// On Windows, puts those folders at the end of this program's `PATH`, so that Claude Code or git
+/// installed while k0 is open are found without starting it again. First thing in `main`.
+pub fn widen_path() {
+    if !cfg!(windows) {
+        return;
+    }
+    let now = std::env::var_os("PATH").unwrap_or_default();
+    let all: Vec<PathBuf> = std::env::split_paths(&now).chain(windows_places()).collect();
+    if let Ok(path) = std::env::join_paths(all) {
+        // SAFETY: called before any other thread is started.
+        unsafe { std::env::set_var("PATH", path) };
+    }
+}
+
+/// Whether git can be used. On a Mac `/usr/bin/git` is there even without the developer tools, and
+/// only asks to install them; on Windows Claude Code needs the Bash that comes with git, which k0's
+/// commands are written for.
+pub fn git_here() -> bool {
+    let along = |name: &str| std::env::split_paths(search_path()).map(|d| d.join(name)).filter(|p| p.is_file()).collect::<Vec<_>>();
+    if cfg!(windows) {
+        if std::env::var_os("CLAUDE_CODE_GIT_BASH_PATH").is_some_and(|p| Path::new(&p).is_file()) {
+            return true;
+        }
+        let known = windows_places().into_iter().chain([home().join("scoop\\apps\\git\\current\\cmd")]);
+        return known
+            .chain(along("git.exe").iter().filter_map(|p| p.parent().map(Path::to_path_buf)))
+            .filter_map(|cmd| cmd.parent().map(|git| git.join("bin").join("bash.exe")))
+            .any(|bash| bash.is_file());
+    }
+    let found = along("git");
+    if !cfg!(target_os = "macos") || found.iter().any(|p| p != Path::new("/usr/bin/git")) {
+        return !found.is_empty();
+    }
+    // Mac only.
+    Command::new("/usr/bin/xcode-select").arg("-p").stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
+}
+
+/// [`git_here`], asked again at most every ten seconds while the answer is no. Elsewhere than on a
+/// Mac running a git that is not there is harmless, and it is always yes.
+pub fn git_known() -> bool {
+    static ASKED: Mutex<Option<(std::time::Instant, bool)>> = Mutex::new(None);
+    if !cfg!(target_os = "macos") {
+        return true;
+    }
+    let mut asked = ASKED.lock().unwrap();
+    match *asked {
+        Some((at, here)) if here || at.elapsed().as_secs() < 10 => here,
+        _ => {
+            let here = git_here();
+            *asked = Some((std::time::Instant::now(), here));
+            here
+        }
+    }
+}
+
+/// How far the computer's clock is from UTC at `at`, in seconds. For Windows, which has no `date`
+/// and no `tm_gmtoff`; elsewhere 0, and whoever asks has a way of its own.
+pub fn windows_offset(at: i64) -> i64 {
+    #[cfg(windows)]
+    {
+        unsafe extern "C" {
+            fn _localtime64_s(out: *mut [i32; 9], at: *const i64) -> i32;
+            fn _mkgmtime64(tm: *mut [i32; 9]) -> i64;
+        }
+        let mut tm = [0i32; 9];
+        // SAFETY: a `struct tm` is nine ints on Windows; both only read and write this one.
+        return unsafe { if _localtime64_s(&mut tm, &at) == 0 { _mkgmtime64(&mut tm) - at } else { 0 } };
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = at;
+        0
+    }
+}
+
 /// The installed `claude`, or nothing. `K0_DESK_CLAUDE` is how the tests put another in its place.
 pub fn find_claude() -> Option<PathBuf> {
     if let Some(given) = std::env::var_os("K0_DESK_CLAUDE") {
@@ -95,6 +189,7 @@ pub fn find_claude() -> Option<PathBuf> {
     }
     let names: &[&str] = if cfg!(windows) { &["claude.exe", "claude.cmd"] } else { &["claude"] };
     let mut places = vec![home().join(".local").join("bin")];
+    places.extend(windows_places());
     places.extend(std::env::split_paths(search_path()));
     places.extend(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from));
     places.iter().flat_map(|dir| names.iter().map(move |n| dir.join(n))).find(|p| p.is_file())
@@ -189,6 +284,7 @@ fn is_alive(pid: u32) -> bool {
         quiet(&mut ask);
         return ask.output().is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains(&format!("\"{pid}\"")));
     }
+    // Mac only, and Linux.
     Command::new("kill").args(["-0", &pid.to_string()]).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
 }
 

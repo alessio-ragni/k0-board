@@ -3037,6 +3037,7 @@ fn two_real_claudes(folder: PathBuf) {
             home: k0_engine::launch::home(),
             root: folder.clone(),
             cloud: false,
+            installed: false,
         },
         Arc::new(Looks),
     )
@@ -3637,6 +3638,79 @@ fn the_embedded_server() {
     let _ = std::fs::remove_dir_all(home);
 }
 
+/// A k0 nobody has used: what is missing, one thing at a time, and then the board with the folders
+/// of the one that was chosen, and nothing else of the computer.
+fn the_first_page() {
+    let Some(claude) = stand_in() else { return };
+    let base = std::env::temp_dir().join(format!("k0-desk-first-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    for d in ["home/Contacts", "home/Saved Games", "work/shop", "work/notes"] {
+        std::fs::create_dir_all(base.join(d)).unwrap();
+    }
+    let signed_out = base.join("signed-out");
+    std::fs::write(&signed_out, "").unwrap();
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let cfg = k0_server::Config { installed: true, ..k0_desk::serving::scratch_config(port, &base) };
+    let before = std::env::var_os("K0_DESK_CLAUDE");
+    unsafe {
+        std::env::set_var("K0_CONFIG", &cfg.config);
+        std::env::set_var("K0_FAKE_SIGNED_OUT", &signed_out);
+        std::env::set_var("K0_DESK_CLAUDE", base.join("no-claude"));
+    }
+    let mut r = rig_starting(port, cfg, true);
+    let d = desk_of(&mut r);
+    let found = |r: &mut Rig| r.cx.update(|cx| d.read(cx).setup().unwrap().read(cx).found().clone());
+    assert!(shown(&mut r, "setup"), "from the first frame, never the board before it");
+    wait_for(&mut r, "no Claude Code", |r| found(r).claude == Some(false));
+    assert!(shown(&mut r, "setup-claude-how"));
+    assert!(!shown(&mut r, "setup-folder-choose"), "it stops there");
+    r.shot("the first page, no Claude Code");
+
+    // It is installed meanwhile: seen by itself.
+    unsafe { std::env::set_var("K0_DESK_CLAUDE", &claude) };
+    wait_for(&mut r, "the sign-in", |r| shown(r, "setup-sign-in-go"));
+    r.shot("the first page, the sign-in");
+    std::fs::remove_file(&signed_out).unwrap();
+    wait_for(&mut r, "signed in", |r| found(r).signed_in == Some(true));
+    if found(&mut r).git != Some(true) && !cfg!(windows) {
+        r.click("setup-git-without");
+    }
+    wait_for(&mut r, "the folder", |r| shown(r, "setup-folder-choose"));
+    r.shot("the first page, the folder");
+    let choose = |r: &mut Rig, dir: PathBuf| {
+        r.cx.update(|cx| d.read(cx).setup().cloned().unwrap().update(cx, |v, cx| v.choose(dir, cx)));
+    };
+    choose(&mut r, base.join("nowhere"));
+    wait_for(&mut r, "why not that one", |r| shown(r, "setup-trouble"));
+    choose(&mut r, base.join("work"));
+    wait_for(&mut r, "the board", |r| !shown(r, "setup"));
+    let board = r.cx.update(|cx| d.read(cx).board_view().clone());
+    let names = |r: &mut Rig| {
+        r.cx.update(|cx| {
+            let mut all: Vec<String> = board.read(cx).board().map(|b| b.settled.projects.iter().map(|p| p.name.clone()).collect()).unwrap_or_default();
+            all.sort();
+            all
+        })
+    };
+    wait_for(&mut r, "its projects", |r| names(r) == ["notes", "shop"]);
+    r.shot("the board after the first page");
+    assert!(base.join("home/.claude/skills/k0-plan/SKILL.md").is_file(), "Plan has a command to send");
+
+    r.press("cmd-,");
+    wait_for(&mut r, "the folder in the settings", |r| shown(r, "settings-projects"));
+    r.shot("settings, the folder of the projects");
+    r.cx.update(|cx| k0_desk::serving::stop(cx));
+    unsafe {
+        std::env::remove_var("K0_CONFIG");
+        std::env::remove_var("K0_FAKE_SIGNED_OUT");
+        match before {
+            Some(was) => std::env::set_var("K0_DESK_CLAUDE", was),
+            None => std::env::remove_var("K0_DESK_CLAUDE"),
+        }
+    }
+    let _ = std::fs::remove_dir_all(base);
+}
+
 struct Recorder(Arc<std::sync::Mutex<Vec<String>>>);
 
 impl k0_desk::serving::Runner for Recorder {
@@ -3660,13 +3734,20 @@ impl k0_desk::serving::Runner for Recorder {
 
 /// The window as the program opens it: it looks at the port and starts ours when it is free.
 fn board_rig_starting(port: u16, home: &std::path::Path) -> Rig {
+    rig_starting(port, k0_desk::serving::scratch_config(port, home), false)
+}
+
+/// `first`: a k0 nobody has used, that opens on its first page.
+fn rig_starting(port: u16, cfg: k0_server::Config, first: bool) -> Rig {
     unsafe { std::env::set_var("K0_PORT", port.to_string()) };
     let mut cx = app();
-    let cfg = k0_desk::serving::scratch_config(port, home);
     cx.update(|cx| {
         k0_desk::settings::init(cx);
         k0_desk::settings::change(cx, |s| *s = k0_desk::settings::Settings::default());
         k0_desk::serving::start(cfg, cx);
+        if first {
+            k0_desk::setup::init(cx);
+        }
         desk::open_window(cx);
     });
     let end = Instant::now() + Duration::from_secs(30);
@@ -3996,6 +4077,7 @@ fn main() {
                 }
             }),
             ("the embedded server", the_embedded_server),
+            ("the first page", the_first_page),
             ("k0 mobile in the settings", k0_mobile_in_the_settings),
             ("a session remembers its model and effort", a_session_remembers_its_model_and_effort),
             ("a connected window is the same conversation", a_connected_window_is_the_same_conversation),

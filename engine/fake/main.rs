@@ -36,6 +36,12 @@ fn ask(id: &str, tool: &str, input: Value) {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    // `claude auth status --json`: signed in, unless the file `K0_FAKE_SIGNED_OUT` names is there.
+    if args.get(1).is_some_and(|a| a == "auth") {
+        let out = std::env::var_os("K0_FAKE_SIGNED_OUT").is_some_and(|f| std::path::Path::new(&f).exists());
+        println!("{}", json!({"loggedIn": !out, "email": "somebody@example.com"}));
+        return;
+    }
     let resumed = args.iter().any(|a| a == "--resume");
     let flag = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
     // What a real one starts with: the model and effort of the settings, unless the flags say.

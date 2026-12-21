@@ -24,6 +24,7 @@ pub mod prices;
 pub mod run;
 pub mod servers;
 pub mod sessions;
+pub mod setup;
 pub mod sync;
 pub mod talks;
 pub mod tickets;
@@ -53,6 +54,7 @@ pub struct State {
     pub names: names::State,
     pub pdf: pdf::State,
     pub servers: servers::State,
+    pub setup: setup::State,
     pub sync: sync::State,
     pub talks: talks::State,
     pub tickets: tickets::State,

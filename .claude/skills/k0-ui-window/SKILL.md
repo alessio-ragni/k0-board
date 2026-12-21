@@ -138,6 +138,13 @@ in a message, in Story, in ⌘K and under an `@`, the pill in List, in Roadmap a
   them: a menu of the types (a project's own after the five; the editor offers those of the story's repository only) and *None*, and one for the module, there
   only when some repository has modules.
 
+## The first page
+
+A k0 nobody has used shows it **in the board's place**, under the board's own tab: no page of its own, no ×, no
+way round it. A line for each thing k0 needs (`app/src/setup.rs`), looked at by itself; green when it is there, and a
+button only on the first one left. It says what to do in a sentence, never in steps. It goes for good once every
+line is green, and comes back only if k0 cannot work: no Claude Code, or the folder of the projects gone.
+
 ## The k0 menu
 
 About k0 (opens What's New, which carries the version), the update item — **Check for Updates…**
@@ -157,7 +164,8 @@ moment once clicked; a block of commands for the terminal has **Run** beside it 
 ## Settings
 
 A page like the others (white tab, ×), opened by ⌘, or the menu. Its first section is the update,
-as Cursor has it: the version in use and one button — Check for Updates, or Restart to Update.
+as Cursor has it: the version in use and one button — Check for Updates, or Restart to Update. Under it, the
+folder of the projects and the button that changes it.
 There is no Done button anywhere: a page closes with its ×.
 
 ## A session

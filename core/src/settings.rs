@@ -27,6 +27,9 @@ pub struct Values {
     pub terminal: String,
     /// k0 Mobile on or off; `None`, and k0 does not speak of it, while the line is not in the file.
     pub mobile: Option<bool>,
+    /// The folder every project is in. Empty while it is still to be chosen; `None`, the line not
+    /// being there, for a k0 from before it was asked.
+    pub projects_root: Option<String>,
 }
 
 impl Values {
@@ -92,6 +95,7 @@ pub fn normalise(raw: Option<&Value>) -> Values {
             .unwrap_or("")
             .to_string(),
         terminal: o.get("terminal").and_then(|v| v.as_str()).filter(|s| TERMINALS.contains(s)).unwrap_or("system").to_string(),
+        projects_root: o.get("projectsRoot").and_then(Value::as_str).map(|s| s.trim().to_string()),
         mobile: o.get("mobile").filter(|v| !v.is_null()).map(|v| on_off(Some(v), false)),
     }
 }
@@ -225,6 +229,13 @@ mod tests {
         assert_eq!(v.dictation_engine, "");
         assert_eq!(v.terminal, "system");
         assert_eq!(normalise(Some(&json!([1]))), normalise(None));
+    }
+
+    #[test]
+    fn the_folder_of_the_projects() {
+        assert_eq!(normalise(None).projects_root, None, "a k0 from before it was asked");
+        assert_eq!(normalise(Some(&json!({"projectsRoot": ""}))).projects_root.as_deref(), Some(""), "still to be chosen");
+        assert_eq!(normalise(Some(&json!({"projectsRoot": "/work"}))).projects_root.as_deref(), Some("/work"));
     }
 
     #[test]

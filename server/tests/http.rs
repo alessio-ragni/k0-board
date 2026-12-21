@@ -18,6 +18,7 @@ fn start() -> u16 {
         home: dir.join("home"),
         root: dir.clone(),
         cloud: false,
+        installed: false,
     };
     // A fake runner: with the real one, starting the server would run caffeinate and pmset.
     std::thread::spawn(move || {

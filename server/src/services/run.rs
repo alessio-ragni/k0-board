@@ -257,11 +257,18 @@ pub fn which(name: &str, candidates: &[&str]) -> Option<String> {
         return hit.clone();
     }
     let mut tried: Vec<PathBuf> = candidates.iter().map(PathBuf::from).collect();
-    for dir in std::env::var("PATH").unwrap_or_default().split(':').filter(|d| !d.is_empty()) {
-        tried.push(Path::new(dir).join(name));
+    for dir in std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).filter(|d| !d.as_os_str().is_empty()) {
+        if cfg!(windows) {
+            tried.extend(["exe", "cmd"].map(|ext| dir.join(format!("{name}.{ext}"))));
+        } else {
+            tried.push(dir.join(name));
+        }
     }
     let hit = tried.into_iter().find(|p| is_executable(p)).map(|p| p.to_string_lossy().into_owned());
-    FOUND.lock().unwrap().get_or_insert_with(HashMap::new).insert(name.to_string(), hit.clone());
+    // Only what was found is kept: what is missing may be installed while k0 is open.
+    if hit.is_some() {
+        FOUND.lock().unwrap().get_or_insert_with(HashMap::new).insert(name.to_string(), hit.clone());
+    }
     hit
 }
 
@@ -306,7 +313,15 @@ fn command(cmd: &Cmd) -> std::process::Command {
     for (k, v) in &cmd.env {
         c.env(k, v);
     }
+    // k0 runs git and the rest every few seconds: on Windows each would flash a console.
+    k0_engine::launch::quiet(&mut c);
     c
+}
+
+/// On a Mac without the developer tools `git` is there, and asks to install them every time it is
+/// run. Said to be missing instead, once.
+fn no_git(cmd: &Cmd) -> bool {
+    Path::new(&cmd.program).file_name().is_some_and(|n| n == "git") && !k0_engine::launch::git_known()
 }
 
 fn spawn_error(cmd: &Cmd, e: &std::io::Error) -> String {
@@ -395,6 +410,9 @@ impl Drop for RealChild {
 impl Runner for Real {
     fn run(&self, cmd: &Cmd) -> Output {
         use std::process::Stdio;
+        if no_git(cmd) {
+            return Output { error: Some(format!("spawn {} ENOENT", cmd.program)), line: cmd.line(), ..Output::default() };
+        }
         let mut c = command(cmd);
         c.stdin(if cmd.stdin.is_some() { Stdio::piped() } else { Stdio::null() });
         c.stdout(Stdio::piped()).stderr(Stdio::piped());
@@ -446,13 +464,17 @@ impl Runner for Real {
 
     fn spawn(&self, cmd: &Cmd, opts: &SpawnOpts) -> Result<Child, String> {
         use std::process::Stdio;
+        if no_git(cmd) {
+            return Err(format!("spawn {} ENOENT", cmd.program));
+        }
         let mut c = command(cmd);
         if opts.detached {
             #[cfg(unix)]
             std::os::unix::process::CommandExt::process_group(&mut c, 0);
-            // CREATE_NEW_PROCESS_GROUP: Ctrl+C to k0 does not reach it.
+            // CREATE_NEW_PROCESS_GROUP: Ctrl+C to k0 does not reach it. The flags are set all together,
+            // so CREATE_NO_WINDOW is said again.
             #[cfg(windows)]
-            std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0000_0200);
+            std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0200);
         }
         c.stdin(if cmd.stdin.is_some() { Stdio::piped() } else { Stdio::null() });
         if let Some(log) = &opts.log {

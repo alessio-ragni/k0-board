@@ -7,6 +7,7 @@ pub mod http;
 pub mod mobile;
 pub mod relay;
 pub mod services;
+pub mod shipped;
 pub mod tick;
 
 use k0_core::Db;
@@ -29,6 +30,9 @@ pub struct Config {
     pub root: PathBuf,
     /// `K0_CLOUD` is not `off`.
     pub cloud: bool,
+    /// The k0 somebody uses, and not one a test or a trial makes: it asks where the projects are
+    /// the first time, and gives Claude Code the `k0-*` commands.
+    pub installed: bool,
 }
 
 impl Config {
@@ -48,9 +52,9 @@ impl Config {
             .unwrap_or_else(|| k0_home.join("config.json"));
         let port = std::env::var("K0_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(4319);
         let root =
-            std::env::var("K0_ROOT").ok().filter(|s| !s.is_empty()).map(PathBuf::from).unwrap_or_else(default_root);
+            std::env::var("K0_ROOT").ok().filter(|s| !s.is_empty()).map(PathBuf::from).unwrap_or_else(|| shipped::root(&k0_home));
         let cloud = std::env::var("K0_CLOUD").as_deref() != Ok("off");
-        Config { port, k0_home, db, config, home, root, cloud }
+        Config { port, k0_home, db, config, home, root, cloud, installed: true }
     }
 
     /// Everything under one scratch directory: `<dir>/home`, `<dir>/k0`, port 0 (any free one),
@@ -64,6 +68,7 @@ impl Config {
             home: dir.join("home"),
             root: default_root(),
             cloud: false,
+            installed: false,
         }
     }
 
@@ -138,6 +143,7 @@ impl App {
             me: std::sync::OnceLock::new(),
         });
         let _ = app.me.set(Arc::downgrade(&app));
+        services::setup::look(&app);
         Ok(app)
     }
 
@@ -218,7 +224,7 @@ pub fn start_with(cfg: Config, run: Arc<dyn services::run::Runner>) -> std::io::
     let mut cfg = cfg;
     cfg.port = port;
     let app = App::open_with(cfg, run).map_err(|e| std::io::Error::other(e.0))?;
-    app.settings.ensure();
+    services::setup::prepare(&app);
     services::startup(&app);
     let server = Arc::new(server);
     let ticking = tick::start(app.clone());
