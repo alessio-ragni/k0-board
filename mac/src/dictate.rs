@@ -208,6 +208,18 @@ pub fn designated_requirement(app: &Path) -> Cmd {
     Cmd::new("/usr/bin/codesign", &["-d", "-r-", &app.to_string_lossy()])
 }
 
+/// The `designated => …` line of what [`designated_requirement`] answered.
+pub fn read_requirement(out: &str) -> Option<String> {
+    out.lines().find_map(|l| l.trim().trim_start_matches("# ").strip_prefix("designated => ")).map(|r| r.trim().to_string())
+}
+
+/// Whether the grants given to the helper signed `before` are lost to the one signed `after`: another
+/// signature, or one that names nothing but the build itself (ad hoc). With no helper before there
+/// were none, and with none after there is nobody to give them to.
+pub fn grants_are_lost(before: Option<&str>, after: Option<&str>) -> bool {
+    matches!((before, after), (Some(before), Some(after)) if before != after)
+}
+
 /// The sequences, as data: what each function below runs, in order.
 pub fn register_commands(uid: u32, plist: &Path) -> Vec<Cmd> {
     vec![quit_strays(), bootout(uid), bootstrap(uid, plist)]
@@ -215,6 +227,20 @@ pub fn register_commands(uid: u32, plist: &Path) -> Vec<Cmd> {
 
 pub fn unregister_commands(uid: u32) -> Vec<Cmd> {
     vec![bootout(uid), quit_strays()]
+}
+
+// ── A release signed by k0's own developer ───────────────────────────────────
+
+/// The Apple team a release is signed by, the same `scripts/mac-app.sh` looks for.
+pub const TEAM: &str = "9LWY4G2YYT";
+
+/// Asks codesign whether a bundle is whole and signed with that team's Developer ID certificate:
+/// Apple's root, the mark of a Developer ID leaf, the team.
+pub fn check_release_signature(bundle: &Path) -> Cmd {
+    let wanted = format!(
+        "-R=anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = \"{TEAM}\""
+    );
+    Cmd::new("/usr/bin/codesign", &["--verify", "--deep", "--strict", &wanted, &bundle.to_string_lossy()])
 }
 
 // ── Signing with this Mac's own certificate ──────────────────────────────────
@@ -281,6 +307,20 @@ pub fn sign_commands(keychain: &Path, desk_app: &Path, with_helper: bool) -> Vec
 }
 
 // ── Run by the app, never by tests ───────────────────────────────────────────
+
+/// What the grants of the helper inside a k0.app are tied to. `None` with no helper there.
+pub fn helper_requirement(desk_app: &Path) -> Option<String> {
+    let helper = helper_app(desk_app);
+    if !helper.exists() {
+        return None;
+    }
+    read_requirement(&designated_requirement(&helper).run().ok()?)
+}
+
+/// Clears the old grants, so macOS asks for them again.
+pub fn forget_permissions() {
+    let _ = cmd::run_all(&reset_permissions());
+}
 
 /// Signs a k0.app with this Mac's certificate, when there is one: `Ok(false)` without it, and
 /// nothing touched. The certificate's keychain is on the user's list only while signing.
@@ -506,5 +546,35 @@ mod tests {
             designated_requirement(&helper_app(Path::new(DESK))).args[..2],
             ["-d".to_string(), "-r-".to_string()]
         );
+    }
+
+    #[test]
+    fn a_new_signature_loses_the_grants_and_the_same_one_keeps_them() {
+        let out = "# designated => identifier \"com.k0.dictate\" and anchor apple generic\n";
+        assert_eq!(read_requirement(out).as_deref(), Some("identifier \"com.k0.dictate\" and anchor apple generic"));
+        assert_eq!(read_requirement("designated => cdhash H\"ab\"\n").as_deref(), Some("cdhash H\"ab\""));
+        assert_eq!(read_requirement("nothing"), None);
+        assert!(!grants_are_lost(Some("a"), Some("a")), "a release after a release");
+        assert!(grants_are_lost(Some("a"), Some("b")));
+        assert!(!grants_are_lost(None, Some("b")), "no dictation before");
+        assert!(!grants_are_lost(Some("a"), None), "none after");
+    }
+
+    #[test]
+    fn a_release_is_known_by_its_team() {
+        let asked = check_release_signature(Path::new(DESK)).to_string();
+        assert!(asked.contains("anchor apple generic") && asked.contains("1.2.840.113635.100.6.1.13"), "{asked}");
+        assert!(asked.contains("subject.OU] = \"9LWY4G2YYT\""), "{asked}");
+        let script = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../scripts/mac-app.sh")).unwrap();
+        assert!(script.contains(&format!("\nteam={TEAM}\n")), "the script signs with the team the updater looks for");
+    }
+
+    // Nothing of Apple's own is k0's, and codesign understands what it is asked: a requirement it
+    // could not read would fail on every bundle, a release's too.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn somebody_elses_app_is_not_a_release_of_k0() {
+        let why = check_release_signature(Path::new("/System/Applications/Calculator.app")).run().unwrap_err();
+        assert!(why.contains("failed to satisfy specified code requirement"), "{why}");
     }
 }

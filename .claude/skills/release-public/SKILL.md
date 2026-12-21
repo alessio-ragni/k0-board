@@ -25,6 +25,10 @@ checkout is on it. Its version in `Cargo.toml` is ahead of the last tag, and `[U
 `npm run -s site:check`, `cargo build -p k0-engine --bin fake-claude`,
 `cargo test --workspace -- --include-ignored`. A red one stops everything.
 
+The release is signed on GitHub, and without its secrets nothing is published. `gh secret list --env release
+-R alessio-ragni/k0-board` names five: `MACOS_CERTIFICATE`, `MACOS_CERTIFICATE_PASSWORD`, `APPLE_NOTARY_KEY`,
+`APPLE_NOTARY_KEY_ID`, `APPLE_NOTARY_ISSUER`. One missing: `docs/mac.md` says how they are made; stop.
+
 **4 · This Mac's own copy.** k0 is never offered a version equal to the one it runs, so the Mac
 that tried the candidate would stay on the candidate. If any commit after the last build staged
 here changes more than the date, stage the final one as `/release-dev` does in its step 7.
@@ -62,8 +66,11 @@ git diff --quiet <candidate> && git push origin main
 git tag -a vx.y.z -m "k0 x.y.z" && git push origin vx.y.z
 gh run list --workflow=release --limit 1
 gh run watch <id> --exit-status            # some twenty minutes: in the background
-gh release view vx.y.z                     # it carries k0-x.y.z-macos.zip
+gh release view vx.y.z                     # k0-x.y.z-macos.zip and k0-x.y.z-windows-setup.exe
 ```
+
+Then the zip as people get it, downloaded into a folder of its own and unpacked: `spctl --assess --type execute
+--verbose=2 k0.app` says *accepted* and *Notarized Developer ID*, and `xcrun stapler validate k0.app` works.
 
 Never `gh release create`: the workflow makes the release, with the changelog's words as its notes.
 
@@ -90,6 +97,8 @@ filled the disk again. The builds in `dist/` stay. It runs even when the release
 |---|---|
 | The workflow refuses the tag: it does not match the version | nothing was published: fix `Cargo.toml` on the candidate, start again from step 1, and only then move the tag |
 | The workflow fails before the release exists | nothing was published: run it again if the machine failed (`gh run rerun <id>`); if k0 did, repair it and bring the next number |
+| Apple refuses the app (*Checked by Apple, and zipped*) | nothing was published: its answer is in the run's log, with the file it does not like; repair it and start again |
+| Windows stops because Defender finds a threat | the Mac's release is out, without Windows: `docs/windows-false-alarm.md`, with the installer of a `build` run, and `gh run rerun <id> --failed` once Microsoft has answered |
 | The release is out and something is wrong | never move a tag people have: the repair is a new version |
 | The release is out and the site did not go up | the version is fine: say so, repair, `npm run site:deploy` again |
 
