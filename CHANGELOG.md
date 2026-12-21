@@ -6,6 +6,19 @@ backwards.
 
 ## [Unreleased]
 
+### Added
+
+- **On Windows k0 updates itself, as on the Mac.** It looks for a new version when it starts and every hour,
+  downloads it, checks that it is the very file that was published, and shows **Update k0**. Press it: k0 closes
+  and opens again by itself, with every tab as it was. If the new version cannot be put in place, the one you had
+  opens again and says so. k0 1.4.0 does not know how to do this yet, so on Windows the next version is
+  installed by hand one last time.
+
+### Changed
+
+- **A new version comes out for the Mac and Windows together**, or it does not come out. Until now the Mac's could
+  be there with nothing for Windows.
+
 ## [1.4.0] — 2026-12-21
 
 k0 can be started from nothing: it says what is missing, asks where your projects are, and has an installer for

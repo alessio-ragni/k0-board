@@ -4,6 +4,8 @@
 2. Se Windows dice «Il PC è stato protetto», premi **Ulteriori informazioni** e poi **Esegui comunque**. Succede perché il programma non è ancora firmato.
 3. Segui quello che dice k0.
 
+Si installa una volta sola: quando c'è una versione nuova, in alto a destra compare **Update k0**. Premilo: k0 si chiude e si riapre da solo, con le schede di prima. Solo chi ha la 1.4.0 deve installare a mano ancora una volta.
+
 Se qualcosa non va, manda una foto dello schermo.
 
 Per toglierlo: **Impostazioni → App → k0 → Disinstalla**. Le tue storie restano in **%USERPROFILE%\.k0**.

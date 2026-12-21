@@ -1,6 +1,6 @@
 ---
 name: release-public
-description: Publishes the version of k0 prepared by /release-dev to everybody — the candidate goes into main, the tag vX.Y.Z makes GitHub build and publish the app that every installed k0 then offers, and k0-board.com goes online with it. Stops once, before anything goes out, to show the version, what is new and what changes on the site, and waits for a yes. Run by the user as /release-public.
+description: Publishes the version of k0 prepared by /release-dev to everybody, for the Mac and Windows together — the candidate goes into main, the tag vX.Y.Z makes GitHub build and publish the app that every installed k0 then offers, and k0-board.com goes online with it. Stops once, before anything goes out, to show the version, what is new and what changes on the site, and waits for a yes. Run by the user as /release-public.
 disable-model-invocation: true
 ---
 
@@ -24,6 +24,19 @@ checkout is on it. Its version in `Cargo.toml` is ahead of the last tag, and `[U
 **3 · Checks**, all of them again, on what will be published: `scripts/private-check.sh`,
 `npm run -s site:check`, `cargo build -p k0-engine --bin fake-claude`,
 `cargo test --workspace -- --include-ignored`. A red one stops everything.
+
+**3½ · Windows**, always: a version goes out for the Mac and for Windows, or it does not go out. The
+candidate is pushed (that branch by name), and its last commit is tried on GitHub's Windows — the
+tests, the installer, and k0 updating itself with it:
+
+```bash
+git push origin <candidate>
+gh workflow run build.yml --ref <candidate>
+gh run list --workflow=build --branch <candidate> --limit 1 --json databaseId,headSha,conclusion
+gh run watch <id> --exit-status            # some twenty minutes: in the background
+```
+
+A green run already there for the same `headSha` counts. A red one stops everything, the Mac too.
 
 **4 · This Mac's own copy.** k0 is never offered a version equal to the one it runs, so the Mac
 that tried the candidate would stay on the candidate. If any commit after the last build staged
@@ -61,9 +74,11 @@ git diff --quiet <candidate> && git push origin main
 ```bash
 git tag -a vx.y.z -m "k0 x.y.z" && git push origin vx.y.z
 gh run list --workflow=release --limit 1
-gh run watch <id> --exit-status            # some twenty minutes: in the background
-gh release view vx.y.z                     # it carries k0-x.y.z-macos.zip
+gh run watch <id> --exit-status            # some thirty minutes: in the background
+gh release view vx.y.z --json assets       # k0-x.y.z-macos.zip and k0-x.y.z-windows-setup.exe, each with its digest
 ```
+
+Both files or it is not done: the workflow publishes only when it has the two.
 
 Never `gh release create`: the workflow makes the release, with the changelog's words as its notes.
 
@@ -95,7 +110,7 @@ filled the disk again. The builds in `dist/` stay. It runs even when the release
 
 ## Reporting back
 
-The version, with the address of its release and whether the zip is on it; the verdict of the site;
+The version, with the address of its release and whether the Mac's zip and the Windows installer are on it; the verdict of the site;
 which branch this checkout is on now; how many gigabytes were given back; anything skipped, and why. Then the lights, as below.
 
 ## The lights
@@ -107,7 +122,8 @@ this command's or not planned. A line is never left out because it is grey.
 | | |
 |---|---|
 | Local release | ⚪ not this command: `/release-dev` prepared it |
-| Public release | 🟢 the tag, the release and its zip there; 🔴 with what failed |
+| Public release, Mac | 🟢 the tag, the release and its zip there; 🔴 with what failed |
+| Public release, Windows | 🟢 tried on GitHub's Windows, and its installer in the release; 🔴 with what failed |
 | Public site | 🟢 k0-board.com answers with the new pages; 🔴 with what failed |
 | iPhone update | ⚪ not this command: the phones get what `/release-dev` built |
 | CarPlay | ⚪ not this command: it is in the iPhone's app, which `/release-dev` installs |

@@ -285,12 +285,18 @@ k0 has to be running: without it nothing is handed over.
 The version is in the workspace's `Cargo.toml` and is shown in the settings; `CHANGELOG.md` says
 what each one changed. k0 looks for the latest release of the repository it is built for
 (`K0_UPDATE_REPO`, by default `alessio-ragni/k0-board`) when it starts and every hour, downloads a
-newer one (`k0-X.Y.Z-macos.zip`) into `~/.k0-desk/updates/`, checks its signature, and says
+newer one (`k0-X.Y.Z-macos.zip`) into `~/.k0-desk/updates/`, checks its signature — on Windows it is the
+installer, `k0-X.Y.Z-windows-setup.exe`, into `%LOCALAPPDATA%\k0-desk\updates\`, checked against the SHA-256 GitHub
+gives — and says
 **Update k0 (X.Y.Z)** in the tab bar, with the version it installs, or **Restart to Update** in the k0 menu, which says **Check for Updates…** (and looks at once) while nothing is waiting; **About k0** opens What's New, with the version in use: with no session at work it updates at once; with some, it asks —
 *Wait* (until they finish) or *Update now*. Either way the running app is kept in `~/.k0-desk/updates/previous/`,
 the new one takes its place — `~/Applications/k0.app` once installed — starts, and reopens every
 tab on its conversation. A tag `vX.Y.Z`
-makes `.github/workflows/release.yml` build, zip and publish the release.
+makes `.github/workflows/release.yml` build the Mac's zip and the Windows installer, try them, and publish the
+release when it has both: a version comes out for the two together, or not at all.
+
+On Windows the installer puts the new one in place, with nothing to see: it waits for k0 to be gone, and
+starts it again. When it cannot, the k0 of before opens again and says so; `updates\install.log` says why.
 
 Two commands of this repository do all of it. **`/release-dev`** prepares the next version on this
 Mac alone: changelog, number, the site's pages, every check, the push of the `release-candidate/…`
@@ -355,8 +361,10 @@ version brings them up to date. One that was there already, or that you changed,
 ## On Windows
 
 `scripts/windows/k0.iss` makes the installer with Inno Setup, for the person alone and with no administrator:
-`.github/workflows/build.yml`, started by hand, tries it on Windows and leaves it among its files, and a release carries it. It
-is not signed yet, so Windows warns before opening it, and a new version is installed by hand.
+`.github/workflows/build.yml`, started by hand, tries it on Windows — installed, opened, updated by itself from a
+release made up there, uninstalled — and leaves it among its files; a release carries it. It
+is not signed yet, so Windows warns before opening it. It is installed by hand once: from then on k0 updates
+itself, as on the Mac. k0 1.4.0 could not yet, and needs the next installer by hand.
 
 ## k0's server, one at a time
 

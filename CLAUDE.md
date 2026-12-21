@@ -9,6 +9,12 @@ sees in a session, the board or the search changes the mockup in the same story,
 phone, the tablet, the web and the car, or writes there why it is not on one of them
 (`docs/mockup/README.md`). `cargo test` fails when the two part ways.
 
+k0 is one program for the Mac and for Windows: whatever is built is built for both in the same story,
+and tried on both, or the story says why it is not on one of them. There is no Windows here: it is
+tried on GitHub's, with `.github/workflows/build.yml` on the candidate's branch, pushed when
+the user says so. `/release-dev` prepares the version for the computer it runs on; `/release-public`
+always publishes the Mac and Windows together, or nothing.
+
 Every story of k0 is tried before it is called finished, and its plan says so: once the tests pass,
 each thing that was asked for is done in k0 Dev's own window, drawn off the screen, with a picture
 of each on the story's UAT — `cargo run --release -p k0-desk --example trial -- <steps.json>`, whose
