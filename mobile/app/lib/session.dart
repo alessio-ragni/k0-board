@@ -38,7 +38,7 @@ class Session extends ChangeNotifier {
                   final past = await mac.ask('GET', '/api/session/$id/history', wait: const Duration(seconds: 40));
                   if (_over) return;
                   cut = past['cut'] == true;
-                  _all(_core.call({'do': 'history', 'lines': past['lines'], 'cwd': past['cwd']}));
+                  _all(_core.call({'do': 'history', 'lines': past['lines'], 'cwd': past['cwd'], 'recent': past['recent']}));
                   for (final late in waiting ?? const <Map<String, dynamic>>[]) {
                     _hear(late);
                   }

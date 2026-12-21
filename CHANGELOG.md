@@ -6,6 +6,13 @@ backwards.
 
 ## [Unreleased]
 
+### Added
+
+- **A `/` opens on the commands you use most.** The five you gave most often in that repository in the last
+  seven days come first, over a thin line, so `/` and Enter does the one you always do, and the arrows reach
+  the others. Each repository has its own five, the same in all its sessions, and what you did before this
+  version counts too. From the first letter you type, the list is the one you know. On the phone as well.
+
 ### Fixed
 
 - **Answer is there only when every question has its answer** — a choice, your own words, or both. Until now

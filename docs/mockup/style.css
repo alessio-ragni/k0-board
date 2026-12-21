@@ -253,6 +253,7 @@ textarea{flex:1;min-width:0;width:100%;background:var(--background);border:1px s
 .pop{position:absolute;bottom:calc(100% - 2px);left:8px;width:440px;max-width:calc(100% - 16px);background:var(--background);border:1px solid var(--border);border-radius:8px;box-shadow:0 8px 26px rgb(0 0 0/.18);padding:5px 0;z-index:4;max-height:400px;overflow-y:auto}
 .pop.right{left:auto;right:0;width:260px}
 .pop .quiet{padding:6px 14px 8px}
+.line.edge{border-bottom:1px solid var(--border)}
 .line{display:flex;gap:10px;align-items:baseline;width:100%;padding:7px 14px}
 .phone .line,.tablet .line,.web .line{padding:11px 14px}
 .line:hover,.line:first-child:not(.in-use):not(:hover){background:var(--accent)}
