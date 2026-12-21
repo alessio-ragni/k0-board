@@ -73,11 +73,19 @@ pub fn macos_major() -> u32 {
 
 /// The user's id, for launchd's `gui/<uid>` domain.
 pub fn uid() -> u32 {
-    unsafe extern "C" {
-        fn getuid() -> u32;
+    #[cfg(unix)]
+    {
+        unsafe extern "C" {
+            fn getuid() -> u32;
+        }
+        // SAFETY: getuid has no preconditions and cannot fail.
+        unsafe { getuid() }
     }
-    // SAFETY: getuid has no preconditions and cannot fail.
-    unsafe { getuid() }
+    // No launchd and no Unix user id on Windows.
+    #[cfg(not(unix))]
+    {
+        0
+    }
 }
 
 #[cfg(test)]

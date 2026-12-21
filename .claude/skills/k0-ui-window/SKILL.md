@@ -12,7 +12,7 @@ one thing: break one and the window starts to feel like several apps glued toget
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────────────────┐
-│ ● ● ●  [k0 ⌘0] [★● K42-Name ⌘1] [Settings ×] [What's New ×] [☆● K7-Other] +3 more  [Update k0 (1.2.3)] │  ← title bar = tab strip
+│ ● ● ●  [k0 ⌘0] [★● K42-Name ⌘1] [Settings ×] [What's New ×] [● K7-Other] +3 more   [Update k0 (1.2.3)] │  ← title bar = tab strip
 ├──────────────────────────────────────────────────────────────────────────────────────┤
 │ Your turn · repo/branch                                               [Verify ⌘⇧V] [Done ⌘⇧D] [▮] │  ← a session's bar (sessions only)
 │                                                                                      │
@@ -21,7 +21,7 @@ one thing: break one and the window starts to feel like several apps glued toget
 │ [ box you write in ]                                                                 │
 │ [Send ⌘↵] [Mode: Plan ⌘M] [Next: Plan ⌘⇧P][▾]                    Effort · Model      │  ← composer
 └──────────────────────────────────────────────────────────────────────────────────────┘
-k0 menu: About k0 · Check for Updates… / Restart to Update · Settings… · Board · Search · Quit
+k0 menu: About k0 · Check for Updates… / Restart to Update · Settings… · Board · Search · Changelog · Usage · Quit
 ```
 
 k0 Dev adds one yellow line above it all, clear of the window's three buttons, saying it is the
@@ -29,22 +29,29 @@ development version.
 
 ## The tab strip
 
-- **It is the title bar.** One bar: no second row of tabs under it.
-- **The board** is always first, never closes, ⌘0.
-- **The tabs with a star** come next, in the order they were given it, and no colour moves them. Every
-  session's tab has its star on the left, before the dot: an outline, full and dark under the pointer
-  and once given. A click gives it or takes it away, and opens nothing. Only these have ⌘1…⌘9. They stay
+- **It is the title bar.** One bar: no second row of tabs under it. (The row of linked sessions
+  under a session's bar is not tabs: see *Linked sessions*.)
+- **The board** is always first, never closes, ⌘0. Its tab is **always filled**, in front or not, in the
+  colour of the Update button: dark on light paper, light on dark. With it in front a line of that
+  colour, 3 px, runs under the tabs the whole width: what a session's bar is to its tab.
+- **The tabs with a star** come next, in the order they were given it, and no colour moves them. **Only the
+  tab in front has a star to click**, on the left: an outline, full and dark under the pointer and once
+  given. Behind, a tab with a star shows it before its dot, as a mark and not a button (a click goes to
+  the tab); one without shows nothing, so that the names have the room. Only these have ⌘1…⌘9. They stay
   in sight while the others scroll, take at most 60% of the bar and then scroll among themselves. The
-  star lasts across a restart, until the tab is closed. Tabs are never dragged.
+  star lasts until the tab is closed: when k0 is opened again those tabs come back by themselves, asleep
+  and in their places, and the others do not. Tabs are never dragged.
+- **A double click on a session's tab** changes its name in the tab itself: the key stays outside the box. Enter or a
+  click elsewhere keeps it, Esc does not; what k0 refuses stays there with why.
 - **Pages** come after them: Settings, then the page open (What's New, Changelog, Usage, Files). A page
   is a **white tab with ×**. It stays open while other tabs are in front, until its × is pressed;
   closing it brings back the tab that was in front before.
 - **The other sessions** follow, in the order of their colour (a strong red, *Stopped*, for one whose
   Claude went away halfway, red a question, orange a plan or a permission, yellow, blue, white; one asleep has its note's) and of opening
-  within one; each tab carries its star, its state's dot and its whole name, and no number.
+  within one; each tab carries its state's dot and its whole name, and no number.
 - **Every tab is as wide as its name**, which is cut only when it is wider than the whole strip.
 - **Every tab has the same shape**: rounded on top, the same height. The one in front is
-  filled (with its session's state colour, or white for the board and pages) and has no dot, since
+  filled (with its session's state colour, or white for the pages) and has no dot, since
   it is all that colour; one behind shows its dot, and its outline only under the pointer — never
   the fill of a button.
 - **The tabs scroll sideways** when they do not all fit: the mouse wheel over them, or a swipe.
@@ -54,6 +61,21 @@ development version.
   here, and opens the search.
 - **On the right, only the update**: the Update button when one is downloaded, or what it is
   doing. It never gets pushed out. Settings is not there: it is a page.
+
+## Linked sessions
+
+- **A session that waits on others is their root**: a conductor of `/k0-ultrawork` and the stories it
+  drives, a session and the story it handed over (`k0-handover`), any story and those its arrows
+  point to. Only sessions open in the window count (`app/src/linked.rs`).
+- **Only the root has a tab.** A linked session has none, even with a star; it gets its tab back once
+  no root of it is open. The root's tab, behind, has the colour of the most pressing of its family;
+  in front, the colour of the bar under it.
+- **Under the root's bar, a row**: the root first, in bold, then every linked session in one flat row,
+  each with its state's dot, the one in front filled with its colour. A click brings one in front in
+  the same tab; ✓ on a linked one is its Done, exactly as its own button. One under two roots is in
+  both rows, and its tab is the root it was gone to from.
+- Found in the search, from a link or a notification, a linked session opens in its root's tab.
+  Nothing is remembered for it: after a restart the arrows put everything back.
 
 ## The search
 
@@ -92,6 +114,15 @@ in a message, in Story, in ⌘K and under an `@`, the pill in List, in Roadmap a
 
 ## The board
 
+- **The bar is one thin row**, its buttons 28 px tall: **+**, the four views (**Board**, List, Roadmap,
+  Tickets, always all in sight), **States ▾** with the dots of those on show, **Types ▾** (*Types · 4 of
+  6* when some are off), the module's menu when there are modules; at the right, the line about the server, the dot of
+  what is new, RAM and CPU, and **the power mode in use**, which opens the other three. Nothing else goes there:
+  what is looked at now and then (Changelog, Usage) is in the k0 menu.
+- **A menu of the bar** opens under its own button, one at a time, and goes with Esc or a click elsewhere.
+  States and Types stay open while one switches as many as one likes.
+- **The repository is picked in the title of Roadmap and of Tickets**, and nowhere else. Board and List
+  always have every repository.
 - **The app's face everywhere**, at the app's size: repository names, note titles, List,
   Roadmap and Tickets. Monospace is only for keys (`K42`) and figures.
 - **Over a column**: the actions, the repository's **whole name** (a second line rather than `…`),
@@ -102,16 +133,23 @@ in a message, in Story, in ⌘K and under an `@`, the pill in List, in Roadmap a
   are a column of their own. What a client wrote is plain text, never markdown, and only `http(s)`
   addresses are opened. The panel's history names who did what. The panel beside takes the links' and the story's columns in a small window.
 - **A note has no git mark.** Old and Others, at the right, keep the mark with its number.
-- **A note's type and module** are two small labels at its foot: the type outlined, the module
-  filled, faint when its project no longer lists it. An empty one draws nothing. The bar filters by
-  them: a pill per type (a project's own after the five; the editor offers those of the story's repository only), and *None*, beside the states' pills, and one menu for the module, there
-  only when some repository has modules. The menu opens under its own button.
+- **A note's type and module** are at its foot: the type is its icon alone, its word under the pointer
+  (`Glyph::of_type`, the only table; a project's own type has the tag), the module a small filled label, faint when its project no longer lists it. An empty one draws nothing. The bar filters by
+  them: a menu of the types (a project's own after the five; the editor offers those of the story's repository only) and *None*, and one for the module, there
+  only when some repository has modules.
+
+## The first page
+
+A k0 nobody has used shows it **in the board's place**, under the board's own tab: no page of its own, no ×, no
+way round it. A line for each thing k0 needs (`app/src/setup.rs`), looked at by itself; green when it is there, and a
+button only on the first one left. It says what to do in a sentence, never in steps. It goes for good once every
+line is green, and comes back only if k0 cannot work: no Claude Code, or the folder of the projects gone.
 
 ## The k0 menu
 
 About k0 (opens What's New, which carries the version), the update item — **Check for Updates…**
 while nothing is waiting, **Restart to Update** once something is (k0 only; k0 Dev is updated by
-hand) — Settings… (⌘,), Board, Search, **Quit** (just Quit, never "Quit k0"). The menu is rebuilt
+hand) — Settings… (⌘,), Board, Search, Changelog, Usage, **Quit** (just Quit, never "Quit k0"). The menu is rebuilt
 whenever the update changes, so it always says what is waiting.
 
 ## Pages
@@ -119,12 +157,15 @@ whenever the update changes, so it always says what is waiting.
 A page opens as a white tab with × and has no button of its own to leave it. What's New shows the
 latest version first, as plain readable text (never the raw `**` marks of the changelog), the
 earlier ones behind a button; Claude's write-up starts only from **Explain the differences**.
-A block of code carries a **Copy** button that looks like one: outline, icon, word.
+A block of code carries the **copy icon** alone, outlined, its name only under the pointer, and a tick for a
+moment once clicked; a block of commands for the terminal has **Run** beside it (`app/src/session_view.rs`,
+`with_code_actions`).
 
 ## Settings
 
 A page like the others (white tab, ×), opened by ⌘, or the menu. Its first section is the update,
-as Cursor has it: the version in use and one button — Check for Updates, or Restart to Update.
+as Cursor has it: the version in use and one button — Check for Updates, or Restart to Update. Under it, the
+folder of the projects and the button that changes it.
 There is no Done button anywhere: a page closes with its ×.
 
 ## A session
@@ -148,11 +189,19 @@ There is no Done button anywhere: a page closes with its ×.
   held over the session, the box's edge turns the colour of the text. A question's own words take what is dropped on
   them. Shown in the conversation it is its name, a link.
 
+- **A picture in the box** is small over it, with its number, its × and how many marks it has. A double click gives it the
+  conversation's place (`app/src/drawing.rs`): the box stays under it with the keyboard, so that what is dictated goes there. The pens, Undo and
+  Close are on top. A mark has its number at once and its note beside it, except while somebody dictates: then the
+  number goes among the words. The numbers go on across the pictures of a message and are never given twice. What is on the
+  screen and what Claude gets are painted by the same code.
+
 - **The list under `/`** opens wherever in the message a `/` begins a word, and stands on that `/`,
   above its line. What is picked goes there and nothing else in the box moves; it is sent at once
   only when it is the whole message. What k0 does itself (`/login`, `/exit`) and `/model` are
   offered only at the start. It opens for what is being typed, never for a command the cursor
-  goes by. After `/model `, `/effort ` and `/autocompact ` the same list holds **their values**, the
+  goes by. **A bare `/` opens on the five commands most used in this repository** in the last seven
+  days, by any of its sessions, over a thin line; from the first letter on, the list is by name. It never
+  changes order while it is open. After `/model `, `/effort ` and `/autocompact ` the same list holds **their values**, the
   one in use ticked and picked first, so that Enter alone changes nothing; a value picked is applied
   at once. Any other command that takes something shows what, in a line over the box, until
   something is written.
@@ -174,7 +223,7 @@ There is no Done button anywhere: a page closes with its ×.
   measured on where Claude compacts, and the line under it changes that. A day of the week is measured on its
   share: what was left that morning over the days from then to the reset. Green below 70% of it, yellow from there,
   red past it; a day to come has its share in grey. Under *Resets*, two lines to count with the weekend or
-  without, the one in force filled; without, a weekend nobody worked in is grey. It has to read well at its
+  without, the one in force in bold and nothing round it; without, a weekend nobody worked in is grey. It has to read well at its
   narrowest, 230 px.
 - **Story says a handover first**, on both stories: *HANDED OVER BY*, *HANDED OVER TO*, the open ones
   first, with the repository and nothing else. What is there is not
@@ -182,7 +231,8 @@ There is no Done button anywhere: a page closes with its ×.
 - **Beside the conversation** there is one thing at a time, half the width or the whole, with its name, *Full width* and
   *Close* on top: a file, or the story's **UAT**. A file opened over the UAT gives it back when closed. The UAT opens at
   the first step left and then where it was; what Claude writes in it never moves what is being read, a part that is over
-  closes, a picture is small under its step, **▶ Play** shows them one after the other in the same place (space, ← →, Esc), and the number of a step quotes it in the box as the number of a line does. It is the story's: it has a row in
+  closes, a picture is small under its step, **Pictures** shows them whole in the same place, turned by hand and by nothing else (`< 1/12 >`, ← →, Esc), with a red
+  number and a thin line on what to look at, three at most, and its words below, and the number of a step quotes it in the box as the number of a line does. It is the story's: it has a row in
   **Story**, and no tab of its own.
 - **Going to a session** — its tab, ⌘1…⌘9 for one with a star, ⌘⌥← ⌘⌥→ — puts the cursor in its box.
 
@@ -195,6 +245,10 @@ follows it in the messages already on screen (one with something selected waits 
 go). The name written again right after the key (`K42 · Fix-It`, `K42 «Fix it»`) is shown once, only
 when it is the same name. A web address is a link wherever it is written, in code too and
 without its `https://` (`localhost:8084/admin`, `k0-board.com`); only a block of code is left alone.
+A file of the session's repository opens **beside the conversation**, half the width, as from Files; one
+outside it, a PDF or an Office document goes to its own app, a folder to the Finder.
+A block of code has the copy icon in its corner, and a block of commands (`bash`, `sh`, `zsh`, `shell`,
+`console`) **Run** too: Terminal, in the session's folder, the commands run at once.
 A `/command` the session knows is a link: a click puts it in
 the box after what is there, never in its place and never twice, with a space after it; ⌘-click sends it alone. `/` alone, or a path that names nothing, is never a link.
 

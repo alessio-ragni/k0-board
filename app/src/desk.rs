@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, TitleBar};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -30,6 +31,7 @@ actions!(
     [
         ShowBoard, Tab1, Tab2, Tab3, Tab4, Tab5, Tab6, Tab7, Tab8, Tab9, Search, OpenSettings, Bigger, Smaller, ToggleFiles,
         VerifyStory, DoneStory, NextMode, Back, Forward, DiscussStory, PlanStory, WorkStory, EveryMode, Quit, CheckForUpdates, RestartToUpdate, AboutK0,
+        ShowChangelog, ShowUsage,
         UltraworkStory, UatStory
     ]
 );
@@ -62,7 +64,9 @@ pub const SHORTCUTS: [(&str, &str); 22] = [
 ];
 
 /// What a click does in a conversation, listed in Settings under the keys.
-pub const CLICKS: [(&str, &str); 4] = [
+pub const CLICKS: [(&str, &str); 6] = [
+    ("Double click", "On the tab of a session: its name can be changed. Enter keeps it, Esc does not"),
+    ("Double click", "On a picture in the box: it opens to be drawn on, with numbers and notes"),
     ("Click", "On the number or the bullet of a line Claude wrote: the line is quoted in the box, ready for your comment"),
     ("Click", "On a command Claude wrote (/k0-verify K42): put in the box, ready to send"),
     ("⌘-click", "On a command: sent at once"),
@@ -161,6 +165,33 @@ pub struct StoryNames(pub HashMap<String, k0_engine::links::StoryRef>);
 
 impl Global for StoryNames {}
 
+/// The board's arrows by the story that waits: `id → ids it waits on`. What puts a session under
+/// another (see [`crate::linked`]).
+#[derive(Default, PartialEq)]
+pub struct Arrows(pub HashMap<i64, Vec<i64>>);
+
+impl Global for Arrows {}
+
+/// One session in the row under a root's bar.
+#[derive(Clone, PartialEq)]
+pub struct Member {
+    pub id: EntityId,
+    pub name: String,
+    pub status: &'static str,
+    pub root: bool,
+    pub story: bool,
+}
+
+/// The row under the bar of the session in front, when it belongs to a family: the root first,
+/// then its linked sessions. Written by the window as it draws, read by the session in front.
+#[derive(Default, Clone, PartialEq)]
+pub struct Row {
+    pub front: Option<EntityId>,
+    pub members: Vec<Member>,
+}
+
+impl Global for Row {}
+
 /// The whole name of a story, by its key.
 pub fn story_name(key: &str, cx: &App) -> Option<k0_engine::links::StoryRef> {
     cx.try_global::<StoryNames>().and_then(|n| n.0.get(key).cloned())
@@ -192,13 +223,18 @@ pub fn command_clicked(command: String, send: bool, cx: &mut App) {
     on_session(cx, move |s, w, cx| s.command_clicked(&command, send, w, cx));
 }
 
+/// A file of the repository clicked in a conversation: read beside it, in the session on screen.
+pub fn file_clicked(path: PathBuf, cx: &mut App) {
+    on_session(cx, move |s, _, cx| s.open_file(path, cx));
+}
+
 /// The marker of a line of a list clicked in a conversation, for the session on screen.
 pub fn line_clicked(quote: String, cx: &mut App) {
     on_session(cx, move |s, w, cx| s.quote_line(&quote, w, cx));
 }
 
 /// The k0 menu, as things stand: About, the update (looked for, or ready to restart into),
-/// Settings, Quit. Set again whenever the update changes, so the menu says what is waiting.
+/// Settings, the pages looked at now and then, Quit. Set again whenever the update changes, so the menu says what is waiting.
 pub fn set_menus(cx: &mut App) {
     let mut items = vec![MenuItem::action("About k0", AboutK0), MenuItem::separator()];
     // k0 Dev is updated by hand: it has nothing to look for.
@@ -216,6 +252,10 @@ pub fn set_menus(cx: &mut App) {
         MenuItem::action("Board", ShowBoard),
         MenuItem::action("Search", Search),
         MenuItem::separator(),
+        // Looked at now and then: here, and not in the board's bar.
+        MenuItem::action("Changelog", ShowChangelog),
+        MenuItem::action("Usage", ShowUsage),
+        MenuItem::separator(),
         MenuItem::action("Quit", Quit),
     ]);
     cx.set_menus([Menu { name: "k0".into(), items, disabled: false }]);
@@ -227,6 +267,8 @@ pub fn bind_menu(cx: &mut App) {
     cx.on_action(|_: &CheckForUpdates, cx| crate::update::check_now(cx));
     cx.on_action(|_: &RestartToUpdate, cx| crate::update::update_pressed(cx));
     cx.on_action(|_: &AboutK0, cx| on_desk(cx, |d, _, cx| d.open_page(Kind::WhatsNew, cx)));
+    cx.on_action(|_: &ShowChangelog, cx| on_desk(cx, |d, _, cx| d.open_page(Kind::Changelog, cx)));
+    cx.on_action(|_: &ShowUsage, cx| on_desk(cx, |d, _, cx| d.open_page(Kind::Usage, cx)));
     let key = if cfg!(target_os = "macos") { "cmd-q" } else { "ctrl-q" };
     cx.bind_keys([KeyBinding::new(key, Quit, None)]);
     set_menus(cx);
@@ -235,6 +277,81 @@ pub fn bind_menu(cx: &mut App) {
 /// A story as the board knows it, by its id.
 pub fn story_by_id(id: i64, cx: &App) -> Option<k0_engine::links::StoryRef> {
     cx.try_global::<StoryNames>().and_then(|n| n.0.values().find(|s| s.id == id).cloned())
+}
+
+/// The row under the bar of the session `me`, when it is the one in front and belongs to a family:
+/// its root first, then every session linked under it, each with its state's dot. A click brings one
+/// in front in the same tab; ✓ is its Done.
+pub fn linked_row(me: EntityId, cx: &App) -> Option<AnyElement> {
+    let row = cx.try_global::<Row>()?;
+    if row.front != Some(me) || row.members.len() < 2 {
+        return None;
+    }
+    let root = row.members.iter().find(|m| m.root)?.id;
+    let (muted, border, accent, foreground) = (cx.theme().muted_foreground, cx.theme().border, cx.theme().accent, cx.theme().foreground);
+    let chips = row.members.iter().enumerate().map(|(ix, m)| {
+        let (id, front) = (m.id, m.id == me);
+        let colour = look::colour(m.status, cx);
+        let ink = if front { look::ink_on(colour) } else { foreground };
+        div()
+            .id(("linked", ix))
+            .test_support()
+            .role(Role::Button)
+            .aria_label(m.name.clone())
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap_1p5()
+            .h_6()
+            .px_2()
+            .rounded_md()
+            .border_1()
+            .cursor_pointer()
+            .text_sm()
+            .text_color(ink)
+            .map(|d| if front { d.bg(colour).border_color(colour) } else { d.border_color(border).hover(move |s| s.bg(accent)) })
+            .when(!front, |d| d.child(look::dot(m.status, 8., cx)))
+            .child(div().when(m.root, |d| d.font_weight(FontWeight::SEMIBOLD)).child(m.name.clone()))
+            .when(!m.root && m.story, |d| {
+                d.child(
+                    div()
+                        .id(("linked-done", ix))
+                        .test_support()
+                        .role(Role::Button)
+                        .aria_label("Done: close this story")
+                        .flex_none()
+                        .px_1()
+                        .rounded_sm()
+                        .text_color(ink.opacity(0.6))
+                        .hover(|s| s.bg(ink.opacity(0.12)).text_color(ink))
+                        .tooltip(|window, cx| Tooltip::new("Done: as its own Done button").build(window, cx))
+                        .child("✓")
+                        .on_click(move |_, _, cx| {
+                            cx.stop_propagation();
+                            on_desk(cx, move |d, window, cx| d.done_linked(id, window, cx));
+                        }),
+                )
+            })
+            .on_click(move |_, _, cx| on_desk(cx, move |d, window, cx| d.go_to_linked(id, root, window, cx)))
+    });
+    Some(
+        div()
+            .id("linked-row")
+            .test_support()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap_1p5()
+            .px_6()
+            .py_1p5()
+            .overflow_x_scroll()
+            .border_b_1()
+            .border_color(border)
+            .bg(cx.theme().background)
+            .child(div().flex_none().text_xs().text_color(muted).child(format!("{} linked", row.members.len() - 1)))
+            .children(chips)
+            .into_any_element(),
+    )
 }
 
 /// How many of the tabs with a star have a number to go to them with.
@@ -626,6 +743,25 @@ pub fn open_behind(wanted: Wanted, cx: &mut App, then: impl FnOnce(Result<(), St
     .detach();
 }
 
+/// At start: the tabs that had a star come back behind what is in front, asleep, in their places.
+/// One with no conversation to go back to, or already open, is left as it is.
+pub fn reopen_starred(cx: &mut App) {
+    let starred = crate::memory::starred();
+    if starred.is_empty() {
+        return;
+    }
+    let known = crate::memory::all();
+    for id in starred {
+        if is_open(&id, cx) {
+            continue;
+        }
+        if let Some(one) = known.iter().find(|r| r.session_id == id) {
+            // Their places come from the stars, not from which of them is ready first.
+            open_behind(Wanted::remembered(one), cx, |_, _| {});
+        }
+    }
+}
+
 pub fn open(wanted: Wanted, cx: &mut App) {
     open_then(wanted, cx, |_, _| {});
 }
@@ -878,11 +1014,13 @@ pub fn strip(tabs: &[(f32, f32)], pages: usize, view: (f32, f32), offset: f32, m
 }
 
 /// A tab: one among the others, or the one in front — filled with its session's state, the colour
-/// of the bar under it, or with the page's own paper for the board and the other pages.
+/// of the bar under it, or with the page's own paper for the pages. The board's is always filled, in
+/// the colour of a primary button: dark on light paper, light on dark.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum TabLook {
     Plain,
     Front(Option<Hsla>),
+    Board { front: bool },
 }
 
 impl TabLook {
@@ -915,6 +1053,11 @@ fn shaped_tab(id: ElementId, look: TabLook, cx: &App) -> Stateful<Div> {
         TabLook::Plain => shaped
             .border_color(gpui_kit::transparent_black())
             .hover(|s| s.border_color(cx.theme().title_bar_border)),
+        TabLook::Board { front } => shaped
+            .bg(cx.theme().button_primary)
+            .border_color(cx.theme().button_primary)
+            .text_color(cx.theme().button_primary_foreground)
+            .when(!front, |d| d.hover(|s| s.bg(cx.theme().button_primary_hover))),
         TabLook::Front(fill) => {
             let fill = fill.unwrap_or(cx.theme().background);
             shaped
@@ -926,9 +1069,32 @@ fn shaped_tab(id: ElementId, look: TabLook, cx: &App) -> Stateful<Div> {
     }
 }
 
+/// How thick the line under the tabs is while the board is in front.
+const BOARD_LINE: f32 = 3.;
+
 /// How a key with a number is written on a tab.
 fn number_key(n: usize) -> String {
     if cfg!(target_os = "macos") { format!("⌘{n}") } else { format!("Ctrl {n}") }
+}
+
+/// The name of a tab while it is being changed, in the tab itself.
+struct Renaming {
+    of: EntityId,
+    /// The story's key, which is not a name and cannot be changed: `K1724-`. Empty with no story.
+    key: String,
+    was: String,
+    input: Entity<InputState>,
+    /// Being told to k0: nothing more is done with it until k0 answers.
+    saving: bool,
+    /// Why k0 would not have it.
+    trouble: Option<String>,
+    _typed: Subscription,
+}
+
+/// A session's name as what stays and what can be changed: `K1724-` and `Context`.
+pub fn parted(name: &str) -> (&str, &str) {
+    let figures = name.strip_prefix('K').map_or(0, |r| r.bytes().take_while(u8::is_ascii_digit).count());
+    if figures > 0 && name.as_bytes().get(figures + 1) == Some(&b'-') { name.split_at(figures + 2) } else { ("", name) }
 }
 
 pub struct DeskView {
@@ -943,6 +1109,10 @@ pub struct DeskView {
     settings_open: bool,
     /// k0 Mobile's part of the settings, there while they are open.
     mobile: Option<Entity<crate::mobile::MobileCard>>,
+    /// Settings' line about the folder of the projects, while Settings is open.
+    projects: Option<Entity<crate::setup::FolderCard>>,
+    /// What has to be there before the board is of any use: in the board's place until it is.
+    setup: Option<Entity<crate::setup::SetupView>>,
     search: Option<Entity<Launcher>>,
     /// A file the board asked to show.
     file: Option<Entity<Viewer>>,
@@ -970,6 +1140,13 @@ pub struct DeskView {
     trail_at: usize,
     /// The sessions waiting for the person, with the moment they started to.
     waiting_since: HashMap<EntityId, u64>,
+    /// Which sessions sit under which, as the arrows say: only the roots have a tab.
+    families: crate::linked::Families<EntityId>,
+    /// The root a linked session in front was gone to from, when it is under more than one.
+    entered_from: Option<EntityId>,
+    /// The arrows the board last had, so that only a change of them is written.
+    board_arrows: Option<HashMap<i64, Vec<i64>>>,
+    renaming: Option<Renaming>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -979,21 +1156,35 @@ impl DeskView {
         // The board binds ⌘K, ⌘=, ⌘− and ⌘0 for itself; the window takes them back, bound after
         // it: one search, ⌘+/⌘− the text everywhere, and ⌘0 always the board.
         take_keys_from_board(cx);
-        let subscriptions = vec![
+        let mut subscriptions = vec![
             cx.subscribe_in(&board, window, Self::board_said),
             // The stories' names and states, for the links in the conversations, read again as the
             // board changes, whatever page is in front.
-            cx.observe(&board, |_, board, cx| {
+            cx.observe(&board, |this, board, cx| {
                 let board = board.read(cx);
                 if board.board().is_none() {
                     return;
                 }
                 let names = in_colour(board.story_names(), cx);
+                let arrows = Arrows(
+                    board.board().map(|b| b.stories().iter().filter(|s| !s.deps.is_empty()).map(|s| (s.id, s.deps.iter().map(|d| d.id).collect())).collect()).unwrap_or_default(),
+                );
                 if cx.try_global::<StoryNames>().is_none_or(|n| n.0 != names) {
                     cx.set_global(StoryNames(names));
                 }
+                // Written only when the board's own arrows change, not at every round of it.
+                if this.board_arrows.as_ref() != Some(&arrows.0) {
+                    this.board_arrows = Some(arrows.0.clone());
+                    cx.set_global(arrows);
+                    cx.notify();
+                }
             }),
             cx.observe_window_appearance(window, |_, _, cx| look::apply(cx)),
+            // New arrows may put a session under another, or give one its tab back.
+            cx.observe_global::<Arrows>(|this, cx| {
+                this.relink(cx);
+                cx.notify();
+            }),
         ];
         let this = cx.weak_entity();
         window.on_window_should_close(cx, move |window, cx| {
@@ -1017,16 +1208,25 @@ impl DeskView {
             .detach();
             false
         });
+        let setup = crate::setup::view(cx);
+        if let Some(setup) = &setup {
+            subscriptions.push(cx.observe(setup, |_, _, cx| cx.notify()));
+        }
         DeskView {
             board,
             sessions: Vec::new(),
             used: HashMap::new(),
             waiting_since: HashMap::new(),
+            families: crate::linked::Families::flat(&[]),
+            entered_from: None,
+            board_arrows: None,
             clock: 0,
             page: Page::Board,
             back: Page::Board,
             settings_open: false,
             mobile: None,
+            projects: None,
+            setup,
             search: None,
             file: None,
             extra: None,
@@ -1041,6 +1241,7 @@ impl DeskView {
             landing: None,
             trail: vec![Place::Board],
             trail_at: 0,
+            renaming: None,
             _subscriptions: subscriptions,
         }
         .with_notice(cx)
@@ -1049,6 +1250,11 @@ impl DeskView {
     fn with_notice(mut self, cx: &mut Context<Self>) -> Self {
         self.refresh_notice(cx);
         self
+    }
+
+    /// The first page, when the board waits for it.
+    pub fn setup(&self) -> Option<&Entity<crate::setup::SetupView>> {
+        self.setup.as_ref()
     }
 
     pub fn board_view(&self) -> &Entity<BoardView> {
@@ -1142,15 +1348,72 @@ impl DeskView {
 
     /// The sessions' tabs as they are shown: those with a star first, in the order they were given it,
     /// which no colour changes; then the others by colour.
+    /// Only the roots have one: a session linked under another is in the row under its bar.
     pub fn tabs(&self, cx: &App) -> Vec<Entity<SessionView>> {
         let mut tabs = self.starred();
         tabs.extend(self.by_colour(cx).into_iter().filter(|s| !self.has_star(s.entity_id())));
         tabs
     }
 
-    /// The tabs with a star, in the order they were given it: ⌘1 … ⌘9.
+    /// The tabs with a star, in the order they were given it: ⌘1 … ⌘9. A session with a star that
+    /// has gone under another keeps it, and shows it again once it has its tab back.
     pub fn starred(&self) -> Vec<Entity<SessionView>> {
-        self.stars.iter().filter_map(|star| self.sessions.iter().find(|s| Some(s.entity_id()) == star.tab).cloned()).collect()
+        self.stars
+            .iter()
+            .filter_map(|star| self.sessions.iter().find(|s| Some(s.entity_id()) == star.tab && !self.families.hides(s.entity_id())).cloned())
+            .collect()
+    }
+
+    /// Who sits under whom, read again from the sessions open and the board's arrows.
+    fn relink(&mut self, cx: &App) {
+        let open: Vec<(EntityId, Option<i64>)> = self.sessions.iter().map(|s| (s.entity_id(), s.read(cx).story())).collect();
+        self.families = match cx.try_global::<Arrows>() {
+            Some(arrows) => crate::linked::families(&open, &arrows.0),
+            None => crate::linked::Families::flat(&open.iter().map(|(k, _)| *k).collect::<Vec<_>>()),
+        };
+        if self.entered_from.is_some_and(|r| !self.families.is_root(r)) {
+            self.entered_from = None;
+        }
+    }
+
+    /// The root whose tab is in front: the session in front when it has a tab, otherwise the root it
+    /// was gone to from, or the first it is under.
+    pub fn front_root(&self) -> Option<EntityId> {
+        let Page::Session(id) = self.page else { return None };
+        let roots = self.families.roots_of(id);
+        self.entered_from.filter(|r| roots.contains(r)).or_else(|| roots.first().copied())
+    }
+
+    /// A session of the row, clicked: it comes in front in the same tab, its root's.
+    pub fn go_to_linked(&mut self, id: EntityId, root: EntityId, window: &mut Window, cx: &mut Context<Self>) {
+        self.entered_from = (id != root).then_some(root);
+        self.go_to(id, window, cx);
+    }
+
+    /// Done on a session of the row: what its own Done button does, sent to it.
+    pub fn done_linked(&mut self, id: EntityId, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(view) = self.sessions.iter().find(|s| s.entity_id() == id).cloned() {
+            view.update(cx, |v, cx| v.done(window, cx));
+        }
+    }
+
+    /// The row the session in front shows under its bar: its root and all that is linked under it.
+    fn row(&self, cx: &App) -> Row {
+        let Some(root) = self.front_root() else { return Row::default() };
+        let linked = self.families.linked(root);
+        if linked.is_empty() {
+            return Row::default();
+        }
+        let members = std::iter::once(root)
+            .chain(linked.iter().copied())
+            .filter_map(|id| self.sessions.iter().find(|s| s.entity_id() == id))
+            .map(|s| {
+                let v = s.read(cx);
+                let id = s.entity_id();
+                Member { id, name: v.title(), status: status_of(&v.session().talk, v.story(), cx), root: id == root, story: v.story().is_some() }
+            })
+            .collect();
+        Row { front: self.current().map(|c| c.entity_id()), members }
     }
 
     fn has_star(&self, id: EntityId) -> bool {
@@ -1183,15 +1446,26 @@ impl DeskView {
     }
 
     /// Every session by its colour, star or not: the first is the one that needs the person most.
+    /// Only the roots, each in the colour of the one in its family that needs the person most.
     fn by_colour(&self, cx: &App) -> Vec<Entity<SessionView>> {
+        let fact = |s: &Entity<SessionView>| {
+            let v = s.read(cx);
+            let talk = &v.session().talk;
+            let asleep = look::Stand::of(talk) == look::Stand::Off;
+            (rank(status_of(talk, v.story(), cx), asleep), self.waiting_since.get(&s.entity_id()).copied().unwrap_or(u64::MAX))
+        };
         let facts: Vec<(EntityId, u8, u64)> = self
             .sessions
             .iter()
+            .filter(|s| !self.families.hides(s.entity_id()))
             .map(|s| {
-                let v = s.read(cx);
-                let talk = &v.session().talk;
-                let asleep = look::Stand::of(talk) == look::Stand::Off;
-                (s.entity_id(), rank(status_of(talk, v.story(), cx), asleep), self.waiting_since.get(&s.entity_id()).copied().unwrap_or(u64::MAX))
+                let (rank, since) = std::iter::once(s.entity_id())
+                    .chain(self.families.linked(s.entity_id()).iter().copied())
+                    .filter_map(|id| self.sessions.iter().find(|m| m.entity_id() == id))
+                    .map(fact)
+                    .min()
+                    .unwrap_or((u8::MAX, u64::MAX));
+                (s.entity_id(), rank, since)
             })
             .collect();
         order(&facts).into_iter().filter_map(|id| self.sessions.iter().find(|s| s.entity_id() == id).cloned()).collect()
@@ -1302,13 +1576,17 @@ impl DeskView {
             star.tab = Some(view.entity_id());
         }
         self.sessions.push(view.clone());
+        self.relink(cx);
         self.note_waiting(cx);
         cx.notify();
         view
     }
 
     fn remove(&mut self, id: EntityId, _window: &mut Window, cx: &mut Context<Self>) {
+        // Back to its root when it was shown under one.
+        let back_to = self.front_root().filter(|r| *r != id && self.page == Page::Session(id));
         self.sessions.retain(|s| s.entity_id() != id);
+        self.relink(cx);
         self.used.remove(&id);
         self.waiting_since.remove(&id);
         if self.has_star(id) {
@@ -1318,8 +1596,8 @@ impl DeskView {
         self.forget(|p| *p == Place::Session(id));
         self.note_waiting(cx);
         if self.page == Page::Session(id) {
-            // Back to the session that needs the person most, or the board.
-            let next = self.by_colour(cx).first().map(|s| s.entity_id());
+            // Back to its root, or to the session that needs the person most, or the board.
+            let next = back_to.or_else(|| self.by_colour(cx).first().map(|s| s.entity_id()));
             self.page = next.map_or(Page::Board, Page::Session);
             self.been(cx);
         }
@@ -1337,6 +1615,11 @@ impl DeskView {
     }
 
     pub fn show(&mut self, page: Page, cx: &mut Context<Self>) {
+        if let Page::Session(id) = page
+            && !self.families.hides(id)
+        {
+            self.entered_from = None;
+        }
         if let Page::Session(id) = page {
             self.clock += 1;
             self.used.insert(id, self.clock);
@@ -1364,6 +1647,137 @@ impl DeskView {
         }
     }
 
+    /// A double click on a tab: its name becomes a box, all of it selected, with the key left outside.
+    pub fn rename_tab(&mut self, id: EntityId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(view) = self.sessions.iter().find(|s| s.entity_id() == id) else { return };
+        let (name, story) = (view.read(cx).title(), view.read(cx).story().is_some());
+        let (key, was) = if story { parted(&name) } else { ("", name.as_str()) };
+        let input = cx.new(|cx| InputState::new(window, cx).default_value(was.to_string()));
+        let typed = cx.subscribe_in(&input, window, move |this, input, event, window, cx| match event {
+            // A story's name is written as on the board: the dashes come by themselves.
+            InputEvent::Change if story => {
+                let now = input.read(cx).value().to_string();
+                let fixed = k0_board_view::logic::title_case(&now);
+                if fixed != now {
+                    input.update(cx, |s, cx| s.set_value(fixed, window, cx));
+                }
+            }
+            InputEvent::PressEnter { .. } | InputEvent::Blur => this.save_name(window, cx),
+            _ => {}
+        });
+        input.update(cx, |s, cx| {
+            s.focus(window, cx);
+            s.select_all(window, cx);
+        });
+        self.renaming = Some(Renaming { of: id, key: key.to_string(), was: was.to_string(), input, saving: false, trouble: None, _typed: typed });
+        cx.notify();
+    }
+
+    /// The name in the box is the tab's: a story's is its title, on the board and wherever it is
+    /// written; a session with no story has only this one.
+    fn save_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(r) = self.renaming.as_mut().filter(|r| !r.saving) else { return };
+        let new = r.input.read(cx).value().trim().trim_matches('-').to_string();
+        if new.is_empty() || new == r.was {
+            return self.end_renaming(window, cx);
+        }
+        let (id, name) = (r.of, format!("{}{new}", r.key));
+        let Some(view) = self.sessions.iter().find(|s| s.entity_id() == id).cloned() else { return self.end_renaming(window, cx) };
+        let Some(story) = view.read(cx).story() else {
+            self.end_renaming(window, cx);
+            return view.update(cx, |v, cx| v.rename(&name, window, cx));
+        };
+        r.saving = true;
+        let asking = cx.background_executor().spawn(async move {
+            k0_board_view::api::Client { port: serving::port() }.patch_story(story, serde_json::json!({ "title": new })).map_err(|e| e.said)
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let answer = asking.await;
+            let _ = this.update_in(cx, |this, window, cx| match answer {
+                Ok(_) => {
+                    this.end_renaming(window, cx);
+                    view.update(cx, |v, cx| v.rename(&name, window, cx));
+                }
+                // What was written stays there, with why: it can be put right or let go with Esc.
+                Err(why) => {
+                    if let Some(r) = &mut this.renaming {
+                        (r.saving, r.trouble) = (false, Some(why));
+                    }
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// The box goes, and the keyboard is back where one was writing.
+    fn end_renaming(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(r) = self.renaming.take() else { return };
+        // Clicked away to write somewhere else: the keyboard stays there.
+        if r.input.read(cx).focus_handle(cx).is_focused(window)
+            && let Some(view) = self.current()
+        {
+            view.update(cx, |v, cx| v.focus_input(window, cx));
+        }
+        cx.notify();
+    }
+
+    /// The box a tab's name is changed in, for the tests: what stays, what is written, what is wrong.
+    pub fn renaming(&self, cx: &App) -> Option<(String, String, Option<String>)> {
+        self.renaming.as_ref().map(|r| (r.key.clone(), r.input.read(cx).value().to_string(), r.trouble.clone()))
+    }
+
+    fn name_box(&self, r: &Renaming, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let written = r.input.read(cx).value().chars().count();
+        div()
+            .id("tab-name")
+            .test_support()
+            .flex()
+            .flex_none()
+            .items_center()
+            .cursor_text()
+            // The strip is the title bar: a press in the box is for the box, not to move the window.
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(|_, _, cx| cx.stop_propagation())
+            .on_mouse_down_out(cx.listener(|this, _, window, cx| this.save_name(window, cx)))
+            .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                if e.keystroke.key == "escape" {
+                    cx.stop_propagation();
+                    this.end_renaming(window, cx);
+                }
+            }))
+            .child(r.key.clone())
+            .child(
+                div()
+                    .h(px(22.))
+                    // As wide as what is in it, growing with it.
+                    .w(px((written as f32 * 8.2 + 18.).clamp(90., 420.)))
+                    .rounded_sm()
+                    .bg(cx.theme().background)
+                    .text_color(cx.theme().foreground)
+                    .flex()
+                    .items_center()
+                    .child(Input::new(&r.input).appearance(false).xsmall().text_size(cx.theme().font_size * 0.875)),
+            )
+            .when_some(r.trouble.clone(), |d, why| {
+                let whole = why.clone();
+                d.child(
+                    div()
+                        .id("tab-name-trouble")
+                        .role(Role::Group)
+                        .aria_label(why.clone())
+                        .test_support()
+                        .ml_2()
+                        .max_w(px(260.))
+                        .truncate()
+                        .text_xs()
+                        .text_color(cx.theme().danger)
+                        .child(why)
+                        .tooltip(move |window, cx| Tooltip::new(whole.clone()).build(window, cx)),
+                )
+            })
+    }
+
     /// ⌘1 … ⌘9: the tabs with a star, and no other.
     pub fn show_number(&mut self, n: usize, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(tab) = self.starred().get(n.wrapping_sub(1)) {
@@ -1376,6 +1790,7 @@ impl DeskView {
     pub fn toggle_settings(&mut self, cx: &mut Context<Self>) {
         self.settings_open = true;
         self.mobile.get_or_insert_with(|| cx.new(crate::mobile::MobileCard::new));
+        self.projects.get_or_insert_with(|| cx.new(crate::setup::FolderCard::new));
         self.search = None;
         self.strip_at = None;
         self.page = Page::Settings;
@@ -1387,6 +1802,7 @@ impl DeskView {
     pub fn close_settings(&mut self, cx: &mut Context<Self>) {
         self.settings_open = false;
         self.mobile = None;
+        self.projects = None;
         self.forget(|p| *p == Place::Settings);
         if self.page == Page::Settings {
             let back = self.back;
@@ -1522,8 +1938,9 @@ impl DeskView {
             Page::Board => None,
             Page::Settings => Some((false, 0)),
             Page::Other => Some((false, usize::from(self.settings_open))),
-            Page::Session(id) => {
-                tabs.iter().position(|v| v.entity_id() == id).map(|ix| if ix < stars { (true, ix) } else { (false, pages + ix - stars) })
+            Page::Session(_) => {
+                let id = self.front_root();
+                tabs.iter().position(|v| Some(v.entity_id()) == id).map(|ix| if ix < stars { (true, ix) } else { (false, pages + ix - stars) })
             }
         };
         let at = front.map(|(star, ix)| (self.page, star, ix, if star { self.stars_was.width } else { self.strip_was.width }));
@@ -1538,7 +1955,8 @@ impl DeskView {
         let tab = |id: ElementId, active: bool, cx: &App| shaped_tab(id, tab_look(active, None), cx).test_support();
         let on_board = self.page == Page::Board;
         // The board's tab stays where it is; the others scroll beside it.
-        let board = tab("tab-board".into(), on_board, cx)
+        let board = shaped_tab("tab-board".into(), TabLook::Board { front: on_board }, cx)
+            .test_support()
             .aria_label("Board")
             .flex_none()
             .child(div().font_weight(FontWeight::SEMIBOLD).child("k0"))
@@ -1546,7 +1964,7 @@ impl DeskView {
             .when(crate::dev(), |d| {
                 d.child(div().px_1().rounded_sm().text_xs().font_weight(FontWeight::BOLD).bg(cx.theme().warning).text_color(look::ink()).child("DEV"))
             })
-            .child(div().text_xs().text_color(muted).child(number_key(0)))
+            .child(div().text_xs().text_color(cx.theme().button_primary_foreground.opacity(0.6)).child(number_key(0)))
             .on_click(cx.listener(|this, _, _, cx| this.show(Page::Board, cx)));
         // Every tab as wide as its name. The wheel over them, or a swipe, scrolls them sideways.
         let mut bar = div()
@@ -1708,13 +2126,16 @@ impl DeskView {
         )
     }
 
-    /// A session's tab, the `ix`th shown: its star, its dot, its name and, with a star, its key.
+    /// A session's tab, the `ix`th shown: its star, when it has one or is in front, its dot, its name
+    /// and, with a star, its key.
     fn session_tab(&self, ix: usize, view: &Entity<SessionView>, starred: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let id = view.entity_id();
         let session = view.read(cx);
-        let status = status_of(&session.session().talk, session.story(), cx);
         let name = session.title();
-        let active = self.page == Page::Session(id);
+        let active = self.front_root() == Some(id);
+        // In front, the tab has the colour of the bar under it, whichever of its family is shown;
+        // behind, that of the one in its family that needs the person most.
+        let status = self.tab_status(id, active, cx);
         let colour = look::colour(status, cx);
         let (strong, faint) = if active {
             (look::ink_on(colour), look::ink_on(colour).opacity(0.6))
@@ -1727,10 +2148,17 @@ impl DeskView {
             .flex_none()
             // Cut only when the name alone is wider than the whole strip.
             .max_w_full()
-            .child(self.star(ix, id, starred, strong, faint, cx))
+            .when(active, |d| d.child(self.star(id, starred, strong, faint, cx)))
+            // Behind, one with a star only shows it: a click there goes to the tab, as anywhere on it.
+            .when(starred && !active, |d| {
+                d.child(div().id(("tab-starred-mark", ix + 1)).test_support().flex_none().text_color(strong).child(Icon::new(IconName::StarFill).size_3p5()))
+            })
             // The dot says a tab's state; the one in front is all that colour already.
             .when(!active, |d| d.child(look::dot(status, 9., cx)))
-            .child(div().min_w_0().truncate().child(name))
+            .map(|d| match self.renaming.as_ref().filter(|r| r.of == id) {
+                Some(r) => d.child(self.name_box(r, cx)),
+                None => d.child(div().min_w_0().truncate().child(name)),
+            })
             .when(starred && ix < TABS, |d| d.child(div().flex_none().text_xs().text_color(faint).child(number_key(ix + 1))))
             .when(active, |d| {
                 d.child(
@@ -1751,16 +2179,24 @@ impl DeskView {
                         })),
                 )
             })
-            .on_click(cx.listener(move |this, _, window, cx| this.go_to(id, window, cx)))
+            .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
+                if e.click_count() == 2 {
+                    // The title bar under it takes a double click for the window's size.
+                    cx.stop_propagation();
+                    return this.rename_tab(id, window, cx);
+                }
+                this.go_to(id, window, cx)
+            }))
     }
 
-    /// The star of a tab: an outline, full and dark under the pointer and once it is given.
-    fn star(&self, ix: usize, id: EntityId, starred: bool, strong: Hsla, faint: Hsla, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let group: SharedString = format!("tab-star-{}", ix + 1).into();
+    /// The star of the tab in front: an outline, full and dark under the pointer and once it is given.
+    /// Only there can it be given or taken away.
+    fn star(&self, id: EntityId, starred: bool, strong: Hsla, faint: Hsla, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let group: SharedString = "tab-star".into();
         let says = if starred { "Remove the star" } else { "Star: keep it next to k0" };
-        let full = || div().absolute().inset_0().flex().items_center().justify_center().text_color(strong).child(Icon::new(IconName::StarFill).size_3p5());
+        let icon = |name: IconName, colour: Hsla| div().absolute().inset_0().flex().items_center().justify_center().text_color(colour).child(Icon::new(name).size_3p5());
         div()
-            .id(("tab-star", ix + 1))
+            .id("tab-star")
             .group(group.clone())
             .role(Role::Button)
             .aria_label(says)
@@ -1773,15 +2209,36 @@ impl DeskView {
             .tooltip(move |window, cx| Tooltip::new(says).build(window, cx))
             .map(|d| {
                 if starred {
-                    return d.child(full());
+                    return d.child(icon(IconName::StarFill, strong));
                 }
-                let outline = div().size_full().flex().items_center().justify_center().text_color(faint).child(Icon::new(IconName::Star).size_3p5());
-                d.child(outline.group_hover(group.clone(), |s| s.invisible())).child(full().invisible().group_hover(group, |s| s.visible()))
+                d.child(icon(IconName::Star, faint).group_hover(group.clone(), |s| s.invisible()))
+                    .child(icon(IconName::StarFill, strong).invisible().group_hover(group, |s| s.visible()))
             })
             .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
                 this.toggle_star(id, cx);
             }))
+    }
+
+    /// The colour of a root's tab: in front, the session shown; behind, the most pressing of its family.
+    fn tab_status(&self, root: EntityId, active: bool, cx: &App) -> &'static str {
+        let of = |s: &Entity<SessionView>| {
+            let v = s.read(cx);
+            status_of(&v.session().talk, v.story(), cx)
+        };
+        if active && let Some(current) = self.current() {
+            return of(&current);
+        }
+        std::iter::once(root)
+            .chain(self.families.linked(root).iter().copied())
+            .filter_map(|id| self.sessions.iter().find(|s| s.entity_id() == id))
+            .map(|s| {
+                let v = s.read(cx);
+                let st = of(s);
+                (rank(st, look::Stand::of(&v.session().talk) == look::Stand::Off), st)
+            })
+            .min_by_key(|(r, _)| *r)
+            .map_or("", |(_, st)| st)
     }
 
     /// What the strip of tabs shows now, for the tests: the tabs out of sight are those of both strips.
@@ -1791,10 +2248,11 @@ impl DeskView {
 
     /// How a tab looks, for the tests: in front or not, and in which colour.
     pub fn tab_looks(&self, cx: &App) -> Vec<(String, TabLook)> {
-        let mut out = vec![("Board".to_string(), tab_look(self.page == Page::Board, None))];
+        let mut out = vec![("Board".to_string(), TabLook::Board { front: self.page == Page::Board })];
         for view in self.tabs(cx) {
             let v = view.read(cx);
-            out.push((v.title(), tab_look(self.page == Page::Session(view.entity_id()), Some(look::colour(status_of(&v.session().talk, v.story(), cx), cx)))));
+            let active = self.front_root() == Some(view.entity_id());
+            out.push((v.title(), tab_look(active, Some(look::colour(self.tab_status(view.entity_id(), active, cx), cx)))));
         }
         out
     }
@@ -1857,6 +2315,7 @@ impl DeskView {
                     .child(div().text_2xl().font_weight(FontWeight::SEMIBOLD).child("Settings"))
                     // The version and its update, as Cursor has them: one line, one button.
                     .child(row("Updates", "k0 looks for a newer version when it starts and every hour, and downloads it by itself.").child(updates_row(cx)))
+                    .children(self.projects.clone())
                     .child(row("Theme", "Light, dark, or as the Mac is.").child(div().flex().gap_2().children(
                         ThemeChoice::ALL.map(|choice| {
                             pick(format!("theme-{}", choice.key()).into(), choice.label().into(), now.theme == choice)
@@ -2057,6 +2516,11 @@ pub fn server_changed(cx: &mut App) {
 
 impl Render for DeskView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.relink(cx);
+        let row = self.row(cx);
+        if cx.try_global::<Row>() != Some(&row) {
+            cx.set_global(row);
+        }
         let title = match self.page {
             Page::Board => if crate::dev() { "k0 Dev".to_string() } else { "k0".to_string() },
             Page::Settings => "Settings".to_string(),
@@ -2068,6 +2532,9 @@ impl Render for DeskView {
             self.title = title;
         }
         let content: AnyElement = match self.page {
+            Page::Board if self.setup.as_ref().is_some_and(|s| s.read(cx).showing()) => {
+                self.setup.clone().expect("it is there").into_any_element()
+            }
             Page::Board => match self.file.clone() {
                 Some(file) => div()
                     .size_full()
@@ -2132,6 +2599,10 @@ impl Render for DeskView {
                 )
             })
             .child(self.tab_bar(window, cx))
+            // What a session's coloured bar is to its tab, thin: the board has nothing to say in it.
+            .when(self.page == Page::Board, |d| {
+                d.child(div().id("board-line").test_support().w_full().flex_none().h(px(BOARD_LINE)).bg(cx.theme().button_primary))
+            })
             .child(
                 div().relative().flex_1().min_h_0().child(content).when(self.confirm_switch, |d| d.child(self.switch_sheet(cx))).when_some(self.search.clone(), |d, search| {
                     d.child(
@@ -2170,6 +2641,15 @@ impl Render for DeskView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[::core::prelude::v1::test]
+    fn the_key_is_not_the_name() {
+        assert_eq!(parted("K1724-Context"), ("K1724-", "Context"));
+        assert_eq!(parted("K7-A-B"), ("K7-", "A-B"));
+        for whole in ["Kitchen-Sink", "K-9", "K12", "Just looking", ""] {
+            assert_eq!(parted(whole), ("", whole));
+        }
+    }
 
     #[::core::prelude::v1::test]
     fn stopped_then_red_then_orange_then_yellow_then_blue_then_white() {

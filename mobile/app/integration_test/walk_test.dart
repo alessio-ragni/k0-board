@@ -62,7 +62,13 @@ void main() {
     await until(find.textContaining('for you'));
     await shot('02-waiting');
     final wide = find.text('k0').evaluate().isEmpty;
-    Future<void> home() => wide ? tap(find.textContaining('Waiting')) : tap(find.text('k0'));
+    // On a low screen the list has scrolled, and what is at its top is not there until it goes back.
+    Future<void> home() async {
+      if (!wide) return tap(find.text('k0'));
+      await t.drag(find.byType(ListView).first, const Offset(0, 3000));
+      await settle();
+      await tap(find.textContaining('Waiting'));
+    }
 
     // Claude's words, a line of a list quoted, the list under a slash.
     await tap(find.text('Try-The-Phone'));
@@ -104,6 +110,8 @@ void main() {
     await settle();
     await tap(find.text('Send'));
     await until(find.textContaining('Queued — goes after you answer', findRichText: true));
+    // Answer is there only once every question has its answer.
+    expect(find.text('Answer'), findsNothing);
     await tap(find.text('Next question →'));
     await tap(find.text('Large'));
     await shot('08-last-question');
@@ -159,6 +167,8 @@ void main() {
     expect(k0.stories.length, before + 1);
 
     await home();
+    await t.drag(find.byType(ListView).first, const Offset(0, -3000));
+    await settle();
     await tap(find.text('Connection to your Mac'));
     await shot('15-connection');
 

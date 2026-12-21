@@ -13,6 +13,7 @@ pub mod files;
 pub mod git;
 pub mod idle;
 pub mod launcher;
+pub mod logbook;
 pub mod machine;
 pub mod mode;
 pub mod names;
@@ -20,9 +21,11 @@ pub mod pdf;
 pub mod platform;
 pub mod print;
 pub mod prices;
+pub mod recent;
 pub mod run;
 pub mod servers;
 pub mod sessions;
+pub mod setup;
 pub mod sync;
 pub mod talks;
 pub mod tickets;
@@ -45,12 +48,15 @@ pub struct State {
     pub dictate: dictate::State,
     pub git: git::State,
     pub launcher: launcher::State,
+    pub logbook: logbook::State,
     pub machine: machine::State,
     pub mobile: crate::mobile::State,
     pub mode: mode::State,
     pub names: names::State,
     pub pdf: pdf::State,
+    pub recent: recent::State,
     pub servers: servers::State,
+    pub setup: setup::State,
     pub sync: sync::State,
     pub talks: talks::State,
     pub tickets: tickets::State,

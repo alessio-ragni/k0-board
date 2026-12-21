@@ -1,6 +1,7 @@
 ---
 name: k0-uat
 description: The UAT of a k0 story — Claude tries the finished product for real, step by step, with a picture of each, and asks the user only what needs a person. Use for "/k0-uat", "do the UAT", "try it for real", "fai l'UAT", "prova tutto tu", "fammi vedere che funziona". Never start it unasked. Not the decisions (/k0-verify) nor the automatic tests.
+allowed-tools: Bash(curl -sS --max-time 10 --data-binary @- http://127.0.0.1:4319/api/backlog/*)
 ---
 
 # /k0-uat [story key | a UAT file]
@@ -14,16 +15,30 @@ It is never compulsory and never starts by itself. Small stories do without one.
 
 ## 1. The story, and the UAT it has
 
+What was written after the command: $ARGUMENTS
+
+The story, as k0 gave it while this skill was opening:
+
+```!
+curl -sS --max-time 10 --data-binary @- http://127.0.0.1:4319/api/backlog/brief/${CLAUDE_SESSION_ID} <<'K0_WORDS'
+$ARGUMENTS
+K0_WORDS
+true
+```
+
+**That is the story, already read: make no call for it.** It is the one named after the command or, with
+none named, the one this session is on. Everything is in it: the body, the plan, the decisions still
+standing (`label`, `text`), the rounds, what it `waits_on`, the checks, the last lines of the Log, the
+UAT, the `session`. What is empty is left out: no `plan` means it has none. `$STORY_ID` below is its
+`id`, a number. Do not fetch the list of every story, and do not ask the user for what is here.
+
+Only when no story is up there, or it is not the one the user means, ask for it (`key=K42` for one
+named, empty for this session's own, which k0 finds from `$$`):
+
 ```bash
 curl -sS --max-time 30 --get --data-urlencode "pid=$$" --data-urlencode "key=" \
   "http://127.0.0.1:${K0_PORT:-4319}/api/backlog/brief"
 ```
-
-`key=K42` for the story named; empty for the one this session is on, which k0 finds from `$$`. One
-call and everything is in it: the body, the plan, the decisions still standing (`label`, `text`), the
-rounds, what it `waits_on`, the checks, the last lines of the Log, the UAT, the `session`. What is
-empty is left out: no `plan` means it has none. `$STORY_ID` below is its `id`, a number. Read it
-once; do not fetch the list of every story, and do not ask the user for what is here.
 
 - `curl` cannot connect → k0 is not running. Say so (`k0-board start`, or the tray icon →
   *Restart*) and **stop**.
@@ -165,13 +180,25 @@ has been done, a few at a time at most, never all of them at the end.
   because a test covers it.
 - `note` is one sentence in the user's language: what was on the screen; for a `fail`, what came
   instead; for a `blocked`, exactly what is needed. No passwords, codes, or details of real people.
-- **A picture of every step with something to see**, and of every `fail`: the user was not there, and k0 plays
-  them back one after the other (*▶ Play* in the UAT), each with what was done and how it went. `shot` is its
+- **A picture of every step with something to see**, and of every `fail`: the user was not there, and k0 shows
+  them one at a time (*Pictures* in the UAT), each with what was done and how it went. `shot` is its
   name, in the folder named by `pictures` in what `/uat` answers (`mkdir -p` it), called after the step, `1.4.png`.
   Where the browser may only write somewhere else, save it there and move it.
-  Cut it round what the step is about — the element (`take_screenshot` with its `uid`), not the page —
-  with enough around it to know where one is, and 700 px wide at most; the whole window for a `fail`. Never of a page with a
+  Cut it as close as it can be to what the step is about — the smallest element that holds it
+  (`take_screenshot` with its `uid`), never the page — and 700 px wide at most; the whole window for a `fail`. Never of a page with a
   password, a code, or somebody's real details on it. They stay on this computer, and go 30 days after the story is closed.
+- **Say where to look.** k0 draws a red number on each thing to look at, and its words under the picture. Beside
+  `1.4.png` write `1.4.json`: `{"look": [{"x": 24, "y": 80, "w": 210, "h": 32, "says": "The total, with the discount"}]}`,
+  in the picture's own pixels. One thing, two when the step is about both, three at most; `says` is six words at
+  most, in the user's language, and names what is seen, not what was done. Draw nothing on the picture yourself.
+  In a browser, `evaluate_script` with the `uid` of what was photographed and then of each thing gives the numbers:
+
+  ```js
+  (box, ...things) => { const b = box.getBoundingClientRect(), d = devicePixelRatio
+    return things.map(t => { const r = t.getBoundingClientRect(); return { x: (r.x - b.x) * d, y: (r.y - b.y) * d, w: r.width * d, h: r.height * d } }) }
+  ```
+
+  A mark that falls on the wrong thing is worse than none: when in doubt, leave it out.
 - **Pictures are for the user, not for you.** What the page says in words (a snapshot, a script that reads the
   text) is your proof; open a picture only when the thing to judge is how it looks.
 - **Few rounds.** Each command reads the whole conversation again, and that is what a UAT costs, far more than
@@ -204,8 +231,7 @@ When nothing more can be done alone:
 2. close the pages you opened and what you started;
 3. tell the user, shortly: how many steps went well; **each `fail`**, with its number and what happened;
    what works but is not right, a line each; then **one list of what needs them**, each with its number, where to go and what to look at. The
-   window shows the rest: do not repeat it;
-4. append two lines to the story's Log (`POST …/story/$STORY_ID/log`, `{"text": "…"}`).
+   window shows the rest: do not repeat it. Nothing goes in the Log: the steps and their notes are on the story.
 
 When they have done theirs, pick up from what is left. A `fail` does not stop a story from being closed;
 it is said out loud before it is.

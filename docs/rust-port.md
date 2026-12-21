@@ -69,7 +69,7 @@ Il lavoro è un'epica, da tagliare in storie sulla board (via `/k0-epic` o `/k0-
 5. **Finestra unica con linguette**: rifare `desk.rs` attorno a una sola finestra con barra linguette disegnata in proprio (titolo colorato per stato), ⌘0 board, ⌘1…⌘5 ordinate per urgenza, poi recenza, ⌘K ricerca, a tutto schermo.
 6. **Barra sessione**: pulsanti a destra per effort, modello e modi (con tooltip), Verify/Done più le skill recenti per progetto, senza Commit/Push.
 7. **Domande**: avanzamento automatico alla domanda successiva; testo libero con bordo giallo, inviato insieme alla scelta (`asks.rs`).
-8. **Board nativa**: colonne per repo, post-it con colori di stato, epiche, frecce (disegno, flip, rimozione, trascinamento su una repo), zoom e pan, Kanban/List, filtri sugli stati, flag e sole, segno git, globo dei dev server.
+8. **Board nativa**: colonne per repo, post-it con colori di stato, epiche, frecce (disegno, flip, rimozione, trascinamento su una repo), zoom e pan, Board/List, filtri sugli stati, flag e sole, segno git, globo dei dev server.
 9. **File**: visore interno a metà o a tutto schermo (markdown impaginato, codice colorato, export PDF).
 10. **Impostazioni**: schermata interna, `~/.k0-desk/settings.json`, ⌘+ e ⌘−, tema Terminale scuro; API `/api/settings` più una skill `k0-settings` perché Claude possa cambiarle.
 11. **Integrati**: menubar (icona di stato, notifiche, modi di alimentazione con caffeinate/pmset) e Dictate (tasto Control globale, motori Apple/Whisper) dentro la app.

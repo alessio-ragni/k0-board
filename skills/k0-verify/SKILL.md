@@ -1,6 +1,7 @@
 ---
 name: k0-verify
 description: Checks a finished k0 story against every decision taken, one at a time, with evidence, then its checklist. Use for "/k0-verify", "check it against what we decided", "verifica la storia", "controlla le decisioni". Not a code review, and does not close (/k0-done).
+allowed-tools: Bash(curl -sS --max-time 10 --data-binary @- http://127.0.0.1:4319/api/backlog/*)
 ---
 
 # /k0-verify [story key]
@@ -10,16 +11,30 @@ verdict, one piece of evidence — and no summary standing in for the row.
 
 ## Before anything
 
+What was written after the command: $ARGUMENTS
+
+The story, as k0 gave it while this skill was opening:
+
+```!
+curl -sS --max-time 10 --data-binary @- http://127.0.0.1:4319/api/backlog/brief/${CLAUDE_SESSION_ID} <<'K0_WORDS'
+$ARGUMENTS
+K0_WORDS
+true
+```
+
+**That is the story, already read: make no call for it.** It is the one named after the command or, with
+none named, the one this session is on. Everything is in it: the body, the plan, the decisions still
+standing (`label`, `text`), the rounds, what it `waits_on`, the checks, the last lines of the Log, the
+UAT, the `session`. What is empty is left out: no `plan` means it has none. `$STORY_ID` below is its
+`id`, a number. Do not fetch the list of every story, and do not ask the user for what is here.
+
+Only when no story is up there, or it is not the one the user means, ask for it (`key=K42` for one
+named, empty for this session's own, which k0 finds from `$$`):
+
 ```bash
 curl -sS --max-time 30 --get --data-urlencode "pid=$$" --data-urlencode "key=" \
   "http://127.0.0.1:${K0_PORT:-4319}/api/backlog/brief"
 ```
-
-`key=K42` for the story named; empty for the one this session is on, which k0 finds from `$$`. One
-call and everything is in it: the body, the plan, the decisions still standing (`label`, `text`), the
-rounds, what it `waits_on`, the checks, the last lines of the Log, the UAT, the `session`. What is
-empty is left out: no `plan` means it has none. `$STORY_ID` below is its `id`, a number. Read it
-once; do not fetch the list of every story, and do not ask the user for what is here.
 
 - `curl` cannot connect → k0 is not running. Say so (`k0-board start`, or the tray icon →
   *Restart*) and **stop**.
@@ -198,12 +213,7 @@ this session has finished. When `/k0-done` is what ran this check, hand back to 
   and then verify again as a new run.
 - Checks still waiting on him → say what you need from him and stop there.
 
-Last, append what happened to the story's log:
-
-```bash
-curl -sS --max-time 30 -X POST "http://127.0.0.1:${K0_PORT:-4319}/api/backlog/story/$STORY_ID/log" \
-  -H 'content-type: application/json' -d @"$SCRATCH/k0-log.json"        # { "text": "…", "session_id": "…" }
-```
+Nothing goes in the Log: the verdicts are on the story, run by run, and k0 writes the Log by itself.
 
 ## Rules
 

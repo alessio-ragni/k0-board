@@ -183,6 +183,7 @@ fn come_forward(cx: &mut App) {
     cx.activate(true);
     #[cfg(target_os = "macos")]
     if std::env::current_exe().is_ok_and(|exe| exe.ancestors().any(|p| p.extension().is_some_and(|e| e == "app"))) {
+        // Mac only.
         let _ = std::process::Command::new("osascript")
             .args(["-e", "tell application id \"com.k0-board.desk\" to activate"])
             .spawn();

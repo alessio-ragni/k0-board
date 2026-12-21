@@ -212,7 +212,7 @@ out and how many of them postponed, and the one to start with — which you get 
 `--get --data-urlencode "repo=$REPO"` — and not from your own reading of the list.
 
 Then one line saying where to see the whole thing: the board's **Roadmap** view for this
-repository — next to Kanban and List — draws every open epic in order, this one with its stories,
+repository — next to Board and List — draws every open epic in order, this one with its stories,
 its why, what was left out and its three themes. A theme never gone through shows there as
 missing. No estimate of how long any of it will take, here or anywhere: a model's guess at
 duration is worthless.

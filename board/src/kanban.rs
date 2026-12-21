@@ -273,7 +273,6 @@ impl BoardView {
             return (div().into_any_element(), Some(said));
         };
         let lane = self.lane_epic();
-        let only = if lane.is_some() { String::new() } else { self.prefs.repo.clone() };
         let (pool, visible) = self.pool();
         let mut columns: Vec<(Column, Vec<Story>)> = b
             .settled
@@ -291,7 +290,7 @@ impl BoardView {
         if b.mode == "driving" {
             columns.sort_by(|a, b| logic::by_attention(&a.1[0], &b.1[0]));
         }
-        let split = if lane.is_some() || !only.is_empty() {
+        let split = if lane.is_some() {
             logic::Split { open: columns.iter().map(|c| c.0.path.clone()).collect(), old: vec![], alive: HashSet::new() }
         } else {
             let paths: Vec<String> = columns.iter().map(|c| c.0.path.clone()).collect();
@@ -313,7 +312,7 @@ impl BoardView {
         for (col, stories) in &shown {
             row = row.child(self.column(col, stories, lane.is_some(), split.alive.contains(&col.path), card_w, l, &b, cx));
         }
-        if lane.is_none() && only.is_empty() {
+        if lane.is_none() {
             let old: Vec<&Column> = columns.iter().filter(|(c, _)| !open.contains(&c.path)).map(|(c, _)| c).collect();
             if !old.is_empty() {
                 row = row.child(self.old_column(old, &split.alive, card_w, l, cx));
@@ -322,19 +321,21 @@ impl BoardView {
             let mut others: Vec<_> = b.settled.projects.iter().filter(|p| !have.contains(p.path.as_str())).cloned().collect();
             others.sort_by_key(|p| p.name.to_lowercase());
             if !others.is_empty() {
-                row = row.child(self.repos_column("Others", others.into_iter().map(|p| (p.path, p.name, p.git, false)).collect(), false, card_w, l, cx));
+                // Others than what? With no story anywhere they are simply the projects.
+                let name = if columns.is_empty() { "Projects" } else { "Others" };
+                row = row.child(self.repos_column(name, others.into_iter().map(|p| (p.path, p.name, p.git, false)).collect(), false, card_w, l, cx));
             }
         }
         let empty = shown.is_empty().then(|| {
             let away = pool.iter().filter(|s| s.parent_story_id.is_none()).count();
-            match (&lane, only.is_empty()) {
-                (Some(e), _) if away > 0 => {
+            match &lane {
+                Some(e) if away > 0 => {
                     let many = if away == 1 { "1 story, hidden".to_string() } else { format!("{away} stories, all hidden") };
                     format!("{} has {many} by the filters.", e.key)
                 }
-                (Some(e), _) => format!("Nothing in {} yet.", e.key),
-                (None, false) => format!("Nothing in {} — or the filters have put it all away.", self.name_of(&only)),
-                (None, true) => "The dashboard is empty. Add your first story.".into(),
+                Some(e) => format!("Nothing in {} yet.", e.key),
+                None if away > 0 => "Nothing here: the filters have put it all away.".into(),
+                None => "The dashboard is empty. Add your first story.".into(),
             }
         });
         (row.into_any_element(), empty)
@@ -810,14 +811,11 @@ impl BoardView {
                         d.child(
                             div()
                                 .id(SharedString::from(format!("type-{id}"))).test_support()
-                                .px(u(6.))
-                                .py(u(1.))
-                                .rounded(u(4.))
-                                .border_1()
-                                .border_color(soft)
-                                .text_size(u(11.6))
-                                .tooltip(tip("Its type"))
-                                .child(s.kind.clone()),
+                                // The icon alone: the word is under the pointer, and said to who cannot see.
+                                .role(Role::Image)
+                                .aria_label(s.kind.clone())
+                                .tooltip(tip(s.kind.clone()))
+                                .child(glyph(Glyph::of_type(&s.kind), u(15.), soft)),
                         )
                     })
                     .when(backlog && !s.module.is_empty(), |d| {

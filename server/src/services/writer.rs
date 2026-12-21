@@ -69,10 +69,13 @@ impl Default for State {
 
 /// `CLAUDE()`: the executable named by the test seam or `K0_CLAUDE` (a path that is not there
 /// counts as not there), else `claude` looked for in the usual places and along `PATH`.
-fn claude(app: &App) -> Option<String> {
+pub fn claude(app: &App) -> Option<String> {
     let named = app.svc.writer.claude.lock().unwrap().clone().or_else(|| std::env::var("K0_CLAUDE").ok());
     if let Some(named) = named.filter(|n| !n.is_empty()) {
         return Path::new(&named).exists().then_some(named);
+    }
+    if cfg!(windows) {
+        return k0_engine::launch::find_claude().map(|p| p.to_string_lossy().into_owned());
     }
     let home = &app.cfg.home;
     let c = [

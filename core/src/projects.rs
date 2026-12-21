@@ -33,8 +33,10 @@ pub fn is_dir(p: &str) -> bool {
 
 /// `path.basename`.
 pub fn project_name(p: &str) -> String {
-    let t = p.trim_end_matches('/');
-    t.rsplit('/').next().unwrap_or("").to_string()
+    // On Windows a path is cut at a backslash as well as at `/`.
+    let cut = |c: char| c == '/' || cfg!(windows) && c == '\\';
+    let t = p.trim_end_matches(cut);
+    t.rsplit(cut).next().unwrap_or("").to_string()
 }
 
 /// `path.extname`, lowercased.
@@ -144,18 +146,58 @@ impl Project {
     }
 }
 
+/// Where the projects are looked for.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Scope {
+    /// The person's own folder and Claude Code's list: a k0 from before the folder was asked.
+    Home,
+    /// Nobody has said yet: nothing is read, only the repositories stories are in.
+    Unchosen,
+    /// Every folder directly inside this one, and the repositories stories are in.
+    Folder(PathBuf),
+}
+
+/// Not a project whatever it is in: hidden, the system's own, or what tools leave behind.
+fn passed_over(e: &std::fs::DirEntry, name: &str) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt as _;
+        const HIDDEN_OR_SYSTEM: u32 = 0x2 | 0x4;
+        if e.metadata().is_ok_and(|m| m.file_attributes() & HIDDEN_OR_SYSTEM != 0) {
+            return true;
+        }
+    }
+    let _ = e;
+    name.starts_with('.') || name.starts_with('$') || SKIP.contains(&name)
+}
+
 pub struct Projects {
     home: PathBuf,
+    scope: Mutex<Scope>,
     seen: Mutex<Option<(Instant, Vec<Project>)>>,
 }
 
 impl Projects {
     pub fn new(home: impl Into<PathBuf>) -> Projects {
-        Projects { home: home.into(), seen: Mutex::new(None) }
+        Projects { home: home.into(), scope: Mutex::new(Scope::Home), seen: Mutex::new(None) }
     }
 
     pub fn forget(&self) {
         *self.seen.lock().unwrap() = None;
+    }
+
+    pub fn scope(&self) -> Scope {
+        self.scope.lock().unwrap().clone()
+    }
+
+    /// Where to look from now on. What was found elsewhere is forgotten at once.
+    pub fn look_in(&self, scope: Scope) {
+        let mut now = self.scope.lock().unwrap();
+        if *now != scope {
+            *now = scope;
+            drop(now);
+            self.forget();
+        }
     }
 
     fn last_used(&self) -> Vec<(String, f64)> {
@@ -205,8 +247,24 @@ impl Projects {
                 paths.push(p);
             }
         };
+        let scope = self.scope();
+        if let Scope::Folder(root) = &scope {
+            // A folder that is a repository itself is a project too: somebody may keep them all in one.
+            if root.join(".git").exists() {
+                add(root.to_string_lossy().to_string(), &mut paths);
+            }
+            for e in std::fs::read_dir(root).into_iter().flatten().flatten() {
+                let name = e.file_name().to_string_lossy().to_string();
+                let dir = root.join(&name).to_string_lossy().to_string();
+                if !passed_over(&e, &name) && is_dir(&dir) {
+                    add(dir, &mut paths);
+                }
+            }
+        }
         let skip = home_skip_list();
-        if let Ok(entries) = std::fs::read_dir(&self.home) {
+        if scope == Scope::Home
+            && let Ok(entries) = std::fs::read_dir(&self.home)
+        {
             for e in entries.flatten() {
                 let name = e.file_name().to_string_lossy().to_string();
                 if name.starts_with('.') || skip.contains(name.as_str()) {
@@ -218,7 +276,7 @@ impl Projects {
                 }
             }
         }
-        for dir in &claude_order {
+        for dir in claude_order.iter().filter(|_| scope == Scope::Home) {
             if dir.contains("/.claude-worktrees/") {
                 continue;
             }
@@ -232,11 +290,12 @@ impl Projects {
             }
         }
         let home = self.home.to_string_lossy().to_string();
-        paths.retain(|p| *p != home);
+        paths.retain(|p| *p != home || scope == Scope::Folder(self.home.clone()));
         let mut list: Vec<Project> = paths
             .into_iter()
             .map(|dir| {
-                let known = from_claude.contains_key(&dir)
+                let known = matches!(scope, Scope::Folder(_))
+                    || from_claude.contains_key(&dir)
                     || mine_map.contains_key(&dir)
                     || Path::new(&dir).join(".git").exists()
                     || has_docs(Path::new(&dir))
@@ -266,6 +325,13 @@ impl Projects {
                 return Ok(Some(repo.to_string()));
             }
         }
+        // The same folder written another way — on Windows `\\?\C:\…` beside `C:\…`, or a short
+        // name beside the long one: the folder on disk decides.
+        let Ok(real) = std::fs::canonicalize(repo) else { return Ok(None) };
+        let same = |p: &str| std::fs::canonicalize(p).is_ok_and(|q| q == real);
+        if self.list(db)?.iter().any(|p| same(&p.path)) {
+            return Ok(Some(repo.to_string()));
+        }
         Ok(None)
     }
 }
@@ -292,6 +358,34 @@ mod tests {
         assert_eq!(locale_compare("a", "A"), Ordering::Less);
         assert_eq!(locale_compare("k0-desk", "k0desk"), Ordering::Less);
         assert_eq!(locale_compare("x2", "xa"), Ordering::Less);
+    }
+
+    #[test]
+    fn only_the_folder_that_was_chosen() {
+        let dir = std::env::temp_dir().join(format!("k0-scope-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for d in ["home/Contacts", "home/old", "work/shop/src", "work/notes", "work/.hidden", "work/node_modules"] {
+            std::fs::create_dir_all(dir.join(d)).unwrap();
+        }
+        std::fs::write(dir.join("work/read me.txt"), "a file is not a project").unwrap();
+        std::fs::write(dir.join("work/shop/main.rs"), "fn main() {}").unwrap();
+        let claude = serde_json::json!({"projects": {(dir.join("home/old").to_string_lossy()): {"lastStartTime": 5}}});
+        std::fs::write(dir.join("home/.claude.json"), claude.to_string()).unwrap();
+        let db = Db::open(&dir.join("k0.db").to_string_lossy()).unwrap();
+        let projects = Projects::new(dir.join("home"));
+        let names = |p: &Projects| p.list(&db).unwrap().into_iter().map(|p| p.name).collect::<Vec<_>>();
+        assert!(names(&projects).contains(&"old".to_string()), "as it always was");
+
+        projects.look_in(Scope::Unchosen);
+        assert_eq!(names(&projects), Vec::<String>::new(), "nothing is read before somebody says where");
+
+        projects.look_in(Scope::Folder(dir.join("work")));
+        assert_eq!(names(&projects), ["notes", "shop"], "the folders directly inside, git or not, and nothing of the home");
+        assert!(projects.list(&db).unwrap().iter().all(|p| p.known), "each of them is on the board");
+
+        projects.look_in(Scope::Folder(dir.join("gone")));
+        assert_eq!(names(&projects), Vec::<String>::new());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

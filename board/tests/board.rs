@@ -417,10 +417,21 @@ fn zoom_and_pan() {
 
 fn filters_columns_and_the_lane() {
     let mut r = rig(false);
+    r.frame();
+    assert!(f32::from(r.bounds("top-bar").size.height) <= 48., "one thin row: {:?}", r.bounds("top-bar"));
+    r.click("state-filter");
+    under(&mut r, "state-filter", "state-menu");
+    r.shot("state-menu");
     r.click("filter-BACKLOG");
-    assert!(!r.has(note(5)), "the pill takes Backlog off the board");
+    assert!(!r.has(note(5)), "the line takes Backlog off the board");
+    r.click("filter-IDLE");
+    assert!(r.has("state-menu"), "it stays open, to switch more than one");
+    r.click("filter-IDLE");
     r.click("filter-BACKLOG");
     assert!(r.has(note(5)));
+    r.on(|w, cx| w.press("escape", cx));
+    r.settle();
+    assert!(!r.has("state-menu"), "Esc shuts it");
     r.click(SharedString::from(format!("fold-{R}payments")));
     assert!(!r.has(SharedString::from(format!("column-{R}payments"))), "put away");
     assert!(r.has(SharedString::from(format!("Old-{R}payments"))), "into Old");
@@ -514,8 +525,14 @@ fn the_roadmap(dark: bool) {
     r.shot("roadmap-story");
     r.on(|w, cx| w.press("escape", cx));
     r.settle();
+    // The repository is picked in the title, and is the road's alone: the board has them all.
+    r.click("repo-filter");
+    under(&mut r, "repo-filter", "repo-menu");
+    r.click("repo-filter");
     r.click("kanban");
-    assert!(!r.with(|v, _, _| v.is_roadmap()), "Kanban takes the road away");
+    assert!(!r.with(|v, _, _| v.is_roadmap()), "Board takes the road away");
+    assert!(!r.has("repo-filter"), "no repository to pick over the board");
+    assert!(r.has(SharedString::from(format!("column-{R}site"))), "and every column is there");
 }
 
 fn the_tickets(dark: bool) {
@@ -526,10 +543,12 @@ fn the_tickets(dark: bool) {
     assert!(r.has("ticket-T7"), "every ticket is a row");
     assert!(r.has("link-T12-1") && r.has("ticket-story-row-T12"), "its links and its story are columns");
     r.shot("tickets");
-    // The pills and the menu of the bar count here too.
+    // The menus of the bar count here too.
+    r.click("type-filter");
     r.click("type-filter-Bug");
     assert!(!r.has("ticket-T12") && r.has("ticket-T10"));
     r.click("type-filter-Bug");
+    r.click("type-filter");
     r.with(|v, _, cx| v.show_tickets(&format!("{R}k0-desk"), cx));
     r.appears("ticket-T12");
     assert!(r.asked().iter().any(|(_, p, _)| p.starts_with("/api/tickets?repo=")), "one repository's, when one is chosen");
@@ -622,13 +641,24 @@ fn types_and_modules(dark: bool) {
     assert!(!r.has("type-6"), "a note nobody labelled wears nothing");
     r.shot("labels");
 
+    r.click("type-filter");
+    under(&mut r, "type-filter", "type-menu");
+    r.shot("type-menu");
     r.click("type-filter-Bug");
-    assert!(!r.has(note(5)) && r.has(note(6)), "the Bug pill takes the bugs off the board");
+    assert!(!r.has(note(5)) && r.has(note(6)), "Bug switched off takes the bugs off the board");
     r.click("type-filter-none");
     assert!(!r.has(note(6)), "None takes the stories with no type");
     r.click("type-filter-Bug");
     r.click("type-filter-none");
-    assert!(r.has(note(5)) && r.has(note(6)));
+    r.click("type-filter");
+    assert!(!r.has("type-menu"), "its own button shuts it");
+    r.click("type-filter");
+    r.click("state-filter");
+    assert!(r.has("state-menu") && !r.has("type-menu"), "one click from a menu to another");
+    r.click("state-menu-scrim");
+    assert!(!r.has("state-menu"), "a click elsewhere shuts it");
+    assert!(r.has(note(5)), "the bugs are back");
+    assert!(r.has(note(6)), "and those with no type");
 
     r.click("module-filter");
     assert!(r.has("module-menu"));
@@ -639,9 +669,6 @@ fn types_and_modules(dark: bool) {
     r.click("module-filter");
     r.click(("module-row", 0usize));
     assert!(r.has(note(6)), "All modules again");
-    r.click("repo-filter");
-    under(&mut r, "repo-filter", "repo-menu");
-    r.click("repo-filter");
 
     let at = r.bounds(note(5)).center();
     r.on(|w, cx| w.pointer_move(at, None, cx));
@@ -692,13 +719,19 @@ fn the_bar_the_globe_and_new_things() {
     r.cx.advance_clock(Duration::from_millis(300));
     let asked = r.asked();
     assert!(asked.iter().any(|(_, p, b)| p == "/api/server" && b["action"] == "stop" && b["path"] == format!("{R}site")), "{asked:?}");
-    // The modes: one is lit, another is asked for.
+    // The modes: the one in use is in the bar, another is asked for from its menu.
+    assert!(!r.has("mode-sleep"));
+    r.click("mode");
+    under(&mut r, "mode", "mode-menu");
+    r.shot("mode-menu");
     r.click("mode-sleep");
+    assert!(!r.has("mode-menu"), "picked, and shut");
     let asked = r.asked();
     assert!(asked.iter().any(|(_, p, b)| p == "/api/mode" && b["mode"] == "sleep"), "{asked:?}");
     // The plus: Story or Epic; an epic is a session that opens on /k0-epic.
     r.click("new-story");
     assert!(r.has("new-menu"));
+    under(&mut r, "new-story", "new-menu");
     r.shot("new-menu");
     r.click("new-kind-epic");
     assert!(r.has("epic-new"));

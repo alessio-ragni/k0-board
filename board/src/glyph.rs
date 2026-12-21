@@ -26,12 +26,30 @@ pub enum Glyph {
     Files,
     Fit,
     Close,
-    Log,
-    Usage,
     Sleep,
     Away,
     Nerd,
     Driving,
+    Bug,
+    Feature,
+    Change,
+    Question,
+    Chore,
+    Tag,
+}
+
+impl Glyph {
+    /// The icon of a story's type: the only table of them. A type a project added has the tag.
+    pub fn of_type(kind: &str) -> Glyph {
+        match kind {
+            "Bug" => Glyph::Bug,
+            "Feature" => Glyph::Feature,
+            "Change" => Glyph::Change,
+            "Question" => Glyph::Question,
+            "Chore" => Glyph::Chore,
+            _ => Glyph::Tag,
+        }
+    }
 }
 
 /// `(svg path, filled)` pieces in a 24×24 box, and the stroke width.
@@ -79,8 +97,6 @@ fn shape(g: Glyph) -> (&'static [(&'static str, bool)], f32) {
         Files => (&[("M18 11a7 7 0 1 1-14 0a7 7 0 1 1 14 0", false), ("M20 20l-4.2-4.2", false)], 2.0),
         Fit => (&[("M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5", false)], 2.0),
         Close => (&[("M6 6l12 12M18 6L6 18", false)], 2.0),
-        Log => (&[("M4 7h16M4 12h11M4 17h7", false)], 2.0),
-        Usage => (&[("M5 20V11M12 20V5M19 20v-6", false)], 2.0),
         Sleep => (&[("M14 4h5l-5 6h5", false), ("M4 12h8l-8 8h8", false)], 2.0),
         Away => (
             &[
@@ -113,6 +129,33 @@ fn shape(g: Glyph) -> (&'static [(&'static str, bool)], f32) {
             ],
             2.0,
         ),
+        Bug => (
+            &[
+                ("M16.5 14a4.5 6 0 1 1-9 0a4.5 6 0 1 1 9 0", false),
+                ("M12 11v9", false),
+                ("M9.8 6L8 3.5M14.2 6L16 3.5", false),
+                ("M7.5 12L4 10M16.5 12L20 10M7.5 15H3.5M16.5 15H20.5M8.2 17.5L5 20M15.8 17.5L19 20", false),
+            ],
+            2.0,
+        ),
+        Feature => (&[("M12 3Q12.8 11.2 21 12Q12.8 12.8 12 21Q11.2 12.8 3 12Q11.2 11.2 12 3Z", false)], 2.0),
+        Change => (&[("M4 8h16M16 4l4 4-4 4", false), ("M20 16H4M8 12l-4 4 4 4", false)], 2.0),
+        Question => (
+            &[
+                ("M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0", false),
+                ("M9.3 9.5C9.3 6.2 14.7 6.2 14.7 9.5C14.7 11.6 12 11.8 12 13.8", false),
+                ("M12.6 17a0.6 0.6 0 1 1-1.2 0a0.6 0.6 0 1 1 1.2 0", true),
+            ],
+            2.0,
+        ),
+        Chore => (
+            &[(
+                "M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76Z",
+                false,
+            )],
+            2.0,
+        ),
+        Tag => (&[("M4 4h7.5L20 12.5L12.5 20L4 11.5Z", false), ("M9.2 8a1.2 1.2 0 1 1-2.4 0a1.2 1.2 0 1 1 2.4 0", true)], 2.0),
     }
 }
 

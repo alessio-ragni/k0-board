@@ -321,3 +321,13 @@ String clock(int since, int now) {
       ? '${n ~/ 60}m ${two(n % 60)}s'
       : '${n ~/ 3600}h ${two(n % 3600 ~/ 60)}m';
 }
+
+/// The icon of a story's type, as on the board's notes; a type a project added has the tag.
+IconData iconOf(String type) => switch (type) {
+  'Bug' => Icons.bug_report_outlined,
+  'Feature' => Icons.auto_awesome_outlined,
+  'Change' => Icons.swap_horiz_rounded,
+  'Question' => Icons.help_outline_rounded,
+  'Chore' => Icons.build_outlined,
+  _ => Icons.sell_outlined,
+};

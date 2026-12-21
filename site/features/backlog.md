@@ -19,7 +19,7 @@ work on. **A task** is a story cut out of another one. Each gets a key, `K150`: 
 your whole account, the same in every repository and on every machine, never reused.
 
 **A type and a module** say what a story is at a glance. The type is the kind of work: Bug, Feature,
-Change, Question or Chore. The module is the area of the application it is about, from the list of the
+Change, Question or Chore, each with its icon on the note. The module is the area of the application it is about, from the list of the
 project its repository is in; a repository in no project has types and no modules. The commands choose
 both when they make a story, and you correct them in its editor.
 

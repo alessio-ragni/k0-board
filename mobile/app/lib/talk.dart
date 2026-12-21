@@ -203,7 +203,22 @@ class _TalkViewState extends State<TalkView> {
 
   void _typed() {
     k0.drafts[session.id] = _box.text;
+    k0.keepDrafts();
     setState(() {});
+  }
+
+  /// Words said earlier, which reached the Mac only now, are already in the draft: the box shows them.
+  late int _landed = k0.landed;
+  void _takeLanded() {
+    if (_landed == k0.landed) return;
+    _landed = k0.landed;
+    final now = k0.drafts[session.id] ?? '';
+    if (now != _box.text) {
+      _box.value = TextEditingValue(
+        text: now,
+        selection: TextSelection.collapsed(offset: now.length),
+      );
+    }
   }
 
   void _news() {
@@ -278,7 +293,7 @@ class _TalkViewState extends State<TalkView> {
   }
 
   Future<void> _speak(TextEditingController into) async {
-    final said = await listen(context, k0);
+    final said = await listen(context, k0, session.id);
     if (said == null || said.isEmpty || !mounted) return;
     into.text = joined(into.text, said);
     into.selection = TextSelection.collapsed(offset: into.text.length);
@@ -554,15 +569,27 @@ class _TalkViewState extends State<TalkView> {
     ];
   }
 
-  bool _answerable(Map<String, dynamic> a) => _said(a).any((t) => t.isNotEmpty);
+  /// Every question has its answer, a choice or words: until then Answer is not there.
+  bool _answerable(Map<String, dynamic> a) => _said(a).every((t) => t.isNotEmpty);
+
+  /// The next question without an answer: after this one, then from the first.
+  int? _missing(Map<String, dynamic> a) {
+    final said = _said(a), at = _of(a).at;
+    for (var n = 1; n < said.length; n++) {
+      final q = (at + n) % said.length;
+      if (said[q].isEmpty) return q;
+    }
+    return null;
+  }
 
   Future<void> _answer(Map<String, dynamic> a) async {
+    if (!_answerable(a)) return;
     final questions = (a['questions'] as List).cast<Map<String, dynamic>>();
     await _op({
       'op': 'answer',
       'id': a['id'],
       'answers': [
-        for (final (n, said) in _said(a).indexed) [questions[n]['text'], said.isEmpty ? '(not answered)' : said],
+        for (final (n, said) in _said(a).indexed) [questions[n]['text'], said],
       ],
     });
   }
@@ -570,7 +597,7 @@ class _TalkViewState extends State<TalkView> {
   Widget _questions(Map<String, dynamic> a) {
     final questions = (a['questions'] as List).cast<Map<String, dynamic>>();
     final mine = _of(a), said = _said(a), p = Paper.of(context);
-    final last = mine.at == questions.length - 1;
+    final next = _missing(a);
     return _frame([
       for (final (n, q) in questions.indexed)
         if (n != mine.at)
@@ -616,10 +643,10 @@ class _TalkViewState extends State<TalkView> {
               _words(mine.words[n], 'Or answer in your own words'),
             ],
           ),
-      if (!last)
-        Btn('Next question →', can ? () => setState(() => mine.at++) : null, kind: Kind.primary, full: !wide)
-      else if (wide)
-        Btn('Answer', can && _answerable(a) ? () => _answer(a) : null, kind: Kind.primary),
+      if (next != null)
+        Btn('Next question →', can ? () => setState(() => mine.at = next) : null, kind: Kind.primary, full: !wide)
+      else if (wide && _answerable(a))
+        Btn('Answer', can ? () => _answer(a) : null, kind: Kind.primary),
     ], edge: p.border == p.background ? null : Stand.ask.colour);
   }
 
@@ -813,7 +840,9 @@ class _TalkViewState extends State<TalkView> {
         shrinkWrap: true,
         padding: const EdgeInsets.symmetric(vertical: 5),
         children: [
-          for (final c in list)
+          for (final (n, c) in list.indexed) ...[
+            // Under the most used, a thin line.
+            if (n > 0 && n == said['first']) Divider(height: 1, thickness: 1, color: p.border),
             InkWell(
               onTap: () {
                 if (said['value'] == true) {
@@ -856,6 +885,7 @@ class _TalkViewState extends State<TalkView> {
                 ),
               ),
             ),
+          ],
         ],
       ),
     );
@@ -900,11 +930,12 @@ class _TalkViewState extends State<TalkView> {
             );
     }
     final questions = (a['questions'] as List).cast<Map<String, dynamic>>(), at = _of(a).at;
-    final on = can && _answerable(a);
     return Row(
       children: [
-        Btn('Answer', on ? () => _answer(a) : null, kind: at == questions.length - 1 ? Kind.primary : Kind.plain),
-        const SizedBox(width: 8),
+        if (_answerable(a)) ...[
+          Btn('Answer', can ? () => _answer(a) : null, kind: Kind.primary),
+          const SizedBox(width: 8),
+        ],
         Expanded(
           child: Text(
             'Claude asks: ${questions.length > 1 ? '${at + 1}/${questions.length} ' : ''}${questions[at]['text']}',
@@ -1106,6 +1137,7 @@ class _TalkViewState extends State<TalkView> {
 
   @override
   Widget build(BuildContext context) {
+    _takeLanded();
     final p = Paper.of(context), rows = _rows;
     final trouble = k0.trouble;
     return Column(
@@ -1162,6 +1194,16 @@ class _TalkViewState extends State<TalkView> {
                       Expanded(
                         child: Text(trouble, style: TextStyle(color: p.danger)),
                       ),
+                      Quiet('OK', k0.dismiss),
+                    ],
+                  ),
+                ),
+              if (k0.told case final news?)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Row(
+                    children: [
+                      Expanded(child: Text(news, style: quiet(context, 15))),
                       Quiet('OK', k0.dismiss),
                     ],
                   ),

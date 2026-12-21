@@ -107,8 +107,10 @@ pub fn extname(p: &str) -> &str {
 
 /// `path.basename(p)` (a trailing slash is ignored, as Node does).
 pub fn basename(p: &str) -> &str {
-    let p = p.trim_end_matches('/');
-    p.rsplit('/').next().unwrap_or("")
+    // On Windows a path is cut at a backslash as well as at `/`.
+    let cut = |c: char| c == '/' || cfg!(windows) && c == '\\';
+    let p = p.trim_end_matches(cut);
+    p.rsplit(cut).next().unwrap_or("")
 }
 
 fn ext_lower(p: &str) -> String {
@@ -290,11 +292,15 @@ fn resolve(base: &Path, rel: &str) -> PathBuf {
     let mut out = PathBuf::from("/");
     for c in joined.components() {
         match c {
+            // A Windows drive, `C:`, and its root: kept, or every path loses its drive and none
+            // is inside the repository any more.
+            Component::Prefix(drive) => out = PathBuf::from(drive.as_os_str()),
+            Component::RootDir => out.push(Component::RootDir),
             Component::ParentDir => {
                 out.pop();
             }
             Component::Normal(n) => out.push(n),
-            _ => {}
+            Component::CurDir => {}
         }
     }
     out
@@ -346,8 +352,19 @@ impl FileRow {
 
 /// `stat.mtimeMs`, unrounded.
 pub fn mtime_ms(meta: &std::fs::Metadata) -> f64 {
-    use std::os::unix::fs::MetadataExt;
-    meta.mtime() as f64 * 1000.0 + meta.mtime_nsec() as f64 / 1e6
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        meta.mtime() as f64 * 1000.0 + meta.mtime_nsec() as f64 / 1e6
+    }
+    #[cfg(not(unix))]
+    {
+        meta.modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs_f64() * 1000.0)
+            .unwrap_or(0.0)
+    }
 }
 
 fn entry(p: &str, meta: &std::fs::Metadata) -> FileRow {
@@ -797,7 +814,6 @@ impl WriteError {
 /// original, with the mode carried over.
 pub fn write(abs: &Path, text: &str, was: f64) -> Result<Value, WriteError> {
     use std::io::Write;
-    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
     let meta = std::fs::metadata(abs).map_err(|e| WriteError::Other(fs_error(&e, "stat", abs)))?;
     if !meta.is_file() {
         return Err(WriteError::Other("Not a file".into()));
@@ -809,13 +825,14 @@ pub fn write(abs: &Path, text: &str, was: f64) -> Result<Value, WriteError> {
     }
     let tmp = PathBuf::from(format!("{}.k0-tmp", abs.to_string_lossy()));
     let attempt = (|| -> Result<(), String> {
-        let mut f = std::fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(meta.permissions().mode() & 0o777)
-            .open(&tmp)
-            .map_err(|e| fs_error(&e, "open", &tmp))?;
+        let mut open = std::fs::OpenOptions::new();
+        open.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+            open.mode(meta.permissions().mode() & 0o777);
+        }
+        let mut f = open.open(&tmp).map_err(|e| fs_error(&e, "open", &tmp))?;
         f.write_all(text.as_bytes()).map_err(|e| fs_error(&e, "write", &tmp))?;
         drop(f);
         std::fs::rename(&tmp, abs).map_err(|e| fs_error(&e, "rename", &tmp))

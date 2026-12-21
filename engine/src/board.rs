@@ -147,11 +147,12 @@ impl Board {
         Ok(stories)
     }
 
-    /// Ties a running session to its story, so the note on the board follows it.
-    pub fn attach(&self, story: i64, session_id: &str) -> Result<(), String> {
+    /// Ties a running session to its story, so the note on the board follows it. `repo` is the
+    /// folder the session works in: the story moves to that repository, its key unchanged.
+    pub fn attach(&self, story: i64, session_id: &str, repo: &str) -> Result<(), String> {
         // k0 wants to know what the session was opened to do, and has no word for "just opened".
         // This one has the same effect on the note: it goes to Working, as it does from Start.
-        let body = json!({ "session_id": session_id, "command": "k0-work" });
+        let body = json!({ "session_id": session_id, "command": "k0-work", "repo": repo });
         self.call("POST", &format!("/api/backlog/story/{story}/attach"), Some(&body), Duration::from_secs(15)).map(drop)
     }
 
@@ -169,6 +170,19 @@ impl Board {
     pub fn start(&self, story: i64, resume: bool) -> Result<(), String> {
         let what = if resume { "resume" } else { "start" };
         self.call("POST", &format!("/api/story/{story}/{what}"), Some(&json!({})), Duration::from_secs(60)).map(drop)
+    }
+
+    /// A number put on a picture at this moment (milliseconds). True when somebody is dictating: k0
+    /// then writes it among the words said around it. `fresh` is false for one more stroke of a mark
+    /// k0 has already been told of.
+    pub fn pointed(&self, n: usize, at: i64, fresh: bool) -> Result<bool, String> {
+        let body = json!({ "n": n, "at": at, "fresh": fresh });
+        Ok(self.call("POST", "/api/dictate/marks", Some(&body), Duration::from_secs(2))?["listening"] == true)
+    }
+
+    /// A number taken off its picture: it is no longer written among the words.
+    pub fn not_pointed(&self, n: usize) -> Result<(), String> {
+        self.call("POST", "/api/dictate/marks", Some(&json!({ "n": n, "gone": true })), Duration::from_secs(2)).map(drop)
     }
 
     /// Whether k0 opens its sessions in K0 Desk.

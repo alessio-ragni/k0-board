@@ -17,7 +17,7 @@ use crate::glyph::{Glyph, glyph};
 use crate::logic;
 use crate::look::Look;
 use crate::model::{Decision, Said};
-use crate::{BoardEvent, BoardView, Choice, Dismiss, Find, Side, ZoomIn, ZoomOut, ZoomReset};
+use crate::{BoardEvent, BoardView, Choice, Dismiss, Find, Menu, Side, ZoomIn, ZoomOut, ZoomReset};
 
 pub(crate) fn tip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
     let text: SharedString = text.into();
@@ -69,6 +69,25 @@ fn round_icon(id: impl Into<ElementId>, g: Glyph, size: f32, l: &Look) -> Observ
         .cursor_pointer()
         .hover(|s| s.border_color(l.muted))
         .child(glyph(g, px(size * 0.5), l.ink))
+}
+
+/// How tall what is in the bar is: the bar is this and a little paper round it.
+const BAR_BUTTON: f32 = 28.;
+
+/// The mark of a button that opens a menu.
+fn down(l: &Look) -> Div {
+    div().flex_none().text_size(l.t(10.)).text_color(l.muted).child("▾")
+}
+
+/// A mode's icon, its fill, its edge and its ink.
+fn mode_look(mode: &str) -> (Glyph, Hsla, Hsla, Hsla) {
+    let c = |hex: u32| -> Hsla { rgb(hex).into() };
+    match mode {
+        "sleep" => (Glyph::Sleep, c(0xdfe3e8), c(0xb4bdc8), c(0x3d4854)),
+        "away" => (Glyph::Away, c(0xb7e8c4), c(0x7fc99a), c(0x1d5233)),
+        "nerd" => (Glyph::Nerd, c(0xfde68a), c(0xe8c766), c(0x6b5210)),
+        _ => (Glyph::Driving, c(0xa9c9f5), c(0x7fa9e8), c(0x1c3d6e)),
+    }
 }
 
 /// A section heading in the panel: small capitals, muted.
@@ -134,6 +153,11 @@ fn local_offset() -> i64 {
         // `date +%z` once, cached: +0100 → 3600.
         static OFFSET: std::sync::OnceLock<i64> = std::sync::OnceLock::new();
         *OFFSET.get_or_init(|| {
+            if cfg!(windows) {
+                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+                return k0_engine::launch::windows_offset(now);
+            }
+            // Mac only, and Linux.
             let out = std::process::Command::new("date").arg("+%z").output().ok();
             let s = out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
             let sign = if s.starts_with('-') { -1 } else { 1 };
@@ -215,9 +239,16 @@ impl Render for BoardView {
                     .child(div().flex_1().min_w_0().h_full().relative().child(body))
                     .when_some(self.side.clone(), |d, side| d.child(self.side_panel(side, &l, window, cx))),
             )
-            .when(self.new_menu, |d| d.child(self.new_menu_card(&l, cx)))
-            .when(self.repo_menu, |d| d.child(self.repo_menu_card(&l, cx)))
-            .when(self.module_menu, |d| d.child(self.module_menu_card(&l, cx)))
+            .when_some(self.menu, |d, menu| {
+                d.child(match menu {
+                    Menu::New => self.new_menu_card(&l, cx).into_any_element(),
+                    Menu::States => self.states_menu_card(&l, cx).into_any_element(),
+                    Menu::Types => self.types_menu_card(&l, cx).into_any_element(),
+                    Menu::Module => self.module_menu_card(&l, cx).into_any_element(),
+                    Menu::Mode => self.mode_menu_card(&l, cx).into_any_element(),
+                    Menu::Repo => self.repo_menu_card(&l, cx).into_any_element(),
+                })
+            })
             .when_some(self.epic_dialog.clone(), |d, chosen| d.child(self.epic_card(&chosen, &l, cx)))
             .when(self.finder.is_some(), |d| d.child(self.finder_card(&l, window, cx)))
             .when_some(self.arrow_menu, |d, (from, to, at)| d.child(self.arrow_menu_card(from, to, at, &l, cx)))
@@ -249,125 +280,120 @@ impl BoardView {
 
     // ── The bar at the top ───────────────────────────────────────────────
 
+    /// A button of the bar that opens a menu under itself.
+    fn opens(&self, id: &'static str, menu: Menu, l: &Look, cx: &mut Context<Self>) -> ObservedElement<Stateful<Div>> {
+        let open = self.menu == Some(menu);
+        div()
+            .id(id).test_support()
+            .relative()
+            .child(crate::kanban::record(self.geo.clone(), move |g, b| {
+                g.buttons.insert(menu, b);
+            }))
+            .flex_none()
+            .h(px(BAR_BUTTON))
+            .px(px(11.))
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .rounded_full()
+            .border_1()
+            .border_color(if open { l.muted } else { l.line })
+            .bg(if open { l.bg } else { l.paper })
+            .text_size(l.t(13.5))
+            .font_weight(FontWeight::SEMIBOLD)
+            .whitespace_nowrap()
+            .cursor_pointer()
+            .hover(|d| d.border_color(l.muted))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                // Or the bar, under it, would shut what this opens.
+                cx.stop_propagation();
+                this.toggle_menu(menu, window, cx)
+            }))
+    }
+
+    /// One menu at a time: the one open goes when another comes.
+    fn toggle_menu(&mut self, menu: Menu, window: &mut Window, cx: &mut Context<Self>) {
+        self.menu = if self.menu == Some(menu) { None } else { Some(menu) };
+        if self.menu == Some(Menu::Repo) {
+            self.q_repo.update(cx, |s, cx| {
+                s.set_value("", window, cx);
+                s.focus(window, cx);
+            });
+        }
+        cx.notify();
+    }
+
+    /// The title of a page about one repository, which is where the repository is picked.
+    pub(crate) fn repo_title(&self, what: &'static str, l: &Look, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let name = if self.prefs.repo.is_empty() { "All repositories".to_string() } else { self.name_of(&self.prefs.repo) };
+        div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_size(l.t(crate::look::COLUMN_NAME + 4.))
+            .text_color(l.heading)
+            .child(self.opens("repo-filter", Menu::Repo, l, cx).text_size(l.t(crate::look::COLUMN_NAME + 2.)).child(name).child(down(l)))
+            .child(format!("— {what}"))
+    }
+
+    /// The types the menu lists, with what each is called: `""` is the stories with none.
+    fn type_rows(&self) -> Vec<(String, String)> {
+        let mut types: Vec<String> = self.board.as_ref().map(|b| b.settled.types.clone()).unwrap_or_default();
+        // One switched off and then dropped by its project keeps its line, or nothing would switch it on again.
+        let mut gone: Vec<String> = self.prefs.hidden_types.iter().filter(|t| !t.is_empty() && !types.contains(t)).cloned().collect();
+        gone.sort();
+        types.extend(gone);
+        types.into_iter().map(|t| (t.clone(), t)).chain(std::iter::once((String::new(), "None".to_string()))).collect()
+    }
+
     fn top_bar(&mut self, l: &Look, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let backlog = self.backlog();
         let whats_new = self.board.as_ref().and_then(|b| b.settled.whats_new.clone());
         let mode = self.board.as_ref().map(|b| b.mode.clone()).unwrap_or_default();
         let reason = self.board.as_ref().map(|b| b.reason.clone()).unwrap_or_default();
         div()
+            .id("top-bar").test_support()
+            .relative()
+            .child(crate::kanban::record(self.geo.clone(), |g, b| g.bar = Some(b)))
+            .on_click(cx.listener(|this, _, _, cx| {
+                if this.menu.take().is_some() {
+                    cx.notify();
+                }
+            }))
             .flex_none()
             .flex()
             .items_center()
-            .gap(px(16.))
+            .gap(px(12.))
             .px(px(22.))
-            .py(px(10.))
+            .py(px(7.))
             .bg(l.paper)
             .border_b_1()
             .border_color(l.line)
-            .child(div().font_family(l.mono()).font_weight(FontWeight::BOLD).text_size(l.t(23.)).child("k0"))
-            .when_some(whats_new, |d, why| {
-                d.child(
-                    div()
-                        .id("whatsnew").test_support()
-                        .ml(px(-10.))
-                        .self_start()
-                        .p(px(4.))
-                        .cursor_pointer()
-                        .tooltip(tip(why))
-                        .on_click(cx.listener(|this, _, _, cx| this.emit(BoardEvent::OpenPage { page: "whatsnew".into() }, cx)))
-                        .child(div().size(px(7.)).rounded_full().bg(l.warn)),
-                )
-            })
-            .child(
-                round_icon("new-story", Glyph::Plus, 34., l)
-                    .tooltip(tip(if backlog { "New story or epic" } else { "New story" }))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        if this.backlog() {
-                            this.new_menu = !this.new_menu;
-                            cx.notify();
-                        } else {
-                            this.open_editor(None, None, None, window, cx);
-                        }
-                    })),
-            )
-            .child(
-                round_icon("changelog", Glyph::Log, 34., l)
-                    .tooltip(tip("What you have been doing"))
-                    .on_click(cx.listener(|this, _, _, cx| this.emit(BoardEvent::OpenPage { page: "changelog".into() }, cx))),
-            )
-            .child(
-                round_icon("usage", Glyph::Usage, 34., l)
-                    .tooltip(tip("What your sessions consumed"))
-                    .on_click(cx.listener(|this, _, _, cx| this.emit(BoardEvent::OpenPage { page: "usage".into() }, cx))),
-            )
             .child(
                 div()
                     .flex_1()
+                    .min_w_0()
                     .flex()
                     .flex_wrap()
                     .items_center()
-                    .gap(px(12.))
-                    .child(div().flex().flex_wrap().gap(px(6.)).children(logic::ORDER.iter().map(|s| {
-                        let on = !self.prefs.hidden.contains(*s);
-                        let status = s.to_string();
-                        div()
-                            .id(SharedString::from(format!("filter-{s}"))).test_support()
-                            .flex()
-                            .items_center()
-                            .gap(px(6.))
-                            .pl(px(8.))
-                            .pr(px(11.))
-                            .py(px(5.))
-                            .rounded_full()
-                            .border_1()
-                            .border_color(l.line)
-                            .bg(l.paper)
-                            .text_size(l.t(13.5))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .cursor_pointer()
-                            .when(!on, |d| d.opacity(0.38))
-                            .hover(|d| d.border_color(l.muted))
-                            .child(
-                                div()
-                                    .size(px(12.))
-                                    .rounded(px(4.))
-                                    .border_1()
-                                    .border_color(hsla(0., 0., 0., 0.12))
-                                    .when(on, |d| d.bg(l.status(s))),
-                            )
-                            .child(logic::label(s))
-                            .on_click(cx.listener(move |this, _, _, cx| this.toggle_filter(&status, cx)))
-                    })))
-                    .when(backlog, |d| {
-                        let mut types: Vec<String> = self.board.as_ref().map(|b| b.settled.types.clone()).unwrap_or_default();
-                        // One switched off and then dropped by its project keeps its pill, or nothing would switch it on again.
-                        let mut gone: Vec<String> =
-                            self.prefs.hidden_types.iter().filter(|t| !t.is_empty() && !types.contains(t)).cloned().collect();
-                        gone.sort();
-                        types.extend(gone);
-                        let pills = types.into_iter().map(|t| (t.clone(), t)).chain(std::iter::once((String::new(), "None".to_string())));
-                        d.child(div().flex().flex_wrap().gap(px(4.)).children(pills.map(|(kind, label)| {
-                            let on = !self.prefs.hidden_types.contains(&kind);
-                            let id = if kind.is_empty() { "type-filter-none".to_string() } else { format!("type-filter-{kind}") };
-                            let tip_text = if kind.is_empty() { "Stories with no type".to_string() } else { format!("Stories of type {kind}") };
-                            div()
-                                .id(SharedString::from(id)).test_support()
-                                .px(px(9.))
-                                .py(px(4.))
-                                .rounded(px(6.))
-                                .border_1()
-                                .border_color(l.line)
-                                .bg(l.paper)
-                                .text_size(l.t(13.))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .cursor_pointer()
-                                .when(!on, |d| d.opacity(0.38))
-                                .hover(|d| d.border_color(l.muted))
-                                .tooltip(tip(tip_text))
-                                .child(label)
-                                .on_click(cx.listener(move |this, _, _, cx| this.toggle_type(&kind, cx)))
-                        })))
-                    })
+                    .gap(px(8.))
+                    .child(
+                        round_icon("new-story", Glyph::Plus, BAR_BUTTON, l)
+                            .relative()
+                            .child(crate::kanban::record(self.geo.clone(), |g, b| {
+                                g.buttons.insert(Menu::New, b);
+                            }))
+                            .tooltip(tip(if backlog { "New story or epic" } else { "New story" }))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                cx.stop_propagation();
+                                if this.backlog() {
+                                    this.toggle_menu(Menu::New, window, cx);
+                                } else {
+                                    this.open_editor(None, None, None, window, cx);
+                                }
+                            })),
+                    )
                     .when(backlog, |d| {
                         let tickets = self.prefs.tickets;
                         let road = self.prefs.roadmap && !tickets;
@@ -376,7 +402,9 @@ impl BoardView {
                             div()
                                 .id(id).test_support()
                                 .px(px(10.))
-                                .py(px(4.))
+                                .h_full()
+                                .flex()
+                                .items_center()
                                 .rounded_full()
                                 .text_size(l.t(13.5))
                                 .font_weight(FontWeight::SEMIBOLD)
@@ -387,6 +415,8 @@ impl BoardView {
                         };
                         d.child(
                             div()
+                                .flex_none()
+                                .h(px(BAR_BUTTON))
                                 .flex()
                                 .gap(px(2.))
                                 .p(px(2.))
@@ -394,44 +424,22 @@ impl BoardView {
                                 .border_1()
                                 .border_color(l.line)
                                 .bg(l.paper)
-                                .child(half("kanban", "Kanban", !list && !road && !tickets).on_click(cx.listener(|this, _, _, cx| this.set_list(false, cx))))
+                                .child(half("kanban", "Board", !list && !road && !tickets).on_click(cx.listener(|this, _, _, cx| this.set_list(false, cx))))
                                 .child(half("list", "List", list).on_click(cx.listener(|this, _, _, cx| this.set_list(true, cx))))
                                 .child(half("roadmap", "Roadmap", road).on_click(cx.listener(|this, _, _, cx| this.set_roadmap(true, cx))))
                                 .child(half("tickets-view", "Tickets", tickets).on_click(cx.listener(|this, _, _, cx| this.set_tickets(true, cx)))),
                         )
                     })
-                    .when(backlog && self.prefs.lane.is_none(), |d| {
-                        let label = if self.prefs.repo.is_empty() { "All repositories".to_string() } else { self.name_of(&self.prefs.repo) };
-                        d.child(
-                            div()
-                                .id("repo-filter").test_support()
-                                .relative()
-                                .child(crate::kanban::record(self.geo.clone(), |g, b| g.repo_filter = Some(b)))
-                                .max_w(px(160.))
-                                .px(px(12.))
-                                .py(px(5.))
-                                .rounded_full()
-                                .border_1()
-                                .border_color(if self.repo_menu { l.muted } else { l.line })
-                                .bg(if self.repo_menu { l.bg } else { l.paper })
-                                .text_size(l.t(14.))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .whitespace_nowrap()
-                                .overflow_hidden()
-                                .text_ellipsis()
-                                .cursor_pointer()
-                                .child(label)
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.repo_menu = !this.repo_menu;
-                                    if this.repo_menu {
-                                        this.q_repo.update(cx, |s, cx| {
-                                            s.set_value("", window, cx);
-                                            s.focus(window, cx);
-                                        });
-                                    }
-                                    cx.notify();
-                                })),
-                        )
+                    .child({
+                        // The colours of what is on show say it without opening the menu.
+                        let on = logic::ORDER.iter().filter(|s| !self.prefs.hidden.contains(**s)).map(|s| crate::look::dot(s, 9. * l.scale, l.dark));
+                        self.opens("state-filter", Menu::States, l, cx).child(div().flex().items_center().gap(px(3.)).children(on)).child("States").child(down(l))
+                    })
+                    .when(backlog, |d| {
+                        let rows = self.type_rows();
+                        let on = rows.iter().filter(|(kind, _)| !self.prefs.hidden_types.contains(kind)).count();
+                        let label = if on == rows.len() { "Types".to_string() } else { format!("Types · {on} of {}", rows.len()) };
+                        d.child(self.opens("type-filter", Menu::Types, l, cx).child(label).child(down(l)))
                     })
                     .when(backlog && (self.prefs.module.is_some() || self.board.as_ref().is_some_and(|b| !b.settled.all_modules().is_empty())), |d| {
                         let label = match self.prefs.module.as_deref() {
@@ -439,61 +447,38 @@ impl BoardView {
                             Some("") => "No module".to_string(),
                             Some(m) => m.to_string(),
                         };
-                        d.child(
-                            div()
-                                .id("module-filter").test_support()
-                                .relative()
-                                .child(crate::kanban::record(self.geo.clone(), |g, b| g.module_filter = Some(b)))
-                                .max_w(px(160.))
-                                .px(px(12.))
-                                .py(px(5.))
-                                .rounded_full()
-                                .border_1()
-                                .border_color(if self.module_menu { l.muted } else { l.line })
-                                .bg(if self.module_menu { l.bg } else { l.paper })
-                                .text_size(l.t(14.))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .whitespace_nowrap()
-                                .overflow_hidden()
-                                .text_ellipsis()
-                                .cursor_pointer()
-                                .child(label)
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.module_menu = !this.module_menu;
-                                    cx.notify();
-                                })),
-                        )
+                        d.child(self.opens("module-filter", Menu::Module, l, cx).max_w(px(180.)).child(div().min_w_0().truncate().child(label)).child(down(l)))
                     }),
             )
             .when_some(self.notice.clone(), |d, n| d.child(self.notice_pill(n, l, cx)))
-            .child(self.gauge(l, cx))
-            .child(
-                div().flex_none().grid().grid_cols(2).gap(px(3.)).children(["sleep", "away", "nerd", "driving"].map(|m| {
-                    let lit = m == mode;
-                    let (g, bg, border, ink) = match m {
-                        "sleep" => (Glyph::Sleep, rgb(0xdfe3e8), rgb(0xb4bdc8), rgb(0x3d4854)),
-                        "away" => (Glyph::Away, rgb(0xb7e8c4), rgb(0x7fc99a), rgb(0x1d5233)),
-                        "nerd" => (Glyph::Nerd, rgb(0xfde68a), rgb(0xe8c766), rgb(0x6b5210)),
-                        _ => (Glyph::Driving, rgb(0xa9c9f5), rgb(0x7fa9e8), rgb(0x1c3d6e)),
-                    };
-                    let partial = lit && logic::partial(&reason);
+            .when_some(whats_new, |d, why| {
+                d.child(
                     div()
-                        .id(SharedString::from(format!("mode-{m}"))).test_support()
-                        .size(px(30.))
-                        .rounded_full()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .border_1()
+                        .id("whatsnew").test_support()
+                        .flex_none()
+                        .p(px(6.))
                         .cursor_pointer()
-                        .when(lit, |d| d.bg(bg).border_color(border))
-                        .when(!lit, |d| d.border_color(l.line).bg(l.paper).opacity(0.34).hover(|d| d.opacity(0.72)))
-                        .when(partial, |d| d.border_2().border_color(rgb(0xe0a72e)))
-                        .tooltip(tip(logic::mode_title(m, lit, &reason)))
-                        .child(glyph(g, px(18.), if lit { ink.into() } else { l.ink }))
-                        .on_click(cx.listener(move |this, _, _, cx| this.set_mode(m, cx)))
-                })),
-            )
+                        .tooltip(tip(why))
+                        .on_click(cx.listener(|this, _, _, cx| this.emit(BoardEvent::OpenPage { page: "whatsnew".into() }, cx)))
+                        .child(div().size(px(8.)).rounded_full().bg(l.warn)),
+                )
+            })
+            .child(self.gauge(l, cx))
+            .when(!mode.is_empty(), |d| {
+                let (g, bg, border, ink) = mode_look(&mode);
+                d.child(
+                    self.opens("mode", Menu::Mode, l, cx)
+                        .px(px(8.))
+                        .gap(px(4.))
+                        .bg(bg)
+                        .border_color(border)
+                        .text_color(ink)
+                        .when(logic::partial(&reason), |d| d.border_2().border_color(rgb(0xe0a72e)))
+                        .tooltip(tip(logic::mode_title(&mode, true, &reason)))
+                        .child(glyph(g, px(17.), ink))
+                        .child(div().text_size(l.t(10.)).child("▾")),
+                )
+            })
     }
 
     /// The window's line, quiet: muted words, and the action as a small outlined button.
@@ -586,8 +571,9 @@ impl BoardView {
             .flex()
             .items_center()
             .gap(px(7.))
-            .px(px(14.))
-            .py(px(4.))
+            .h(px(BAR_BUTTON))
+            .px(px(12.))
+            .whitespace_nowrap()
             .rounded_full()
             .border_1()
             .border_color(if m.pressure == "bad" { l.alert } else { l.line })
@@ -603,15 +589,7 @@ impl BoardView {
                 cx.notify();
             }))
             .child(div().size(px(9.)).rounded_full().bg(dot))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .line_height(l.t(14.))
-                    .child(format!("RAM {ram}%"))
-                    .child(format!("CPU {cpu}"))
-                    .when(hours > 0, |d| d.child(div().font_weight(FontWeight::MEDIUM).opacity(0.6).child(format!("closes at {hours}h")))),
-            )
+            .child(format!("RAM {ram}% · CPU {cpu}"))
             .into_any_element()
     }
 
@@ -654,6 +632,120 @@ impl BoardView {
         div().bg(l.paper).border_1().border_color(l.line).rounded(px(11.)).shadow_lg().p(px(5.))
     }
 
+    /// What is behind an open menu: a click on it shuts the menu and reaches nothing else. The bar
+    /// stays out of it, so that one click goes from a menu to another.
+    fn behind(&self, id: &'static str, cx: &mut Context<Self>) -> Div {
+        let geo = self.geo.borrow();
+        let top = geo.bar.zip(geo.root).map_or(px(0.), |(bar, root)| bar.bottom() - root.top());
+        div().absolute().inset_0().child(div().id(id).test_support().absolute().top(top).left_0().right_0().bottom_0().occlude().on_click(cx.listener(
+            |this, _, _, cx| {
+                this.menu = None;
+                cx.notify();
+            },
+        )))
+    }
+
+    /// A line of a menu where more than one can be on: it stays open, to switch as many as one likes.
+    fn switch_row(id: SharedString, on: bool, mark: AnyElement, label: String, l: &Look) -> ObservedElement<Stateful<Div>> {
+        div()
+            .id(id).test_support()
+            .flex()
+            .items_center()
+            .gap(px(9.))
+            .px(px(10.))
+            .py(px(6.))
+            .rounded(px(7.))
+            .cursor_pointer()
+            .text_size(l.t(14.))
+            .hover(|d| d.bg(l.hover))
+            .child(div().flex_none().w(px(14.)).font_weight(FontWeight::BOLD).when(on, |d| d.child("✓")))
+            .child(mark)
+            .child(div().min_w_0().truncate().when(!on, |d| d.text_color(l.muted)).child(label))
+    }
+
+    fn states_menu_card(&self, l: &Look, cx: &mut Context<Self>) -> impl IntoElement {
+        let (left, top) = self.under(Menu::States, 210.);
+        self.behind("state-menu-scrim", cx).child(
+            Self::card(l).id("state-menu").test_support().absolute().top(top).left(left).w(px(210.)).occlude().children(logic::ORDER.iter().map(|s| {
+                let on = !self.prefs.hidden.contains(*s);
+                let status = s.to_string();
+                let mark = crate::look::dot(s, 11. * l.scale, l.dark).into_any_element();
+                Self::switch_row(format!("filter-{s}").into(), on, mark, logic::label(s).to_string(), l)
+                    .on_click(cx.listener(move |this, _, _, cx| this.toggle_filter(&status, cx)))
+            })),
+        )
+    }
+
+    fn types_menu_card(&self, l: &Look, cx: &mut Context<Self>) -> impl IntoElement {
+        let (left, top) = self.under(Menu::Types, 210.);
+        self.behind("type-menu-scrim", cx).child(
+            Self::card(l).id("type-menu").test_support().absolute().top(top).left(left).w(px(210.)).max_h(px(420.)).overflow_y_scroll().occlude().children(
+                self.type_rows().into_iter().map(|(kind, label)| {
+                    let on = !self.prefs.hidden_types.contains(&kind);
+                    let id = if kind.is_empty() { "type-filter-none".to_string() } else { format!("type-filter-{kind}") };
+                    let mark = if kind.is_empty() {
+                        div().flex_none().w(px(16.)).into_any_element()
+                    } else {
+                        glyph(Glyph::of_type(&kind), px(16.), if on { l.ink } else { l.muted }).into_any_element()
+                    };
+                    Self::switch_row(id.into(), on, mark, label, l).on_click(cx.listener(move |this, _, _, cx| this.toggle_type(&kind, cx)))
+                }),
+            ),
+        )
+    }
+
+    fn mode_menu_card(&self, l: &Look, cx: &mut Context<Self>) -> impl IntoElement {
+        let now = self.board.as_ref().map(|b| b.mode.clone()).unwrap_or_default();
+        let reason = self.board.as_ref().map(|b| b.reason.clone()).unwrap_or_default();
+        let (left, top) = self.under(Menu::Mode, 330.);
+        self.behind("mode-menu-scrim", cx).child(
+            Self::card(l).id("mode-menu").test_support().absolute().top(top).left(left).w(px(330.)).occlude().children(
+                [("sleep", "Sleep"), ("away", "Away"), ("nerd", "Nerd"), ("driving", "Driving")].map(|(m, name)| {
+                    let lit = m == now;
+                    let (g, bg, border, ink) = mode_look(m);
+                    let said = logic::mode_title(m, lit, &reason);
+                    let what = said.strip_prefix(name).and_then(|s| s.strip_prefix(" — ")).unwrap_or(&said).to_string();
+                    div()
+                        .id(SharedString::from(format!("mode-{m}"))).test_support()
+                        .flex()
+                        .items_center()
+                        .gap(px(11.))
+                        .px(px(10.))
+                        .py(px(7.))
+                        .rounded(px(7.))
+                        .cursor_pointer()
+                        .when(lit, |d| d.bg(l.hover))
+                        .hover(|d| d.bg(l.hover))
+                        .child(
+                            div()
+                                .flex_none()
+                                .size(px(28.))
+                                .rounded_full()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .border_1()
+                                .border_color(if lit { border } else { l.line })
+                                .when(lit, |d| d.bg(bg))
+                                .child(glyph(g, px(17.), if lit { ink } else { l.ink })),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .child(div().font_weight(FontWeight::SEMIBOLD).text_size(l.t(14.)).child(name))
+                                .child(div().text_size(l.t(12.5)).text_color(l.muted).child(what)),
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.menu = None;
+                            this.set_mode(m, cx);
+                            cx.notify();
+                        }))
+                }),
+            ),
+        )
+    }
+
     fn new_menu_card(&self, l: &Look, cx: &mut Context<Self>) -> impl IntoElement {
         let entry = |id: &'static str, word: &'static str, what: &'static str| {
             div()
@@ -666,34 +758,27 @@ impl BoardView {
                 .child(div().font_weight(FontWeight::SEMIBOLD).child(word))
                 .child(div().text_size(l.t(13.)).text_color(l.muted).child(what))
         };
-        div()
-            .absolute()
-            .inset_0()
-            .id("new-menu-scrim").test_support()
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.new_menu = false;
-                cx.notify();
-            }))
-            .child(
+        let (left, top) = self.under(Menu::New, 240.);
+        self.behind("new-menu-scrim", cx).child(
                 Self::card(l)
                     .id("new-menu").test_support()
                     .absolute()
-                    .top(px(52.))
-                    .left(px(64.))
+                    .top(top)
+                    .left(left)
                     .w(px(240.))
                     .occlude()
                     .child(entry("new-kind-story", "Story", "a post-it, written here").on_click(cx.listener(|this, _, window, cx| {
-                        this.new_menu = false;
+                        this.menu = None;
                         this.open_editor(None, None, None, window, cx);
                     })))
                     .child(entry("new-kind-epic", "Epic", "talked through in a terminal").on_click(cx.listener(|this, _, _, cx| {
-                        this.new_menu = false;
+                        this.menu = None;
                         let here = this
                             .prefs
                             .lane
                             .as_ref()
                             .map(|(_, p)| p.clone())
-                            .or_else(|| (!this.prefs.repo.is_empty()).then(|| this.prefs.repo.clone()))
+                            .or_else(|| ((this.is_roadmap() || this.is_tickets()) && !this.prefs.repo.is_empty()).then(|| this.prefs.repo.clone()))
                             .or_else(|| this.projects.first().map(|p| p.path.clone()))
                             .unwrap_or_default();
                         this.epic_dialog = Some(here);
@@ -703,8 +788,9 @@ impl BoardView {
     }
 
     /// Where a menu `width` wide goes: under its button, and never past the board's right edge.
-    fn under(&self, button: Option<Bounds<Pixels>>, width: f32) -> (Pixels, Pixels) {
-        let (Some(b), Some(root)) = (button, self.geo.borrow().root) else { return (px(22.), px(52.)) };
+    fn under(&self, menu: Menu, width: f32) -> (Pixels, Pixels) {
+        let geo = self.geo.borrow();
+        let (Some(b), Some(root)) = (geo.buttons.get(&menu), geo.root) else { return (px(22.), px(52.)) };
         let left = (b.left() - root.left()).min(root.size.width - px(width + 12.)).max(px(12.));
         (left, b.bottom() - root.top() + px(6.))
     }
@@ -712,15 +798,8 @@ impl BoardView {
     fn repo_menu_card(&self, l: &Look, cx: &mut Context<Self>) -> impl IntoElement {
         let rows = self.repo_options(cx);
         let chosen = self.prefs.repo.clone();
-        let (left, top) = self.under(self.geo.borrow().repo_filter, 280.);
-        div()
-            .absolute()
-            .inset_0()
-            .id("repo-menu-scrim").test_support()
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.repo_menu = false;
-                cx.notify();
-            }))
+        let (left, top) = self.under(Menu::Repo, 280.);
+        self.behind("repo-menu-scrim", cx)
             .child(
                 Self::card(l)
                     .id("repo-menu").test_support()
@@ -762,15 +841,8 @@ impl BoardView {
             rows.extend(b.settled.all_modules().into_iter().map(|m| (Some(m.clone()), m)));
         }
         let chosen = self.prefs.module.clone();
-        let (left, top) = self.under(self.geo.borrow().module_filter, 240.);
-        div()
-            .absolute()
-            .inset_0()
-            .id("module-menu-scrim").test_support()
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.module_menu = false;
-                cx.notify();
-            }))
+        let (left, top) = self.under(Menu::Module, 240.);
+        self.behind("module-menu-scrim", cx)
             .child(
                 Self::card(l)
                     .id("module-menu").test_support()
@@ -1417,6 +1489,10 @@ impl BoardView {
                 let chip = |group: &'static str, i: usize, text: String, on: bool| {
                     div()
                         .id((group, i)).test_support()
+                        .flex()
+                        .items_center()
+                        .gap(px(5.))
+                        .when(group == "editor-type", |d| d.child(glyph(Glyph::of_type(&text), px(13.), if on { l.bg } else { l.ink })))
                         .px(px(8.))
                         .py(px(2.))
                         .rounded(px(5.))

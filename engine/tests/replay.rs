@@ -155,7 +155,7 @@ fn the_board_is_read_and_its_no_is_repeated() {
     let stories = board.stories().unwrap();
     assert_eq!(stories.iter().map(|s| s.key.as_str()).collect::<Vec<_>>(), ["K3", "K2"]);
     assert_eq!(stories[1].session_name(), "K2-Old-one");
-    assert_eq!(board.attach(2, "s").unwrap_err(), "That session is already on K9.");
+    assert_eq!(board.attach(2, "s", "").unwrap_err(), "That session is already on K9.");
     assert!(Board::at(1).stories().unwrap_err().contains("not running"));
 }
 

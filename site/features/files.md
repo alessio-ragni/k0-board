@@ -5,7 +5,7 @@ summary: The files of each Claude Code session, beside the conversation — what
 kicker: what did it touch
 order: 110
 since: 0.1.0
-updated: 2026-12-16
+updated: 2026-12-20
 related: git-and-globe, terminal, changelog
 ---
 
@@ -40,9 +40,10 @@ Markdown is laid out, code is coloured, a picture is a picture. It is for readin
 there. **Open**, at the top of a file beside a conversation, hands it to the program your computer
 uses for it.
 
-File names in Claude's answers can be clicked as well: a document opens in its own program, a folder
-is shown in the Finder. So is a file that is not plainly a document, since a click never starts a
-program.
+File names in Claude's answers can be clicked as well, and in a plan or a UAT: a file of the session's
+repository opens beside the conversation, as one opened from Files. A file outside the repository, a
+PDF or an Office document opens in its own program, and a folder is shown in the Finder. A click never
+starts a program.
 
 ## On paper
 

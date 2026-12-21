@@ -13,7 +13,7 @@ use crate::services::sync;
 use k0_core::db::TICKET_TABLES;
 use k0_core::js::{self, Row};
 use k0_core::tickets::{self, NewTicket};
-use k0_core::{Db, backlog, mirror};
+use k0_core::{Db, mirror};
 use rusqlite::types::Value as SqlV;
 use serde_json::{Value, json};
 use std::collections::HashSet;
@@ -150,7 +150,7 @@ fn create(app: &App, body: &Row) -> Res {
             new.story_id = js::i(&s, "id");
             new.project_path = js::s(&s, "project_path").map(String::from);
         } else if body.get("project_path").is_some_and(js::truthy) {
-            new.project_path = backlog::backlog_repo(&db, body.get("project_path")).map_err(e)?;
+            new.project_path = crate::services::setup::repo_of(app, &db, body.get("project_path")).map_err(e)?;
             if new.project_path.is_none() {
                 return no(400, "That is not a repository k0 can put a ticket in.");
             }

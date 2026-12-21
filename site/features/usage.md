@@ -37,8 +37,10 @@ size, and a click changes it.
 ## What k0 itself uses
 
 k0 adds a little of its own to what Claude reads: the names of its skills, the story it works on, the
-lines it writes on the board. The page says how much, as a share of everything Claude used in the last
-seven days, and what it is made of. It is measured on your own transcripts, so the number is yours.
+lines it writes on the board. The page says how much, as a share of everything Claude used, with a bar
+for each of the last fourteen days, a line at the 1% k0 wants to stay under, and what weighs most first.
+It is measured on your own transcripts, so the number is yours; where a figure is worked out from the
+length of a text rather than written down by Claude Code, the page says so.
 
 ## Why it costs nothing to find out
 

@@ -370,6 +370,52 @@ pub fn close_terminal(app: &App, win_id: Option<&str>, pid: Option<i64>) -> Valu
     if is_desk(win_id) { desk_close(app, win_id, pid) } else { terminal::close(app, win_id, pid) }
 }
 
+// ── One story, one session ───────────────────────────────────────────────────
+
+/// The session a story had before another took it: its id and its window.
+pub struct Leftover {
+    pub session_id: String,
+    pub window: Option<String>,
+}
+
+/// The story passes to `session_id` (started by `command`). A story has one session and one tab:
+/// the session that had it is let go here, and closed by `close_leftover` once the database is free.
+pub fn take_over(app: &App, db: &k0_core::Db, id: i64, session_id: &str, command: Option<&str>) -> k0_core::Result<Option<Leftover>> {
+    let old = db.current_session(id)?.and_then(|s| {
+        let sid = js::s(&s, "session_id").filter(|o| !o.is_empty() && *o != session_id)?.to_string();
+        Some(Leftover { session_id: sid, window: js::s(&s, "terminal_window_id").map(String::from) })
+    });
+    if let Some(o) = &old {
+        watcher::forget_session(app, &o.session_id);
+    }
+    db.attach_session(id, session_id, command)?;
+    Ok(old)
+}
+
+/// Closes, tab included, the session a story was taken from — only while it still runs its own
+/// conversation in a process of its own. After `/clear` the same terminal carries the new session
+/// on, and closing it would close the session that just took the story. `true` when it was closed.
+pub fn close_leftover(app: &App, left: &Leftover, new_session: &str) -> bool {
+    let live = tick::live_sessions(app);
+    let Some(old) = live.get(&left.session_id) else { return false };
+    if old.pid.is_some() && live.get(new_session).and_then(|n| n.pid) == old.pid {
+        return false;
+    }
+    // A tab opened in the window ties itself to its story, and no window is written down for it:
+    // the k0 app is the one that knows it has it.
+    let tab = app.desk.holds(&left.session_id).then(|| desk_chan::handle_for(&left.session_id));
+    close_terminal(app, tab.as_deref().or(left.window.as_deref()), old.pid);
+    true
+}
+
+/// `close_leftover` on its own thread: closing waits up to two seconds for the session to stop,
+/// and the request that handed the story over does not wait for it.
+pub fn close_leftover_later(app: &App, left: Option<Leftover>, new_session: &str) {
+    let Some(left) = left else { return };
+    let (app, new_session) = (app.arc(), new_session.to_string());
+    std::thread::spawn(move || close_leftover(&app, &left, &new_session));
+}
+
 // ── Launching ────────────────────────────────────────────────────────────────
 
 /// `SESSION_ENV`: without it a newer model starts with no task tools.
@@ -621,6 +667,7 @@ pub fn start_session(
         resuming = false;
     }
     let session_id = if resuming { old_session.clone().unwrap_or_default() } else { random_uuid() };
+    let mut leftover = None;
     {
         let db = app.db.lock().unwrap();
         if body.contains_key("auto_send") {
@@ -632,10 +679,7 @@ pub fn start_session(
             }
         }
         if !resuming {
-            if let Some(old) = &old_session {
-                watcher::forget_session(app, old);
-            }
-            db.attach_session(id, &session_id, command.as_deref()).map_err(e)?;
+            leftover = take_over(app, &db, id, &session_id, command.as_deref()).map_err(e)?;
         }
     }
     if !resuming || !js::t(&story, "head_at_start") {
@@ -682,6 +726,8 @@ pub fn start_session(
     }
     tick::tick_locked(app, &db);
     let note = mirror_story(app, &db, id);
+    // The new session is up: the one it replaced goes, tab and all, unless it is the same window.
+    close_leftover_later(app, leftover.filter(|l| l.window.is_none() || l.window != win), &session_id);
     let mut m = spread(Map::new(), &out);
     m.insert("reopened".into(), was_done.into());
     m.insert("restarted".into(), restarted.into());
@@ -785,7 +831,7 @@ pub fn backlog_api(app: &App, req: &Req, seg: &[&str]) -> Option<Res> {
 /// `POST /api/backlog/epic/start`: a session running `/k0-epic` in a repository, with no row.
 fn epic_start(app: &App, req: &Req) -> Res {
     let body = body_obj(&req.body()?, "project_path")?;
-    let repo = backlog::backlog_repo(&app.db.lock().unwrap(), body.get("project_path")).map_err(e)?;
+    let repo = crate::services::setup::repo_of(app, &app.db.lock().unwrap(), body.get("project_path")).map_err(e)?;
     let Some(repo) = repo else {
         return send(400, json!({"error": "That is not a repository k0 can put a backlog in."}));
     };

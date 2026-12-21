@@ -1,6 +1,7 @@
 ---
 name: k0-discuss
 description: Discusses a k0 story still too vague to build, in rounds of questions, writing down each decision. Use for "/k0-discuss", "discuss K42", "this story is too vague", "parliamo di K42", "riprendiamo la discussione". Not to plan it (/k0-plan) or split it (/k0-split).
+allowed-tools: Bash(curl -sS --max-time 10 --data-binary @- http://127.0.0.1:4319/api/backlog/*)
 ---
 
 # /k0-discuss [key]
@@ -24,20 +25,33 @@ exists to prevent.
 
 What follows is only what is particular to discussing a story that already exists.
 
+## The story
+
+What was written after the command: $ARGUMENTS
+
+The story, as k0 gave it while this skill was opening:
+
+```!
+curl -sS --max-time 10 --data-binary @- http://127.0.0.1:4319/api/backlog/brief/${CLAUDE_SESSION_ID} <<'K0_WORDS'
+$ARGUMENTS
+K0_WORDS
+true
+```
+
 ## Procedure
 
-1. **Find the story, and read everything already recorded.**
+1. **Read everything already recorded.** It is above, under *The story*: make no call for it. The body,
+   the plan, the decisions still standing (`label`, `text`), the rounds, what it `waits_on`, the checks,
+   the last lines of the Log, the UAT, the `session`; what is empty is left out. `$STORY_ID` below is its
+   `id`, a number. Do not ask the user for what is there.
+
+   Only when no story is up there, or it is not the one the user means, ask for it (`key=K42` for one
+   named, empty for this session's own, which k0 finds from `$$`):
 
    ```bash
    curl -sS --max-time 30 --get --data-urlencode "pid=$$" --data-urlencode "key=" \
      "http://127.0.0.1:${K0_PORT:-4319}/api/backlog/brief"
    ```
-
-   `key=K42` for the story named; empty for the one this session is on, which k0 finds from `$$`. One
-   call and everything is in it: the body, the plan, the decisions still standing (`label`, `text`), the
-   rounds, what it `waits_on`, the checks, the last lines of the Log, the UAT, the `session`. What is
-   empty is left out: no `plan` means it has none. `$STORY_ID` below is its `id`, a number. Read it
-   once; do not fetch the list of every story, and do not ask the user for what is here.
 
    - `curl` cannot connect → k0 is not running. Say so (`k0-board start`, or the tray icon →
      *Restart*) and **stop**.

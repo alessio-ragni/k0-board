@@ -175,7 +175,9 @@ pub fn repos(open: &[(String, String, String, &'static str)], stories: &[Story])
 }
 
 fn last_part(path: &str) -> &str {
-    path.rsplit('/').next().unwrap_or(path)
+    // On Windows a path is cut at a backslash as well as at `/`.
+    let cut = |c: char| c == '/' || cfg!(windows) && c == '\\';
+    path.rsplit(cut).next().unwrap_or(path)
 }
 
 /// Every line of the search, best first: open tabs, the board's finder, past conversations. With

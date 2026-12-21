@@ -254,6 +254,14 @@ struct Heard {
     let text: String
     let confidence: Double
     let locale: String
+    /// Each piece of the text and when it ended, in seconds from the start of the recording.
+    var words: [[String: Any]] = []
+}
+
+/// When a phrase was recorded: k0 puts among its words the numbers put on a picture meanwhile.
+struct Spoken {
+    let from: Double
+    let seconds: Double
 }
 
 /// Apple's engine listens in one language at a time and cannot say which one it is hearing. So the
@@ -268,7 +276,7 @@ enum AppleEngine {
             return nil
         }
         return SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [],
-                                 attributeOptions: [.transcriptionConfidence])
+                                 attributeOptions: [.transcriptionConfidence, .audioTimeRange])
     }
 
     /// The models are fetched by macOS, not by k0, the first time a language is used. Done once at
@@ -303,25 +311,30 @@ enum AppleEngine {
         } else {
             await analyzer.cancelAndFinishNow()
         }
-        let (text, confidence) = try await collected
+        let (text, confidence, words) = try await collected
         return Heard(text: text.trimmingCharacters(in: .whitespacesAndNewlines), confidence: confidence,
-                     locale: identifier)
+                     locale: identifier, words: words)
     }
 
-    private static func collect(_ transcriber: SpeechTranscriber) async throws -> (String, Double) {
+    private static func collect(_ transcriber: SpeechTranscriber) async throws
+        -> (String, Double, [[String: Any]]) {
         var text = ""
+        var words: [[String: Any]] = []
+        var last = 0.0
         var sum = 0.0
         var count = 0
         for try await result in transcriber.results {
             text += String(result.text.characters)
             for run in result.text.runs {
+                if let range = run.audioTimeRange { last = range.end.seconds }
+                words.append(["word": String(result.text[run.range].characters), "end": last])
                 if let confidence = run.transcriptionConfidence {
                     sum += confidence
                     count += 1
                 }
             }
         }
-        return (text, count > 0 ? sum / Double(count) : 0)
+        return (text, count > 0 ? sum / Double(count) : 0, words)
     }
 
     /// Both languages at once, and the surer one. The time is the time of the slower of the two,
@@ -844,7 +857,13 @@ final class Dictation: NSObject, NSApplicationDelegate {
     var appleReady = false
 
     // Where we are.
-    var phase = Phase.idle
+    var phase = Phase.idle {
+        didSet {
+            let (was, listens) = (oldValue == .quick || oldValue == .handsFree, phase == .quick || phase == .handsFree)
+            // k0 is told, so that a number put on a picture meanwhile leaves the words where they go.
+            if was != listens { post("/api/dictate/listening", ["on": listens, "at": now()]) }
+        }
+    }
     var controlDown = false
     var pressedAt: Double = 0
     var lastTapAt: Double = 0
@@ -1142,6 +1161,9 @@ final class Dictation: NSObject, NSApplicationDelegate {
         let peak = recorder.peak
         let seconds = Date().timeIntervalSince(recorder.startedAt)
         let heard = String(format: "%.1fs, peak %.2f, ", seconds, peak) + recorder.device
+        // From when the microphone really opened: the recording starts there, not at the key.
+        let opened = recorder.openedAt ?? recorder.startedAt
+        let spoken = Spoken(from: opened.timeIntervalSince1970 * 1000, seconds: Date().timeIntervalSince(opened))
         // Nobody spoke: nothing goes to an engine, so nothing can be invented.
         if peak < Dictation.silence {
             note("\(engine): silent (\(heard)), thrown away")
@@ -1156,7 +1178,7 @@ final class Dictation: NSObject, NSApplicationDelegate {
         // Read only once the microphone has let go of the file, or the end of the phrase is missing.
         recorder.stop {
             Task {
-                let (text, failure) = await Dictation.transcribe(url, engine: engine)
+                let (text, failure) = await Dictation.transcribe(url, engine: engine, spoken: spoken)
                 await MainActor.run {
                     guard self.job == job, self.phase == .working else {
                         note("\(engine): \(heard), answered after it was given up, dropped")
@@ -1311,9 +1333,10 @@ final class Dictation: NSObject, NSApplicationDelegate {
 
     /// The text, or why there is none. An empty text with no failure is a phrase Whisper is known to
     /// invent over silence, which the server has already thrown away.
-    static func transcribe(_ url: URL, engine: String) async -> (String, String?) {
+    static func transcribe(_ url: URL, engine: String, spoken: Spoken) async -> (String, String?) {
         if engine == "whisper" {
-            guard let answer = await ask("/api/dictate/transcribe", ["wav": url.path]) as? [String: Any] else {
+            guard let answer = await ask("/api/dictate/transcribe", ["wav": url.path, "from": spoken.from,
+                                                                       "seconds": spoken.seconds]) as? [String: Any] else {
                 return ("", "k0 did not answer")
             }
             if let error = answer["error"] as? String { return ("", error) }
@@ -1321,6 +1344,13 @@ final class Dictation: NSObject, NSApplicationDelegate {
         }
         let (best, _) = await AppleEngine.best(url)
         try? FileManager.default.removeItem(at: url)
+        // No number was put meanwhile, or k0 does not answer: the text as it was heard.
+        if let best, !best.text.isEmpty,
+           let answer = await ask("/api/dictate/place", ["words": best.words, "from": spoken.from, "seconds": spoken.seconds],
+                                  timeout: 5) as? [String: Any],
+           let text = answer["text"] as? String {
+            return (text, nil)
+        }
         return (best?.text ?? "", nil)
     }
 

@@ -70,10 +70,10 @@ K58  Admin view   <span class="hi">Postponed</span> <span class="dim">after the 
 
     <article class="prose">
 <h2>A board says what is happening; it does not say where it is going</h2>
-<p>Kanban tells you which session needs you now, and List lets you plan one epic at a time. Neither
+<p>Board tells you which session needs you now, and List lets you plan one epic at a time. Neither
 answers the question you ask before a long stretch of work, or when you come back to it after a
 week: <em>what is the whole road, how far along it are we, and what did we decide to leave out?</em> That
-is what <strong>Roadmap</strong>, the third view next to Kanban and List, is for. It shows one repository.</p>
+is what <strong>Roadmap</strong>, the third view next to Board and List, is for. It shows one repository.</p>
 <h2>What you see</h2>
 <ul><li><strong>A strip of stages</strong> across the top: every open epic of the repository, in the order the epics are in, one segment each. A segment is as long as the epic has stories, and it fills as they close — so a long epic looks long, and a nearly finished one looks nearly full.</li><li><strong>A band per epic</strong> below it, in the same order: its stories as <strong>bricks</strong>, each coloured by its state, next to the epic's <em>why</em>, the things it deliberately does <strong>not</strong> do, and its three <strong>themes</strong> — costs, alarms and monitoring, privacy and personal data. A theme nobody has gone through yet says <strong>missing</strong>, so a gap is visible before it becomes a bill or an outage.</li><li><strong>The arrows</strong> come alive on demand: put the pointer on a brick, or select it, and the arrows to what it waits on and to what waits on it light up — across epics, so a story that holds up half the road shows it.</li><li><strong>An Out band</strong> at the bottom: every story and epic that was <strong>postponed</strong> or <strong>discarded</strong>, each with the reason it was given. Nothing put aside disappears without a trace.</li></ul>
 <p>Click a brick and the story opens in the panel beside, with its rounds, decisions, plan and log;
@@ -87,14 +87,14 @@ of them clickable — and an <strong>Open roadmap</strong> button for the whole 
 <h2>How the road gets drawn</h2>
 <ul><li><code>/k0-epic</code> and <code>/k0-discuss</code> write down what is <strong>left out</strong> as decisions of their own, one per thing, each with its why. Something wanted later becomes a story of its own, <strong>Postponed</strong>, and the decision points at it.</li><li>Before an epic's discussion closes, Claude goes through the three themes one at a time — who pays and how much a month, how a breakage is noticed and who is told, what is kept about people and for how long — and each ends as a decision, or as <em>not relevant</em> with the reason.</li><li>A sequence of epics gets its order when it is written, and the strip follows it.</li></ul>
 <h2>Small print</h2>
-<ul><li><strong>Postponed</strong> and <strong>Discarded</strong> are two new states for stories and epics, and neither can be set without a reason. What is put aside is skipped by <code>/k0-next</code> and by <a href="/features/ultrawork/">Ultrawork</a>, and does not count in an epic's progress.</li><li><code>/k0-verify</code> checks a decision of what was left out in the one sense it can — that the thing was indeed not built — and a theme like any rule, when it says something that can be checked.</li><li><strong>There are no dates and no estimates anywhere.</strong> A model asked how long something takes says weeks, and the work takes hours: a number like that would be the least true thing on the page.</li><li>The Roadmap comes with the <a href="/features/backlog/">backlog</a>: with <code>&quot;backlog&quot;: false</code> in <code>~/.k0/config.json</code> it leaves the bar with Kanban and List.</li></ul>
+<ul><li><strong>Postponed</strong> and <strong>Discarded</strong> are two new states for stories and epics, and neither can be set without a reason. What is put aside is skipped by <code>/k0-next</code> and by <a href="/features/ultrawork/">Ultrawork</a>, and does not count in an epic's progress.</li><li><code>/k0-verify</code> checks a decision of what was left out in the one sense it can — that the thing was indeed not built — and a theme like any rule, when it says something that can be checked.</li><li><strong>There are no dates and no estimates anywhere.</strong> A model asked how long something takes says weeks, and the work takes hours: a number like that would be the least true thing on the page.</li><li>The Roadmap comes with the <a href="/features/backlog/">backlog</a>: with <code>&quot;backlog&quot;: false</code> in <code>~/.k0/config.json</code> it leaves the bar with Board and List.</li></ul>
     </article>
 
     <section class="more-features" aria-labelledby="more-title">
       <h2 id="more-title">Keep reading</h2>
       <div class="grid">
         <a class="card feature-card" href="/features/views/">
-          <h3>Kanban to work, List to plan</h3>
+          <h3>Board to work, List to plan</h3>
           <p>The same stories two ways: a board of notes for the day's work, and rows of epics, stories and tasks for planning it.</p>
           <span class="more" aria-hidden="true">Read more →</span>
         </a>
@@ -110,7 +110,7 @@ of them clickable — and an <strong>Open roadmap</strong> button for the whole 
         </a>
       </div>
       <p class="pager">
-        <a href="/features/views/">← Kanban to work, List to plan</a>
+        <a href="/features/views/">← Board to work, List to plan</a>
         <a class="btn btn-outline" href="/features/">All features</a>
         <a href="/features/modes/">Four modes, from asleep to across the room →</a>
       </p>

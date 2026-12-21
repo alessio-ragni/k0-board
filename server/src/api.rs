@@ -39,6 +39,17 @@ pub fn e(err: k0_core::Error) -> String {
     err.0
 }
 
+/// The `repo` an attaching session sent — the folder it works in — as the repository it belongs
+/// to: a worktree counts as the repository it came from. `None` when it sent none, or the folder
+/// is not there.
+fn attach_repo(app: &App, body: &Row) -> Option<String> {
+    let raw = js::s(body, "repo").map(js::trim).filter(|r| !r.is_empty())?.trim_end_matches('/').to_string();
+    if !std::path::Path::new(&raw).is_dir() {
+        return None;
+    }
+    services::sessions::repo_of(&raw, &mut Default::default(), &app.cfg.home)
+}
+
 fn row_or_null(r: Option<Row>) -> Value {
     r.map(Value::Object).unwrap_or(Value::Null)
 }
@@ -485,6 +496,9 @@ fn route(app: &App, req: &Req) -> Res {
         let list: Vec<Value> = app.projects.list(&db).map_err(e)?.iter().map(|p| Value::Object(p.to_json())).collect();
         return send(200, Value::Array(list));
     }
+    if resource == Some("setup") && id_raw.is_none() && (get || post) {
+        return services::setup::api(app, req);
+    }
     if resource == Some("spaces") && id_raw.is_none() && get {
         return send(200, services::sync::spaces(app).map_err(e)?);
     }
@@ -543,6 +557,9 @@ fn route(app: &App, req: &Req) -> Res {
     }
     if resource == Some("site") && get {
         return services::files::site(app, req, &seg);
+    }
+    if resource == Some("commands") && id_raw == Some("recent") && get {
+        return services::recent::api(app, req);
     }
     if resource == Some("sessions") && id_raw == Some("candidates") && get {
         return services::sessions::candidates_api(app, req);
@@ -772,11 +789,14 @@ fn backlog_api(app: &App, db: &Db, req: &Req, seg: &[&str]) -> Res {
     let has_id = !id.is_nan() && id != 0.0;
     let m = req.method.as_str();
     let (get, post, patch, delete) = (m == "GET", m == "POST", m == "PATCH", m == "DELETE");
+    if let (Some("brief" | "finish"), Some(session), None, true) = (kind, second, third, post) {
+        return skill_opened(app, db, kind == Some("finish"), session, &req.raw_body.clone()?);
+    }
     let body_v = if post || patch { req.body()? } else { Value::Object(Map::new()) };
     let on = app.backlog_on();
 
     if kind.is_none() && get {
-        let Some(repo) = backlog::backlog_repo(db, req.param("repo").map(Value::from).as_ref()).map_err(e)? else {
+        let Some(repo) = crate::services::setup::repo_of(app, db, req.param("repo").map(Value::from).as_ref()).map_err(e)? else {
             return no_repo();
         };
         let back = mirror::import_repo(db, &repo);
@@ -799,7 +819,7 @@ fn backlog_api(app: &App, db: &Db, req: &Req, seg: &[&str]) -> Res {
         let mut story: Option<Row> = None;
         let mut asker: Option<String> = body.get("session_id").filter(|v| !v.is_null()).map(js::to_string);
         if body.get("key").map(js::truthy).unwrap_or(false) {
-            let repo = backlog::backlog_repo(db, body.get("repo")).map_err(e)?;
+            let repo = crate::services::setup::repo_of(app, db, body.get("repo")).map_err(e)?;
             story = match &repo {
                 Some(r) => backlog::story_by_key(db, r, body.get("key")).map_err(e)?,
                 None => None,
@@ -865,33 +885,11 @@ fn backlog_api(app: &App, db: &Db, req: &Req, seg: &[&str]) -> Res {
             Some(id) => db.get_story(id).map_err(e)?,
             None => None,
         };
-        let key = req.param("key").filter(|k| !k.is_empty()).map(Value::from);
-        let Some(key) = key else {
-            return match own {
-                Some(s) => send(200, backlog::brief(db, js::i(&s, "id").unwrap_or(0)).map_err(e)?),
-                None => send(404, json!({"error": "This session is not on any story of the board: name one, with `key`.", "nothing": true})),
-            };
-        };
-        // The same number is in one repository only, as a rule; when it is not, this session's wins.
-        let Some(n) = backlog::key_number(Some(&key)) else {
-            return send(404, json!({"error": format!("\"{}\" is not the key of a story", js::to_string(&key)), "nothing": true}));
-        };
-        let mut found: Vec<Row> = db.list_stories().map_err(e)?.into_iter().filter(|s| js::i(s, "key_num") == Some(n as i64)).collect();
-        let here = req.param("repo").map(str::to_string).or(own.as_ref().and_then(|s| js::s(s, "project_path").map(str::to_string)));
-        if found.len() > 1 {
-            if let Some(i) = found.iter().position(|s| js::s(s, "project_path") == here.as_deref()) {
-                found = vec![found.swap_remove(i)];
-            }
-        }
-        return match found.as_slice() {
-            [one] => send(200, backlog::brief(db, js::i(one, "id").unwrap_or(0)).map_err(e)?),
-            [] => send(404, json!({"error": format!("There is no {} on the board", js::to_string(&key)), "nothing": true})),
-            many => send(409, json!({"error": "More than one repository has that key: send `repo` too.", "repos": many.iter().map(|s| js::or_null(s, "project_path")).collect::<Vec<_>>()})),
-        };
+        return brief_of(db, own, req.param("key").filter(|k| !k.is_empty()), req.param("repo"));
     }
 
     if kind == Some("next") && get {
-        let Some(repo) = backlog::backlog_repo(db, req.param("repo").map(Value::from).as_ref()).map_err(e)? else {
+        let Some(repo) = crate::services::setup::repo_of(app, db, req.param("repo").map(Value::from).as_ref()).map_err(e)? else {
             return no_repo();
         };
         return send(200, backlog::next(db, &repo).map_err(e)?);
@@ -901,7 +899,7 @@ fn backlog_api(app: &App, db: &Db, req: &Req, seg: &[&str]) -> Res {
         if req.param("repo").map(|r| r.is_empty()).unwrap_or(true) {
             return send(400, json!({"error": "Say which repository: /api/backlog/roadmap?repo=<its path>."}));
         }
-        let Some(repo) = backlog::backlog_repo(db, req.param("repo").map(Value::from).as_ref()).map_err(e)? else {
+        let Some(repo) = crate::services::setup::repo_of(app, db, req.param("repo").map(Value::from).as_ref()).map_err(e)? else {
             return no_repo();
         };
         return send(200, backlog::roadmap(db, &repo).map_err(e)?);
@@ -913,7 +911,7 @@ fn backlog_api(app: &App, db: &Db, req: &Req, seg: &[&str]) -> Res {
         if let Err(r) = fix_title(&mut body) {
             return Ok(r);
         }
-        let repo = backlog::backlog_repo(db, body.get("project_path")).map_err(e)?;
+        let repo = crate::services::setup::repo_of(app, db, body.get("project_path")).map_err(e)?;
         let title = title_of(&body, "body")?;
         let (Some(title), Some(repo)) = (title, repo) else {
             return send(400, json!({"error": "Title and a known repository are required"}));
@@ -990,7 +988,7 @@ fn backlog_api(app: &App, db: &Db, req: &Req, seg: &[&str]) -> Res {
         if let Err(r) = fix_title(&mut body) {
             return Ok(r);
         }
-        let repo = backlog::backlog_repo(db, body.get("project_path")).map_err(e)?;
+        let repo = crate::services::setup::repo_of(app, db, body.get("project_path")).map_err(e)?;
         let title = title_of(&body, "body")?;
         let (Some(title), Some(repo)) = (title, repo) else {
             return send(400, json!({"error": "Title and a known repository are required"}));
@@ -1052,11 +1050,26 @@ fn backlog_api(app: &App, db: &Db, req: &Req, seg: &[&str]) -> Res {
             return match backlog::attach_request(db, sid, &body).map_err(e)? {
                 Attach::No(code, msg) => send(code, json!({"error": msg})),
                 Attach::Yes { session_id, command, already } => {
-                    if !already {
-                        if let Some(old) = js::s(&story, "session_id") {
-                            watcher::forget_session(app, old);
+                    // The story goes where the session taking it works, its key unchanged.
+                    let moved = attach_repo(app, &body)
+                        .filter(|r| Some(r.as_str()) != js::s(&story, "project_path"))
+                        .map(|r| db.move_story_repo(sid, &r))
+                        .transpose()
+                        .map_err(e)?
+                        .unwrap_or_default();
+                    for (mid, from) in &moved {
+                        if app.backlog_on() {
+                            if let Some(key) = db.get_story(*mid).map_err(e)?.and_then(|s| js::s(&s, "key").map(String::from)) {
+                                mirror::remove_story(&key, from);
+                            }
                         }
-                        db.attach_session(sid, &session_id, Some(&command)).map_err(e)?;
+                        if *mid != sid {
+                            mirror_story(app, db, *mid);
+                        }
+                    }
+                    if !already {
+                        let left = services::launcher::take_over(app, db, sid, &session_id, Some(&command)).map_err(e)?;
+                        services::launcher::close_leftover_later(app, left, &session_id);
                         tick::tick_locked(app, db);
                     }
                     let out = json!({"ok": true, "story": row_or_null(db.get_story(sid).map_err(e)?), "session": row_or_null(db.current_session(sid).map_err(e)?)});
@@ -1399,6 +1412,82 @@ fn patch_backlog_story(app: &App, db: &Db, story: Row, body: Row) -> Res {
     wrote(answer, note)
 }
 
+/// The story named, or the session's own; an error the caller can answer with when it is neither.
+/// The same number is in one repository only, as a rule; when it is not, this session's wins.
+fn named_story(db: &Db, own: Option<Row>, key: Option<&str>, repo: Option<&str>) -> Result<Result<Row, (u16, Value)>, String> {
+    let Some(key) = key else {
+        return Ok(own.ok_or_else(|| (404, json!({"error": "This session is not on any story of the board: name one, with `key`.", "nothing": true}))));
+    };
+    let Some(n) = backlog::key_number(Some(&Value::from(key))) else {
+        return Ok(Err((404, json!({"error": format!("\"{key}\" is not the key of a story"), "nothing": true}))));
+    };
+    let mut found: Vec<Row> = db.list_stories().map_err(e)?.into_iter().filter(|s| js::i(s, "key_num") == Some(n as i64)).collect();
+    let here = repo.map(str::to_string).or(own.as_ref().and_then(|s| js::s(s, "project_path").map(str::to_string)));
+    if found.len() > 1 {
+        if let Some(i) = found.iter().position(|s| js::s(s, "project_path") == here.as_deref()) {
+            found = vec![found.swap_remove(i)];
+        }
+    }
+    Ok(match found.len() {
+        1 => Ok(found.remove(0)),
+        0 => Err((404, json!({"error": format!("There is no {key} on the board"), "nothing": true}))),
+        _ => Err((409, json!({"error": "More than one repository has that key: send `repo` too.", "repos": found.iter().map(|s| js::or_null(s, "project_path")).collect::<Vec<_>>()}))),
+    })
+}
+
+fn brief_of(db: &Db, own: Option<Row>, key: Option<&str>, repo: Option<&str>) -> Res {
+    match named_story(db, own, key, repo)? {
+        Ok(s) => send(200, backlog::brief(db, js::i(&s, "id").unwrap_or(0)).map_err(e)?),
+        Err((code, why)) => send(code, why),
+    }
+}
+
+/// What was written after a command, as `/k0-done` understands it: a story, "now", and whether
+/// there was anything else.
+fn said_after(words: &str) -> (Option<String>, bool, bool) {
+    let (mut key, mut now, mut more) = (None, false, false);
+    for word in words.split_whitespace() {
+        let bare = word.trim_matches(|c: char| !c.is_ascii_alphanumeric());
+        if bare.is_empty() && word.is_ascii() {
+            continue;
+        }
+        let number = bare.strip_prefix(['K', 'k']).filter(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+        match number {
+            Some(n) if key.is_none() => key = Some(format!("K{n}")),
+            _ if matches!(bare.to_lowercase().as_str(), "now" | "subito") => now = true,
+            _ => more = true,
+        }
+    }
+    (key, now, more)
+}
+
+/// `POST /api/backlog/brief/:session` and `/api/backlog/finish/:session`: what a skill asks while
+/// Claude Code is still opening it, so the answer is in its text and Claude has no round to make.
+/// The session is in the address and what the person wrote after the command is the body, as it
+/// is: the command in the skill has nothing in it that Claude Code would have to ask about.
+fn skill_opened(app: &App, db: &Db, close: bool, session: &str, words: &str) -> Res {
+    let own = match db.story_of_session(session).map_err(e)? {
+        Some(id) => db.get_story(id).map_err(e)?.filter(|s| !close || js::s(s, "session_id") == Some(session)),
+        None => None,
+    };
+    let (key, now, more) = said_after(words);
+    if !close {
+        return brief_of(db, own, key.as_deref(), None);
+    }
+    let story = match named_story(db, own, key.as_deref(), None)? {
+        Ok(s) => s,
+        Err((code, why)) => return send(code, why),
+    };
+    // Words it does not know may be a condition: it only looks, and Claude reads them.
+    let dry = match (more, now) {
+        (true, _) => json!(true),
+        (_, true) => json!("unless-refused"),
+        _ => json!("unless-ready"),
+    };
+    let body = json!({"by": "/k0-done", "dry": dry}).as_object().cloned().unwrap_or_default();
+    finish_request(app, db, story, &body, Some(session))
+}
+
 /// `finishRequest(res, story, body, asker)`.
 fn finish_request(app: &App, db: &Db, story: Row, body: &Row, asker: Option<&str>) -> Res {
     let id = js::i(&story, "id").unwrap_or(0);
@@ -1420,7 +1509,13 @@ fn finish_request(app: &App, db: &Db, story: Row, body: &Row, asker: Option<&str
     // One round of Claude instead of two; a k0 that does not know the word takes it as a plain dry.
     let handed = js::s(&story, "body").is_some_and(|b| b.contains("## Handover"));
     let parked = matches!(js::s(&story, "state"), Some("Postponed" | "Discarded"));
-    let ready = body.get("dry").and_then(Value::as_str) == Some("unless-ready") && check == "fresh" && may["ok"] != false && !handed && !parked;
+    // `"unless-refused"` is the same for who said "now": a counter-check that is missing does not hold it.
+    let held = match body.get("dry").and_then(Value::as_str) {
+        Some("unless-ready") => check != "fresh",
+        Some("unless-refused") => false,
+        _ => true,
+    };
+    let ready = !held && may["ok"] != false && !handed && !parked;
     if body.get("dry").map(js::truthy).unwrap_or(false) && !ready {
         let mut m = obj(json!({"dry": true, "ok": may["ok"], "id": id, "state": js::or_null(&story, "state"), "handover": handed, "uat": db.uat_summary(id).map_err(e)?}));
         if !may["why"].is_null() {

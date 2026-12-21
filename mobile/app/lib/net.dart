@@ -7,9 +7,12 @@ import 'package:http/http.dart' as http;
 
 /// What k0 said no to, in its own words.
 class Refused implements Exception {
-  Refused(this.code, this.why);
+  Refused(this.code, this.why, [this.said = const {}]);
   final int code;
   final String why;
+
+  /// The whole answer, for what it says beside the reason.
+  final Map<String, dynamic> said;
   @override
   String toString() => why;
 }
@@ -25,7 +28,9 @@ class Mac {
   Mac({http.Client? client}) : _client = client ?? http.Client();
 
   final http.Client _client;
-  static const _kept = FlutterSecureStorage();
+  // Readable once the phone has been unlocked after it was switched on: the car speaks to the Mac with
+  // the phone locked in a pocket (docs/mobile/README.md, k0 Car).
+  static const _kept = FlutterSecureStorage(iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock));
 
   /// `https://your-mac.tailnet.ts.net`. In a browser, the page's own.
   String address = '';
@@ -38,12 +43,20 @@ class Mac {
     }
     address = await _kept.read(key: 'address') ?? '';
     _secret = await _kept.read(key: 'secret') ?? '';
+    // Kept before the car was there, readable only while unlocked: written again, once, the new way.
+    if (_secret.isNotEmpty && !await flag('locked-readable')) {
+      for (final (key, value) in [('address', address), ('secret', _secret)]) {
+        await _kept.delete(key: key);
+        await _kept.write(key: key, value: value);
+      }
+      await setFlag('locked-readable', true);
+    }
   }
 
   Future<void> forget() async {
     _secret = '';
     if (kIsWeb) return;
-    for (final key in ['address', 'secret', 'home']) {
+    for (final key in ['address', 'secret', 'home', 'drafts']) {
       await _kept.delete(key: key);
     }
   }
@@ -54,6 +67,13 @@ class Mac {
   }
 
   Future<String?> recall() async => kIsWeb ? null : _kept.read(key: 'home');
+
+  /// Anything else kept on this device: what is being written, the recordings still to send.
+  /// A page keeps them in memory alone.
+  final Map<String, String> _page = {};
+  Future<void> keepAs(String key, String value) async =>
+      kIsWeb ? _page[key] = value : await _kept.write(key: 'keep-$key', value: value);
+  Future<String?> recallAs(String key) async => kIsWeb ? _page[key] : _kept.read(key: 'keep-$key');
 
   /// The app's own switches, kept on this device: the screen always on.
   Future<bool> flag(String name) async => await _kept.read(key: 'flag-$name') == 'on';
@@ -95,7 +115,7 @@ class Mac {
     if (answer.statusCode == 502 && said == null) throw Away();
     final map = said is Map<String, dynamic> ? said : <String, dynamic>{};
     if (answer.statusCode >= 400) {
-      throw Refused(answer.statusCode, map['error'] as String? ?? 'k0 could not do it (${answer.statusCode}).');
+      throw Refused(answer.statusCode, map['error'] as String? ?? 'k0 could not do it (${answer.statusCode}).', map);
     }
     return map;
   }

@@ -11,7 +11,9 @@
 //!
 //! Hidden until `"mobile"` is in `~/.k0/config.json`: see `docs/mobile/README.md`.
 
+pub mod car;
 pub mod devices;
+pub mod drive;
 pub mod voice;
 pub mod wants;
 
@@ -39,6 +41,8 @@ use devices::Device;
 pub struct State {
     pub devices: devices::Devices,
     wants: wants::Wants,
+    car: car::Summaries,
+    drive: drive::Drive,
     voice: voice::Voice,
     open: Mutex<Option<Open>>,
     /// Why it is not reachable although it is switched on, in words for the person.
@@ -51,6 +55,21 @@ struct Open {
     /// `https://your-mac.tailnet.ts.net`, with the port when it is not 443.
     address: String,
     https: u16,
+}
+
+/// One line in `<k0 home>/logs/mobile.log`: what went wrong with a device, for whoever asks why later.
+/// It keeps about the last megabyte.
+pub fn jot(app: &App, what: &str) {
+    use std::io::Write as _;
+    let dir = app.cfg.k0_home.join("logs");
+    let file = dir.join("mobile.log");
+    if std::fs::metadata(&file).is_ok_and(|m| m.len() > 1_000_000) {
+        let _ = std::fs::rename(&file, dir.join("mobile.log.old"));
+    }
+    let line = format!("{} {}\n", js::iso(js::now()), what.replace('\n', " "));
+    let _ = std::fs::create_dir_all(&dir)
+        .and_then(|_| std::fs::OpenOptions::new().create(true).append(true).open(&file))
+        .and_then(|mut f| f.write_all(line.as_bytes()));
 }
 
 fn file(app: &App) -> PathBuf {
@@ -274,6 +293,7 @@ fn handle(app: &Arc<App>, mut request: tiny_http::Request, address: &str) {
     let url = request.url().to_string();
     let (path, query) = url.split_once('?').unwrap_or((&url, ""));
     let path = http::remove_dot_segments(path);
+    let path_said = path.clone();
     let query = http::parse_query(query);
     let method = request.method().as_str().to_uppercase();
     if !path.starts_with("/api/") {
@@ -294,6 +314,7 @@ fn handle(app: &Arc<App>, mut request: tiny_http::Request, address: &str) {
     }
     let mut body = Vec::new();
     let read = request.as_reader().take(MOST + 1).read_to_end(&mut body);
+    let who = device.as_ref().map(|d| d.name.clone());
     let reply = if read.is_err() || body.len() as u64 > MOST {
         Reply::json(413, &json!({"error": "That is too much at once."}))
     } else if path == "/api/pair" && method == "POST" {
@@ -304,6 +325,10 @@ fn handle(app: &Arc<App>, mut request: tiny_http::Request, address: &str) {
     } else {
         Reply::json(401, &json!({"error": "This device is not connected to k0."}))
     };
+    if reply.code >= 400 && reply.code != 401 {
+        let said = serde_json::from_slice::<Value>(&reply.body).ok().and_then(|v| v["error"].as_str().map(str::to_string));
+        jot(app, &format!("{} {} {path_said} from {}: {}", reply.code, method, who.as_deref().unwrap_or("a device not connected"), said.unwrap_or_default()));
+    }
     http::respond(request, reply, zip);
     if method != "GET" {
         tick::wake(app, 0);
@@ -315,7 +340,10 @@ fn pair(app: &App, body: &[u8], address: &str) -> Reply {
     let text = |key: &str| said[key].as_str().unwrap_or_default();
     let kind = text("kind");
     match app.svc.mobile.devices.pair(&file(app), text("code"), text("name"), kind, js::now()) {
-        Err(why) => Reply::json(403, &json!({"error": why})),
+        Err(why) => {
+            jot(app, &format!("pair refused: {why}"));
+            Reply::json(403, &json!({"error": why}))
+        }
         Ok((secret, device)) => {
             let mut out = json!({"device": device.id, "name": device.name});
             if kind != "web" {
@@ -342,15 +370,32 @@ fn answer(app: &App, asked: &Asked) -> Res {
             relay::nudge();
             send(200, json!({"ok": true}))
         }
-        ("GET", ["home"]) => home(app, asked.query.iter().find(|(k, _)| k == "since").map(|(_, v)| v.as_str())),
+        ("GET", ["home"]) => {
+            let q = |key: &str| asked.query.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str());
+            home(app, q("since"), q("car"))
+        }
         ("GET", ["session", id, "history"]) => past(app, id),
         ("POST", ["session", id, "send"]) => tell(app, id, &asked.json()?),
         ("POST", ["story"]) => new_story(app, &asked.json()?),
         ("POST", ["story", id, "start"]) => start_story(app, id, &asked.json()?),
         ("POST", ["voice"]) => voice::begin(app, &asked.device.id),
-        ("POST", ["voice", id]) => voice::more(app, &asked.device.id, id, &asked.body),
-        ("POST", ["voice", id, "end"]) => voice::end(app, &asked.device.id, id),
+        ("POST", ["voice", id]) => {
+            let at = asked.query.iter().find(|(k, _)| k == "at").and_then(|(_, v)| v.parse().ok());
+            voice::more(app, &asked.device.id, id, at, &asked.body)
+        }
+        ("POST", ["voice", id, "end"]) => {
+            voice::end(app, &asked.device.id, id, asked.query.iter().find(|(k, _)| k == "lang").map(|(_, v)| v.as_str()))
+        }
         ("DELETE", ["voice", id]) => voice::forget(app, &asked.device.id, id),
+        ("POST", ["drive"]) => drive::warm(app),
+        ("POST", ["drive", "turn"]) => drive::turn(app, &asked.json()?),
+        ("DELETE", ["drive"]) => drive::over(app),
+        // What went wrong on the device, where nobody can read it: the sound of the car, above all.
+        ("POST", ["log"]) => {
+            let what: String = asked.json()?["what"].as_str().unwrap_or_default().chars().take(400).collect();
+            jot(app, &format!("{}: {what}", asked.device.name));
+            send(200, json!({"ok": true}))
+        }
         _ => send(404, json!({"error": "No such endpoint"})),
     }
 }
@@ -395,7 +440,9 @@ fn note(status: &str) -> &'static str {
     }
 }
 
-fn home(app: &App, since: Option<&str>) -> Res {
+/// `car`: the language the car speaks, when the car asks; then each session blocked or done has
+/// `spoken`, what the car says of it, once Claude has written it.
+fn home(app: &App, since: Option<&str>, car: Option<&str>) -> Res {
     *app.pace.last_board.lock().unwrap() = js::now();
     tick::wake(app, tick::BUSY);
     let (rows, repos, next) = {
@@ -429,6 +476,9 @@ fn home(app: &App, since: Option<&str>) -> Res {
                 .then(|| watcher::find_transcript(app, text("session_id"), &[js::s(s, "work_path"), js::s(s, "project_path")]))
                 .flatten();
             let wants = transcript.map(|f| app.svc.mobile.wants.of(&f, text("status"))).unwrap_or_default();
+            let spoken = car.filter(|_| alive && matches!(text("status"), "ASK" | "PLANNED" | "IDLE")).and_then(|lang| {
+                app.svc.mobile.car.of(app, text("session_id"), &js::or_null(s, "status_since").to_string(), lang, &wants.full)
+            });
             let stands = match stand(alive, text("status")) {
                 _ if alive && app.desk.stopped(text("session_id")) => "stopped",
                 // The board has one word for a question and a permission; the colours are two.
@@ -443,7 +493,7 @@ fn home(app: &App, since: Option<&str>) -> Res {
                 "note": if alive { stands } else { note(text("status")) },
                 "planned": js::t(s, "plan"), "since": js::or_null(s, "status_since"),
                 "session": alive.then(|| text("session_id")), "here": reachable(app, s),
-                "wants": wants.said, "about": backlog::tldr(text("body")),
+                "wants": wants.said, "about": backlog::tldr(text("body")), "spoken": spoken,
                 "type": js::or_null(s, "type"), "module": js::or_null(s, "module"),
                 "git": git::story_git(app, s), "next": next, "closing": js::t(s, "close_asked_at"),
             })
@@ -475,9 +525,13 @@ fn new_story(app: &App, body: &Value) -> Res {
     if title.is_empty() {
         return send(400, json!({"error": "It needs a title."}));
     }
-    let asked = json!({
+    let mut asked = json!({
         "title": title, "body": said, "project_path": body["repo_path"], "prompt": "/k0-plan",
     });
+    // The car asks what kind of story it is; one it does not know is left out.
+    if let Some(kind) = body["type"].as_str().filter(|t| k0_core::db::STORY_TYPES.contains(t)) {
+        asked["type"] = kind.into();
+    }
     through(app, "POST", "/api/backlog/story", asked)
 }
 
@@ -517,7 +571,8 @@ fn past(app: &App, session: &str) -> Res {
         cut = short || lines.len() > LINES;
         lines.drain(..lines.len().saturating_sub(LINES));
     }
-    send(200, json!({"lines": lines, "cut": cut, "cwd": hints[0].or(hints[1])}))
+    let recent = hints[1].or(hints[0]).map(|repo| crate::services::recent::commands(app, repo)).unwrap_or_default();
+    send(200, json!({"lines": lines, "cut": cut, "cwd": hints[0].or(hints[1]), "recent": recent}))
 }
 
 /// Something done to a session: told to k0, which does it on the session's tab.

@@ -1,5 +1,5 @@
 //! How the person likes to look at the board, kept between runs the way the web board kept it in
-//! `localStorage`: the pills switched off, the columns put away, Kanban or List, the repository,
+//! `localStorage`: the states switched off, the columns put away, Board or List, the repository,
 //! the epic gone into, whether the weights show, where the view was and how far it was zoomed,
 //! and the list's groups closed. One small file, `board.json`, in K0 Desk's own folder.
 
@@ -13,17 +13,18 @@ pub struct Prefs {
     pub hidden: HashSet<String>,
     pub folded: HashSet<String>,
     pub list: bool,
-    /// The Roadmap view, which stands over Kanban and List while it is on.
+    /// The Roadmap view, which stands over Board and List while it is on.
     pub roadmap: bool,
     /// The Tickets view, which stands over the others while it is on.
     pub tickets: bool,
+    /// The repository Roadmap and Tickets are about; `""` is all of them. Board and List never look at it.
     pub repo: String,
     /// `(key, repository path)` of the epic the board is standing in.
     pub lane: Option<(String, String)>,
     pub load: bool,
     pub view: (f32, f32, f32),
     pub list_folded: HashSet<String>,
-    /// The type pills switched off; `""` is the one for stories with no type.
+    /// The types switched off; `""` is the one for stories with no type.
     pub hidden_types: HashSet<String>,
     /// The module menu: `None` shows every story, `Some("")` only those with no module.
     pub module: Option<String>,

@@ -7,6 +7,7 @@ use k0_desk::desk;
 use k0_desk::settings;
 
 fn main() {
+    k0_engine::launch::widen_path();
     // `--behind` (`scripts/mac-app.sh --dev`): opened by Claude to try a build, minimized, while
     // somebody is working in another window. A click on its icon brings it up.
     let behind = std::env::args().any(|a| a == desk::BEHIND);
@@ -45,6 +46,8 @@ fn main() {
                 k0_desk::menubar::start(cx);
             }
         }
+        // Asked before the window is drawn: a k0 nobody has used opens on its first page.
+        k0_desk::setup::init(cx);
         desk::bind_menu(cx);
         match folder {
             Some(cwd) => desk::open(desk::Wanted { draft, ..desk::Wanted::fresh(cwd) }, cx),
@@ -53,6 +56,8 @@ fn main() {
         if restoring {
             k0_desk::update::reopen_tabs(cx);
         }
+        // The tabs with a star come back however k0 was closed; after an update they are open already.
+        desk::reopen_starred(cx);
         // Newer versions, looked for now and every hour.
         k0_desk::update::start(cx);
         if behind {

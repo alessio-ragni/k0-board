@@ -6,6 +6,135 @@ backwards.
 
 ## [Unreleased]
 
+## [1.4.0] — 2026-12-21
+
+k0 can be started from nothing: it says what is missing, asks where your projects are, and has an installer for
+Windows. A screenshot no longer needs words to say where to look: you draw on it, or point at things while you
+speak. A session is renamed from its own tab, the sessions a conductor drives sit in a row under it, and the bar
+over the board is one thin row. In the car, you talk with k0. The number 1.3.0 was only tried and never came
+out: what it had is here.
+
+### Added
+
+- **The first time, k0 says what is missing.** A new k0 opens on a short list: Claude Code, your account, git,
+  the folder with your projects. It checks each by itself and goes on when it is there; only the first one left
+  has a button. Without Claude Code it stops and says so, since k0 works through it. Who already uses k0 on a
+  Mac does not see it.
+- **You choose the folder your projects are in**, and k0 reads only that one: every folder inside is a project on
+  the board, with git or without. Until now it went through your whole home folder. It is changed in Settings,
+  under Projects; on a Mac that already had k0, everything stays as it was until you choose one there.
+- **k0 brings its own commands.** Plan, Work, Done and the others send Claude Code commands that a new computer
+  did not have, and nothing happened. Now k0 puts them there and keeps them up to date. One that you already
+  had, or changed, is left alone.
+- **An installer for Windows**, with no administrator needed. It is not signed yet, so Windows warns before
+  opening it, and a new version is installed by hand.
+- **Linked sessions sit under their root, with one tab.** A conductor of Ultrawork, a session that handed
+  work over, or any story that waits on others keeps its tab; the sessions it waits on leave the strip and
+  show in a row under its bar, each with its state. A click brings one in front in the same tab, ✓ closes
+  its story as its own Done does, and the conductor's tab takes the colour of whichever of them needs you
+  most. Found in the search, one opens in its conductor's tab, and after a restart everything is back where
+  it was.
+- **What you say on the phone is never lost.** It is kept on the phone first and goes to the Mac while you
+  speak. If the Mac does not answer, the recording stays on the phone, even with the app closed, and is sent
+  by itself when the Mac is back; its words land in the box you said them for. What you write in a box also
+  stays on the phone until it is sent.
+- **The repository of a new story is one line on the phone**, already on the one you named while speaking,
+  and changed with a tap.
+- **k0 Mobile is updated with k0.** Preparing a new version also puts the app on every iPhone and Android
+  device the Mac reaches, by cable or on the same Wi-Fi, and says which ones got it.
+- **An icon for each type of story**: Bug, Feature, Change, Question, Chore. A note shows the icon alone, and
+  its word when you stop the pointer on it.
+- **What k0 itself adds to your use of Claude, day by day.** Usage had one figure for the week; now there is a
+  bar for each of the last fourteen days, a line at the 1% k0 wants to stay under, and what weighs most first. It says
+  which figures are what Claude Code wrote down and which are worked out from the length of a text. The
+  days stay even when the old conversations are gone.
+- **The Log of a story writes itself.** When Claude finishes a step of its list, k0 has the smallest model write
+  two or three lines: what is done and what is left. It happens outside your conversation, at a
+  small part of what it cost before, and what it uses is counted in the figure above.
+- **Change a session's name from its tab**: double-click it, write, Enter. The number stays, and the new name
+  is on the board and wherever the story is named. Esc leaves it as it was. Nothing has to be closed, and
+  Claude goes on working.
+- **The pictures of a UAT say where to look.** A red number on each thing that matters, three at most, with a
+  thin line round it, and below the picture what each number is. They are cut closer too.
+- **A block of commands can be run from where it is written.** Beside the copy icon, a block of terminal
+  commands in a conversation has Run: it opens Terminal in the session's folder and runs them there at once,
+  without copying and pasting.
+- **Draw on a picture before you send it.** Double-click a screenshot in the box and it opens large: draw with
+  the pen, in five colours, or click on a thing to point at it. Every mark gets a number by itself and a note of
+  its own, written or dictated. Claude gets the picture with the marks on it, and what you said of each.
+- **Speak and point.** With k0 Dictate listening, click on the picture while you talk: the words land in the box
+  with the numbers where you clicked, *this header (1) lower, and here (2) only the icon*. It goes on across several
+  screenshots, in one breath. On the Mac only: on Windows there are the pen and the written notes.
+- **A `/` opens on the commands you use most.** The five you gave most often in that repository in the last
+  seven days come first, over a thin line, so `/` and Enter does the one you always do, and the arrows reach
+  the others. Each repository has its own five, the same in all its sessions, and what you did before this
+  version counts too. From the first letter you type, the list is the one you know. On the phone as well.
+- **You talk with k0 in the car.** It no longer only reads lists out: you say what you want in your own words, in
+  Italian or English, and it answers, opens a session, passes on what you said or makes a story. Whatever changes
+  something still waits for a clear yes, and *stop* silences it at once. Tried with spoken phrases over a noise,
+  and not yet on the road.
+- **The same in the app, under Drive**, on an iPhone, an Android phone or a tablet: the car's screens, large, for a
+  car without CarPlay. The screen stays on until you leave it.
+
+### Changed
+
+- **Opening a story costs Claude less.** Planning, working, checking and closing already know the story
+  as they start, instead of stopping to ask for it. What you see does not change. It takes effect in
+  conversations started after the update.
+- **The k0 tab is always filled**: dark on the light theme, light on the dark one, like the Update button. On
+  the board a thin line of the same colour runs under the tabs.
+- **The bar of the board takes half the room.** The states are in one menu and the types in another, which stay
+  open while you switch as many as you like. Of the four power modes you see the one in use, and change it
+  from there. RAM and CPU are on one line; after how long a forgotten terminal is closed is under the pointer.
+- **Kanban is called Board.**
+- **Changelog and Usage are in the k0 menu**, at the top of the screen, and no longer in the bar.
+- **The repository is picked in the title of Roadmap and Tickets**, the two views that need one. Board and List
+  always show them all.
+- **The pictures are turned by hand**, with two buttons and nothing else: **< 1/12 >**. Nothing moves by
+  itself any more; ← and → on the keyboard do the same.
+- **A file of the session's repository opens beside the conversation.** Clicked in a message, a plan or a
+  UAT, it is shown at half the width as one opened from Files, instead of in another app. A file outside the
+  repository, a PDF or an Office document still opens in its own app, and a folder in the Finder.
+- **The copy button of a block of code is its icon alone**, its name under the pointer; once clicked it turns
+  into a tick for a moment, so you know it copied.
+- **A click on a small picture over the box no longer takes it out**: the × in its corner does.
+
+### Fixed
+
+- **Answer is there only when every question has its answer** — a choice, your own words, or both. Until now
+  it lit up at the first one, and the questions you had not reached went to Claude as *not answered*. Enter,
+  or a click on a choice, takes you to the next question still without an answer, even one you had skipped;
+  with none left, Enter sends. The same on the phone, the tablet and the web.
+- **A `/` in your own words on a question opens the list of skills and commands**, as it does in the box under
+  the conversation: the arrows move in it, Tab or Enter put the one picked in your answer, Esc puts it away.
+  It offers only what Claude reads in an answer, not the settings, and picking one sends nothing. Until now
+  nothing opened there, and a skill's name had to be typed whole.
+- **The tabs with a star come back when k0 is opened again**, in their places and with their ⌘1, ⌘2, ⌘3,
+  asleep until you write in them. Until now the star was kept, but the tab came back only after an update.
+- **The star is only on the tab in front.** In 1.2.0 every tab showed an empty one, and fewer names fitted
+  in the bar. Now you go to a tab to give it a star, or to take it away. A tab that has one still shows it
+  when you are elsewhere, and a click there only opens the tab.
+- **With the weekend or without it: the one in use is in bold**, with no grey box round it. The other is
+  underlined under the pointer.
+- **A story no longer shows up in two tabs.** When a second session took a story — say the first was
+  opened in the wrong repository and you started again in the right one — the first tab stayed open with
+  the same key, its Claude still running. Now the old tab closes by itself, the story stays with the new
+  session, and if that session works in another repository the story moves there with the same key and
+  leaves the other board. A tab that only ran `/clear` is left alone. Tried in a
+  k0 of its own, with a stand-in for Claude: taken from another repository, and started again.
+- **k0 for Windows can be built again, and works with Windows' own paths.** Parts of k0 written for the
+  Mac alone — local midnight, private files, ending a process, Dictate — stopped the trial copy for Windows
+  from being made; on Windows they now do the same with what Windows has, and Dictate stays off there. A
+  repository on a drive such as `C:` could not have stories, its files could not be opened or printed to
+  PDF, and it was named by its whole path; all of that works now. k0 Mobile does not reach a Windows
+  computer yet. On the Mac, a repository reached by another spelling of the same folder is recognised.
+  Checked by building it and by the window's tests run on Windows, not yet tried on a Windows screen.
+- **On Windows, no more black windows that open and vanish.** They were the small programs k0 runs in the
+  background every few seconds. The times on the board are those of the computer's clock, too. Checked with
+  k0's tests on Windows, not yet by somebody in front of a screen.
+- **A long answer in your own words stays in sight while you write it.** Before, the box grew under the edge and had to be
+  scrolled by hand. Folded, it is one line inside the card, and no longer runs off its side.
+
 ## [1.2.0] — 2026-12-17
 
 A story has one colour wherever you see it, so a glance says where you are needed. What a session is

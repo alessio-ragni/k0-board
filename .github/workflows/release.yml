@@ -57,3 +57,27 @@ jobs:
             gh release create "${GITHUB_REF_NAME}" "dist/k0-${VERSION}-macos.zip" \
               --title "k0 ${VERSION}" --notes "${notes:-k0 ${VERSION}}"
           fi
+
+  # After the Mac's: the release is there, and a Windows that fails does not hold it back.
+  windows:
+    needs: mac
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: windows-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+      - run: cargo build --release -p k0-desk
+      - name: The installer, made and tried
+        shell: pwsh
+        run: scripts/windows/installer.ps1
+      - name: Beside the Mac's app
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload $env:GITHUB_REF_NAME (Get-Item dist/k0-*-windows-setup.exe).FullName --clobber

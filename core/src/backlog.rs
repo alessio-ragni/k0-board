@@ -60,7 +60,7 @@ pub fn story_anywhere(db: &Db, key: Option<&Value>) -> Result<Option<Row>> {
 /// `backlogRepo(raw)`.
 pub fn backlog_repo(db: &Db, raw: Option<&Value>) -> Result<Option<String>> {
     let Some(dir) = raw.and_then(|v| v.as_str()) else { return Ok(None) };
-    if dir.is_empty() || !dir.starts_with('/') {
+    if dir.is_empty() || !std::path::Path::new(dir).is_absolute() {
         return Ok(None);
     }
     if !db.stories_of_project(dir)?.is_empty() || !db.list_epics(Some(dir))?.is_empty() {

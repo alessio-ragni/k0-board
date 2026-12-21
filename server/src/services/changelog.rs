@@ -47,14 +47,37 @@ pub fn start_of_day(t: i64) -> i64 {
     unsafe {
         let secs = t.div_euclid(1000) as libc::time_t;
         let mut tm: libc::tm = std::mem::zeroed();
-        if libc::localtime_r(&secs, &mut tm).is_null() {
+        #[cfg(unix)]
+        let failed = libc::localtime_r(&secs, &mut tm).is_null();
+        #[cfg(windows)]
+        let failed = libc::localtime_s(&mut tm, &secs) != 0;
+        if failed {
             return t - t.rem_euclid(DAY);
         }
         tm.tm_hour = 0;
         tm.tm_min = 0;
         tm.tm_sec = 0;
         tm.tm_isdst = -1;
-        libc::mktime(&mut tm) as i64 * 1000
+        mktime(&mut tm) * 1000
+    }
+}
+
+/// `mktime(3)`: a local time, in seconds since the epoch.
+///
+/// # Safety
+/// `tm` is a plain struct of integers; the C runtime only reads and normalises it.
+pub(crate) unsafe fn mktime(tm: &mut libc::tm) -> i64 {
+    #[cfg(unix)]
+    {
+        unsafe { libc::mktime(tm) as i64 }
+    }
+    #[cfg(windows)]
+    {
+        unsafe extern "C" {
+            /// The C runtime's `mktime`, which the `libc` crate does not declare on Windows.
+            fn _mktime64(tm: *mut libc::tm) -> i64;
+        }
+        unsafe { _mktime64(tm) }
     }
 }
 

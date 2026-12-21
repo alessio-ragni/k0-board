@@ -48,7 +48,7 @@ const seed = () => [
     tasks:[['done', 'The three plans'], ['done', 'Get early access on each'], ['todo', 'Publish the preview']],
     files:[['index.html', 'site', 'changed'], ['site.css', 'site', 'changed'], ['pricing.md', 'site/features', 'new']],
     items:[ {you:'Put the three plans on the page, with no prices yet.'}, {steps:[['Read', 'site/index.html', '310 lines'], ['Edit', 'site/index.html', '+64 −2'], ['Edit', 'site/site.css', '+31'], ['Bash', 'npm run -s site:check', 'all pages are true']]},
-      {cl:'<p>The three plans are on the page, each with a <b>Get early access</b> button and no price.</p><table><tr><th>Plan</th><th>For</th></tr><tr><td>Free</td><td>One computer</td></tr><tr><td>Solo</td><td>Your phone and the car too</td></tr><tr><td>Team</td><td>More than one person</td></tr></table><pre>&lt;section id="plans"&gt;\n  &lt;a class="button" href="/early-access"&gt;Get early access&lt;/a&gt;\n&lt;/section&gt;</pre><p>The change is in <f>site/index.html</f>, and it comes before <s>K5</s>. Say <b>go</b> and I publish the preview, or check it first with <c>/k0-verify K4</c>.</p>'} ] },
+      {cl:'<p>The three plans are on the page, each with a <b>Get early access</b> button and no price.</p><table><tr><th>Plan</th><th>For</th></tr><tr><td>Free</td><td>One computer</td></tr><tr><td>Solo</td><td>Your phone and the car too</td></tr><tr><td>Team</td><td>More than one person</td></tr></table><pre>&lt;section id="plans"&gt;\n  &lt;a class="button" href="/early-access"&gt;Get early access&lt;/a&gt;\n&lt;/section&gt;</pre><p>To see it on your computer first:</p><pre data-sh>npm run dev</pre><p>The change is in <f>site/index.html</f>, and it comes before <s>K5</s>. Say <b>go</b> and I publish the preview, or check it first with <c>/k0-verify K4</c>.</p>'} ] },
   { key:'K16', title:'Dictation-Inside', repo:'k0-desk', st:'work', ago:'9 min', mem:'1.6 GB', mode:'free', planned:true, doing:'Editing dictate.rs', since:Date.now() - 552e3, effort:'high', model:'Opus 5.5', used:842, compacts:'1M', wants:'', tldr:'Dictation ships inside the app.',
     epic:['K3', 'Rust-Port', 1, 4], before:[], after:[], not:[], tasks:[['done', 'Build the helper'], ['now', 'Put it inside the app'], ['todo', 'Sign both']], files:[['dictate.rs', 'mac/src', 'changed']],
     items:[ {you:'/k0-work K16'}, {cl:'<p>The helper builds. Now I am putting it inside the app.</p>'}, {steps:[['Bash', 'cargo build', 'Finished'], ['Read', 'mac/src/dictate.rs', '301 lines'], ['Edit', 'mac/src/dictate.rs', '']], live:true} ] },
@@ -59,7 +59,7 @@ const seed = () => [
     items:[ {you:'Where had we got to?'}, {cl:'<h5>What I did</h5><ol><li>Put the four modes in the menu.</li><li>Wrote the test for each.</li></ol><h5>What’s left for you</h5><ol start="3"><li>Choose how big the text is in Driving.</li><li>Say whether Away also keeps the screen on.</li></ol>'} ] },
   { key:'K19', title:'File-Viewer', repo:'k0-desk', st:'off', left:'turn', board:'Review', ago:'8 h', mode:'plan', planned:true, effort:'medium', model:'Opus 5.5', used:44, compacts:'1M', wants:'', tldr:'A file opens beside the conversation.', epic:null, before:[], after:[], not:[], tasks:[], files:[],
     uat:{ title:'Files beside the conversation', risks:'It writes one PDF in Downloads. Nobody else sees anything.', ok:false, parts:[
-      { title:'Opening a file', steps:[{ does:'Click a file in the panel', sees:'It opens on the right, half the width', st:'pass', by:'Claude', shot:true, note:'It opened beside the conversation.' }, { does:'Press Full width', sees:'The conversation makes room', st:'pass', by:'Claude', shot:true }] },
+      { title:'Opening a file', steps:[{ does:'Click a file in the panel', sees:'It opens on the right, half the width', st:'pass', by:'Claude', shot:[[8, 16, 60, 20, 'The file, open on the right']], note:'It opened beside the conversation.' }, { does:'Press Full width', sees:'The conversation makes room', st:'pass', by:'Claude', shot:[[8, 16, 84, 20, 'The file, as wide as the window'], [8, 66, 40, 20, 'Full width, pressed']] }] },
       { title:'Making a PDF', steps:[{ does:'Press Export PDF', sees:'The PDF is in Downloads', st:'todo', test:true }, { does:'Open it on your phone', sees:'The page fits the screen', st:'blocked', note:'It needs your phone.' }, { does:'Close the file', sees:'The panel is back', st:'todo' }] }] },
     items:[ {you:'Open the files beside the conversation.'}, {cl:'<p>Done. A file opens on the right, or over the whole width.</p>'},
       {from:'K4-Pricing-Page', said:'Which command opens a file from the page?'}, {cl:'<p>I told K4: a click on its name is enough, no command is needed.</p>'} ] },
@@ -81,8 +81,14 @@ const COMMANDS = [
   ['/k0-verify', '[K42]', 'Checks the story against what you decided'], ['/k0-work', '[K42]', 'Does the work'], ['/k0-plan', '[K42]', 'Plans the story'], ['/k0-discuss', '[K42]', 'Talks it through first'], ['/k0-done', '[K42]', 'Closes the story'],
   ['/model', '', 'The model that answers'], ['/effort', '', 'How hard Claude thinks before it answers'], ['/autocompact', '', 'Where Claude compacts the conversation'], ['/plan', '[what to plan]', 'Goes into Plan'], ['/terminal', '', 'Moves the conversation to a terminal'],
 ]
+// The commands most used in each repository over the last seven days, by all its sessions: a bare / opens on them.
+const USUAL = { 'k0-desk':['/k0-plan', '/k0-work', '/k0-done', '/effort'], payments:['/k0-done', '/k0-verify'], site:['/k0-done', '/k0-plan', '/k0-work', '/k0-verify', '/model'] }
+const usual = (s, typed) => typed === '/' ? USUAL[s.repo] || [] : []
+const byUse = (s, typed, list) => { const first = usual(s, typed).map(n => list.find(c => c[0] === n)).filter(Boolean).slice(0, 5); return [...first.map((c, i) => Object.assign([...c], {edge:i === first.length - 1})), ...list.filter(c => !first.includes(c))] }
 // The other sessions, under an @: found by letters in their order, scattered through the name.
 const others = (s, typed) => S.filter(o => o !== s && o.items.length && [...typed.toLowerCase()].reduce((at, c) => at < 0 ? at : `${o.key}-${o.title}`.toLowerCase().indexOf(c, at) + 1 || -1, 0) >= 0)
+// k0's own: commands only at the start of a message, never in an answer.
+const OWN = ['/plan', '/terminal']
 const VALUES = {
   '/model': [['opus', 'Opus 5.5'], ['sonnet', 'Sonnet 5.5'], ['haiku', 'Haiku 5.5']],
   '/effort': K0.efforts.map(e => [e, '']),
@@ -97,6 +103,23 @@ const get = k => S.find(s => s.key === k)
 const name = s => `${s.key}-${s.title}`
 const spoken = s => s.title.replace(/-/g, ' ')
 const live = () => S.filter(s => s.st !== 'none').sort((a, b) => ORDER.indexOf(a.st) - ORDER.indexOf(b.st))
+// A conductor and the two sessions it drives: on the page only in the scene of linked sessions, so that
+// the other scenes count the sessions they always did.
+const LINKED = () => [
+  { key:'K30', title:'Ultrawork-Rust-Port', repo:'k0-desk', st:'turn', ago:'1 min', mode:'free', planned:true, effort:'high', model:'Opus 5.5', used:438, compacts:'1M', wants:'', tldr:'The conductor of Rust-Port: one session for each story left.',
+    epic:['K3', 'Rust-Port', 1, 4], before:[], after:[['K31', 'Engine-Tests', 'Working'], ['K32', 'Sign-Helper', 'Your turn']], not:[], tasks:[], files:[], drives:['K31', 'K32'],
+    items:[ {you:'/k0-ultrawork K3'}, {cl:'<p>Two sessions are open, one for each story left: <s>K31</s> and <s>K32</s>. They are in the row under this bar, not in the strip.</p>'} ] },
+  { key:'K31', title:'Engine-Tests', repo:'k0-desk', st:'work', ago:'2 min', mode:'free', planned:true, doing:'Running cargo test', since:Date.now() - 128e3, effort:'high', model:'Opus 5.5', used:96, compacts:'1M', wants:'', tldr:'The engine has its own tests.',
+    epic:['K3', 'Rust-Port', 1, 4], before:[], after:[], not:[], tasks:[], files:[], items:[ {you:'/k0-work K31'}, {steps:[['Bash', 'cargo test -p k0-engine', '']], live:true} ] },
+  { key:'K32', title:'Sign-Helper', repo:'k0-desk', st:'turn', ago:'6 min', mode:'free', planned:true, effort:'high', model:'Opus 5.5', used:150, compacts:'1M', wants:'', tldr:'The helper is signed with the app.',
+    epic:['K3', 'Rust-Port', 1, 4], before:[], after:[], not:[], tasks:[], files:[], items:[ {you:'/k0-work K32'}, {cl:'<p>The helper is signed and merged. Press Done when you have looked at it.</p>'} ] },
+]
+// Who sits under whom, as the board's arrows say: `drives` are the stories a session waits on (a
+// conductor's, a handover's, any arrow). Only those with a session open count. One under a root has
+// no tab on the Mac: it is in the row under its root's bar, and under every root it is linked to.
+const under = r => (r.drives || []).map(get).filter(s => s && s.st !== 'none')
+const rootsOf = s => S.filter(r => r.st !== 'none' && under(r).includes(s))
+const tabbed = () => live().filter(s => !rootsOf(s).length)
 const waiting = () => live().filter(s => ['stopped', 'ask', 'approve', 'turn'].includes(s.st))
 // The colour of a story's note, which is its colour wherever it is named. Asleep, a session keeps
 // the one it was left in.
@@ -148,9 +171,13 @@ function say(s, text) {
   works(s, 'Thinking', 3600, () => turn(s, '<p>Done. Tell me how it looks to you.</p>', 'Has finished what you asked.'))
 }
 const plainly = c => c[0].replace(' (Recommended)', '')
-const answerable = s => s.ask.qs.some(q => q.picked.length || q.words.trim())
+const given = q => q.picked.length || q.words.trim()
+const answerable = s => s.ask.qs.every(given)     // until then Answer is not there
+// The next question without an answer: after this one, then from the first. -1 when no other is missing one.
+const missing = a => { const n = a.qs.length; for (let i = 1; i < n; i++) if (!given(a.qs[(a.at + i) % n])) return (a.at + i) % n; return -1 }
 function answer(s) {
-  closeAsk(s, s.ask.qs.map(q => [q.picked.map(i => plainly(q.choices[i])).join(', '), q.words.trim()].filter(Boolean).join(' — ') || '(not answered)'))
+  if (!answerable(s)) return
+  closeAsk(s, s.ask.qs.map(q => [q.picked.map(i => plainly(q.choices[i])).join(', '), q.words.trim()].filter(Boolean).join(' — ')))
   works(s, 'Editing kanban.rs', 4200, () => turn(s, '<p>Done, as you answered. The tests pass.</p>', 'Has done it the way you answered.'))
 }
 function approvePlan(s, mode) { s.mode = mode; s.planned = true; closeAsk(s, ['Approved: ' + K0.modes[mode].name]); works(s, 'Doing step 1 of 3', 5200, () => turn(s, '<p>The plan is done and the tests pass.</p>', 'The plan is done.')) }

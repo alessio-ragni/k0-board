@@ -36,6 +36,12 @@ fn ask(id: &str, tool: &str, input: Value) {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    // `claude auth status --json`: signed in, unless the file `K0_FAKE_SIGNED_OUT` names is there.
+    if args.get(1).is_some_and(|a| a == "auth") {
+        let out = std::env::var_os("K0_FAKE_SIGNED_OUT").is_some_and(|f| std::path::Path::new(&f).exists());
+        println!("{}", json!({"loggedIn": !out, "email": "somebody@example.com"}));
+        return;
+    }
     let resumed = args.iter().any(|a| a == "--resume");
     let flag = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
     // What a real one starts with: the model and effort of the settings, unless the flags say.
@@ -165,7 +171,11 @@ fn main() {
                     // Closed from outside, as `pkill` does it: no word, no exit code.
                     "killed" => {
                         text("half a");
+                        #[cfg(unix)]
                         let _ = std::process::Command::new("kill").args(["-KILL", &std::process::id().to_string()]).status();
+                        // No signals on Windows: gone at once, with the code a shell gives a kill.
+                        #[cfg(not(unix))]
+                        std::process::exit(137);
                     }
                     "essay" => say(
                         json!({"type":"stream_event","parent_tool_use_id":null,"event":{"type":"content_block_start","content_block":{"type":"text"}}}),

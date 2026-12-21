@@ -257,17 +257,32 @@ pub fn which(name: &str, candidates: &[&str]) -> Option<String> {
         return hit.clone();
     }
     let mut tried: Vec<PathBuf> = candidates.iter().map(PathBuf::from).collect();
-    for dir in std::env::var("PATH").unwrap_or_default().split(':').filter(|d| !d.is_empty()) {
-        tried.push(Path::new(dir).join(name));
+    for dir in std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).filter(|d| !d.as_os_str().is_empty()) {
+        if cfg!(windows) {
+            tried.extend(["exe", "cmd"].map(|ext| dir.join(format!("{name}.{ext}"))));
+        } else {
+            tried.push(dir.join(name));
+        }
     }
     let hit = tried.into_iter().find(|p| is_executable(p)).map(|p| p.to_string_lossy().into_owned());
-    FOUND.lock().unwrap().get_or_insert_with(HashMap::new).insert(name.to_string(), hit.clone());
+    // Only what was found is kept: what is missing may be installed while k0 is open.
+    if hit.is_some() {
+        FOUND.lock().unwrap().get_or_insert_with(HashMap::new).insert(name.to_string(), hit.clone());
+    }
     hit
 }
 
-fn is_executable(p: &Path) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::metadata(p).map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0).unwrap_or(false)
+/// A file that can be run: with an execute bit on Unix; on Windows, any file (its extension decides).
+pub fn is_executable(p: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::metadata(p).map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0).unwrap_or(false)
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::metadata(p).map(|m| m.is_file()).unwrap_or(false)
+    }
 }
 
 /// `need(name, candidates, hint)`.
@@ -298,7 +313,15 @@ fn command(cmd: &Cmd) -> std::process::Command {
     for (k, v) in &cmd.env {
         c.env(k, v);
     }
+    // k0 runs git and the rest every few seconds: on Windows each would flash a console.
+    k0_engine::launch::quiet(&mut c);
     c
+}
+
+/// On a Mac without the developer tools `git` is there, and asks to install them every time it is
+/// run. Said to be missing instead, once.
+fn no_git(cmd: &Cmd) -> bool {
+    Path::new(&cmd.program).file_name().is_some_and(|n| n == "git") && !k0_engine::launch::git_known()
 }
 
 fn spawn_error(cmd: &Cmd, e: &std::io::Error) -> String {
@@ -387,6 +410,9 @@ impl Drop for RealChild {
 impl Runner for Real {
     fn run(&self, cmd: &Cmd) -> Output {
         use std::process::Stdio;
+        if no_git(cmd) {
+            return Output { error: Some(format!("spawn {} ENOENT", cmd.program)), line: cmd.line(), ..Output::default() };
+        }
         let mut c = command(cmd);
         c.stdin(if cmd.stdin.is_some() { Stdio::piped() } else { Stdio::null() });
         c.stdout(Stdio::piped()).stderr(Stdio::piped());
@@ -437,11 +463,18 @@ impl Runner for Real {
     }
 
     fn spawn(&self, cmd: &Cmd, opts: &SpawnOpts) -> Result<Child, String> {
-        use std::os::unix::process::CommandExt;
         use std::process::Stdio;
+        if no_git(cmd) {
+            return Err(format!("spawn {} ENOENT", cmd.program));
+        }
         let mut c = command(cmd);
         if opts.detached {
-            c.process_group(0);
+            #[cfg(unix)]
+            std::os::unix::process::CommandExt::process_group(&mut c, 0);
+            // CREATE_NEW_PROCESS_GROUP: Ctrl+C to k0 does not reach it. The flags are set all together,
+            // so CREATE_NO_WINDOW is said again.
+            #[cfg(windows)]
+            std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0200);
         }
         c.stdin(if cmd.stdin.is_some() { Stdio::piped() } else { Stdio::null() });
         if let Some(log) = &opts.log {
@@ -513,9 +546,16 @@ impl Runner for Real {
     }
 
     fn signal(&self, pid: i32, sig: i32) -> Result<(), i32> {
-        // SAFETY: kill(2) with plain integers.
-        let r = unsafe { libc::kill(pid, sig) };
-        if r == 0 { Ok(()) } else { Err(std::io::Error::last_os_error().raw_os_error().unwrap_or(0)) }
+        #[cfg(unix)]
+        {
+            // SAFETY: kill(2) with plain integers.
+            let r = unsafe { libc::kill(pid, sig) };
+            if r == 0 { Ok(()) } else { Err(std::io::Error::last_os_error().raw_os_error().unwrap_or(0)) }
+        }
+        #[cfg(windows)]
+        {
+            windows_signal(pid, sig)
+        }
     }
 
     fn http(&self, req: &HttpReq) -> Result<HttpResp, String> {
@@ -816,4 +856,31 @@ mod tests {
         assert!(Sandbox.http(&HttpReq::new("GET", "https://example.com")).is_err());
         assert_eq!(Sandbox.signal(1, 15), Ok(()));
     }
+}
+
+/// `kill(pid, sig)` on Windows, where there are no signals: 0 asks whether the process is there,
+/// anything else ends it with its children. `ESRCH` (3) when there is no such process, as on Unix.
+#[cfg(windows)]
+fn windows_signal(pid: i32, sig: i32) -> Result<(), i32> {
+    use std::os::windows::process::CommandExt as _;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let pid = pid.to_string();
+    if sig == 0 {
+        let out = std::process::Command::new("tasklist")
+            .args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .map_err(|_| 3)?;
+        let listed = String::from_utf8_lossy(&out.stdout).contains(&format!("\"{pid}\""));
+        return if listed { Ok(()) } else { Err(3) };
+    }
+    let ok = std::process::Command::new("taskkill")
+        .args(["/PID", &pid, "/T", "/F"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if ok { Ok(()) } else { Err(3) }
 }

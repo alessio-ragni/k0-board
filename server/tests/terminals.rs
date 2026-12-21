@@ -580,3 +580,89 @@ fn the_other_session_is_asked_to_check_and_close_its_story() {
     let said: Vec<Value> = t.join().unwrap().into_iter().filter(|o| o["kind"] == "relay").map(|o| o["op"]["text"].clone()).collect();
     assert_eq!(said, [json!("/k0-done"), json!("/k0-done now")], "its own Done, which checks first");
 }
+
+// ── one story, one session ───────────────────────────────────────────────────
+
+const OLD: &str = "11111111-2222-4333-8444-555555555555";
+const NEW: &str = "66666666-2222-4333-8444-555555555555";
+
+/// A story held by `OLD`, running as process 4100 in a k0 app tab.
+fn held_by_old(s: &Scratch, repo: &str) -> i64 {
+    let id = story(s, repo, json!({}));
+    {
+        let db = s.app.db.lock().unwrap();
+        db.attach_session(id, OLD, None).unwrap();
+        db.set_terminal_window(id, Some(format!("desk:{OLD}").as_str())).unwrap();
+    }
+    running(s, OLD, 4100);
+    s.fake.on_signal(|_, _| Some(Ok(())));
+    id
+}
+
+/// What the fake k0 app was told, once it has had `wait` to hear it.
+fn orders_after(stop: Arc<AtomicBool>, t: std::thread::JoinHandle<Vec<Value>>, wait: Duration) -> Vec<Value> {
+    std::thread::sleep(wait);
+    stop.store(true, Ordering::SeqCst);
+    t.join().unwrap()
+}
+
+#[test]
+fn a_story_taken_by_another_session_closes_the_old_tab_and_follows_its_repository() {
+    let s = scratch("take-over");
+    let (wrong, right) = (s.repo("wrong"), s.repo("right"));
+    let id = held_by_old(&s, &wrong);
+    let key = s.app.db.lock().unwrap().get_story(id).unwrap().unwrap()["key"].clone();
+    let (stop, t) = fake_desk(&s);
+
+    let body = json!({"session_id": NEW, "command": "/k0-work", "repo": format!("{right}/")});
+    let (code, v) = s.call("POST", &format!("/api/backlog/story/{id}/attach"), Some(body));
+    assert_eq!(code, 200, "{v}");
+    assert_eq!(v["story"]["project_path"], right.as_str(), "the story goes where the new session works");
+    assert_eq!(v["story"]["key"], key, "with the number it had");
+    assert_eq!(v["session"]["session_id"], NEW);
+
+    let orders = orders_after(stop, t, Duration::from_millis(500));
+    let closes: Vec<_> = orders.iter().filter(|o| o["kind"] == "close").collect();
+    assert_eq!(closes.len(), 1, "{orders:?}");
+    assert_eq!(closes[0]["session"], OLD, "the tab of the session that had it is closed");
+
+    let db = s.app.db.lock().unwrap();
+    let old = db.get_session_by_claude_id(OLD).unwrap().unwrap();
+    assert_eq!(old["alive"], 0, "the old session is let go");
+    assert_eq!(db.current_session(id).unwrap().unwrap()["session_id"], NEW, "one story, one session: the new one");
+    assert!(db.stories_of_project(&wrong).unwrap().is_empty(), "and nothing left on the other board");
+}
+
+#[test]
+fn the_same_session_again_or_the_same_terminal_after_clear_closes_nothing() {
+    let s = scratch("take-over-same");
+    let repo = s.repo("site");
+    let id = held_by_old(&s, &repo);
+    let (stop, t) = fake_desk(&s);
+    let (code, v) = s.call("POST", &format!("/api/backlog/story/{id}/attach"), Some(json!({"session_id": OLD, "command": "/k0-work", "repo": repo})));
+    assert_eq!(code, 200, "{v}");
+    // `/clear`: the old conversation is gone from the process, the new one runs in it.
+    std::fs::remove_file(s.home().join(".claude/sessions/4100.json")).unwrap();
+    running(&s, NEW, 4100);
+    let (code, v) = s.call("POST", &format!("/api/backlog/story/{id}/attach"), Some(json!({"session_id": NEW, "command": "/k0-work"})));
+    assert_eq!(code, 200, "{v}");
+    assert_eq!(v["story"]["project_path"], repo.as_str(), "no repository sent, none changed");
+    let orders = orders_after(stop, t, Duration::from_millis(500));
+    assert!(orders.iter().all(|o| o["kind"] != "close"), "{orders:?}");
+}
+
+#[test]
+fn a_tab_with_no_window_written_down_is_closed_too() {
+    let s = scratch("take-over-unwritten");
+    let repo = s.repo("site");
+    let id = story(&s, &repo, json!({}));
+    s.app.db.lock().unwrap().attach_session(id, OLD, None).unwrap();
+    s.app.desk.report(&json!({"windows": [{"session": OLD, "name": "K1-Fix-the-bug", "cwd": repo}]}));
+    let (stop, t) = fake_desk(&s);
+    let (code, v) = s.call("POST", &format!("/api/backlog/story/{id}/attach"), Some(json!({"session_id": NEW, "command": "/k0-work"})));
+    assert_eq!(code, 200, "{v}");
+    let orders = orders_after(stop, t, Duration::from_millis(500));
+    let closes: Vec<_> = orders.iter().filter(|o| o["kind"] == "close").collect();
+    assert_eq!(closes.len(), 1, "{orders:?}");
+    assert_eq!(closes[0]["session"], OLD);
+}

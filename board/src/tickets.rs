@@ -279,7 +279,7 @@ impl BoardView {
                 self.load_tickets(true, cx);
             }
             let said = self.tickets_trouble.clone().unwrap_or_else(|| "Reading the tickets…".into());
-            return page.child(div().text_color(l.muted).child(said)).into_any_element();
+            return page.child(self.repo_title("tickets", &l, cx)).child(div().mt(px(14.)).text_color(l.muted).child(said)).into_any_element();
         };
         let shown: Vec<Ticket> = every
             .iter()
@@ -294,14 +294,13 @@ impl BoardView {
         };
         // With a panel beside it and not much window, the panel is where links and story are read.
         let wide = self.side.is_none() || window.viewport_size().width > px(1250.);
-        let name = if self.prefs.repo.is_empty() { "Tickets".to_string() } else { format!("{} — tickets", self.name_of(&self.prefs.repo)) };
         let head = div()
             .pb(px(8.))
             .border_b_1()
             .border_color(l.line)
             .flex()
-            .items_baseline()
-            .child(div().font_weight(FontWeight::SEMIBOLD).text_size(l.t(crate::look::COLUMN_NAME + 4.)).text_color(l.heading).child(name))
+            .items_center()
+            .child(self.repo_title("tickets", &l, cx))
             .child(div().ml_auto().text_size(l.t(13.)).text_color(l.muted).child(match shown.len() {
                 1 => "1 ticket".to_string(),
                 n => format!("{n} tickets"),

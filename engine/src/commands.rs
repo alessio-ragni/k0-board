@@ -92,6 +92,23 @@ pub fn matching<'a>(all: &'a [Command], typed: &str) -> Vec<&'a Command> {
     starts
 }
 
+/// How many of the most used commands the list under a bare `/` opens with.
+const FIRST: usize = 5;
+
+/// The list under a `/`. With nothing typed after it, first the commands most used in this
+/// repository — `recent`, the most used first — then all the others as ever; how many are the first
+/// comes with it. With even one letter typed, `matching` and nothing else.
+pub fn offered<'a>(all: &'a [Command], typed: &str, recent: &[String]) -> (Vec<&'a Command>, usize) {
+    let mut list = matching(all, typed);
+    if !typed.is_empty() {
+        return (list, 0);
+    }
+    let first: Vec<&Command> = recent.iter().filter_map(|name| all.iter().find(|c| c.name == *name)).take(FIRST).collect();
+    list.retain(|c| !first.iter().any(|f| f.name == c.name));
+    let count = first.len();
+    (first.into_iter().chain(list).collect(), count)
+}
+
 /// The commands whose values k0 can list.
 pub const VALUED: [&str; 3] = ["model", "effort", "autocompact"];
 
@@ -302,6 +319,25 @@ mod tests {
         assert_eq!(all[0].description, "Does the work");
         assert_eq!(all[0].hint, "[K42]");
         assert_eq!(models(&answer), vec![("opus".to_string(), "Opus 5.5 · Everyday".to_string())]);
+    }
+
+    #[test]
+    fn a_bare_slash_opens_on_the_most_used() {
+        let all: Vec<Command> = ["run", "mcp", "k0-done", "k0-plan", "a", "b", "c", "d"]
+            .iter()
+            .map(|n| Command { name: n.to_string(), description: String::new(), hint: String::new(), own: false })
+            .collect();
+        let names = |typed: &str, recent: &[&str]| {
+            let recent: Vec<String> = recent.iter().map(|r| r.to_string()).collect();
+            let (list, first) = offered(&all, typed, &recent);
+            (list.iter().map(|c| c.name.clone()).collect::<Vec<_>>(), first)
+        };
+        let (list, first) = names("", &["k0-done", "not-here", "k0-plan"]);
+        assert_eq!((&list[..3], first), (&["k0-done".to_string(), "k0-plan".into(), "a".into()][..], 2));
+        assert_eq!(list.len(), all.len(), "nothing twice, nothing lost");
+        assert_eq!(names("", &["k0-done", "k0-plan", "a", "b", "c", "d"]).1, 5);
+        assert_eq!(names("k0", &["k0-plan"]), (vec!["k0-done".to_string(), "k0-plan".into()], 0), "a letter typed: as ever");
+        assert_eq!(names("", &[]).0, matching(&all, "").iter().map(|c| c.name.clone()).collect::<Vec<_>>());
     }
 
     #[test]

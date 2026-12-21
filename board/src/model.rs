@@ -566,7 +566,7 @@ impl Board {
             .find(|c| c.path == path)
             .map(|c| c.name.clone())
             .or_else(|| self.settled.projects.iter().find(|p| p.path == path).map(|p| p.name.clone()))
-            .unwrap_or_else(|| path.rsplit('/').next().unwrap_or(path).to_string())
+            .unwrap_or_else(|| path.rsplit(|c: char| c == '/' || cfg!(windows) && c == '\\').next().unwrap_or(path).to_string())
     }
 }
 

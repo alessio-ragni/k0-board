@@ -14,7 +14,7 @@ fn local(y: i32, m: i32, d: i32, h: i32, mi: i32) -> i64 {
         tm.tm_hour = h;
         tm.tm_min = mi;
         tm.tm_isdst = -1;
-        libc::mktime(&mut tm) as i64 * 1000
+        mktime(&mut tm) * 1000
     }
 }
 

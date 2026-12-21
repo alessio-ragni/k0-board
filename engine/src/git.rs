@@ -13,6 +13,9 @@ pub struct Place {
 }
 
 fn git(dir: &Path, args: &[&str]) -> Option<String> {
+    if !crate::launch::git_known() {
+        return None;
+    }
     let mut cmd = Command::new("git");
     cmd.arg("-C").arg(dir).args(args).stdin(Stdio::null());
     crate::launch::quiet(&mut cmd);

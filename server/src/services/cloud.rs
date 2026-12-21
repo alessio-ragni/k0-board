@@ -155,15 +155,20 @@ fn load(app: &App) -> Row {
 /// Writes the file with mode 0600 (said again with chmod: `mode` only applies to a new file).
 /// A sign-in that cannot be written down is an annoyance, not a reason for the board to stop.
 fn write_file(app: &App, s: &Row) -> Option<f64> {
-    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
     let f = file(app);
     if let Some(dir) = f.parent() {
         std::fs::create_dir_all(dir).ok()?;
     }
     let text = js::stringify_pretty(&Value::Object(s.clone()), 2);
-    let mut h = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&f).ok()?;
+    let mut open = std::fs::OpenOptions::new();
+    open.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut open, 0o600);
+    let mut h = open.open(&f).ok()?;
     std::io::Write::write_all(&mut h, text.as_bytes()).ok()?;
-    std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o600)).ok()?;
+    // On Windows the file is private by being under the person's own profile.
+    #[cfg(unix)]
+    std::fs::set_permissions(&f, std::os::unix::fs::PermissionsExt::from_mode(0o600)).ok()?;
     Some(mtime(app))
 }
 

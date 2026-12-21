@@ -84,6 +84,8 @@ and `state_since`. `publicStory`, `publicEpic`, `storyView` etc. are the shapes 
 | `GET /api/board?since=<stamp>` | A (git, servers, machine, mode, update, platform are B hooks) | `{...settled, stamp, ...living}`; when `since` equals the sha1 (base64url) of `JSON.stringify(settled)`: `{same: true, stamp, ...living}` |
 | `GET /api/status` | A | `{urgent, waiting: [{id,title,project,status,window}], mode}` |
 | `GET /api/projects` | A | `listProjects()`: `[{name, path, last_used, known}]` |
+| `GET /api/setup` | Rust only | `{folder, projects_root, commands_trouble}`: `folder` is `chosen`, `missing` (chosen, not there now), `unchosen` (nobody has said yet: `listProjects()` reads nothing) or `home` (a k0 from before it was asked, on a Mac); `commands_trouble` is why the `k0-*` commands could not be put in `~/.claude/skills`, or null |
+| `POST /api/setup` | Rust only | `{projects_root}`, an absolute folder that is there (400 with a sentence otherwise), kept as `projectsRoot` in `config.json`. From then on the projects are the folders directly inside it, git or not, but for hidden ones and what tools leave behind, and the repositories that have stories |
 | `GET /api/spaces` | Rust only | the projects brought down from k0 Cloud: `[{uid, name, repos: [{uid, name, path, paths}], modules: [{name, hint}], types: ["…"], validate_days}]` (`types` are only those it adds; `validate_days` is null when it says nothing, and then it is 7); `paths` are all the folders a repository is in here (clones with the same origin are one repository), `path` the first; `name` and `path` are `null`, and `paths` empty, for a repository this machine does not have |
 
 `settled` = `{columns, stories, projects, closeIdleAfterHours, platform, update, backlog, epics, types}`:
@@ -122,7 +124,8 @@ With `"backlog": false` in config every address here answers `200` with
 `{enabled:false, epics:[], stories:[], story:null, waiting_for:[], blocked:[], why:"The k0 backlog is switched off. Delete the \"backlog\" line from ~/.k0/config.json to have it back."}`.
 
 **Repository guard (`backlogRepo`)**: an absolute path that already has stories or epics, or an
-existing directory containing `.git` (file or folder). Else null.
+existing directory containing `.git` (file or folder). In Rust also a folder of the one chosen for
+the projects, git or not. Else null.
 
 | Method, path | Body / query | Answer and effects |
 |---|---|---|
@@ -131,6 +134,8 @@ existing directory containing `.git` (file or folder). Else null.
 | `GET /api/backlog/roadmap?repo=` | `repo` required | 400 `Say which repository: /api/backlog/roadmap?repo=<its path>.` when missing or empty, 400 `That is not a repository k0 can put a backlog in.` when not a repo; else `roadmap` (§5). Rust only |
 | `GET /api/backlog/brief?pid=` \| `?key=[&repo=]` | | one story with everything a session needs to start on it: `id, key, title, state, body, plan, decisions` (standing only), `rounds, waits_on, checks, latest_run, violations, log` (the last 12, `log_before` how many came earlier)`, uat, session`. What is empty is left out. 404 `{error, nothing:true}`; 409 `{error, repos}` when two repositories have the key. Rust only |
 | `POST /api/backlog/finish` | `key`+`repo` \| `pid`; `session_id`, `when` (`now`/`idle`), `by`, `dry` | see *Finish* below. `pid` lookup walks the process table (B: today the pid path answers as if no session was found) |
+| `POST /api/backlog/brief/<session id>` | what was written after the command, as plain text | the same as `GET …/brief`, for the story named in the text or, with none, the session's own. What a skill asks while Claude Code is opening it. Rust only |
+| `POST /api/backlog/finish/<session id>` | the same | *Finish* for that story, by `/k0-done`: closed when nothing stands in the way, also past a missing counter-check with `now` or `subito`; with any other word it only looks (`dry`). Rust only |
 | `POST /api/backlog/epic` | `project_path, title, body?, lang?` | 400 `Title and a known repository are required`; creates (`cloud.nextKey()` first, null with the cloud off) → `publicEpic` *(mirrors epic)* |
 | `POST /api/backlog/epic/start` | `project_path` | **B** — opens a terminal with `/k0-epic` |
 | `GET /api/backlog/epic/:id` | | 404 `Epic not found`; `epicView` |
@@ -148,7 +153,7 @@ existing directory containing `.git` (file or folder). Else null.
 | `PATCH /api/backlog/story/:id` | any of the patchable columns, `state`, `reason` (alias `state_reason`), `auto_send`, `completed`, `epic_key`, `parent_key` | keys resolved in the story's repo (400 `There is no <key> here`); 400 `A postponed or discarded story needs a reason: send \`reason\` with the state.` (same rule as the epic's); `state:"Done"` or truthy `completed` refused with `409 {error, violations}` while a decision stands violated; then `patchStory`, `setCompleted` if `completed` given; renames the sessions (B); removes the old file on a move; rewrites both epics' files; `publicStory` *(mirrors)*. `type` and `module` are checked against the repository the story lands in: 400 `A story's type is one of Bug, Feature, Change, Question, Chore, not "<x>".`, 400 `A story's module is one of its project's: <names>, not "<x>".`, 400 `This repository is in no project with modules, so a story here cannot have the module "<x>".`; empty or null is "none". The same checks on `POST /api/story` and `PATCH /api/story/:id`. Rust only |
 | `DELETE /api/backlog/story/:id` | | deletes the story and its tasks, their files, rewrites their epics' files; `{ok:true}` |
 | `POST /api/backlog/story/:id/start` | `command, permission_mode, auto_send, prompt, terminal` | **B** (launch) — `command` checked first: 400 `k0 does not start "<x>". The commands it can start are /k0-story, …` |
-| `POST /api/backlog/story/:id/attach` | `session_id` (uuid), `command` (Rust: any `/slash-command`, first word kept; a bare word must be one of k0's ten) | 400 `session_id has to be the id of a Claude Code session.` / command refusal; 409 `That session is already on <key>.`; attaches, runs a round; `{ok:true, story: flat, session: row}` *(mirrors)* |
+| `POST /api/backlog/story/:id/attach` | `session_id` (uuid), `command` (Rust: any `/slash-command`, first word kept; a bare word must be one of k0's ten), `repo` (optional: the folder the session works in — a worktree counts as its repository; a different one moves the story there, key kept, files too) | 400 `session_id has to be the id of a Claude Code session.` / command refusal; 409 `That session is already on <key>.`; attaches, closes the tab of the session that had the story when it still runs its own conversation in its own process, runs a round; `{ok:true, story: flat, session: row}` *(mirrors)* |
 | `POST /api/backlog/story/:id/round` | as epic | round row *(mirrors)* |
 | `POST /api/backlog/story/:id/decision` | as epic | decision row *(mirrors)* |
 | `POST /api/backlog/story/:id/check` | `items: [{text, state?, evidence?, by?}]` | 400 unless `items` is an array (`The checklist is sent whole, as \`items\`: [{ "text": "…" }]. An empty list clears it; sending nothing does not.`); replaces the list; `{items}` *(mirrors)* |
@@ -214,9 +219,14 @@ count as live idle sessions for the watching loop while connected. Orders (`open
 | `POST /api/windows/relayout` | launcher.js |
 | `GET /api/site/<repo>/<path>` | files.js |
 | `GET /api/sessions/candidates?days=&per_repo=` | sessions.js |
+| `GET /api/commands/recent?repo=` | Rust only: `{commands: ["k0-done", …]}`, the commands a person gave in the repository of that folder over the last 7 days, in any session, the most used first. Counted from the transcripts |
 | `POST /api/files/exist`, `GET /api/files?repo=&story=&only=&q=&nerd=` | files.js |
 | `GET /api/file?repo=&path=`, `GET /api/file/raw`, `GET /api/file/pdf`, `POST /api/file/reveal`, `POST /api/file/save` | files.js, pdf.js |
 | `/api/dictate/...` | dictate.js |
+| `POST /api/dictate/listening` | Rust only: `{on, at}`, the helper has begun or stopped listening (`at` in ms: the latest wins) → `{ok:true}` |
+| `POST /api/dictate/marks` | Rust only: `{n, at}`, number `n` was put on a picture at `at` (ms); `gone: true` takes it back, `fresh: false` changes nothing → `{listening}` |
+| `POST /api/dictate/transcribe` | with `from` (ms, when the microphone opened) and `seconds`, the numbers put meanwhile are in the text as `(n)`, once |
+| `POST /api/dictate/place` | Rust only, for Apple's engine: `{words:[{word, end}], from, seconds}` → `{text}`, `null` with no number to put |
 | `GET /api/cloud`, `POST /api/cloud/login|logout|sync`, `GET|POST /api/cloud/move` | cloud.js, sync.js; in Rust the status also has `deposits_error`, why a story left from outside could not be written, or `null` |
 | `GET /auth/callback?code=|error=` | cloud.js: exchanges the code, attaches sync, `302 /`; or an HTML page "Not signed in" |
 | `POST /api/story/:id/focus|close|start|resume`, `POST /api/backlog/story/:id/start`, `POST /api/backlog/epic/start`, `POST /api/backlog/epic/:id/start`, `POST /api/backlog/worktree` | launcher.js, worktree.js, git.js |
@@ -301,13 +311,16 @@ out, for tests and simulators.
 |---|---|
 | `POST /api/pair` | `{code, name, kind: iphone\|android\|web}` → `{device, name, secret}`, or for `web` a cookie (`HttpOnly`, `SameSite=Strict`, `Secure`) and no secret; 403 with the reason |
 | `GET /api/me`, `DELETE /api/me` | who this is, and whether the Mac can write down what is said; out |
-| `GET /api/home?since=<stamp>` | `{stories, repos, open, stamp, now}`, or `{same: true, stamp, now}`. A story has `stand` (`stopped ask approve turn work planning none`), `note` (the same words: the colour of its note on the board, kept while its session sleeps), `wants` (one line, worked out in code), `here` (false when it is open in a Terminal), `next`, `planned` |
+| `GET /api/home?since=<stamp>` | `{stories, repos, open, stamp, now}`, or `{same: true, stamp, now}`. A story has `stand` (`stopped ask approve turn work planning none`), `note` (the same words: the colour of its note on the board, kept while its session sleeps), `wants` (one line, worked out in code), `here` (false when it is open in a Terminal), `next`, `planned`. With `car=<language>` (`en`, `it`), asked by k0 Car, a session waiting on the person also has `spoken`: one or two sentences to read aloud, written once by Claude on the Mac (no tools, the small model, the subscription) and `null` until they are ready |
 | `GET /api/session/:id/stream` | as §4.6 |
-| `GET /api/session/:id/history` | `{lines, cut, cwd}`: the end of the transcript, only what is shown of it |
+| `GET /api/session/:id/history` | `{lines, cut, cwd, recent}`: the end of the transcript, only what is shown of it; `recent` as in `/api/commands/recent` |
 | `POST /api/session/:id/send` | `{op}`; where the session runs is k0's to say. Pictures are dropped |
-| `POST /api/story` | `{title, text, repo_path}` |
+| `POST /api/story` | `{title, text, repo_path, type?}`; a `type` that is not one of k0's is left out |
 | `POST /api/story/:id/start` | `{command}` (`k0-discuss`, `k0-plan`, `k0-work`, `k0-ultrawork`, `k0-verify`) or `{resume: true}` |
-| `POST /api/voice`, `…/:id`, `…/:id/end`, `DELETE …/:id` | a recording begun (`{id, rate}`), its sound in pieces (16-bit mono), its text (`{text, ms}`), thrown away |
+| `POST /api/voice`, `…/:id?at=<byte>`, `…/:id/end?lang=<it\|en>`, `DELETE …/:id` | a recording begun (`{id, rate}`); a piece of its sound (16-bit mono) from byte `at` → `{have}`, what was already there kept once, `409 {have}` when something before it is missing; its text (`{text, ms, lang}`; `lang` in the address is used only for a phrase under two and a half seconds, whose language Whisper cannot tell); thrown away. One waits an hour for its device. What fails is written in `<k0 home>/logs/mobile.log` |
+| `POST /api/drive`, `DELETE /api/drive` | somebody begins to drive: Whisper and the Claude to talk with are woken; they stopped |
+| `POST /api/drive/turn` | `{said, lang, state}` → `{say, lang, do: {kind, key?, text?, title?, repo?, type?}}`: what a small Claude with no tools makes of what was said, on the subscription (`server/src/mobile/drive.rs`). It does nothing: the core decides. `504` after six seconds, and the car goes on without it |
+| `POST /api/log` | `{what}`: a line in `<k0 home>/logs/mobile.log`, with the device's name: what went wrong with the sound, above all |
 
 ## 5. Shapes (A)
 

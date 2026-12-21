@@ -19,6 +19,8 @@ const LONG: usize = 180;
 pub struct Want {
     pub said: String,
     pub approval: bool,
+    /// All of it, for what the car says: the whole plan, every question, the whole last answer.
+    pub full: String,
 }
 
 #[derive(Default)]
@@ -44,7 +46,7 @@ impl Wants {
 }
 
 pub fn wants(lines: &[Value], status: &str) -> Want {
-    let plain = |said: String| Want { said, approval: false };
+    let plain = |said: String| Want { said, approval: false, full: String::new() };
     if matches!(status, "WORKING" | "PLANNING") {
         let mut talk = Conversation::new(Mode::Ask);
         history::replay(lines, &mut talk);
@@ -76,24 +78,25 @@ pub fn wants(lines: &[Value], status: &str) -> Want {
     if let Some(input) = asked("AskUserQuestion") {
         let questions = input["questions"].as_array().map_or(&[][..], Vec::as_slice);
         let first = cut(questions.first().and_then(|q| q["question"].as_str()).unwrap_or("It has a question."));
-        return plain(match questions.len() {
+        let full = questions.iter().filter_map(|q| q["question"].as_str()).collect::<Vec<_>>().join("\n");
+        return Want { full, ..plain(match questions.len() {
             0 | 1 => first,
             n => format!("{first} ({n} questions)"),
-        });
+        }) };
     }
     if let Some(input) = asked("ExitPlanMode") {
         let title = input["plan"].as_str().unwrap_or_default().lines().map(bare).find(|l| !l.is_empty()).unwrap_or_default();
         let said = if title.is_empty() { "Its plan is ready.".into() } else { cut(&format!("Its plan is ready: {title}")) };
-        return Want { said, approval: true };
+        return Want { said, approval: true, full: format!("A plan to approve:\n{}", input["plan"].as_str().unwrap_or_default()) };
     }
     if matches!(status, "ASK" | "PLANNED")
         && let Some((_, name, input)) = open.last()
     {
         let about = conversation::about(name, input);
         let said = cut(&if about.is_empty() { format!("Wants to use {name}.") } else { format!("Wants to use {name}: {about}") });
-        return Want { said, approval: true };
+        return Want { full: format!("It asks permission to use {name}: {}", input), said, approval: true };
     }
-    plain(ending(last))
+    Want { full: last.to_string(), ..plain(ending(last)) }
 }
 
 /// The end of an answer: its last question if it closes on one, or its last line.

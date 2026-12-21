@@ -18,13 +18,21 @@ from that version, and this Mac is older.";
 pub fn darwin_major() -> u32 {
     static MAJOR: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
     *MAJOR.get_or_init(|| {
-        // SAFETY: uname(3) fills a zeroed struct of plain byte arrays.
-        let mut u: libc::utsname = unsafe { std::mem::zeroed() };
-        if unsafe { libc::uname(&mut u) } != 0 {
-            return 0;
+        // Not a Mac: no Darwin, so no dictation.
+        #[cfg(not(unix))]
+        {
+            0
         }
-        let release: String = u.release.iter().take_while(|c| **c != 0).map(|c| *c as u8 as char).collect();
-        release.split('.').next().and_then(|m| m.parse().ok()).unwrap_or(0)
+        #[cfg(unix)]
+        {
+            // SAFETY: uname(3) fills a zeroed struct of plain byte arrays.
+            let mut u: libc::utsname = unsafe { std::mem::zeroed() };
+            if unsafe { libc::uname(&mut u) } != 0 {
+                return 0;
+            }
+            let release: String = u.release.iter().take_while(|c| **c != 0).map(|c| *c as u8 as char).collect();
+            release.split('.').next().and_then(|m| m.parse().ok()).unwrap_or(0)
+        }
     })
 }
 

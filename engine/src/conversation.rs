@@ -105,8 +105,9 @@ impl Activity {
                 let short = |about: &str| {
                     let first = about.lines().next().unwrap_or_default();
                     // A path is said by its name: the folder is in the header already.
-                    if first.contains('/') && !first.contains(' ') {
-                        first.rsplit('/').next().unwrap_or(first).to_string()
+                    let cut = |c: char| c == '/' || cfg!(windows) && c == '\\';
+                    if first.contains(cut) && !first.contains(' ') {
+                        first.rsplit(cut).next().unwrap_or(first).to_string()
                     } else {
                         first.to_string()
                     }

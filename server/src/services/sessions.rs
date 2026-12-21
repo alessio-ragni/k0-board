@@ -159,7 +159,7 @@ fn each_line(file: &Path, mut f: impl FnMut(&str)) {
 }
 
 /// `NOISE`: lines that are not your words but the program's scaffolding.
-fn noise(t: &str) -> bool {
+pub(crate) fn noise(t: &str) -> bool {
     const P: [&str; 10] = [
         "<command-name>",
         "<command-message>",
@@ -176,7 +176,7 @@ fn noise(t: &str) -> bool {
 }
 
 /// `textOf(o)`: the words of a message.
-fn text_of(o: &Value) -> String {
+pub(crate) fn text_of(o: &Value) -> String {
     match o.get("message").and_then(|m| m.get("content")) {
         Some(Value::String(s)) => s.clone(),
         Some(Value::Array(items)) => items
@@ -338,7 +338,7 @@ pub struct ScanOpts {
     pub home: PathBuf,
 }
 
-fn mtime_ms(m: &std::fs::Metadata) -> f64 {
+pub(crate) fn mtime_ms(m: &std::fs::Metadata) -> f64 {
     m.modified()
         .ok()
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
