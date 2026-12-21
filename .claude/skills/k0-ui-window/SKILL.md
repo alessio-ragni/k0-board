@@ -199,7 +199,9 @@ There is no Done button anywhere: a page closes with its ×.
   above its line. What is picked goes there and nothing else in the box moves; it is sent at once
   only when it is the whole message. What k0 does itself (`/login`, `/exit`) and `/model` are
   offered only at the start. It opens for what is being typed, never for a command the cursor
-  goes by. After `/model `, `/effort ` and `/autocompact ` the same list holds **their values**, the
+  goes by. **A bare `/` opens on the five commands most used in this repository** in the last seven
+  days, by any of its sessions, over a thin line; from the first letter on, the list is by name. It never
+  changes order while it is open. After `/model `, `/effort ` and `/autocompact ` the same list holds **their values**, the
   one in use ticked and picked first, so that Enter alone changes nothing; a value picked is applied
   at once. Any other command that takes something shows what, in a line over the box, until
   something is written.

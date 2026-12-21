@@ -321,7 +321,9 @@ impl BoardView {
             let mut others: Vec<_> = b.settled.projects.iter().filter(|p| !have.contains(p.path.as_str())).cloned().collect();
             others.sort_by_key(|p| p.name.to_lowercase());
             if !others.is_empty() {
-                row = row.child(self.repos_column("Others", others.into_iter().map(|p| (p.path, p.name, p.git, false)).collect(), false, card_w, l, cx));
+                // Others than what? With no story anywhere they are simply the projects.
+                let name = if columns.is_empty() { "Projects" } else { "Others" };
+                row = row.child(self.repos_column(name, others.into_iter().map(|p| (p.path, p.name, p.git, false)).collect(), false, card_w, l, cx));
             }
         }
         let empty = shown.is_empty().then(|| {

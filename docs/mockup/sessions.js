@@ -81,6 +81,10 @@ const COMMANDS = [
   ['/k0-verify', '[K42]', 'Checks the story against what you decided'], ['/k0-work', '[K42]', 'Does the work'], ['/k0-plan', '[K42]', 'Plans the story'], ['/k0-discuss', '[K42]', 'Talks it through first'], ['/k0-done', '[K42]', 'Closes the story'],
   ['/model', '', 'The model that answers'], ['/effort', '', 'How hard Claude thinks before it answers'], ['/autocompact', '', 'Where Claude compacts the conversation'], ['/plan', '[what to plan]', 'Goes into Plan'], ['/terminal', '', 'Moves the conversation to a terminal'],
 ]
+// The commands most used in each repository over the last seven days, by all its sessions: a bare / opens on them.
+const USUAL = { 'k0-desk':['/k0-plan', '/k0-work', '/k0-done', '/effort'], payments:['/k0-done', '/k0-verify'], site:['/k0-done', '/k0-plan', '/k0-work', '/k0-verify', '/model'] }
+const usual = (s, typed) => typed === '/' ? USUAL[s.repo] || [] : []
+const byUse = (s, typed, list) => { const first = usual(s, typed).map(n => list.find(c => c[0] === n)).filter(Boolean).slice(0, 5); return [...first.map((c, i) => Object.assign([...c], {edge:i === first.length - 1})), ...list.filter(c => !first.includes(c))] }
 // The other sessions, under an @: found by letters in their order, scattered through the name.
 const others = (s, typed) => S.filter(o => o !== s && o.items.length && [...typed.toLowerCase()].reduce((at, c) => at < 0 ? at : `${o.key}-${o.title}`.toLowerCase().indexOf(c, at) + 1 || -1, 0) >= 0)
 // k0's own: commands only at the start of a message, never in an answer.

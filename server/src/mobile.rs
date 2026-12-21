@@ -558,7 +558,8 @@ fn past(app: &App, session: &str) -> Res {
         cut = short || lines.len() > LINES;
         lines.drain(..lines.len().saturating_sub(LINES));
     }
-    send(200, json!({"lines": lines, "cut": cut, "cwd": hints[0].or(hints[1])}))
+    let recent = hints[1].or(hints[0]).map(|repo| crate::services::recent::commands(app, repo)).unwrap_or_default();
+    send(200, json!({"lines": lines, "cut": cut, "cwd": hints[0].or(hints[1]), "recent": recent}))
 }
 
 /// Something done to a session: told to k0, which does it on the session's tab.

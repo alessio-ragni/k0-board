@@ -166,6 +166,9 @@ pub struct SessionView {
     /// The other sessions, as they were when the list under `@` was last asked for, and those
     /// picked from it: two can have one name.
     near: Vec<Near>,
+    /// The commands used in this repository in the last seven days, the most used first, as k0 last
+    /// said.
+    recent: Vec<String>,
     tagged: Vec<(String, Peer)>,
     /// The box as it was left by the last thing typed, and the cursor in it: the list opens for
     /// what is being typed, not for a command the cursor merely goes by.
@@ -238,9 +241,19 @@ struct Suggestion {
     picked: bool,
     /// A session, and where it stands.
     near: Option<Near>,
+    /// One of the commands most used in this repository, which a bare `/` opens with.
+    first: bool,
     range: std::ops::Range<usize>,
     /// Picked with Enter, it is sent there and then: a command that takes nothing after it.
     sends: bool,
+}
+
+/// The commands used in the repository of a folder, the most used first; nothing while k0 does not
+/// answer.
+fn recent_commands(folder: &str) -> Option<Vec<String>> {
+    let client = k0_board_view::api::Client { port: crate::serving::port() };
+    let answer = client.call("GET", &format!("/api/commands/recent?repo={}", k0_board_view::api::encode(folder)), None).ok()?;
+    Some(answer["commands"].as_array()?.iter().filter_map(|c| c.as_str().map(str::to_string)).collect())
 }
 
 fn now_ms() -> i64 {
@@ -389,6 +402,7 @@ impl SessionView {
             chosen: 0,
             put_away: None,
             near: Vec::new(),
+            recent: Vec::new(),
             tagged: Vec::new(),
             typed_at: None,
             listing: None,
@@ -444,6 +458,7 @@ impl SessionView {
         this.park_when_quiet(window, cx);
         this.keep_time(window, cx);
         this.keep_place(cx);
+        this.look_for_recent(cx);
         // A new conversation has Claude ready before the first word is finished. One reopened to
         // be read costs nothing until somebody writes in it.
         if !resume && !missing && !this.watching {
@@ -848,6 +863,7 @@ impl SessionView {
             // A turn over: it may have left a plan on the story.
             if self.last_phase == Phase::Idle {
                 self.look_for_plan(cx);
+                self.look_for_recent(cx);
             }
         }
         self.follow_the_clock();
@@ -1242,6 +1258,8 @@ impl SessionView {
                 }
                 cx.notify();
             }
+            // Come back to: another session of this repository may have used some meanwhile.
+            InputEvent::Focus => self.look_for_recent(cx),
             _ => {}
         }
     }
@@ -1503,10 +1521,11 @@ impl SessionView {
                 let next = text[range.end..].chars().next();
                 let range = if next == Some(' ') { range.start..range.end + 1 } else { range };
                 let spaced = next.is_none_or(char::is_whitespace);
-                commands::matching(&all, &typed)
-                    .into_iter()
+                let (list, first) = commands::offered(&all, &typed, &self.recent);
+                list.into_iter()
                     .take(40)
-                    .map(|c| {
+                    .enumerate()
+                    .map(|(ix, c)| {
                         let takes = !c.hint.is_empty() || commands::VALUED.contains(&c.name.as_str());
                         let space = if alone { takes } else { spaced };
                         Suggestion {
@@ -1521,6 +1540,7 @@ impl SessionView {
                             sends: alone && !takes,
                             picked: false,
                             near: None,
+                            first: ix < first,
                         }
                     })
                     .collect()
@@ -1542,6 +1562,7 @@ impl SessionView {
                             sends: false,
                             picked: false,
                             near: Some(n.clone()),
+                            first: false,
                         }
                     })
                     .collect()
@@ -1563,6 +1584,7 @@ impl SessionView {
                         sends: true,
                         picked,
                         near: None,
+                        first: false,
                     })
                     .collect()
             }
@@ -1749,6 +1771,8 @@ impl SessionView {
     /// The list itself, just above `at`.
     fn panel(&self, list: Vec<Suggestion>, at: Point<Pixels>, cx: &mut Context<Self>) -> AnyElement {
         let valued = list.iter().any(|s| s.picked);
+        // A thin line under the most used.
+        let first = list.iter().filter(|s| s.first).count();
         let chosen = self.chosen.min(list.len() - 1);
         let muted = cx.theme().muted_foreground;
         let shown: Vec<(usize, Suggestion)> =
@@ -1778,6 +1802,7 @@ impl SessionView {
                     .px_3()
                     .py_1()
                     .cursor_pointer()
+                    .when(first > 0 && ix == first, |d| d.border_t_1().border_color(cx.theme().border))
                     .when(ix == chosen, |d| d.bg(cx.theme().accent))
                     .when_some(s.near.as_ref().map(|n| n.status), |d, status| {
                         d.items_center().child(look::dot(status, 10., cx))
@@ -2023,6 +2048,11 @@ impl SessionView {
             });
         }
         cx.notify();
+    }
+
+    /// The commands most used in this repository, as k0 last said.
+    pub fn recent(&self) -> &[String] {
+        &self.recent
     }
 
     /// What is written in a card's box for one's own words.
@@ -3092,6 +3122,23 @@ impl SessionView {
     /// The story's Done, from its button or the keyboard.
     pub fn done(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.press_closing(DONE, window, cx);
+    }
+
+    /// The commands most used in this repository, asked of k0 away from the window: `/` never waits.
+    fn look_for_recent(&mut self, cx: &mut Context<Self>) {
+        let folder = self.cwd().to_string_lossy().into_owned();
+        let asking = cx.background_executor().spawn(async move { recent_commands(&folder) });
+        cx.spawn(async move |this, cx| {
+            if let Some(recent) = asking.await {
+                let _ = this.update(cx, |this, cx| {
+                    // Never under the fingers: a list that is open stays as it was read.
+                    if this.typing(cx).is_none() {
+                        this.recent = recent;
+                    }
+                });
+            }
+        })
+        .detach();
     }
 
     /// Whether the story has a plan, asked of k0 away from the window.

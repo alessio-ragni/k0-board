@@ -109,7 +109,10 @@ and settings are all tabs or panels inside it.
   the box says goes with them, in one message that ends with the command, and the box is left empty.
   Folded, your message always shows the command it ends with.
 - A `/` opens the list of commands and skills wherever in the message it is written, right where the
-  `/` is; the one picked goes there and the rest of the message stays as it was. The same list opens in your
+  `/` is. It opens on the five you used most in that repository in the last seven days, in any of its
+  sessions, over a thin line: `/` and Enter does the first, the arrows reach the others, and from the first
+  letter on the list is by name. The count is read from Claude Code's own transcripts, so nothing has to be
+  set and what was done in a terminal counts too. The one picked goes there and the rest of the message stays as it was. The same list opens in your
   own words on a question of Claude's, with only what Claude reads in an answer: no setting and nothing
   k0 does by itself, and nothing goes until you answer.
 - **A file dragged from the Finder** can be let go anywhere on the session, whose box lights up meanwhile: its name

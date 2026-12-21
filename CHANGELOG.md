@@ -17,6 +17,10 @@ speak, and Claude knows which thing each word is about.
 - **Speak and point.** With k0 Dictate listening, click on the picture while you talk: the words land in the box
   with the numbers where you clicked, *this header (1) lower, and here (2) only the icon*. It goes on across several
   screenshots, in one breath. On the Mac only: on Windows there are the pen and the written notes.
+- **A `/` opens on the commands you use most.** The five you gave most often in that repository in the last
+  seven days come first, over a thin line, so `/` and Enter does the one you always do, and the arrows reach
+  the others. Each repository has its own five, the same in all its sessions, and what you did before this
+  version counts too. From the first letter you type, the list is the one you know. On the phone as well.
 
 ### Changed
 
@@ -37,6 +41,18 @@ a conversation opens beside it, and a block of commands runs from where it is wr
 
 ### Added
 
+- **The first time, k0 says what is missing.** A new k0 opens on a short list: Claude Code, your account, git,
+  the folder with your projects. It checks each by itself and goes on when it is there; only the first one left
+  has a button. Without Claude Code it stops and says so, since k0 works through it. Who already uses k0 on a
+  Mac does not see it.
+- **You choose the folder your projects are in**, and k0 reads only that one: every folder inside is a project on
+  the board, with git or without. Until now it went through your whole home folder. It is changed in Settings,
+  under Projects; on a Mac that already had k0, everything stays as it was until you choose one there.
+- **k0 brings its own commands.** Plan, Work, Done and the others send Claude Code commands that a new computer
+  did not have, and nothing happened. Now k0 puts them there and keeps them up to date. One that you already
+  had, or changed, is left alone.
+- **An installer for Windows**, with no administrator needed. It is not signed yet, so Windows warns before
+  opening it, and a new version is installed by hand.
 - **Linked sessions sit under their root, with one tab.** A conductor of Ultrawork, a session that handed
   work over, or any story that waits on others keeps its tab; the sessions it waits on leave the strip and
   show in a row under its bar, each with its state. A click brings one in front in the same tab, ✓ closes
@@ -121,6 +137,9 @@ a conversation opens beside it, and a block of commands runs from where it is wr
   PDF, and it was named by its whole path; all of that works now. k0 Mobile does not reach a Windows
   computer yet. On the Mac, a repository reached by another spelling of the same folder is recognised.
   Checked by building it and by the window's tests run on Windows, not yet tried on a Windows screen.
+- **On Windows, no more black windows that open and vanish.** They were the small programs k0 runs in the
+  background every few seconds. The times on the board are those of the computer's clock, too. Checked with
+  k0's tests on Windows, not yet by somebody in front of a screen.
 
 ## [1.2.0] — 2026-12-17
 

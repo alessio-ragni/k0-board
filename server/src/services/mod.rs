@@ -21,6 +21,7 @@ pub mod pdf;
 pub mod platform;
 pub mod print;
 pub mod prices;
+pub mod recent;
 pub mod run;
 pub mod servers;
 pub mod sessions;
@@ -53,6 +54,7 @@ pub struct State {
     pub mode: mode::State,
     pub names: names::State,
     pub pdf: pdf::State,
+    pub recent: recent::State,
     pub servers: servers::State,
     pub setup: setup::State,
     pub sync: sync::State,
