@@ -196,7 +196,7 @@ scripts/mac-notarize.sh dist/k0.app dist/k0-x.y.z-macos.zip   # checked by Apple
 ```
 
 - **Signing**: the helper first, then k0.app, with the first of these there is.
-  - The "Developer ID Application" certificate of team `9LWY4G2YYT`, in a keychain on the user's list. A release accepts only this one (`--release`), with Apple's timestamp.
+  - The "Developer ID Application" certificate of team `9LWY4G2YYT`, in a keychain on the user's list or in `~/.config/k0-apple/signing.keychain-db`. A release accepts only this one (`--release`), with Apple's timestamp.
   - If `<k0 home>/dictate/signing.keychain-db` and `signing.pass` exist and hold the identity "k0 local signing", both apps are signed with it, and the keychain goes on the user's search list only for the length of the signatures.
   - Otherwise both are signed ad hoc.
   - The script never creates a certificate; the old k0's `dictate/sign.sh` made the local one.
@@ -207,7 +207,7 @@ scripts/mac-notarize.sh dist/k0.app dist/k0-x.y.z-macos.zip   # checked by Apple
 ## The certificate and Apple's key
 
 They belong to a personal Apple Developer account, so macOS says the name of the person: "Alessio
-Ragni". The membership has to stay paid to sign new versions; the ones already out keep working.
+Ragni". The membership has to stay paid to sign new versions; the ones already out keep working. The certificate in use ends on 20 January 2028.
 Only the Account Holder can make the certificate. Everything stays in `~/.config/k0-apple`, never in
 the repository.
 
@@ -225,13 +225,20 @@ the repository.
    K0_NOTARY_KEY_ID=XXXXXXXXXX
    K0_NOTARY_ISSUER=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
    ```
-4. The certificate, its key and Apple's intermediate in one file, with a password of its own
-   (`/usr/bin/openssl`: the keychain does not read what a newer one writes), then in the login keychain:
+4. The certificate, its key and Apple's intermediate in one file (`/usr/bin/openssl`: the keychain does not
+   read what a newer one writes), then in a keychain of its own. In the login keychain codesign cannot use the
+   key without the Mac's password (`errSecInternalComponent`); of this one the password is beside it:
    ```
+   umask 077
    curl -fsSO https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer
    for c in developer-id DeveloperIDG2CA; do /usr/bin/openssl x509 -inform der -in $c.cer -out $c.pem; done
-   /usr/bin/openssl pkcs12 -export -inkey developer-id.key -in developer-id.pem -certfile DeveloperIDG2CA.pem -out developer-id.p12
-   security import developer-id.p12 -k ~/Library/Keychains/login.keychain-db -T /usr/bin/codesign
+   /usr/bin/openssl rand -hex 24 > p12.password
+   /usr/bin/openssl rand -hex 24 > signing.pass
+   /usr/bin/openssl pkcs12 -export -inkey developer-id.key -in developer-id.pem -certfile DeveloperIDG2CA.pem -passout file:p12.password -out developer-id.p12
+   K="$PWD/signing.keychain-db"; P="$(cat signing.pass)"
+   security create-keychain -p "$P" "$K" && security set-keychain-settings "$K" && security unlock-keychain -p "$P" "$K"
+   security import developer-id.p12 -k "$K" -P "$(cat p12.password)" -T /usr/bin/codesign
+   security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$P" "$K" >/dev/null
    ```
 5. On GitHub, an environment called `release` that only tags `v*` can use, with the secrets
    `MACOS_CERTIFICATE` (the `.p12` in base64), `MACOS_CERTIFICATE_PASSWORD`, `APPLE_NOTARY_KEY` (what the

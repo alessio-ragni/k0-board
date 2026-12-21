@@ -21,8 +21,8 @@
 # CARGO_TARGET_DIR is honoured; K0_DESK_DIST changes where the bundle is written (default dist).
 #
 # Signing takes the first of these there is:
-#   1. the "Developer ID Application" certificate of k0's team, in a keychain on the user's list. It
-#      is what a release has, so a build and a release are the same app to macOS, and k0 Dictate
+#   1. the "Developer ID Application" certificate of k0's team, in a keychain on the user's list or
+#      in ~/.config/k0-apple/signing.keychain-db, whose password is beside it (signing.pass). It is what a release has, so a build and a release are the same app to macOS, and k0 Dictate
 #      keeps its Microphone and Accessibility grants going from one to the other;
 #   2. "k0 local signing", which the old k0 made in <k0 home>/dictate/signing.keychain-db: the
 #      grants last from build to build, on this Mac;
@@ -117,8 +117,19 @@ team=9LWY4G2YYT
 k0_home="${K0_HOME:-$HOME/.k0}"
 keychain="$k0_home/dictate/signing.keychain-db"
 passfile="$k0_home/dictate/signing.pass"
+apple="$HOME/.config/k0-apple"
 kind="ad hoc" signer=-
-developer="$(security find-identity -v -p codesigning | sed -n "s/^ *[0-9]*) \([0-9A-F]\{40\}\) \"Developer ID Application: .*($team)\"\$/\1/p" | head -1)"
+developer_in() { # [keychain]
+  security find-identity -v -p codesigning "$@" |
+    sed -n "s/^ *[0-9]*) \([0-9A-F]\{40\}\) \"Developer ID Application: .*($team)\"\$/\1/p" | head -1
+}
+aside="" # the keychain to put on the user's list while signing
+developer="$(developer_in)"
+if ! $adhoc && [ -z "$developer" ] && [ -f "$apple/signing.keychain-db" ] && [ -f "$apple/signing.pass" ] &&
+  security unlock-keychain -p "$(cat "$apple/signing.pass")" "$apple/signing.keychain-db" 2>/dev/null; then
+  developer="$(developer_in "$apple/signing.keychain-db")"
+  if [ -n "$developer" ]; then aside="$apple/signing.keychain-db"; fi
+fi
 if $adhoc; then
   :
 elif [ -n "$developer" ]; then
@@ -129,11 +140,11 @@ elif $release; then
 elif [ -f "$keychain" ] && [ -f "$passfile" ] &&
   security unlock-keychain -p "$(cat "$passfile")" "$keychain" 2>/dev/null &&
   security find-identity -p codesigning "$keychain" 2>/dev/null | grep -q '"k0 local signing"'; then
-  kind="k0 local signing" signer="k0 local signing"
+  kind="k0 local signing" signer="k0 local signing" aside="$keychain"
 fi
 
 # With a fixed identifier: it is what System Settings shows the permissions under. codesign finds
-# an identity only in a keychain on the user's list, so k0's own is put on it for the length of the
+# an identity only in a keychain on the user's list, so one kept aside is put on it for the length of the
 # signatures and the list is put back as it was. A few minutes at most per signature: codesign
 # waits for ever when macOS asks to use the key and nobody answers.
 sign() { # <path> <identifier> <entitlements>
@@ -159,16 +170,16 @@ sign() { # <path> <identifier> <entitlements>
   exit 1
 }
 
-if [ "$kind" = "k0 local signing" ]; then
+if [ -n "$aside" ]; then
   LIST=()
   while IFS= read -r k; do LIST+=("$k"); done < <(security list-keychains -d user | sed 's/^[[:space:]]*"//; s/"$//')
   trap 'security list-keychains -d user -s "${LIST[@]}"' EXIT
-  security list-keychains -d user -s "${LIST[@]}" "$keychain"
+  security list-keychains -d user -s "${LIST[@]}" "$aside"
 fi
 # Inside out: the helper first, so k0's signature seals a signed helper.
 if [ -d "$helper" ]; then sign "$helper" com.k0.dictate mac/dictate/K0Dictate.entitlements; fi
 sign "$app" "$bundle_id" mac/k0.entitlements
-if [ "$kind" = "k0 local signing" ]; then
+if [ -n "$aside" ]; then
   security list-keychains -d user -s "${LIST[@]}"
   trap - EXIT
 fi
