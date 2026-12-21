@@ -2,7 +2,7 @@
 
 k0 in one window: the board of stories, the Claude Code sessions working on them, the search,
 the settings and k0's other pages — with k0's server inside the app. A prototype: private,
-unsigned, and on its way to replacing the old k0 (Node server, web board, two Swift apps).
+and on its way to replacing the old k0 (Node server, web board, two Swift apps).
 
 It is a native program, written in Rust and drawn by [GPUI](https://github.com/zed-industries/gpui),
 the engine of the Zed editor. There is no browser inside. It starts the `claude` already installed
@@ -290,7 +290,9 @@ newer one (`k0-X.Y.Z-macos.zip`) into `~/.k0-desk/updates/`, checks its signatur
 *Wait* (until they finish) or *Update now*. Either way the running app is kept in `~/.k0-desk/updates/previous/`,
 the new one takes its place — `~/Applications/k0.app` once installed — starts, and reopens every
 tab on its conversation. A tag `vX.Y.Z`
-makes `.github/workflows/release.yml` build, zip and publish the release.
+makes `.github/workflows/release.yml` build, sign, zip and publish the release: on the Mac with a Developer ID
+certificate, after Apple has checked the app, so macOS opens it without a warning
+([docs/mac.md](docs/mac.md) says what that takes).
 
 Two commands of this repository do all of it. **`/release-dev`** prepares the next version on this
 Mac alone: changelog, number, the site's pages, every check, the push of the `release-candidate/…`
@@ -356,7 +358,10 @@ version brings them up to date. One that was there already, or that you changed,
 
 `scripts/windows/k0.iss` makes the installer with Inno Setup, for the person alone and with no administrator:
 `.github/workflows/build.yml`, started by hand, tries it on Windows and leaves it among its files, and a release carries it. It
-is not signed yet, so Windows warns before opening it, and a new version is installed by hand.
+is not signed, so Windows can warn before opening it, and a new version is installed by hand. Before it is published
+Microsoft Defender looks at it, and one it takes for a threat does not go out. That says nothing certain about the
+Defender of somebody's computer, which also asks Microsoft online: when one takes k0 for a virus, the file is
+reported to Microsoft as a mistake ([docs/windows-false-alarm.md](docs/windows-false-alarm.md)).
 
 ## k0's server, one at a time
 

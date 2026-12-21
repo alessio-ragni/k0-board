@@ -87,15 +87,18 @@ The helper keeps the identifier and label `com.k0.dictate` of the old k0, on pur
 
 Signed ad hoc, the helper is a stranger to those grants: launchd starts it and macOS stops it at
 once (`last exit reason = OS_REASON_TCC` in `launchctl print gui/$(id -u)/com.k0.dictate`). So
-`scripts/mac-app.sh` signs it with k0's local certificate ("k0 local signing", in
-`<k0 home>/dictate/signing.keychain-db`) and **stops with an error** if that fails, instead of
-falling back to ad hoc in silence; `--ad-hoc` is the way to accept it on purpose. A release
-downloaded by the updater is signed ad hoc by CI: before it takes the running app's place, the
-updater checks it, signs the helper and then the app with the same certificate (the keychain on
-the user's list only while signing), and checks it again — so dictation keeps its grants across
-updates. Without the certificate it installs the release as it came; if signing fails it installs
+`scripts/mac-app.sh` signs it with the Developer ID certificate, or with k0's local one ("k0 local
+signing", in `<k0 home>/dictate/signing.keychain-db`), and **stops with an error** if that fails,
+instead of falling back to ad hoc in silence; `--ad-hoc` is the way to accept it on purpose.
+
+A release carries the Developer ID signature: the updater checks it and leaves it as it came, and
+the grants hold from one release to the next. Anything else — a release from before, a build of
+this Mac — it signs with the local certificate when there is one (the helper, then the app, the
+keychain on the user's list only while signing) and checks again; if that signing fails it installs
 it all the same and, after the restart, the tab bar says once that `scripts/mac-app.sh --install`
-is needed.
+is needed. When the new helper is signed by somebody else than the old one, the updater clears the
+old grants, and macOS asks for the Microphone and Accessibility again: once, going from an older k0
+to the first release with a Developer ID.
 
 Inside `k0.app`, the helper is k0's to macOS: the microphone and speech recognition are asked
 for in k0's name, so k0's own `Info.plist` carries `NSMicrophoneUsageDescription` and
@@ -179,24 +182,61 @@ Each sequence also exists as data, for logs and tests: `register_commands`,
 
 A new signature of the helper (a different `designated_requirement`, or ad hoc) means macOS
 keeps showing the old grants switched on while refusing the new app. Running
-`dictate::reset_permissions()` once makes it ask again, which is what the old k0 did after such a
-rebuild.
+`dictate::reset_permissions()` once makes it ask again: the updater does it (`forget_permissions`)
+when the signature it puts in place is not the one that was there.
 
 ## Building the bundle
 
 ```
 scripts/mac-app.sh             # release build → dist/k0.app
 scripts/mac-app.sh --install   # and copy it to ~/Applications/k0.app (plus lsregister, for notifications)
-scripts/mac-app.sh --debug --no-build --ad-hoc   # bundle what is already built, never look for the certificate
+scripts/mac-app.sh --debug --no-build --ad-hoc   # bundle what is already built, never look for a certificate
+scripts/mac-app.sh --release   # signed for other people's Macs, or not at all
+scripts/mac-notarize.sh dist/k0.app dist/k0-x.y.z-macos.zip   # checked by Apple, and zipped
 ```
 
-- **Signing** works like the old k0's: the helper first, then k0.app.
+- **Signing**: the helper first, then k0.app, with the first of these there is.
+  - The "Developer ID Application" certificate of team `9LWY4G2YYT`, in a keychain on the user's list. A release accepts only this one (`--release`), with Apple's timestamp.
   - If `<k0 home>/dictate/signing.keychain-db` and `signing.pass` exist and hold the identity "k0 local signing", both apps are signed with it, and the keychain goes on the user's search list only for the length of the signatures.
   - Otherwise both are signed ad hoc.
-  - The script never creates the certificate; the old k0's `dictate/sign.sh` did.
-- **Entitlements:** none. Neither app uses the hardened runtime or the sandbox, as in the old k0. Turning the hardened runtime on would need `com.apple.security.device.audio-input` on the helper, and `com.apple.security.automation.apple-events` on k0.app for Terminal.
+  - The script never creates a certificate; the old k0's `dictate/sign.sh` made the local one.
+- **Entitlements:** with the Developer ID certificate both apps run under the hardened runtime, which Apple asks for, and declare what it would otherwise refuse them: the microphone (`com.apple.security.device.audio-input`) on both, since macOS asks for it in k0's name, and Terminal (`com.apple.security.automation.apple-events`) on k0.app. They are in `mac/k0.entitlements` and `mac/dictate/K0Dictate.entitlements`. Signed any other way: none, and no hardened runtime. Never the sandbox.
 - **Info.plist, k0.app:** `CFBundleName` and `CFBundleDisplayName` are `k0`; the identifier stays `com.k0-board.desk` and the program `k0-desk`, from when the app was called K0 Desk, so the notification permission carries over. Notifications need no usage string, and `NSAppleEventsUsageDescription` already covers asking Terminal for its front window.
 - **Info.plist, helper:** the old k0's own file, with `LSUIElement`, `NSMicrophoneUsageDescription`, `NSSpeechRecognitionUsageDescription` and `LSMinimumSystemVersion` 26.0.
+
+## The certificate and Apple's key
+
+They belong to a personal Apple Developer account, so macOS says the name of the person: "Alessio
+Ragni". The membership has to stay paid to sign new versions; the ones already out keep working.
+Only the Account Holder can make the certificate. Everything stays in `~/.config/k0-apple`, never in
+the repository.
+
+1. A private key and a request for it:
+   ```
+   mkdir -p ~/.config/k0-apple && chmod 700 ~/.config/k0-apple && cd ~/.config/k0-apple
+   (umask 077; /usr/bin/openssl req -new -newkey rsa:2048 -nodes -keyout developer-id.key -out developer-id.csr -subj "/CN=k0 Developer ID/C=IT")
+   ```
+2. <https://developer.apple.com/account/resources/certificates/add> → *Developer ID Application* → *G2
+   Sub-CA* → `developer-id.csr`. The download goes beside it as `developer-id.cer`.
+3. <https://appstoreconnect.apple.com/access/integrations/api> → *Team Keys* → a key for the
+   notarization. The `.p8` can be downloaded once only: beside the rest, with `notary.env`:
+   ```
+   K0_NOTARY_KEY="$HOME/.config/k0-apple/AuthKey_XXXXXXXXXX.p8"
+   K0_NOTARY_KEY_ID=XXXXXXXXXX
+   K0_NOTARY_ISSUER=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+   ```
+4. The certificate, its key and Apple's intermediate in one file, with a password of its own
+   (`/usr/bin/openssl`: the keychain does not read what a newer one writes), then in the login keychain:
+   ```
+   curl -fsSO https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer
+   for c in developer-id DeveloperIDG2CA; do /usr/bin/openssl x509 -inform der -in $c.cer -out $c.pem; done
+   /usr/bin/openssl pkcs12 -export -inkey developer-id.key -in developer-id.pem -certfile DeveloperIDG2CA.pem -out developer-id.p12
+   security import developer-id.p12 -k ~/Library/Keychains/login.keychain-db -T /usr/bin/codesign
+   ```
+5. On GitHub, an environment called `release` that only tags `v*` can use, with the secrets
+   `MACOS_CERTIFICATE` (the `.p12` in base64), `MACOS_CERTIFICATE_PASSWORD`, `APPLE_NOTARY_KEY` (what the
+   `.p8` holds), `APPLE_NOTARY_KEY_ID` and `APPLE_NOTARY_ISSUER`. Without them the release workflow
+   stops before publishing anything.
 
 ## Not ported
 

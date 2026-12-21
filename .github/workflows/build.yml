@@ -31,7 +31,9 @@ jobs:
       - name: The installer, made and tried
         shell: pwsh
         run: scripts/windows/installer.ps1
+      # Also when Defender does not pass it: it is the file to send to Microsoft (docs/windows-false-alarm.md).
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: k0 for Windows
           path: |
