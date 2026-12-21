@@ -273,7 +273,7 @@ class Here extends Driver {
       'do': 'ear',
       'ear': {'reset': true},
     });
-    if (!await _open()) _tell({'deaf': true});
+    if (!await _open()) _tell({'deaf': 'mic'});
   }
 
   void _hush() {
@@ -374,7 +374,7 @@ class Here extends Driver {
     final said = await take.end(_lang);
     if (mine != _turn) return;
     _doing = _Doing.nothing;
-    if (said == null) return _tell({'deaf': true});
+    if (said == null) return _tell({'deaf': 'mac'});
     heard?.call(said.$1);
     // A noise that was no word: k0 goes on listening.
     if (said.$1.isEmpty) return unawaited(_listen());

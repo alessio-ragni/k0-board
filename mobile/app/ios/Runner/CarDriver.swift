@@ -121,7 +121,7 @@ final class CarMac {
     }
     audio.onHeard = { [weak self] h in self?.tell(["heard": h.text, "lang": h.lang, "over": h.over]) }
     audio.onInterrupt = { [weak self] in self?.tell(["interrupt": true]) }
-    audio.onDeaf = { [weak self] in self?.tell(["deaf": true]) }
+    audio.onDeaf = { [weak self] why in self?.tell(["deaf": why]) }
     audio.onLevel = { [weak self] l in self?.onLevel?(l) }
   }
 

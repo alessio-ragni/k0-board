@@ -36,7 +36,8 @@ final class CarAudio: NSObject, CarVoice, AVSpeechSynthesizerDelegate {
 
   var onInterrupt: (() -> Void)?
   var onHeard: ((Heard) -> Void)?
-  var onDeaf: (() -> Void)?
+  /// `mic` when there is no microphone, `mac` when nobody writes down what was said.
+  var onDeaf: ((String) -> Void)?
   /// How loud it is now, 0 to 1, for the wave.
   var onLevel: ((Double) -> Void)?
 
@@ -83,6 +84,12 @@ final class CarAudio: NSObject, CarVoice, AVSpeechSynthesizerDelegate {
 
   private func hold() -> Bool {
     if engine.isRunning { return true }
+    // The part that takes k0's voice out of what is heard is what iOS refuses at times: without it k0
+    // speaks and listens all the same, and only a touch interrupts.
+    return start(clean: true) || start(clean: false)
+  }
+
+  private func start(clean wanted: Bool) -> Bool {
     let s = AVAudioSession.sharedInstance()
     do {
       // Not `.spokenAudio`: with recording iOS refuses it, and what is left obeys the silent switch.
@@ -95,9 +102,9 @@ final class CarAudio: NSObject, CarVoice, AVSpeechSynthesizerDelegate {
       return false
     }
     // k0's own voice is taken out of what is heard. Without it, only a touch interrupts.
-    var clean = true
+    var clean = wanted
     do {
-      if !engine.inputNode.isVoiceProcessingEnabled { try engine.inputNode.setVoiceProcessingEnabled(true) }
+      if engine.inputNode.isVoiceProcessingEnabled != wanted { try engine.inputNode.setVoiceProcessingEnabled(wanted) }
     } catch {
       clean = false
       log("audio: no echo cancelling: \(error.localizedDescription)")
@@ -115,7 +122,9 @@ final class CarAudio: NSObject, CarVoice, AVSpeechSynthesizerDelegate {
     if playerRate == 0 { connect(22050) }
     engine.prepare()
     do { try engine.start() } catch {
-      log("audio: the engine did not start: \(error.localizedDescription)")
+      log("audio: the engine did not start\(wanted ? ", trying without echo cancelling" : ""): \(error.localizedDescription)")
+      input.removeTap(onBus: 0)
+      engine.reset()
       return false
     }
     let out = s.currentRoute.outputs.map { "\($0.portType.rawValue)" }.joined(separator: ","), from = s.currentRoute.inputs.map { "\($0.portType.rawValue)" }.joined(separator: ",")
@@ -152,7 +161,7 @@ final class CarAudio: NSObject, CarVoice, AVSpeechSynthesizerDelegate {
         guard doing != .nothing, doing != .writing else { return }
         halt()
         if let s = saying { return say(s) }
-        if !hold() { onDeaf?() }
+        if !hold() { onDeaf?("mic") }
       }
       again = work
       DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: work)
@@ -328,7 +337,7 @@ final class CarAudio: NSObject, CarVoice, AVSpeechSynthesizerDelegate {
     expected = lang
     // Asked again while it already listens, or while what was said is being written down: it goes on.
     if doing == .listening || doing == .writing { return }
-    guard hold() else { onDeaf?(); return }
+    guard hold() else { onDeaf?("mic"); return }
     turn += 1
     doing = .listening
     over = false
@@ -402,7 +411,7 @@ final class CarAudio: NSObject, CarVoice, AVSpeechSynthesizerDelegate {
       doing = .nothing
       guard let said else {
         log("voice: the Mac did not write down what was said")
-        onDeaf?()
+        onDeaf?("mac")
         return
       }
       // A noise that was no word: k0 goes on listening.

@@ -238,10 +238,14 @@ impl Car {
             }
         } else if let Some(a) = ev["tap"].as_str() {
             self.tap(a, &ev["x"]);
-        } else if ev["deaf"] == true {
-            // Nothing can be written down: said once, and the screen is still there.
+        } else if let Some(what) = ev["deaf"].as_str() {
+            // Nothing can be heard: said once, and the screen is still there to be pressed.
             self.cont = false;
-            let why = t(self.lang, "I can't write down what you say: Whisper isn't answering on your Mac.", "Non riesco a scrivere quello che dici: Whisper sul Mac non risponde.");
+let why = if what == "mic" {
+                t(self.lang, "I have no microphone here. The buttons still work.", "Qui non ho il microfono. I pulsanti funzionano lo stesso.")
+            } else {
+                t(self.lang, "Your Mac isn't writing down what you say. The buttons still work.", "Il tuo Mac non scrive quello che dici. I pulsanti funzionano lo stesso.")
+            };
             self.utter(Topic::Said, why, false);
         } else if ev["over"] == true && ev["heard"].as_str().is_some_and(|h| self.itself(h)) {
             // It heard its own voice, and stopped for it: said again, and from now on only a touch stops it.
