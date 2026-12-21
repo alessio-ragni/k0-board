@@ -6,38 +6,13 @@ backwards.
 
 ## [Unreleased]
 
-A screenshot no longer needs words to say where to look: you draw on it in k0, or point at things while you
-speak, and Claude knows which thing each word is about.
+## [1.4.0] — 2026-12-21
 
-### Added
-
-- **Draw on a picture before you send it.** Double-click a screenshot in the box and it opens large: draw with
-  the pen, in five colours, or click on a thing to point at it. Every mark gets a number by itself and a note of
-  its own, written or dictated. Claude gets the picture with the marks on it, and what you said of each.
-- **Speak and point.** With k0 Dictate listening, click on the picture while you talk: the words land in the box
-  with the numbers where you clicked, *this header (1) lower, and here (2) only the icon*. It goes on across several
-  screenshots, in one breath. On the Mac only: on Windows there are the pen and the written notes.
-- **A `/` opens on the commands you use most.** The five you gave most often in that repository in the last
-  seven days come first, over a thin line, so `/` and Enter does the one you always do, and the arrows reach
-  the others. Each repository has its own five, the same in all its sessions, and what you did before this
-  version counts too. From the first letter you type, the list is the one you know. On the phone as well.
-
-### Changed
-
-- **A click on a small picture over the box no longer takes it out**: the × in its corner does.
-
-### Fixed
-
-- A long answer in your own words stays in sight while you write it: before, the box grew under the edge and had to be
-  scrolled by hand. Folded, it is one line inside the card, and no longer runs off its side.
-
-## [1.3.0] — 2026-12-21
-
-A session is given a new name from its own tab, without leaving it, and the sessions a conductor drives sit
-under it, in a row under its bar, instead of filling the strip. The pictures of a UAT take you
-straight to what to look at, and wait for you to turn them. The bar over the board is one thin row, what
-is said on the phone is never lost, and a `/` in the answer to a question lists the skills. A file named in
-a conversation opens beside it, and a block of commands runs from where it is written.
+k0 can be started from nothing: it says what is missing, asks where your projects are, and has an installer for
+Windows. A screenshot no longer needs words to say where to look: you draw on it, or point at things while you
+speak. A session is renamed from its own tab, the sessions a conductor drives sit in a row under it, and the bar
+over the board is one thin row. In the car, you talk with k0. The number 1.3.0 was only tried and never came
+out: what it had is here.
 
 ### Added
 
@@ -84,6 +59,22 @@ a conversation opens beside it, and a block of commands runs from where it is wr
 - **A block of commands can be run from where it is written.** Beside the copy icon, a block of terminal
   commands in a conversation has Run: it opens Terminal in the session's folder and runs them there at once,
   without copying and pasting.
+- **Draw on a picture before you send it.** Double-click a screenshot in the box and it opens large: draw with
+  the pen, in five colours, or click on a thing to point at it. Every mark gets a number by itself and a note of
+  its own, written or dictated. Claude gets the picture with the marks on it, and what you said of each.
+- **Speak and point.** With k0 Dictate listening, click on the picture while you talk: the words land in the box
+  with the numbers where you clicked, *this header (1) lower, and here (2) only the icon*. It goes on across several
+  screenshots, in one breath. On the Mac only: on Windows there are the pen and the written notes.
+- **A `/` opens on the commands you use most.** The five you gave most often in that repository in the last
+  seven days come first, over a thin line, so `/` and Enter does the one you always do, and the arrows reach
+  the others. Each repository has its own five, the same in all its sessions, and what you did before this
+  version counts too. From the first letter you type, the list is the one you know. On the phone as well.
+- **You talk with k0 in the car.** It no longer only reads lists out: you say what you want in your own words, in
+  Italian or English, and it answers, opens a session, passes on what you said or makes a story. Whatever changes
+  something still waits for a clear yes, and *stop* silences it at once. Tried with spoken phrases over a noise,
+  and not yet on the road.
+- **The same in the app, under Drive**, on an iPhone, an Android phone or a tablet: the car's screens, large, for a
+  car without CarPlay. The screen stays on until you leave it.
 
 ### Changed
 
@@ -106,6 +97,7 @@ a conversation opens beside it, and a block of commands runs from where it is wr
   repository, a PDF or an Office document still opens in its own app, and a folder in the Finder.
 - **The copy button of a block of code is its icon alone**, its name under the pointer; once clicked it turns
   into a tick for a moment, so you know it copied.
+- **A click on a small picture over the box no longer takes it out**: the × in its corner does.
 
 ### Fixed
 
@@ -140,6 +132,8 @@ a conversation opens beside it, and a block of commands runs from where it is wr
 - **On Windows, no more black windows that open and vanish.** They were the small programs k0 runs in the
   background every few seconds. The times on the board are those of the computer's clock, too. Checked with
   k0's tests on Windows, not yet by somebody in front of a screen.
+- **A long answer in your own words stays in sight while you write it.** Before, the box grew under the edge and had to be
+  scrolled by hand. Folded, it is one line inside the card, and no longer runs off its side.
 
 ## [1.2.0] — 2026-12-17
 

@@ -75,6 +75,18 @@ Started a story in the wrong repository? Open it again in the right one: the new
 tab of the old one closes by itself, and the story moves to the board of the repository you are now in,
 with the number it had. The same number is never in two tabs.
 
+## Show it, instead of describing it
+
+Double-click a screenshot in the box and it opens large. Draw on it in five colours, or click on a thing to
+point at it: each mark gets a number and a note of its own, and Claude gets the picture with the marks and your
+words. On a Mac, with dictation on, click while you speak, and each number lands in the sentence where you
+said it.
+
+## The commands you use most
+
+Type `/` and the five you gave most often in that repository in the last week come first, so `/` and Enter does
+the one you always do. From the first letter on, the list is the whole one.
+
 ## Ask another session
 
 Type `@` and pick another session from the list: *ask @K42-Fix-Login which port it uses*. Claude asks

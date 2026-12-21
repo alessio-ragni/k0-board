@@ -4074,7 +4074,7 @@ dependencies = [
 
 [[package]]
 name = "k0-board-view"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "gpui-kit",
  "k0-engine",
@@ -4083,7 +4083,7 @@ dependencies = [
 
 [[package]]
 name = "k0-core"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "regex",
  "rusqlite",
@@ -4093,7 +4093,7 @@ dependencies = [
 
 [[package]]
 name = "k0-desk"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "futures-channel",
  "futures-util",
@@ -4115,7 +4115,7 @@ dependencies = [
 
 [[package]]
 name = "k0-engine"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "base64 0.22.1",
  "serde_json",
@@ -4123,7 +4123,7 @@ dependencies = [
 
 [[package]]
 name = "k0-mac"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "block2 0.6.2",
  "objc2 0.6.5",
@@ -4135,7 +4135,7 @@ dependencies = [
 
 [[package]]
 name = "k0-mobile-core"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "k0-engine",
  "serde_json",
@@ -4143,7 +4143,7 @@ dependencies = [
 
 [[package]]
 name = "k0-server"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "base64 0.22.1",
  "flate2",
