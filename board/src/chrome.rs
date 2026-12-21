@@ -153,6 +153,11 @@ fn local_offset() -> i64 {
         // `date +%z` once, cached: +0100 → 3600.
         static OFFSET: std::sync::OnceLock<i64> = std::sync::OnceLock::new();
         *OFFSET.get_or_init(|| {
+            if cfg!(windows) {
+                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+                return k0_engine::launch::windows_offset(now);
+            }
+            // Mac only, and Linux.
             let out = std::process::Command::new("date").arg("+%z").output().ok();
             let s = out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
             let sign = if s.starts_with('-') { -1 } else { 1 };

@@ -1108,6 +1108,10 @@ pub struct DeskView {
     settings_open: bool,
     /// k0 Mobile's part of the settings, there while they are open.
     mobile: Option<Entity<crate::mobile::MobileCard>>,
+    /// Settings' line about the folder of the projects, while Settings is open.
+    projects: Option<Entity<crate::setup::FolderCard>>,
+    /// What has to be there before the board is of any use: in the board's place until it is.
+    setup: Option<Entity<crate::setup::SetupView>>,
     search: Option<Entity<Launcher>>,
     /// A file the board asked to show.
     file: Option<Entity<Viewer>>,
@@ -1151,7 +1155,7 @@ impl DeskView {
         // The board binds ⌘K, ⌘=, ⌘− and ⌘0 for itself; the window takes them back, bound after
         // it: one search, ⌘+/⌘− the text everywhere, and ⌘0 always the board.
         take_keys_from_board(cx);
-        let subscriptions = vec![
+        let mut subscriptions = vec![
             cx.subscribe_in(&board, window, Self::board_said),
             // The stories' names and states, for the links in the conversations, read again as the
             // board changes, whatever page is in front.
@@ -1203,6 +1207,10 @@ impl DeskView {
             .detach();
             false
         });
+        let setup = crate::setup::view(cx);
+        if let Some(setup) = &setup {
+            subscriptions.push(cx.observe(setup, |_, _, cx| cx.notify()));
+        }
         DeskView {
             board,
             sessions: Vec::new(),
@@ -1216,6 +1224,8 @@ impl DeskView {
             back: Page::Board,
             settings_open: false,
             mobile: None,
+            projects: None,
+            setup,
             search: None,
             file: None,
             extra: None,
@@ -1239,6 +1249,11 @@ impl DeskView {
     fn with_notice(mut self, cx: &mut Context<Self>) -> Self {
         self.refresh_notice(cx);
         self
+    }
+
+    /// The first page, when the board waits for it.
+    pub fn setup(&self) -> Option<&Entity<crate::setup::SetupView>> {
+        self.setup.as_ref()
     }
 
     pub fn board_view(&self) -> &Entity<BoardView> {
@@ -1774,6 +1789,7 @@ impl DeskView {
     pub fn toggle_settings(&mut self, cx: &mut Context<Self>) {
         self.settings_open = true;
         self.mobile.get_or_insert_with(|| cx.new(crate::mobile::MobileCard::new));
+        self.projects.get_or_insert_with(|| cx.new(crate::setup::FolderCard::new));
         self.search = None;
         self.strip_at = None;
         self.page = Page::Settings;
@@ -1785,6 +1801,7 @@ impl DeskView {
     pub fn close_settings(&mut self, cx: &mut Context<Self>) {
         self.settings_open = false;
         self.mobile = None;
+        self.projects = None;
         self.forget(|p| *p == Place::Settings);
         if self.page == Page::Settings {
             let back = self.back;
@@ -2297,6 +2314,7 @@ impl DeskView {
                     .child(div().text_2xl().font_weight(FontWeight::SEMIBOLD).child("Settings"))
                     // The version and its update, as Cursor has them: one line, one button.
                     .child(row("Updates", "k0 looks for a newer version when it starts and every hour, and downloads it by itself.").child(updates_row(cx)))
+                    .children(self.projects.clone())
                     .child(row("Theme", "Light, dark, or as the Mac is.").child(div().flex().gap_2().children(
                         ThemeChoice::ALL.map(|choice| {
                             pick(format!("theme-{}", choice.key()).into(), choice.label().into(), now.theme == choice)
@@ -2513,6 +2531,9 @@ impl Render for DeskView {
             self.title = title;
         }
         let content: AnyElement = match self.page {
+            Page::Board if self.setup.as_ref().is_some_and(|s| s.read(cx).showing()) => {
+                self.setup.clone().expect("it is there").into_any_element()
+            }
             Page::Board => match self.file.clone() {
                 Some(file) => div()
                     .size_full()

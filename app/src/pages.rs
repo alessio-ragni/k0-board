@@ -223,8 +223,8 @@ fn local_offset(at: i64) -> i64 {
 }
 
 #[cfg(not(unix))]
-fn local_offset(_: i64) -> i64 {
-    0
+fn local_offset(at: i64) -> i64 {
+    k0_engine::launch::windows_offset(at)
 }
 
 fn civil(z: i64) -> (i64, i64, i64) {

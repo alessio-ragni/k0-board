@@ -20,6 +20,7 @@ pub mod peers;
 pub mod serving;
 pub mod session_view;
 pub mod settings;
+pub mod setup;
 pub mod terminal;
 pub mod uat_view;
 pub mod update;

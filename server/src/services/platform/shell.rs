@@ -71,6 +71,10 @@ pub fn find_claude(app: &App) -> String {
     if let Some(hit) = CLAUDE_BIN.lock().unwrap().get_or_insert_with(HashMap::new).get(&home) {
         return hit.clone();
     }
+    if cfg!(windows) {
+        // No login shell to ask, and nothing kept while it is not there: it may be installed any moment.
+        return k0_engine::launch::find_claude().map_or_else(|| "claude".into(), |p| p.to_string_lossy().into_owned());
+    }
     let candidates = [
         home.join(".local/bin/claude").to_string_lossy().into_owned(),
         "/usr/local/bin/claude".to_string(),

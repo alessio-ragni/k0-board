@@ -511,3 +511,7 @@ textarea{flex:1;min-width:0;width:100%;background:var(--background);border:1px s
 .lchip.front{background:var(--c);border-color:var(--c);color:#1f2328}
 .lchip button{display:flex;align-items:center;gap:6px;height:24px;padding:0 8px;white-space:nowrap}
 .lchip .ldone{padding:0 6px;opacity:.6}.lchip .ldone:hover{opacity:1}
+.first{overflow:auto;flex:1;padding:40px max(24px,calc(50% - 320px))}.first h2{font-size:24px;margin:0}.first>p{color:var(--muted-foreground);margin:4px 0 12px}
+.first ol{list-style:none;margin:0;padding:0}.first li{display:flex;gap:16px;padding:16px 0;border-bottom:1px solid var(--border);color:var(--muted-foreground)}.first li:is(.done,.now) b{color:var(--foreground)}
+.first li i{flex:none;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font:600 13px/1 inherit;font-style:normal;background:var(--muted)}.first .done i{background:#16a34a;color:#fff}.first .now i{background:var(--primary);color:var(--on-primary)}
+.first li p{margin:2px 0 0;font-size:14px}.first li .btn{margin-top:10px;min-height:32px}

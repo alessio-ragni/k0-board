@@ -137,6 +137,7 @@ impl Effects for Machine {
 }
 
 fn run(program: &str, args: &[&std::ffi::OsStr]) -> Result<(), String> {
+    // Mac only.
     let out = std::process::Command::new(program).args(args).output().map_err(|e| format!("{program}: {e}"))?;
     if out.status.success() {
         Ok(())

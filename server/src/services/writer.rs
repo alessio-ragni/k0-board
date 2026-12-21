@@ -74,6 +74,9 @@ pub fn claude(app: &App) -> Option<String> {
     if let Some(named) = named.filter(|n| !n.is_empty()) {
         return Path::new(&named).exists().then_some(named);
     }
+    if cfg!(windows) {
+        return k0_engine::launch::find_claude().map(|p| p.to_string_lossy().into_owned());
+    }
     let home = &app.cfg.home;
     let c = [
         home.join(".local/bin/claude").to_string_lossy().into_owned(),

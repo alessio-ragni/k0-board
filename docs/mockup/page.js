@@ -12,12 +12,12 @@ document.head.insertAdjacentHTML('beforeend', `<style>:root{${stateCss};${css(K0
 
 // ── Where a feature is shown, on each device ───────────────────────────────
 const KEY = { ask:'K12', plan:'K14', permission:'K2', turn:'K4', working:'K16', stopped:'K16', list:'K17', queue:'K12', commands:'K4', drop:'K4', mates:'K19', effort:'K4', steps:'K4', context:'K4', story:'K12', files:'K4', uat:'K19', stars:'K4', linked:'K30' }
-const ONLY_MAC = ['linked', 'stars', 'drop', 'context', 'story', 'files', 'uat', 'board', 'labels', 'tickets', 'search']
+const ONLY_MAC = ['linked', 'stars', 'drop', 'context', 'story', 'files', 'uat', 'board', 'labels', 'tickets', 'search', 'first']
 function scene(d, x) {
   const n = nav[d], k = KEY[x]
   if (x === 'linked' && !get('K30')) S = S.concat(LINKED())
   if (d !== 'mac' && ONLY_MAC.includes(x)) x = x === 'board' || x === 'labels' || x === 'tickets' ? 'stories' : 'waiting'
-  Object.assign(n, { sheet:null, menu:null, voice:null, file:null }); if (d === 'mac') n.find = null
+  Object.assign(n, { sheet:null, menu:null, voice:null, file:null }); if (d === 'mac') { n.find = null; n.first = null }
   if (k && !(d !== 'mac' && ONLY_MAC.includes(x))) {
     const now = get(k), first = seed().find(s => s.key === k), needs = ['ask', 'queue', 'plan', 'permission'].includes(x)
     if (!now || needs && !now.ask || ['working', 'stopped'].includes(x) && now.st !== 'work') { clearTimeout(timers[k]); S = S.filter(s => s.key !== k).concat(first) }
@@ -35,7 +35,7 @@ function scene(d, x) {
     if (x === 'stars') n.stars = ['K4', 'K19']
     return
   }
-  if (d === 'mac') { if (x === 'search') { n.find = ''; n.find_repo = null; return } if (x === 'pair') return; go('mac', 'home'); n.tickets = x === 'tickets'; n.ticket = n.tickets ? 'T12' : null; if (x === 'labels') n.menu = 'module'; return }
+  if (d === 'mac') { if (x === 'search') { n.find = ''; n.find_repo = null; return } if (x === 'pair') return; go('mac', 'home'); if (x === 'first') { n.first = 0; n.tickets = false; return } n.tickets = x === 'tickets'; n.ticket = n.tickets ? 'T12' : null; if (x === 'labels') n.menu = 'module'; return }
   if (x === 'pair') n.paired = false
   if (x === 'screen') n.paired = true
   go(d, { waiting:'home', screen:'pair' }[x] || x)
@@ -45,6 +45,7 @@ const SHOWN = d => FEATURES.filter(f => !f[d].startsWith('No: ') && !(d === 'mac
 function inFront(d) {
   const n = nav[d], s = get(n.k)
   if (d === 'mac' && n.find !== null) return 'search'
+  if (d === 'mac' && n.v === 'home' && n.first != null) return 'first'
   if (n.v === 'new') return 'new'; if (n.v === 'pair') return n.paired === false ? 'reach' : 'screen'; if (n.v === 'lock') return 'lock'; if (n.v === 'stories') return 'board'
   if (n.v === 'home' && !splits(d)) return d === 'mac' ? n.tickets ? 'tickets' : 'board' : 'waiting'
   return !s ? 'waiting' : s.ask ? { questions:'question', plan:'plan', permission:'permission' }[s.ask.type] : s.st === 'stopped' ? 'stopped' : s.st === 'work' ? 'steps' : s.key === 'K17' ? 'line' : 'talk'
@@ -157,6 +158,7 @@ const ACT = {
   view:e => { view = e.x; location.hash = e.x; scrollTo(0, 0); const f = nav[view] && SHOWN(view).find(f => f.id === feature); if (f) scene(view, f.scene) }, theme:e => { theme = e.x }, awake:e => { awake = !!e.x; if (!awake) { hush(); car.play = false } }, wake:() => { awake = true },
   reset:() => { Object.values(timers).forEach(clearTimeout); clearInterval(hearing); hush(); for (const k in seen) delete seen[k]; S = seed(); const w = nav.web.wide; nav = fresh(); nav.web.wide = w; awake = true; seq = 20; car = parked(); for (const k in LABELS) if (!S.some(s => s.key === k)) delete LABELS[k]; feature = null },
   feature:e => { feature = e.x; scene(e.d, FEATURES.find(f => f.id === e.x).scene) }, see:e => { view = e.d; location.hash = e.d; scrollTo(0, 0); ACT.feature(e) }, none:() => false, 'web-wide':e => { nav.web.wide = !!e.x; if (!nav.web.k) nav.web.k = (live()[0] || {}).key; if (['home', 'session'].includes(nav.web.v)) nav.web.v = e.x ? 'home' : 'session' },
+  first:() => { nav.mac.first = nav.mac.first < 3 ? nav.mac.first + 1 : null; if (nav.mac.first === null) feature = 'board' },
   home:e => go(e.d, 'home'), stories:e => go(e.d, 'stories'), new:e => go(e.d, 'new'), pair:e => go(e.d, 'pair'), unpair:e => { nav[e.d].paired = false }, paired:e => { nav[e.d].paired = true; go(e.d, 'home') },
   open:e => { nav.mac.from = null; open(e.d, e.k) }, lopen:e => { open(e.d, e.k); nav.mac.from = e.x }, link:e => open(e.d, e.k), untab:() => { nav.mac.stars = nav.mac.stars.filter(k => k !== nav.mac.k); go('mac', 'home') },
   star:e => { const l = nav.mac.stars; nav.mac.stars = l.includes(e.k) ? l.filter(k => k !== e.k) : [...l, e.k] },

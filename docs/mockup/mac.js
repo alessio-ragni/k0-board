@@ -150,7 +150,18 @@ function linkedRow(s) {
   const chip = m => `<span class="lchip ${m === s ? `front st-${onBoard(m)}` : ''}">${b('lopen', `${m === s ? '' : `<span class="dot st-${onBoard(m)}"></span>`}<span>${m === root ? `<b>${esc(name(m))}</b>` : esc(name(m))}</span>`, {d:'mac', k:m.key, x:root.key, c:'', aria:`${name(m)}, ${stateOf(m)}`})}${m === root ? '' : b('step', '✓', {d:'mac', k:m.key, x:'Done', c:'ldone', aria:`Done: close ${m.key}`})}</span>`
   return `<nav class="linked" aria-label="Linked sessions"><small>${all.length - 1} linked</small>${all.map(chip).join('')}</nav>`
 }
+// The first time k0 is opened: `n.first` lines are done, the next one has the button.
+const FIRST = [
+  ['Claude Code', 'It is on this computer.', 'Claude Code is not on this computer. k0 works through it, so it has to be there first: install it, and k0 goes on by itself as soon as it finds it.', 'How to install it'],
+  ['Your Claude account', 'You are signed in.', 'A terminal opens, and from it your browser, where you sign in. It is the only time you need one.', 'Sign in'],
+  ['Git', 'It is on this computer.', 'Git is not on this computer. With it k0 shows your branches and gives each story its own copy to work in.', 'Install Git'],
+  ['Your projects', '', 'Choose the folder that has all your projects in it. Every folder inside becomes a project on the board, and k0 reads nothing outside it.', 'Choose the folder…'],
+]
+function firstPage(n) {
+  const line = ([name, done, todo, go], i) => `<li class="${i < n.first ? 'done' : i === n.first ? 'now' : ''}"><i>${i < n.first ? '✓' : i + 1}</i><div><b>${name}</b><p>${i < n.first ? done : todo}</p>${i === n.first ? b('first', go, {d:'mac', c:'btn p'}) : ''}</div></li>`
+  return `<div class="first"><h2>Welcome to k0</h2><p>A few things have to be in place. k0 checks them by itself, and asks you only for what it cannot do.</p><ol>${FIRST.map(line).join('')}</ol></div>`
+}
 function mac() {
   const n = nav.mac, s = n.v === 'session' && get(n.k)
-  return `<div class="device mac">${macStrip()}${s ? `${bar(s, 'mac')}${linkedRow(s)}<div class="desk ${n.file || n.uat && s.uat ? 'reading' : n.panel ? 'with-panel' : ''}"><div class="right">${talk(s, 'mac')}${composer(s, 'mac')}</div>${n.file ? viewer(n.file) : n.uat && s.uat ? uat(s) : n.panel ? panel(s) : ''}</div>` : board()}${search()}</div>`
+  return `<div class="device mac">${macStrip()}${s ? `${bar(s, 'mac')}${linkedRow(s)}<div class="desk ${n.file || n.uat && s.uat ? 'reading' : n.panel ? 'with-panel' : ''}"><div class="right">${talk(s, 'mac')}${composer(s, 'mac')}</div>${n.file ? viewer(n.file) : n.uat && s.uat ? uat(s) : n.panel ? panel(s) : ''}</div>` : n.first != null ? firstPage(n) : board()}${search()}</div>`
 }

@@ -7,6 +7,10 @@
 // here, or in LEFT_OUT with the reason. scripts/mockup-check.mjs sees to it.
 
 const FEATURES = [
+  { id:'first', name:'The first time', scene:'first',
+    mac:'Where the board will be, a line for each thing k0 needs: Claude Code, your account, git, the folder with your projects. k0 looks by itself and each line turns green on its own; only the first one left has a button. Without Claude Code it stops there and says so. Every folder inside the one you choose is a project, and k0 reads nothing else. After that the page is never seen again; the folder is changed in Settings. On Windows git is needed, and there is no going on without it.',
+    phone:'No: it connects to a k0 that is already set up on the computer.', tablet:'No: as on the phone.', web:'No: as on the phone.', car:'No: as on the phone.',
+    shots:['the first page, no Claude Code', 'the first page, the sign-in', 'the first page, the folder', 'the board after the first page'] },
   { id:'waiting', name:'Who waits for you', scene:'waiting',
     mac:'The board’s notes and the tabs, in the order of their colour: the strong red of one that stopped halfway, red, orange, yellow, blue, white. A story has the colour of its note wherever it is named; a session asleep keeps it.',
     phone:'The first screen. Each note says in one line what the session wants; one that only needs a word has a microphone.',
@@ -127,7 +131,7 @@ const FEATURES = [
 
 // Photographs of k0 that the mockup leaves out, and why.
 const LEFT_OUT = {
-  'settings, k0 Mobile': 'Settings is not in the mockup.', 'settings, k0 Mobile, a device': 'Settings is not in the mockup.',
+  'settings, the folder of the projects': 'Settings is not in the mockup.', 'settings, k0 Mobile': 'Settings is not in the mockup.', 'settings, k0 Mobile, a device': 'Settings is not in the mockup.',
   'settings': 'Settings is not in the mockup.', 'settings dark': 'Settings is not in the mockup.', 'settings from the file': 'Settings is not in the mockup.',
   '{page_name}': 'Changelog, Usage and What’s New are not in the mockup.', '{page_name} not yet': 'Changelog, Usage and What’s New are not in the mockup.',
   'roadmap': 'The roadmap is not in the mockup.', 'roadmap-story': 'The roadmap is not in the mockup.',

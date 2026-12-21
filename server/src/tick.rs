@@ -197,6 +197,7 @@ pub fn tick_locked(app: &App, db: &Db) -> HashMap<String, Live> {
             }
         }
     }
+    crate::services::setup::look(app);
     let watched = js::now() - *app.pace.last_board.lock().unwrap() < ATTENTION;
     let projects: Vec<String> = if watched {
         app.projects.list(db).map(|l| l.into_iter().map(|p| p.path).collect()).unwrap_or_default()
