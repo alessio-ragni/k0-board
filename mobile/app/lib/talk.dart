@@ -840,7 +840,9 @@ class _TalkViewState extends State<TalkView> {
         shrinkWrap: true,
         padding: const EdgeInsets.symmetric(vertical: 5),
         children: [
-          for (final c in list)
+          for (final (n, c) in list.indexed) ...[
+            // Under the most used, a thin line.
+            if (n > 0 && n == said['first']) Divider(height: 1, thickness: 1, color: p.border),
             InkWell(
               onTap: () {
                 if (said['value'] == true) {
@@ -883,6 +885,7 @@ class _TalkViewState extends State<TalkView> {
                 ),
               ),
             ),
+          ],
         ],
       ),
     );

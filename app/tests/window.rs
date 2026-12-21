@@ -3830,6 +3830,63 @@ fn a_session_remembers_its_model_and_effort() {
     let _ = std::fs::remove_dir_all(base);
 }
 
+/// A bare `/` opens on what is used most in the repository, in whatever session it was used.
+fn a_slash_opens_on_the_most_used() {
+    let base = std::env::temp_dir().join(format!("k0-desk-recent-{}", std::process::id()));
+    let (claude, shop, site) = (base.join("home/.claude"), base.join("home/shop"), base.join("home/site"));
+    for repo in [&shop, &site] {
+        std::fs::create_dir_all(repo.join(".git")).unwrap();
+    }
+    std::fs::create_dir_all(claude.join("projects/p")).unwrap();
+    let now = k0_core::js::iso(k0_core::js::now());
+    let used = |repo: &PathBuf, name: &str| serde_json::json!({"type": "user", "cwd": repo, "timestamp": now, "message": {"role": "user", "content": name}}).to_string() + "\n";
+    let before = [used(&shop, "/compact"), used(&shop, "all good, /compact"), used(&shop, "/k0-work K1"), used(&site, "/effort high")];
+    std::fs::write(claude.join("projects/p/before.jsonl"), before.concat()).unwrap();
+    let config = k0_server::Config::scratch(&base);
+    std::fs::create_dir_all(config.config.parent().unwrap()).unwrap();
+    std::fs::write(&config.config, r#"{"terminal": "k0-desk"}"#).unwrap();
+    let server = k0_server::start_with(config, k0_server::services::run::Fake::new()).unwrap();
+    unsafe { std::env::set_var("K0_PORT", server.port().to_string()) };
+
+    let open = |repo: &PathBuf, name: &str| opening(repo.clone(), stand_in(), Conversation::new(Mode::Plan), false, name);
+    let mut r = desk_rig(vec![open(&shop, "K61-One"), open(&shop, "K62-Two"), open(&site, "K63-Site")]);
+    for (name, wanted) in [("K61-One", vec!["compact", "k0-work"]), ("K62-Two", vec!["compact", "k0-work"]), ("K63-Site", vec!["effort"])] {
+        r.view = session_named(&mut r, name);
+        r.until(name, |v| v.recent() == wanted && v.session().talk.phase == Phase::Idle && !v.session().talk.commands.is_empty());
+    }
+    let line = |r: &mut Rig, ix: usize| {
+        r.on(|w, cx| {
+            w.render_frame(cx);
+            w.try_find(("suggestion", ix)).and_then(|l| l.label().map(|l| l.to_string())).unwrap_or_default()
+        })
+    };
+    r.view = session_named(&mut r, "K61-One");
+    let d = desk_of(&mut r);
+    let one = r.view.entity_id();
+    r.on(|w, cx| d.update(cx, |d, cx| d.go_to(one, w, cx)));
+    r.write("/");
+    assert_eq!((line(&mut r, 0), line(&mut r, 1)), ("/compact".into(), "/k0-work".into()));
+    r.shot("a bare slash, the most used first");
+    // A letter, and the list is by name as ever.
+    r.write("m");
+    assert_eq!(line(&mut r, 0), "/model");
+    r.press("backspace");
+    // The arrows reach the second; what it waits for is still to be written.
+    r.press("down");
+    r.press("enter");
+    assert_eq!(input(&mut r), "/k0-work ");
+    let view = r.view.clone();
+    r.on(|w, cx| view.update(cx, |v, cx| v.clear_input(w, cx)));
+    // `/` and Enter: the first goes at once.
+    r.write("/");
+    r.press("enter");
+    r.until("sent", |v| v.session().talk.items.iter().any(|i| matches!(i, Item::You { text, .. } if text == "/compact")));
+    assert_eq!(input(&mut r), "");
+    drop(r);
+    server.shutdown();
+    let _ = std::fs::remove_dir_all(base);
+}
+
 fn a_connected_window_is_the_same_conversation() {
     let base = std::env::temp_dir().join(format!("k0-desk-connected-{}", std::process::id()));
     let (claude, work) = (base.join("claude"), base.join("work"));
@@ -4080,6 +4137,7 @@ fn main() {
             ("the first page", the_first_page),
             ("k0 mobile in the settings", k0_mobile_in_the_settings),
             ("a session remembers its model and effort", a_session_remembers_its_model_and_effort),
+            ("a slash opens on the most used", a_slash_opens_on_the_most_used),
             ("a connected window is the same conversation", a_connected_window_is_the_same_conversation),
         ] {
             // `K0_DESK_ONLY=<words>`: only the tests whose name holds them.

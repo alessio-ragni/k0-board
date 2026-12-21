@@ -24,20 +24,22 @@ pub struct Talk {
     talk: Conversation,
     /// The lines that came with the history: heard live as well, they are not shown twice.
     seen: HashSet<String>,
+    /// The commands used in this repository in the last seven days, the most used first.
+    recent: Vec<String>,
     /// The car, when this is the one the car talks to (`do: car`).
     car: Option<Box<car::Car>>,
 }
 
 impl Default for Talk {
     fn default() -> Self {
-        Talk { talk: Conversation::new(Mode::Ask), seen: HashSet::new(), car: None }
+        Talk { talk: Conversation::new(Mode::Ask), seen: HashSet::new(), recent: Vec::new(), car: None }
     }
 }
 
 impl Talk {
     /// What an app asks, by the name in `do`:
     ///
-    /// - `history {lines, model, effort, cwd}`: the past, in place of whatever was here → everything;
+    /// - `history {lines, model, effort, cwd, recent}`: the past, in place of whatever was here → everything;
     /// - `event {event}`: something the relay said → what changed;
     /// - `view` → everything;
     /// - `typing {text, cursor}`: the list under a slash, `cursor` counted as the app counts;
@@ -56,6 +58,7 @@ impl Talk {
                 talk.effort = given("effort").unwrap_or(talk.effort);
                 talk.cwd = given("cwd").unwrap_or_default();
                 self.talk = talk;
+                self.recent = ask["recent"].as_array().into_iter().flatten().filter_map(|c| c.as_str().map(str::to_string)).collect();
                 self.everything()
             }
             "event" => {
@@ -157,9 +160,13 @@ impl Talk {
         let Some(typed) = commands::typing(text, cursor) else { return json!({"list": []}) };
         let line = |name: &str, about: &str, hint: &str, on: bool| json!({"name": name, "about": about, "hint": hint, "on": on});
         let typed_range = typed.range.clone();
+        // How many of the list are the most used: a thin line goes under them.
+        let mut first = 0;
         let list: Vec<Value> = match &typed.what {
             Typing::Command(name) => {
-                commands::matching(&self.talk.commands, name).iter().map(|c| line(&c.name, &c.description, &c.hint, false)).collect()
+                let (list, count) = commands::offered(&self.talk.commands, name, &self.recent);
+                first = count;
+                list.iter().map(|c| line(&c.name, &c.description, &c.hint, false)).collect()
             }
             // Which sessions there are is for the app to say: here there is only this one.
             Typing::Session(typed) => {
@@ -183,7 +190,7 @@ impl Talk {
                 .map(|(size, about)| line(size, about, "", false))
                 .collect(),
         };
-        json!({"list": list, "from": to_utf16(text, typed.range.start), "to": to_utf16(text, typed.range.end),
+        json!({"list": list, "first": first, "from": to_utf16(text, typed.range.start), "to": to_utf16(text, typed.range.end),
             "value": matches!(typed.what, Typing::Value { .. })})
     }
 }
@@ -372,6 +379,11 @@ mod tests {
         assert_eq!((&said["session"], &said["from"], &said["to"]), (&json!("K1"), &json!(4), &json!(7)));
         let said = talk.call(&json!({"do": "typing", "text": "/effort h", "cursor": 9}));
         assert_eq!(said["list"][0]["name"], "high");
+        let named = |name: &str| commands::Command { name: name.into(), description: String::new(), hint: String::new(), own: false };
+        talk.talk.commands = vec![named("run"), named("k0-done")];
+        talk.call(&json!({"do": "history", "lines": [], "recent": ["k0-done"]}));
+        let said = talk.call(&json!({"do": "typing", "text": "/", "cursor": 1}));
+        assert_eq!((&said["list"][0]["name"], &said["list"][1]["name"], &said["first"]), (&json!("k0-done"), &json!("run"), &json!(1)));
     }
 
     #[test]

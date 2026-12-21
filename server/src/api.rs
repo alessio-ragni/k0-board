@@ -558,6 +558,9 @@ fn route(app: &App, req: &Req) -> Res {
     if resource == Some("site") && get {
         return services::files::site(app, req, &seg);
     }
+    if resource == Some("commands") && id_raw == Some("recent") && get {
+        return services::recent::api(app, req);
+    }
     if resource == Some("sessions") && id_raw == Some("candidates") && get {
         return services::sessions::candidates_api(app, req);
     }

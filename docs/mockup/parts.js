@@ -80,8 +80,8 @@ function words(d, s, target, value, hint) {
 // answer — no setting, nothing of k0's own.
 function wordsPop(s, d) {
   const m = (s.ask.qs[s.ask.at].words || '').match(/(?:^|\s)(\/[\w-]*)$/)
-  const rows = m ? COMMANDS.filter(c => c[0].startsWith(m[1]) && !VALUES[c[0]] && !OWN.includes(c[0])) : []
-  return rows.length ? `<div class="pop">${rows.map(c => b('pick-word', `<span class="tick"></span><span>${c[0]}</span><small>${esc([c[1], c[2]].filter(Boolean).join(' — '))}</small>`, {d, k:s.key, x:c[0], c:'line'})).join('')}</div>` : ''
+  const rows = m ? byUse(s, m[1], COMMANDS.filter(c => c[0].startsWith(m[1]) && !VALUES[c[0]] && !OWN.includes(c[0]))) : []
+  return rows.length ? `<div class="pop">${rows.map(c => b('pick-word', `<span class="tick"></span><span>${c[0]}</span><small>${esc([c[1], c[2]].filter(Boolean).join(' — '))}</small>`, {d, k:s.key, x:c[0], c:`line ${c.edge ? 'edge' : ''}`})).join('')}</div>` : ''
 }
 
 function card(s, d) {
@@ -111,13 +111,13 @@ function slashList(s, d) {
   const at = text.match(/(?:^|\s)@([\w-]*)$/)
   if (at) return others(s, at[1]).map(o => [`@${o.key}-${o.title}`, `<span class="dot st-${onBoard(o)}"></span> ${o.key}-${o.title}`, `${o.repo} · ${K0.states[o.st].name}`])
   if (!m) return []
-  return COMMANDS.filter(c => c[0].startsWith(m[1]) && (text.trim() === m[1] || !VALUES[c[0]])).map(c => [c[0], c[0], [c[1], c[2]].filter(Boolean).join(' — ')])
+  return byUse(s, m[1], COMMANDS.filter(c => c[0].startsWith(m[1]) && (text.trim() === m[1] || !VALUES[c[0]]))).map(c => [c[0], c[0], [c[1], c[2]].filter(Boolean).join(' — '), false, c.edge])
 }
 function popup(s, d) {
   const n = nav[d]
   if (n.menu === 'steps' && big(d)) return `<div class="pop steps-pop">${stepList(s, d, d === 'mac' ? K0.steps : HERE)}<div class="quiet">Then Verify and Done, at the top right.</div></div>`
   const rows = n.menu === 'effort' || n.menu === 'model' ? VALUES['/' + n.menu].map(x => [`/${n.menu} ${x[0]}`, x[0], x[1], inUse(s, '/' + n.menu, x[0])]) : slashList(s, d)
-  return rows.length ? `<div class="pop ${n.menu ? 'right' : ''}">${rows.map(r => b('pick-cmd', `<span class="tick">${r[3] ? '✓' : ''}</span><span>${r[1]}</span><small>${esc(r[2] || '')}</small>`, {d, k:s.key, x:r[0], c:`line ${r[3] ? 'in-use' : ''}`})).join('')}</div>` : ''
+  return rows.length ? `<div class="pop ${n.menu ? 'right' : ''}">${rows.map(r => b('pick-cmd', `<span class="tick">${r[3] ? '✓' : ''}</span><span>${r[1]}</span><small>${esc(r[2] || '')}</small>`, {d, k:s.key, x:r[0], c:`line ${r[3] ? 'in-use' : ''} ${r[4] ? 'edge' : ''}`})).join('')}</div>` : ''
 }
 const nextOn = (s, d) => d === 'mac' || nextOf(s) !== 'UAT' ? nextOf(s) : 'Work'     // the UAT is the Mac's
 const stepList = (s, d, list) => list.map(x => b('step', `<i>${x.number}</i><span><b>${x.name}</b><em>${x.name === nextOn(s, d) ? 'next' : x.optional ? 'optional' : ''}</em><small>${x.about}</small></span>${d === 'mac' && x.key ? `<kbd>${keyOf(x.key)}</kbd>` : ''}`, {d, k:s.key, x:x.name, c:`stepbtn ${x.name === nextOn(s, d) ? 'next' : ''}`})).join('')

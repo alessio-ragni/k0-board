@@ -219,6 +219,7 @@ count as live idle sessions for the watching loop while connected. Orders (`open
 | `POST /api/windows/relayout` | launcher.js |
 | `GET /api/site/<repo>/<path>` | files.js |
 | `GET /api/sessions/candidates?days=&per_repo=` | sessions.js |
+| `GET /api/commands/recent?repo=` | Rust only: `{commands: ["k0-done", …]}`, the commands a person gave in the repository of that folder over the last 7 days, in any session, the most used first. Counted from the transcripts |
 | `POST /api/files/exist`, `GET /api/files?repo=&story=&only=&q=&nerd=` | files.js |
 | `GET /api/file?repo=&path=`, `GET /api/file/raw`, `GET /api/file/pdf`, `POST /api/file/reveal`, `POST /api/file/save` | files.js, pdf.js |
 | `/api/dictate/...` | dictate.js |
@@ -308,7 +309,7 @@ out, for tests and simulators.
 | `GET /api/me`, `DELETE /api/me` | who this is, and whether the Mac can write down what is said; out |
 | `GET /api/home?since=<stamp>` | `{stories, repos, open, stamp, now}`, or `{same: true, stamp, now}`. A story has `stand` (`stopped ask approve turn work planning none`), `note` (the same words: the colour of its note on the board, kept while its session sleeps), `wants` (one line, worked out in code), `here` (false when it is open in a Terminal), `next`, `planned`. With `car=<language>` (`en`, `it`), asked by k0 Car, a session waiting on the person also has `spoken`: one or two sentences to read aloud, written once by Claude on the Mac (no tools, the small model, the subscription) and `null` until they are ready |
 | `GET /api/session/:id/stream` | as §4.6 |
-| `GET /api/session/:id/history` | `{lines, cut, cwd}`: the end of the transcript, only what is shown of it |
+| `GET /api/session/:id/history` | `{lines, cut, cwd, recent}`: the end of the transcript, only what is shown of it; `recent` as in `/api/commands/recent` |
 | `POST /api/session/:id/send` | `{op}`; where the session runs is k0's to say. Pictures are dropped |
 | `POST /api/story` | `{title, text, repo_path, type?}`; a `type` that is not one of k0's is left out |
 | `POST /api/story/:id/start` | `{command}` (`k0-discuss`, `k0-plan`, `k0-work`, `k0-ultrawork`, `k0-verify`) or `{resume: true}` |
