@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
   <link rel="stylesheet" href="/site.css">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"The session, one tab away","description":"k0 runs each Claude Code session in a tab beside the board: double-click its note to go to it, answer its questions with a click, paste pictures, or take it to a terminal.","url":"https://k0-board.com/features/terminal/","dateModified":"2026-12-20","isPartOf":{"@type":"WebSite","name":"k0","url":"https://k0-board.com/"},"about":{"@type":"SoftwareApplication","name":"k0","applicationCategory":"DeveloperApplication"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"The session, one tab away","description":"k0 runs each Claude Code session in a tab beside the board: double-click its note to go to it, answer its questions with a click, paste pictures, or take it to a terminal.","url":"https://k0-board.com/features/terminal/","dateModified":"2026-12-21","isPartOf":{"@type":"WebSite","name":"k0","url":"https://k0-board.com/"},"about":{"@type":"SoftwareApplication","name":"k0","applicationCategory":"DeveloperApplication"}}</script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -90,13 +90,19 @@ again, as in a browser.</p>
 <ul><li>Press <strong>+</strong> next to a repository, give it a title, <strong>Quick Start</strong>.</li><li><strong>Double-click</strong> a note to go to its session, or to pick the conversation up where it was.</li><li><strong>Double-click the name on a tab</strong> to change it: write, Enter. The number stays, the board follows, and Claude goes on working. Esc leaves it as it was.</li><li><strong>Enter</strong> sends, and so does ⌘↵. <strong>Shift+Enter</strong> starts a new line.</li><li><strong>⌘V</strong> pastes text, pictures and files copied in the Finder.</li><li><strong>Drag a file</strong> anywhere on the conversation: its name goes in the box, you go on writing, and Claude opens it by itself. It is not copied, so leave it where it is until Claude has read it.</li><li><strong>Close</strong> stops the session and gives the memory back while the story stays; <strong>Resume</strong> reopens the same conversation; <strong>Done</strong> closes the work and its session.</li></ul>
 <h2>Questions, plans and permissions</h2>
 <p>They are cards with buttons, edged in red for a question and in orange for a plan or a permission, and they stay in sight over the box until you answer. On
-a question ↑ ↓ and Enter are enough, and there is always room for words of your own. A message you
+a question ↑ ↓ and Enter are enough, and there is always room for words of your own. With more than one
+question, each answer takes you to the next one still without, even one you had skipped, and <strong>Answer</strong> is
+there only when every one has its own: none goes to Claude unanswered by mistake. A message you
 write meanwhile waits, in sight, and goes once the card has its answer.</p>
 <p>What Claude wrote can be clicked too: a file, a story, a command such as <code>/k0-verify K42</code>, and the
 number or the bullet of every line of every list, which puts that line in the box, quoted, ready for
 your comment. The text of the line is only text: double-click a word and it is selected.</p>
 <p>A command you click goes in the box after what you had already written, and a second one joins it. The
 <strong>Verify</strong>, <strong>Done</strong> and <strong>Next</strong> buttons go at once, and take your words along in the same message.</p>
+<h2>One story, one tab</h2>
+<p>Started a story in the wrong repository? Open it again in the right one: the new session takes it, the
+tab of the old one closes by itself, and the story moves to the board of the repository you are now in,
+with the number it had. The same number is never in two tabs.</p>
 <h2>Ask another session</h2>
 <p>Type <code>@</code> and pick another session from the list: <em>ask @K42-Fix-Login which port it uses</em>. Claude asks
 it, the other one answers, and they go on until they are done, without you carrying messages. One that

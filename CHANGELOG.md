@@ -6,14 +6,7 @@ backwards.
 
 ## [Unreleased]
 
-### Fixed
-
-- **Answer is there only when every question has its answer** — a choice, your own words, or both. Until now
-  it lit up at the first one, and the questions you had not reached went to Claude as *not answered*. Enter,
-  or a click on a choice, takes you to the next question still without an answer, even one you had skipped;
-  with none left, Enter sends. The same on the phone, the tablet and the web.
-
-## [1.3.0] — 2026-12-20
+## [1.3.0] — 2026-12-21
 
 A session is given a new name from its own tab, without leaving it, and the sessions a conductor drives sit
 under it, in a row under its bar, instead of filling the strip. The pictures of a UAT take you
@@ -79,6 +72,10 @@ a conversation opens beside it, and a block of commands runs from where it is wr
 
 ### Fixed
 
+- **Answer is there only when every question has its answer** — a choice, your own words, or both. Until now
+  it lit up at the first one, and the questions you had not reached went to Claude as *not answered*. Enter,
+  or a click on a choice, takes you to the next question still without an answer, even one you had skipped;
+  with none left, Enter sends. The same on the phone, the tablet and the web.
 - **A `/` in your own words on a question opens the list of skills and commands**, as it does in the box under
   the conversation: the arrows move in it, Tab or Enter put the one picked in your answer, Esc puts it away.
   It offers only what Claude reads in an answer, not the settings, and picking one sends nothing. Until now
@@ -94,8 +91,8 @@ a conversation opens beside it, and a block of commands runs from where it is wr
   opened in the wrong repository and you started again in the right one — the first tab stayed open with
   the same key, its Claude still running. Now the old tab closes by itself, the story stays with the new
   session, and if that session works in another repository the story moves there with the same key and
-  leaves the other board. A tab that only ran `/clear` is left alone. Checked by the tests, not yet tried
-  in a real window.
+  leaves the other board. A tab that only ran `/clear` is left alone. Tried in a
+  k0 of its own, with a stand-in for Claude: taken from another repository, and started again.
 - **k0 for Windows can be built again, and works with Windows' own paths.** Parts of k0 written for the
   Mac alone — local midnight, private files, ending a process, Dictate — stopped the trial copy for Windows
   from being made; on Windows they now do the same with what Windows has, and Dictate stays off there. A

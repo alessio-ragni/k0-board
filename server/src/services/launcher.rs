@@ -401,7 +401,10 @@ pub fn close_leftover(app: &App, left: &Leftover, new_session: &str) -> bool {
     if old.pid.is_some() && live.get(new_session).and_then(|n| n.pid) == old.pid {
         return false;
     }
-    close_terminal(app, left.window.as_deref(), old.pid);
+    // A tab opened in the window ties itself to its story, and no window is written down for it:
+    // the k0 app is the one that knows it has it.
+    let tab = app.desk.holds(&left.session_id).then(|| desk_chan::handle_for(&left.session_id));
+    close_terminal(app, tab.as_deref().or(left.window.as_deref()), old.pid);
     true
 }
 

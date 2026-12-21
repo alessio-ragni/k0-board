@@ -6,7 +6,7 @@ kicker: double-click, you're there
 home: yes
 order: 60
 since: 0.1.0
-updated: 2026-12-20
+updated: 2026-12-21
 related: statuses, files, dictation
 ---
 
@@ -57,7 +57,9 @@ again, as in a browser.
 ## Questions, plans and permissions
 
 They are cards with buttons, edged in red for a question and in orange for a plan or a permission, and they stay in sight over the box until you answer. On
-a question ↑ ↓ and Enter are enough, and there is always room for words of your own. A message you
+a question ↑ ↓ and Enter are enough, and there is always room for words of your own. With more than one
+question, each answer takes you to the next one still without, even one you had skipped, and **Answer** is
+there only when every one has its own: none goes to Claude unanswered by mistake. A message you
 write meanwhile waits, in sight, and goes once the card has its answer.
 
 What Claude wrote can be clicked too: a file, a story, a command such as `/k0-verify K42`, and the
@@ -66,6 +68,12 @@ your comment. The text of the line is only text: double-click a word and it is s
 
 A command you click goes in the box after what you had already written, and a second one joins it. The
 **Verify**, **Done** and **Next** buttons go at once, and take your words along in the same message.
+
+## One story, one tab
+
+Started a story in the wrong repository? Open it again in the right one: the new session takes it, the
+tab of the old one closes by itself, and the story moves to the board of the repository you are now in,
+with the number it had. The same number is never in two tabs.
 
 ## Ask another session
 

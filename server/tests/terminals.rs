@@ -650,3 +650,19 @@ fn the_same_session_again_or_the_same_terminal_after_clear_closes_nothing() {
     let orders = orders_after(stop, t, Duration::from_millis(500));
     assert!(orders.iter().all(|o| o["kind"] != "close"), "{orders:?}");
 }
+
+#[test]
+fn a_tab_with_no_window_written_down_is_closed_too() {
+    let s = scratch("take-over-unwritten");
+    let repo = s.repo("site");
+    let id = story(&s, &repo, json!({}));
+    s.app.db.lock().unwrap().attach_session(id, OLD, None).unwrap();
+    s.app.desk.report(&json!({"windows": [{"session": OLD, "name": "K1-Fix-the-bug", "cwd": repo}]}));
+    let (stop, t) = fake_desk(&s);
+    let (code, v) = s.call("POST", &format!("/api/backlog/story/{id}/attach"), Some(json!({"session_id": NEW, "command": "/k0-work"})));
+    assert_eq!(code, 200, "{v}");
+    let orders = orders_after(stop, t, Duration::from_millis(500));
+    let closes: Vec<_> = orders.iter().filter(|o| o["kind"] == "close").collect();
+    assert_eq!(closes.len(), 1, "{orders:?}");
+    assert_eq!(closes[0]["session"], OLD);
+}
