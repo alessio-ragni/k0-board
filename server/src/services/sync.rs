@@ -21,6 +21,7 @@ use crate::services::run::Cmd;
 use crate::services::tickets;
 use k0_core::Db;
 use k0_core::db::{SYNCED, TICKET_TABLES, bind};
+use k0_core::journal;
 use k0_core::js::{self, Row};
 use k0_core::mirror;
 use rusqlite::types::Value as SqlV;
@@ -588,6 +589,15 @@ fn apply_spaces(db: &Db, records: &[Value]) -> k0_core::Result<usize> {
     Ok(n)
 }
 
+/// The copy of a file that was taken away in the cloud goes from here too.
+fn forget_file(db: &Db, uid: &Value) -> k0_core::Result<()> {
+    let had = db.get("SELECT local_path FROM ticket_attachment WHERE uid = ?", &[SqlV::Text(js::str_or_empty(Some(uid)))])?;
+    if let Some(path) = had.as_ref().and_then(|r| js::s(r, "local_path")) {
+        let _ = std::fs::remove_file(path);
+    }
+    Ok(())
+}
+
 fn apply_board(app: &App, db: &Db, records: &[Value]) -> k0_core::Result<(usize, usize)> {
     let waiting: HashSet<String> =
         outbox_batch(db, 100_000)?.iter().filter_map(|e| js::s(e, "uid").map(String::from)).collect();
@@ -614,6 +624,9 @@ fn apply_board(app: &App, db: &Db, records: &[Value]) -> k0_core::Result<(usize,
                 continue;
             }
             if r.get("deleted").map(js::truthy).unwrap_or(false) {
+                if kind == "ticket_attachment" {
+                    forget_file(db, &uid)?;
+                }
                 remote.drop_row(kind, &uid)?;
                 applied += 1;
                 continue;
@@ -1102,10 +1115,16 @@ pub fn round(app: &App) -> Value {
     if st.running.swap(true, Ordering::SeqCst) {
         return status(app);
     }
+    // First, and for whoever waits to be let in too: what the board does next does not touch them.
+    super::report::send_waiting(app);
     match round_body(app) {
         Ok(true) => *st.last.lock().unwrap() = (Some(js::now()), None),
         Ok(false) => {}
         Err(err) => {
+            if !err.offline {
+                let code = err.status.map(|s| s.to_string()).unwrap_or_default();
+                journal::note_in(&app.cfg.k0_home, "The board could not be synced", &code);
+            }
             st.last.lock().unwrap().1 = Some(if err.offline {
                 "Offline — the board carries on and catches up when k0 Cloud is back.".into()
             } else {

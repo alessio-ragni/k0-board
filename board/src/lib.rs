@@ -4,7 +4,7 @@
 
 pub mod api;
 mod chrome;
-mod glyph;
+pub mod glyph;
 mod kanban;
 mod list;
 pub mod logic;

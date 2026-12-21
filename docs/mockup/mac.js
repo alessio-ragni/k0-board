@@ -15,7 +15,7 @@ function macStrip() {
   const n = nav.mac, front = frontRoot(), stars = starred()
   const tab = (s, i) => { const on = n.stars.includes(s.key); if (n.renaming === s.key) return `<span class="tab front st-${onBoard(s)}"><label class="naming">${s.key}-<input data-rename="${s.key}" value="${esc(s.title)}" aria-label="The name of ${s.key}"></label></span>`
     return `<span class="tab st-${onBoard(s)} ${s === front ? 'front' : ''}">${s === front ? b('star', icon.star, {d:'mac', k:s.key, c:'star ' + (on ? 'on' : ''), aria:on ? 'Remove the star' : 'Star: keep it next to k0', more:`title="${on ? 'Remove the star' : 'Star: keep it next to k0'}"`}) : ''}${b('open', `${s === front ? '' : `${on ? `<span class="starmark">${icon.star}</span>` : ''}<span class="dot st-${onBoard(s)}"></span>`}<span>${esc(name(s))}</span>${on && i < 9 ? `<kbd>⌘${i + 1}</kbd>` : ''}`, {d:'mac', k:s.key, c:'', aria:`${name(s)}, ${stateOf(s)}`})}${s === front ? b('untab', '×', {d:'mac', c:'x', aria:'Close the tab'}) : ''}</span>` }
-  return `<nav class="strip" aria-label="Tabs">${b('home', `k0 <kbd>${keyOf('0')}</kbd>`, {d:'mac', c:'board', aria:'The board'})}${stars.length ? `<div class="tabs starred" data-s="mac-stars" data-tabs>${stars.map(tab).join('')}</div>` : ''}<div class="tabs" data-s="mac-tabs" data-tabs>${tabbed().filter(s => !n.stars.includes(s.key)).map(tab).join('')}</div>${b('find', '<span data-more></span>', {d:'mac', c:'more', aria:'Search every session'})}</nav>${front ? '' : '<div class="board-line"></div>'}`
+  return `<nav class="strip" aria-label="Tabs">${b('home', `k0 <kbd>${keyOf('0')}</kbd>`, {d:'mac', c:'board', aria:'The board'})}${stars.length ? `<div class="tabs starred" data-s="mac-stars" data-tabs>${stars.map(tab).join('')}</div>` : ''}<div class="tabs" data-s="mac-tabs" data-tabs>${tabbed().filter(s => !n.stars.includes(s.key)).map(tab).join('')}</div>${b('find', '<span data-more></span>', {d:'mac', c:'more', aria:'Search every session'})}<span class="bug" role="img" aria-label="Report a Problem" title="Report a Problem">${typeIcon('Bug', 17)}</span></nav>${front ? '' : '<div class="board-line"></div>'}`
 }
 
 const heading = t => `<h6>${t}</h6>`
@@ -154,11 +154,12 @@ function linkedRow(s) {
 const FIRST = [
   ['Claude Code', 'It is on this computer.', 'Claude Code is not on this computer. k0 works through it, so it has to be there first: install it, and k0 goes on by itself as soon as it finds it.', 'How to install it'],
   ['Your Claude account', 'You are signed in.', 'A terminal opens, and from it your browser, where you sign in. It is the only time you need one.', 'Sign in'],
+  ['Your k0 account', 'You are signed in, and your account is open.', 'Your board is kept with it, and found again on any computer. You sign in once, in the browser.', 'Sign in with GitHub', 'Sign in with Google'],
   ['Git', 'It is on this computer.', 'Git is not on this computer. With it k0 shows your branches and gives each story its own copy to work in.', 'Install Git'],
   ['Your projects', '', 'Choose the folder that has all your projects in it. Every folder inside becomes a project on the board, and k0 reads nothing outside it.', 'Choose the folder…'],
 ]
 function firstPage(n) {
-  const line = ([name, done, todo, go], i) => `<li class="${i < n.first ? 'done' : i === n.first ? 'now' : ''}"><i>${i < n.first ? '✓' : i + 1}</i><div><b>${name}</b><p>${i < n.first ? done : todo}</p>${i === n.first ? b('first', go, {d:'mac', c:'btn p'}) : ''}</div></li>`
+  const line = ([name, done, todo, ...go], i) => `<li class="${i < n.first ? 'done' : i === n.first ? 'now' : ''}"><i>${i < n.first ? '✓' : i + 1}</i><div><b>${name}</b><p>${i < n.first ? done : todo}</p>${i === n.first ? `<span class="ways">${go.map(x => b('first', x, {d:'mac', c:'btn p'})).join('')}</span>` : ''}</div></li>`
   return `<div class="first"><h2>Welcome to k0</h2><p>A few things have to be in place. k0 checks them by itself, and asks you only for what it cannot do.</p><ol>${FIRST.map(line).join('')}</ol></div>`
 }
 // A picture of the message, in the conversation's place, drawn on: each mark has its number, and a note when one wants.

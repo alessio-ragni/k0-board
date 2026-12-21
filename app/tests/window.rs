@@ -1830,7 +1830,7 @@ fn the_tabs_are_tabs() {
     r.shot("tabs, the board in front");
     // Changelog and Usage are in the k0 menu: each opens its page, in a tab.
     r.cx.update(k0_desk::desk::bind_menu);
-    for (action, title) in [(Box::new(k0_desk::desk::ShowChangelog) as Box<dyn Action>, "Changelog"), (Box::new(k0_desk::desk::ShowUsage), "Usage")] {
+    for (action, title) in [(Box::new(k0_desk::desk::ShowChangelog) as Box<dyn Action>, "Changelog"), (Box::new(k0_desk::desk::ShowUsage), "Usage"), (Box::new(k0_desk::desk::ReportProblem), "Report a Problem")] {
         r.on(|w, cx| w.dispatch_action(action, cx));
         let (page, open) = r.cx.update(|cx| (desk.read(cx).page(), desk.read(cx).extra().map(|p| p.read(cx).kind.title())));
         assert_eq!((page, open.as_deref()), (Page::Other, Some(title)));
@@ -2104,6 +2104,8 @@ fn the_tabs_scroll() {
     });
     assert_eq!(width, px(640.));
     assert!(whole(&strip, &tabs[11]) && more.right() <= width, "{strip:?} {more:?} {tabs:?}");
+    let bug = r.on(|w, _| w.find("report-problem").bounds());
+    assert!(bug.left() >= more.right() && bug.right() <= width, "the bug stays: {more:?} {bug:?}");
     r.shot("tabs, the narrowest window");
 }
 
@@ -2151,6 +2153,8 @@ fn updating_and_restarting() {
         update::set(State::Ready { version: "99.0.0".into(), bundle: fresh.clone() }, cx);
     });
     assert!(shown(&mut r, "update-k0"), "one button: Update k0");
+    let (update, bug, wide) = r.on(|w, _| (w.find("update-notice").bounds(), w.find("report-problem").bounds(), w.viewport_size().width));
+    assert!(update.right() <= bug.left() && bug.right() <= wide && wide - bug.right() < px(20.), "the bug in the corner, the update at its left: {update:?} {bug:?}");
     r.view = session_named(&mut r, "K21-Asks");
     let view = r.view.clone();
     r.until("ready", |v| v.session().talk.phase == Phase::Idle);
@@ -3791,6 +3795,181 @@ fn the_embedded_server() {
     let _ = std::fs::remove_dir_all(home);
 }
 
+/// k0 Cloud on this computer, as far as an account and a report need it.
+struct LittleCloud {
+    up: std::sync::atomic::AtomicBool,
+    approved: std::sync::atomic::AtomicBool,
+    /// The notes, and the files, as they arrived.
+    notes: std::sync::Mutex<Vec<String>>,
+    files: std::sync::Mutex<Vec<String>>,
+}
+
+fn little_cloud() -> (Arc<LittleCloud>, String) {
+    use std::io::{BufRead as _, Read as _, Write as _};
+    use std::sync::atomic::Ordering::SeqCst;
+    let cloud = Arc::new(LittleCloud { up: true.into(), approved: false.into(), notes: Default::default(), files: Default::default() });
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let served = cloud.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut stream = stream;
+            let mut from = std::io::BufReader::new(stream.try_clone().unwrap());
+            let (mut head, mut length) = (String::new(), 0);
+            loop {
+                let mut line = String::new();
+                if from.read_line(&mut line).unwrap_or(0) < 3 {
+                    break;
+                }
+                if let Some(n) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                    length = n.trim().parse().unwrap_or(0);
+                }
+                head.push_str(&line);
+            }
+            let mut body = vec![0; length];
+            let _ = from.read_exact(&mut body);
+            if !served.up.load(SeqCst) {
+                continue; // closed with no answer, as when the network is gone
+            }
+            let path = head.split(' ').nth(1).unwrap_or_default().to_string();
+            let json: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+            let (code, said) = if path.ends_with("/k0_me") {
+                (200, serde_json::json!({"id": "u1", "email": "anna@example.com", "name": "Anna", "approved": served.approved.load(SeqCst), "workspace": "ws1"}))
+            } else if path.ends_with("/k0_report_problem") {
+                let mut notes = served.notes.lock().unwrap();
+                notes.push(json["note"].as_str().unwrap_or_default().to_string());
+                (200, serde_json::json!({"space": "sp1", "ticket": json["request"], "key": format!("T{}", 11 + notes.len()), "path": "ws1/a/b"}))
+            } else if path.contains("/storage/v1/object/") {
+                served.files.lock().unwrap().push(String::from_utf8_lossy(&body).into_owned());
+                (200, serde_json::json!({}))
+            } else if path.ends_with("/k0_client_attach") {
+                (200, serde_json::json!({}))
+            } else if path.starts_with("/rest/v1/records") {
+                (200, serde_json::json!([]))
+            } else {
+                (404, serde_json::json!({"message": "nothing here"}))
+            };
+            let said = said.to_string();
+            let _ = write!(stream, "HTTP/1.1 {code} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{said}", said.len());
+        }
+    });
+    (cloud, url)
+}
+
+/// As if the browser had come back with the sign-in.
+fn signed_in_to_cloud(k0_home: &std::path::Path) {
+    std::fs::create_dir_all(k0_home).unwrap();
+    let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() + 86_400;
+    let said = serde_json::json!({"machine": "m1", "session": {"access_token": "a", "refresh_token": "r", "expires_at": at}});
+    std::fs::write(k0_home.join("cloud.json"), said.to_string()).unwrap();
+}
+
+fn label_of(r: &mut Rig, id: &'static str) -> String {
+    r.on(|w, cx| {
+        w.render_frame(cx);
+        w.try_find(id).and_then(|e| e.label().map(|l| l.to_string())).unwrap_or_default()
+    })
+}
+
+/// The account first, then a problem sent from the corner: with its note and the text that was shown,
+/// and one with no network, that leaves by itself.
+fn a_problem_reported() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let Some(claude) = stand_in() else { return };
+    let base = std::env::temp_dir().join(format!("k0-desk-report-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(base.join("home")).unwrap();
+    std::fs::create_dir_all(base.join("work/shop")).unwrap();
+    let (cloud, url) = little_cloud();
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let cfg = k0_server::Config { cloud: true, installed: true, ..k0_desk::serving::scratch_config(port, &base) };
+    let k0_home = cfg.k0_home.clone();
+    std::fs::create_dir_all(&k0_home).unwrap();
+    std::fs::write(&cfg.config, serde_json::json!({"projectsRoot": base.join("work")}).to_string()).unwrap();
+    let before = std::env::var_os("K0_DESK_CLAUDE");
+    unsafe {
+        std::env::set_var("K0_CONFIG", &cfg.config);
+        std::env::set_var("K0_CLOUD_URL", &url);
+        std::env::set_var("K0_DESK_CLAUDE", &claude);
+    }
+    k0_core::journal::note_in(&k0_home, "Something of ours stumbled", "code 7");
+    let mut r = rig_starting(port, cfg, true);
+
+    // Somebody who used k0 without an account is stopped at the first page.
+    wait_for(&mut r, "the account asked for", |r| shown(r, "account-github") && shown(r, "account-google"));
+    assert!(shown(&mut r, "setup") && !shown(&mut r, "setup-folder-choose"));
+    r.shot("the first page, the k0 account");
+    // The bug is there already, and without an account it says why.
+    r.click("report-problem");
+    wait_for(&mut r, "the page", |r| shown(r, "report-sign-in"));
+    assert!(!shown(&mut r, "report-send"), "nothing is sent without an account");
+
+    signed_in_to_cloud(&k0_home);
+    r.press("cmd-0");
+    wait_for(&mut r, "waiting to be let in", |r| label_of(r, "setup-account").contains("yours is waiting"));
+    assert!(shown(&mut r, "setup") && !shown(&mut r, "account-github"));
+    r.shot("the first page, an account not open yet");
+    cloud.approved.store(true, SeqCst);
+    wait_for(&mut r, "the board, by itself", |r| !shown(r, "setup"));
+
+    r.click("report-problem");
+    wait_for(&mut r, "Send", |r| shown(r, "report-send"));
+    let page = |r: &mut Rig| {
+        let d = desk_of(r);
+        r.cx.update(|cx| d.read(cx).extra().unwrap().read(cx).report().cloned().unwrap())
+    };
+    let view = page(&mut r);
+    wait_for(&mut r, "the text", |r| r.cx.update(|cx| view.read(cx).said().text.is_some()));
+    assert!(!shown(&mut r, "report-text"), "only for whoever asks");
+    r.click("report-show");
+    let text = label_of(&mut r, "report-text");
+    assert!(text.contains("Something of ours stumbled (code 7)") && text.contains("Account: signed in"), "{text}");
+    for private in ["anna@", &base.to_string_lossy() as &str, "shop"] {
+        assert!(!text.contains(private), "{private} is in {text}");
+    }
+    assert!(cloud.notes.lock().unwrap().is_empty(), "nothing leaves before Send");
+    let v = view.clone();
+    r.on(move |w, cx| v.update(cx, |v, cx| v.write("The map is empty since this morning.", w, cx)));
+    r.shot("report a problem");
+    r.click("report-send");
+    wait_for(&mut r, "its number", |r| label_of(r, "report-done").contains("T12"));
+    assert_eq!(*cloud.notes.lock().unwrap(), ["The map is empty since this morning."]);
+    assert_eq!(*cloud.files.lock().unwrap(), [text], "what was shown, word for word");
+    assert!(shown(&mut r, "report-follow"));
+    r.shot("a problem sent");
+
+    // Another, with no network.
+    cloud.up.store(false, SeqCst);
+    r.click("report-again");
+    let v = view.clone();
+    wait_for(&mut r, "the text again", |r| r.cx.update(|cx| v.read(cx).said().text.is_some()));
+    r.click("report-send");
+    wait_for(&mut r, "kept for later", |r| label_of(r, "report-done").contains("leaves as soon as it can"));
+    r.shot("a problem that waits for the network");
+    cloud.up.store(true, SeqCst);
+    let end = Instant::now() + Duration::from_secs(60);
+    while cloud.notes.lock().unwrap().len() < 2 && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert_eq!(cloud.notes.lock().unwrap()[1..], [""], "it left by itself, once, with no note");
+
+    // The two other ways to the same page, and what was begun is still there.
+    r.press("cmd-,");
+    r.click("settings-report");
+    assert!(shown(&mut r, "report"));
+    assert_eq!(page(&mut r).entity_id(), view.entity_id());
+    r.cx.update(|cx| k0_desk::serving::stop(cx));
+    unsafe {
+        std::env::remove_var("K0_CONFIG");
+        std::env::remove_var("K0_CLOUD_URL");
+        match before {
+            Some(was) => std::env::set_var("K0_DESK_CLAUDE", was),
+            None => std::env::remove_var("K0_DESK_CLAUDE"),
+        }
+    }
+    let _ = std::fs::remove_dir_all(base);
+}
+
 /// A k0 nobody has used: what is missing, one thing at a time, and then the board with the folders
 /// of the one that was chosen, and nothing else of the computer.
 fn the_first_page() {
@@ -4290,6 +4469,7 @@ fn main() {
             }),
             ("the embedded server", the_embedded_server),
             ("the first page", the_first_page),
+            ("a problem reported", a_problem_reported),
             ("k0 mobile in the settings", k0_mobile_in_the_settings),
             ("a session remembers its model and effort", a_session_remembers_its_model_and_effort),
             ("a slash opens on the most used", a_slash_opens_on_the_most_used),

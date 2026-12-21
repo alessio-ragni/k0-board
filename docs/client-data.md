@@ -13,7 +13,8 @@ hand, with Claude, by whoever runs k0 Cloud. There is no button, on purpose.
 | `records`, kind `ticket` | their requests: `requester_id` is their account, `requester` their name |
 | `records`, kinds `ticket_*` | what is on those requests, and **their comments on other people's**, which carry the name alone, as the history does for who confirmed, reopened, closed or corrected one (`who`) |
 | `api_tickets` | the email a program gave for a request it opened for them ([tickets-api.md](tickets-api.md)) |
-| the bucket `ticket-attachments` | their files |
+| the bucket `ticket-attachments` | their files; the record sent with a problem of k0 goes by itself after seven days |
+| `problem_files` | which of those files are such records: a row with ids and a date, gone with the file |
 | the owner's computers | the same rows in k0's database, the files in `~/.k0/cache/attachments/<ticket>/` |
 | elsewhere | whatever the owner's own programs kept of what the API and the webhooks gave them; a story somebody wrote quoting them, the email that said they joined |
 

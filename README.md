@@ -337,12 +337,16 @@ k0 Dev is right, `scripts/mac-app.sh --promote` makes it into k0 and stages it f
 
 ## The first time
 
-A k0 nobody has used opens on a page with four lines, in the board's place: Claude Code, the sign-in, git, and the
-folder the projects are in. k0 looks at each by itself every two seconds and the line turns green; only the
+A k0 nobody has used opens on a page with five lines, in the board's place: Claude Code, the sign-in to it, the k0
+account, git, and the folder the projects are in. k0 looks at each by itself every two seconds and the line turns green; only the
 first one left has a button.
 
 - **Without Claude Code it stops there** and says so. k0 works through it and does not install it.
 - **The sign-in** opens `claude auth login` in a terminal, and from it the browser.
+- **The k0 account** is k0 Cloud's, with GitHub or Google, in the browser. k0 is not used without one: until
+  it is open the page waits, and goes on by itself. Somebody who used k0 before signing in is stopped here once, and
+  the stories made until then go up with the account's numbers, with a copy of the board kept in `~/.k0/backups`.
+  With no network whoever is in already goes on working.
 - **Git** can be done without on a Mac. On Windows it cannot: k0's commands are written for Bash, which Claude
   Code finds in Git for Windows.
 - **The folder** is the only thing k0 reads: every folder directly inside it is a project on the board, git or
@@ -351,6 +355,15 @@ first one left has a button.
 
 k0 carries its own `k0-*` commands and puts them in `~/.claude/skills`, where Claude Code reads them; a new
 version brings them up to date. One that was there already, or that you changed, is never touched.
+
+## When something is wrong
+
+The bug in the top corner, always there (also in the k0 menu and in Settings), opens **Report a Problem**: a note if
+you like, a line on what goes with it, the exact text for whoever wants to read it, and **Send**. Nothing leaves
+before. You get a number, T12, and follow it on the page of your requests; with no network k0 keeps the
+report and sends it by itself. What goes is technical — versions, how k0 stands with k0 Cloud, what went wrong in
+the last 24 hours — and never a conversation, code, a title, a folder or a key:
+[docs/problem-reports.md](docs/problem-reports.md).
 
 ## On Windows
 
@@ -528,10 +541,10 @@ engine/   Claude Code without a screen: the messages, the process, the conversat
 core/     k0's rules in Rust: stories, epics, decisions, arrows, settings, the .k0/ copy
           (a decision is a rule, out or theme; Postponed and Discarded need a reason; the roadmap
           of a repository and where a story sits are read here; tickets.rs has every rule of a
-          client's ticket)
+          client's ticket; journal.rs keeps what went wrong in the last day)
 server/   k0's HTTP API on the loopback address, over core (docs/contract.md)
           (services/logbook.rs writes the Log of a story with the smallest model when a step is over;
-          services/weight.rs keeps what k0 itself uses, day by day)
+          services/weight.rs keeps what k0 itself uses, day by day; services/report.rs sends a problem)
 board/    the board, drawn natively (Board, List, Roadmap, Tickets); it tells the window what was asked
           through BoardEvent
 mac/      the menu bar, notifications, Terminal helpers and k0 Dictate (docs/mac.md)
@@ -541,6 +554,7 @@ app/      the window
   launcher      the one search (⌘K)
   session_view  one conversation     asks      the cards Claude waits on
   pages         Changelog, Usage, What's New, a repository's files
+  report        Report a Problem           account   signing in to k0 Cloud
   serving       which k0 serves the port, our server inside the app, the switch as data
   menubar       the icon, its menu and the notifications, wired (macOS)
   settings      theme, font, size     viewer    a file inside the window
@@ -563,8 +577,8 @@ supabase/ k0 Cloud's database: one `records` table of documents, written by the 
           `k0_ticket_now` says what a ticket is until then. Webhooks leave from here
           (`pg_cron`, functions/webhook), never from a computer. `space_members` and `space_invites` say who a project
           lets in, `client_seen` what each of them has opened. rollback/ has, for the last migrations,
-          the script that takes one back: the newest comes off first (the page of the requests, then
-          the API), and tests/rollback.sh tries them in that order
+          the script that takes one back: the newest comes off first (the reports of problems, the page of
+          the requests, then the API), and tests/rollback.sh tries them in that order
 ```
 
 Two rules hold it together. **One conversation is never open in two places**: before resuming, it

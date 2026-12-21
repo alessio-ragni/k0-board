@@ -27,6 +27,11 @@ fn main() {
     k0_engine::launch::keep_search_path_in(k0_desk::memory::folder().join("path"));
     std::thread::spawn(k0_engine::launch::search_path);
 
+    // What goes wrong from here on is written down, for whoever reports a problem.
+    k0_core::journal::begin(&k0_server::Config::from_env().k0_home);
+    let _ = k0_engine::session::ENDED
+        .set(|code| k0_core::journal::note("Claude Code ended by itself", &code.map_or("no code".into(), |c| format!("code {c}"))));
+
     let app = gpui_kit::application().with_assets(gpui_kit::assets::Assets);
     app.on_reopen(desk::open_window);
     app.run(move |cx| {
