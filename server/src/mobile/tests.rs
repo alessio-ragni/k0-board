@@ -107,6 +107,30 @@ fn where_a_session_works_is_k0_s_to_say() {
 }
 
 #[test]
+fn the_branch_claude_works_on_and_not_the_folder_s() {
+    let s = scratch("mobile-branch");
+    story(&s, "s1");
+    let repo = s.repo("shop");
+    let copy = format!("{repo}-refunds");
+    let git = |args: &[&str]| {
+        assert!(std::process::Command::new("git").arg("-C").arg(&repo).args(args).status().unwrap().success(), "git {args:?}");
+    };
+    git(&["init", "-q", "-b", "main"]);
+    git(&["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "one"]);
+    git(&["worktree", "add", "-q", "-b", "refunds", &copy]);
+    let file = watcher::transcript_path(&s.app, &repo, "s1");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let wrote = |path: String| {
+        json!({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "1", "name": "Write", "input": {"file_path": path}}]}}).to_string()
+    };
+    std::fs::write(&file, wrote(format!("{copy}/a.ts")) + "\n").unwrap();
+    let branch = || ask(&s, "GET", "/api/home", json!({})).1["stories"][0]["git"]["branch"].clone();
+    assert_eq!(branch(), "refunds");
+    std::fs::write(&file, format!("{}\n{}\n", wrote(format!("{copy}/a.ts")), wrote(format!("{repo}/a.ts")))).unwrap();
+    assert_eq!(branch(), "main", "it writes in the repository again");
+}
+
+#[test]
 fn the_first_screen_and_a_story_made_from_it() {
     let s = scratch("mobile-home");
     story(&s, "s1");

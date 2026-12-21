@@ -2538,6 +2538,37 @@ fn the_repository_and_the_branch() {
     r.shot("the repository and the branch in the bar");
     git(&["checkout", "-q", "-b", "fix/totals"]);
     r.until("the branch it moved to", |v| v.working_on() == "shop/fix/totals");
+    assert_eq!(r.on(|w, _| w.try_find("worktree").is_some()), false, "it is in no copy");
+    let _ = std::fs::remove_dir_all(scratch);
+}
+
+/// Claude works on a copy of the repository made by hand, from outside of it: the bar says that
+/// branch, and the one of the folder it was opened in once the copy is gone.
+fn the_branch_of_a_copy_made_by_hand() {
+    let scratch = std::env::temp_dir().join(format!("k0-desk-copy-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&scratch);
+    let (repo, copy) = (scratch.join("shop"), scratch.join("shop-refunds"));
+    std::fs::create_dir_all(&repo).unwrap();
+    let git = |args: &[&str]| {
+        assert!(std::process::Command::new("git").arg("-C").arg(&repo).args(args).status().unwrap().success(), "git {args:?}");
+    };
+    git(&["init", "-q", "-b", "main"]);
+    git(&["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "one"]);
+    git(&["worktree", "add", "-q", "-b", "refunds", copy.to_str().unwrap()]);
+    let mut past = Conversation::new(Mode::Plan);
+    past.apply(&serde_json::json!({"type": "assistant", "message": {"content": [
+        {"type": "tool_use", "id": "1", "name": "Write", "input": {"file_path": copy.join("src/refunds.ts"), "content": "x"}}]}}));
+    let mut r = desk_rig(vec![opening(repo.clone(), stand_in(), past, false, "K1-Shop")]);
+    r.until("the branch of the copy", |v| v.working_on() == "shop/refunds");
+    assert_eq!(r.view.clone().read_with(&r.cx, |v, _| v.worktree()).as_deref(), Some("shop-refunds"));
+    let drawn = r.on(|w, cx| {
+        w.render_frame(cx);
+        w.find("worktree").bounds().size.width
+    });
+    assert!(drawn > px(0.), "the copy is named in the bar");
+    r.shot("the copy it works in, in the bar");
+    git(&["worktree", "remove", "--force", copy.to_str().unwrap()]);
+    r.until("the copy is gone", |v| v.working_on() == "shop/main" && v.worktree().is_none());
     let _ = std::fs::remove_dir_all(scratch);
 }
 
@@ -4504,6 +4535,7 @@ fn main() {
             ("the list under a slash in one's own words", the_list_under_a_slash_in_own_words),
             ("sessions write to each other", sessions_write_to_each_other),
             ("the repository and the branch", the_repository_and_the_branch),
+            ("the branch of a copy made by hand", the_branch_of_a_copy_made_by_hand),
             ("signing in again", signing_in_again),
             ("the search by repository", the_search_by_repository),
             ("no claude here", no_claude_here),

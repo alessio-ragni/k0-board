@@ -140,7 +140,7 @@ function composer(s, d) {
 }
 
 function bar(s, d) {
-  const on = `<span class="on">${s.repo}/${s.branch || 'main'}</span>`, state = stateOf(s) + (s.st === 'work' ? ` · <span data-since="${s.since}">${clock(s.since)}</span>` : ''), mac = d === 'mac'
+  const on = `<span class="on">${s.repo}/${s.branch || 'main'}</span>${d === 'mac' && s.copy ? `<span class="copy">worktree: ${esc(s.copy)}</span>` : ''}`, state = stateOf(s) + (s.st === 'work' ? ` · <span data-since="${s.since}">${clock(s.since)}</span>` : ''), mac = d === 'mac'
   if (!big(d)) return `<header class="bar st-${onBoard(s)}"><div class="t">${esc(name(s))}</div><div class="s"><b>${state}</b>${on}</div></header>`
   const act = (x, k) => b('step', `${x}${mac ? ` <kbd>${keyOf(k)}</kbd>` : ''}`, {d, k:s.key, x, c:'in-bar', off:!mac && !awake || !!s.ask})
   return `<header class="bar wide st-${onBoard(s)}"><span class="t">${mac ? state : esc(name(s))}</span>${mac ? '' : `<span>${state}</span>`}${on}<span class="grow"></span>${act('Verify', 'shift-v')}${act('Done', 'shift-d')}${mac ? b('panel', icon.panel, {d, c:'icon-b', aria:nav.mac.panel ? 'Hide the side panel' : 'Show the side panel'}) : ''}</header>`

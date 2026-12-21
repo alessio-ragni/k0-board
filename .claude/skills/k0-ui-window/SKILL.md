@@ -172,7 +172,7 @@ There is no Done button anywhere: a page closes with its ×.
 
 ## A session
 
-- **The bar**: its state (coloured), the repository and the branch — `k0/main`, in the fixed-width
+- **The bar**: its state (coloured), the repository and the branch Claude is writing on — `k0/main`, with a red *worktree* label when that is a copy — in the fixed-width
   face, the branch followed as it changes; on a story, the k0
   actions that are always there — **Verify ⌘⇧V** and **Done ⌘⇧D** — and the side panel's icon.
 - **The composer**, left to right: **Send ⌘↵**, **Resume** (only on one that stopped halfway, which stays red

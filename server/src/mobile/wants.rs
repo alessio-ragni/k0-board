@@ -5,14 +5,18 @@
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
-use k0_engine::conversation::{self, Conversation};
+use k0_engine::conversation::{self, Conversation, Went};
+use k0_engine::git::{self, Place};
 use k0_engine::{history, wire::Mode};
 use serde_json::Value;
 
 /// Only the end is looked at: what it wants now is in the last turn.
 const TAIL: u64 = 384 * 1024;
 const LONG: usize = 180;
+/// How long a branch read from git is good for.
+const PLACE_FOR: Duration = Duration::from_secs(10);
 
 /// What it wants, and whether that is a yes: a plan or a permission, and not a question.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -27,6 +31,14 @@ pub struct Want {
 pub struct Wants {
     /// By transcript: how long the file was, the status it was read for, and what came of it.
     known: Mutex<HashMap<String, (u64, String, Want)>>,
+    /// By transcript: where Claude last wrote or went. Kept when the end of the file no longer says.
+    went: Mutex<HashMap<String, Been>>,
+}
+
+#[derive(Default)]
+struct Been {
+    went: Vec<Went>,
+    read: Option<(Instant, Option<Place>)>,
 }
 
 impl Wants {
@@ -39,9 +51,35 @@ impl Wants {
         {
             return said.clone();
         }
-        let said = history::tail(transcript, TAIL).map(|(lines, _)| wants(&lines, status)).unwrap_or_default();
+        let lines = history::tail(transcript, TAIL).map(|(lines, _)| lines).unwrap_or_default();
+        let said = wants(&lines, status);
+        let mut talk = Conversation::new(Mode::Ask);
+        history::replay(&lines, &mut talk);
+        if !talk.went.is_empty() {
+            let mut all = self.went.lock().unwrap();
+            let been = all.entry(key.clone()).or_default();
+            if been.went != talk.went {
+                *been = Been { went: talk.went, read: None };
+            }
+        }
         self.known.lock().unwrap().insert(key, (size, status.to_string(), said.clone()));
         said
+    }
+
+    /// Where the session opened in `opened` is working, once `of` has read its conversation: what
+    /// its bar says on the Mac. None while it has gone nowhere.
+    pub fn place(&self, transcript: &Path, opened: &Path) -> Option<Place> {
+        let key = transcript.to_string_lossy().into_owned();
+        let went = match self.went.lock().unwrap().get(&key)? {
+            Been { read: Some((at, place)), .. } if at.elapsed() < PLACE_FOR => return place.clone(),
+            been => been.went.clone(),
+        };
+        // git is asked with nothing held.
+        let place = git::working_place(opened, &went);
+        if let Some(been) = self.went.lock().unwrap().get_mut(&key).filter(|b| b.went == went) {
+            been.read = Some((Instant::now(), place.clone()));
+        }
+        place
     }
 }
 

@@ -475,7 +475,15 @@ fn home(app: &App, since: Option<&str>, car: Option<&str>) -> Res {
             let transcript = alive
                 .then(|| watcher::find_transcript(app, text("session_id"), &[js::s(s, "work_path"), js::s(s, "project_path")]))
                 .flatten();
-            let wants = transcript.map(|f| app.svc.mobile.wants.of(&f, text("status"))).unwrap_or_default();
+            let wants = transcript.as_ref().map(|f| app.svc.mobile.wants.of(f, text("status"))).unwrap_or_default();
+            let mut git = git::story_git(app, s);
+            // The branch its bar has on the Mac: a copy of the repository made by hand is not on the board.
+            if let Some(place) = transcript.and_then(|f| app.svc.mobile.wants.place(&f, Path::new(text("project_path")))) {
+                if !git.is_object() {
+                    git = json!({});
+                }
+                git["branch"] = place.branch.into();
+            }
             let spoken = car.filter(|_| alive && matches!(text("status"), "ASK" | "PLANNED" | "IDLE")).and_then(|lang| {
                 app.svc.mobile.car.of(app, text("session_id"), &js::or_null(s, "status_since").to_string(), lang, &wants.full)
             });
@@ -495,7 +503,7 @@ fn home(app: &App, since: Option<&str>, car: Option<&str>) -> Res {
                 "session": alive.then(|| text("session_id")), "here": reachable(app, s),
                 "wants": wants.said, "about": backlog::tldr(text("body")), "spoken": spoken,
                 "type": js::or_null(s, "type"), "module": js::or_null(s, "module"),
-                "git": git::story_git(app, s), "next": next, "closing": js::t(s, "close_asked_at"),
+                "git": git, "next": next, "closing": js::t(s, "close_asked_at"),
             })
         })
         .collect();

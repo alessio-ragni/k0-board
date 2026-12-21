@@ -3,6 +3,8 @@
 //! `apply` takes whatever Claude Code prints and says what changed on screen. It never fails: a
 //! line it does not know is a line it ignores, because a newer Claude Code will always have some.
 
+use std::path::{Path, PathBuf};
+
 use serde_json::{Map, Value, json};
 
 use crate::between::{self, Read};
@@ -22,6 +24,43 @@ pub enum Phase {
     Working,
     /// Claude asked something and cannot go on without an answer.
     Waiting,
+}
+
+/// A folder Claude wrote in, or went to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Went {
+    pub dir: PathBuf,
+    pub how: How,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum How {
+    /// It changed a file there.
+    Wrote,
+    /// A command began with `cd` to it, or it is where a conversation was opened.
+    Entered,
+    /// Claude Code says it works there now, and no longer in the folder named here.
+    Moved(PathBuf),
+}
+
+/// The folder a command goes to before anything else: `cd <folder> && …`.
+fn entered(command: &str, cwd: &str) -> Option<PathBuf> {
+    let rest = command.trim_start().strip_prefix("cd ")?.trim_start();
+    let word = match rest.chars().next()? {
+        quote @ ('"' | '\'') => rest[1..].split(quote).next()?,
+        _ => rest.split(|c: char| c.is_whitespace() || matches!(c, ';' | '&' | '|')).next()?,
+    };
+    if word.is_empty() || word.starts_with(['-', '$']) {
+        return None;
+    }
+    if word == "~" || word.starts_with("~/") {
+        return Some(crate::launch::home().join(word[1..].trim_start_matches('/')));
+    }
+    let dir = PathBuf::from(word);
+    match dir.is_absolute() {
+        true => Some(dir),
+        false => (!cwd.is_empty()).then(|| Path::new(cwd).join(dir)),
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -200,6 +239,9 @@ pub struct Conversation {
     pub models: Vec<(String, String)>,
     /// Where Claude is working: the folder it was started in, or the worktree it went into.
     pub cwd: String,
+    /// The folders Claude wrote in or went to, the latest last: `cwd` stays where it was when it
+    /// works on a copy of the repository from outside of it.
+    pub went: Vec<Went>,
     /// The last turn failed because Claude is not signed in, or no longer is.
     pub needs_login: bool,
     /// The conversation Claude says it is in. `/clear` starts another without a new process.
@@ -222,6 +264,8 @@ pub struct Conversation {
 }
 
 const TIMERS: [&str; 3] = ["CronCreate", "ScheduleWakeup", "Monitor"];
+/// How many of the folders Claude went to are kept.
+const WENT: usize = 12;
 const WRITERS: [&str; 4] = ["Write", "Edit", "MultiEdit", "NotebookEdit"];
 const OUTPUT_LIMIT: usize = 6000;
 
@@ -242,6 +286,7 @@ impl Conversation {
             commands: Vec::new(),
             models: Vec::new(),
             cwd: String::new(),
+            went: Vec::new(),
             needs_login: false,
             session_id: String::new(),
             effort: String::new(),
@@ -420,7 +465,11 @@ impl Conversation {
             "init" => {
                 self.model = line["model"].as_str().unwrap_or_default().to_string();
                 if let Some(cwd) = line["cwd"].as_str() {
-                    self.cwd = cwd.to_string();
+                    if self.cwd != cwd {
+                        let from = std::mem::replace(&mut self.cwd, cwd.to_string());
+                        // The first time it is only told where it is.
+                        self.go(cwd.into(), if from.is_empty() { How::Entered } else { How::Moved(from.into()) });
+                    }
                 }
                 if let Some(id) = line["session_id"].as_str() {
                     if !self.session_id.is_empty() && self.session_id != id {
@@ -565,7 +614,24 @@ impl Conversation {
             && let Some(path) = input["file_path"].as_str().or(input["notebook_path"].as_str())
         {
             self.touch(path, false, name == "Write");
+            if let Some(dir) = Path::new(path).parent().filter(|d| d.is_absolute()) {
+                self.go(dir.to_path_buf(), How::Wrote);
+            }
             out.push(Change::Around);
+        }
+        if name == "Bash"
+            && let Some(dir) = input["command"].as_str().and_then(|c| entered(c, &self.cwd))
+        {
+            self.go(dir, How::Entered);
+        }
+    }
+
+    fn go(&mut self, dir: PathBuf, how: How) {
+        let went = Went { dir, how };
+        self.went.retain(|w| *w != went);
+        self.went.push(went);
+        if self.went.len() > WENT {
+            self.went.remove(0);
         }
     }
 
@@ -852,5 +918,37 @@ fn shorten(text: &str, limit: usize) -> String {
     match text.char_indices().nth(limit) {
         Some((at, _)) => format!("{}…", &text[..at]),
         None => text.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_folders_claude_went_to() {
+        let at = |c: &str| entered(c, "/work/shop").map(|p| p.display().to_string());
+        assert_eq!(at("cd /work/copy && git status").as_deref(), Some("/work/copy"));
+        assert_eq!(at("cd \"/work/a copy\"; ls").as_deref(), Some("/work/a copy"));
+        assert_eq!(at("cd ../copy\nls").as_deref(), Some("/work/shop/../copy"));
+        for none in ["ls /work/copy", "cd - && ls", "cd $WORK && ls", "cdx /work"] {
+            assert_eq!(at(none), None, "{none}");
+        }
+        assert_eq!(entered("cd copy", ""), None, "from a folder nobody knows");
+
+        let mut talk = Conversation::new(Mode::Ask);
+        let used = |name: &str, input: Value, parent: Value| {
+            json!({"type": "assistant", "parent_tool_use_id": parent,
+                "message": {"content": [{"type": "tool_use", "id": "t", "name": name, "input": input}]}})
+        };
+        talk.apply(&json!({"type": "system", "subtype": "init", "cwd": "/work/shop"}));
+        talk.apply(&used("Edit", json!({"file_path": "/work/copy/src/a.rs"}), Value::Null));
+        talk.apply(&used("Read", json!({"file_path": "/work/other/a.rs"}), Value::Null));
+        talk.apply(&used("Write", json!({"file_path": "/work/agent/a.rs"}), "t".into()));
+        talk.apply(&json!({"type": "system", "subtype": "init", "cwd": "/work/shop"}));
+        let went = |dir: &str, how| Went { dir: dir.into(), how };
+        assert_eq!(talk.went, [went("/work/shop", How::Entered), went("/work/copy/src", How::Wrote)]);
+        talk.apply(&json!({"type": "system", "subtype": "init", "cwd": "/work/copy"}));
+        assert_eq!(talk.went.last(), Some(&went("/work/copy", How::Moved("/work/shop".into()))));
     }
 }

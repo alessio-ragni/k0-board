@@ -103,7 +103,9 @@ and settings are all tabs or panels inside it.
 
 - The bar at the top takes the colour of the session's state, and so does the tab in front, which
   joins it, with no line between them; the board's tab is neutral. It says the repository and the branch the
-  session works on, `k0/main`, and follows the branch when it changes. How full the conversation is and how the
+  session works on, `k0/main`, and follows the branch when it changes. The branch is the one Claude is really writing
+  on: when it works in a copy of the repository (a git worktree), made by k0 or by hand and wherever it is, the bar has
+  that copy's branch and a red label with its folder. How full the conversation is and how the
   week is going are in the side panel, under **Context**. On a story, the bar's right
   has two buttons: **Verify** (⌘⇧V) and **Done** (⌘⇧D). They go at once, and so do the next step and its list: what
   the box says goes with them, in one message that ends with the command, and the box is left empty.

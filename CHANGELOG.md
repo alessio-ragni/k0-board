@@ -6,6 +6,13 @@ backwards.
 
 ## [Unreleased]
 
+### Fixed
+
+- **The bar says the branch Claude is really working on.** When a session worked on another branch, in a copy of
+  the repository made by hand, its bar still said `main`. Now it has the branch of the folder Claude writes in, with
+  the red *worktree* label beside it, and the phone, the tablet and the web have the same branch. Going into a plain
+  subfolder no longer brings that label up.
+
 ### Added
 
 - **On Windows k0 updates itself, as on the Mac.** It looks for a new version when it starts and every hour,

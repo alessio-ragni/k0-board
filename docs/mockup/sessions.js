@@ -41,7 +41,7 @@ const seed = () => [
     items:[ {you:'Go on with the refunds.'}, {steps:[['Read', 'src/orders.ts', '240 lines'], ['Write', 'migrations/0042_refunds.sql', '18 lines']]},
       {cl:'<p>The migration is written. I need to run it on staging to check it.</p>'} ],
     ask:{ type:'permission', tool:'Bash', about:'Run the new migration on the staging database', cmd:'npm run migrate -- --env staging', words:'' } },
-  { key:'K4', title:'Pricing-Page', repo:'site', branch:'pricing', st:'turn', ago:'20 min', mem:'310 MB', mode:'free', planned:true, effort:'medium', model:'Opus 5.5', used:96, compacts:'1M',
+  { key:'K4', title:'Pricing-Page', repo:'site', branch:'pricing', copy:'site-pricing', st:'turn', ago:'20 min', mem:'310 MB', mode:'free', planned:true, effort:'medium', model:'Opus 5.5', used:96, compacts:'1M',
     wants:'The three plans are on the page. Say go and it publishes the preview.', tldr:'The site says what k0 costs.',
     epic:['K7', 'Public-Site', 3, 5], before:[], after:[['K5', 'Blog-Rss', 'Planned'], ['K9', 'Dark-Footer', 'Postponed'], ['K11', 'Popup-Banner', 'Discarded']], not:['No prices before the launch.'],
     handedBy:[['K2', 'Refund-Flow', 'Working', 'payments']],

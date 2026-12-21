@@ -20,7 +20,7 @@ use gpui_kit::*;
 use k0_engine::between::{self, Peer, Read};
 use k0_engine::board::Held;
 use k0_engine::commands::{self, Typed, Typing};
-use k0_engine::conversation::{AskKind, Change, Compacts, Item, Phase, ToolState};
+use k0_engine::conversation::{AskKind, Change, Compacts, Item, Phase, ToolState, Went};
 use k0_engine::git::{self, Place};
 use k0_engine::history;
 use k0_engine::launch::claude_home;
@@ -178,9 +178,9 @@ pub struct SessionView {
     listing: Option<Entity<TextareaState>>,
     /// Where the box was last drawn: the list is placed inside it, and goes where it goes.
     box_drawn: Rc<Cell<Bounds<Pixels>>>,
-    /// The repository and the branch the session works on, as last read, and the folder read.
+    /// The repository and the branch the session works on, as last read, and where Claude had been then.
     place: Option<Place>,
-    place_of: Option<PathBuf>,
+    place_of: Option<Vec<Went>>,
     /// The folder's files, once somebody types `@`.
     names: Option<Arc<Vec<String>>>,
     looking_for_names: bool,
@@ -716,16 +716,16 @@ impl SessionView {
         cx.spawn(async move |this, cx| {
             loop {
                 let Ok(wanted) = this.update(cx, |this, cx| {
-                    let dir = this.folder_now();
-                    (this.on_screen(cx) || this.place_of.as_ref() != Some(&dir)).then_some(dir)
+                    let went = this.session.talk.went.clone();
+                    (this.on_screen(cx) || this.place_of.as_ref() != Some(&went)).then(|| (this.cwd().clone(), went))
                 }) else {
                     break;
                 };
-                if let Some(dir) = wanted {
-                    let reading = dir.clone();
-                    let place = cx.background_executor().spawn(async move { git::place(&reading) }).await;
+                if let Some((opened, went)) = wanted {
+                    let reading = went.clone();
+                    let place = cx.background_executor().spawn(async move { git::working_place(&opened, &reading) }).await;
                     let kept = this.update(cx, |this, cx| {
-                        this.place_of = Some(dir);
+                        this.place_of = Some(went);
                         if this.place != place {
                             this.place = place;
                             cx.notify();
@@ -739,13 +739,6 @@ impl SessionView {
             }
         })
         .detach();
-    }
-
-    /// The folder Claude is working in: the one the session was opened in, until Claude goes into
-    /// a worktree — and again once that worktree is gone.
-    fn folder_now(&self) -> PathBuf {
-        let now = PathBuf::from(&self.session.talk.cwd);
-        if now.is_dir() { now } else { self.cwd().clone() }
     }
 
     /// What the bar says the session is working on: `k0/main`, or the folder outside a repository.
@@ -2892,13 +2885,9 @@ impl SessionView {
         }).clone()
     }
 
-    /// The worktree Claude went into, if it is not working in the folder it was opened in.
-    fn worktree(&self) -> Option<String> {
-        let now = &self.session.talk.cwd;
-        let launched = self.cwd().display().to_string();
-        (!now.is_empty() && *now != launched).then(|| {
-            std::path::Path::new(now).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
-        })
+    /// The copy of the repository Claude is working in, when it is not the folder it was opened in.
+    pub fn worktree(&self) -> Option<String> {
+        self.place.as_ref()?.copy.clone()
     }
 
     /// The bar on top, all of it in the colour of the state the session is in. Verify and Done
@@ -2945,6 +2934,8 @@ impl SessionView {
             .when_some(self.worktree(), |d, name| {
                 d.child(
                     div()
+                        .id("worktree")
+                        .test_support()
                         .px_2()
                         .rounded_md()
                         .text_sm()
