@@ -220,12 +220,19 @@ impl SetupView {
         if was != self.up {
             cx.notify();
         }
-        !self.up
+        // Signed in, and k0 Cloud has not said who it is: asked until it does.
+        !self.up && self.found.account.as_deref() != Some("unknown")
     }
 
     /// Whether it is in the board's place.
     pub fn showing(&self) -> bool {
         self.up
+    }
+
+    /// k0 is not used without an account that is open: the page is in the sessions' place too, and not
+    /// only in the board's. What else can be missing stops each session by itself.
+    pub fn shut(&self) -> bool {
+        self.up && matches!(self.found.account.as_deref(), Some("out" | "waiting"))
     }
 
     pub fn found(&self) -> &Found {

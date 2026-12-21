@@ -354,7 +354,7 @@ first one left has a button.
 - **Without Claude Code it stops there** and says so. k0 works through it and does not install it.
 - **The sign-in** opens `claude auth login` in a terminal, and from it the browser.
 - **The k0 account** is k0 Cloud's, with GitHub or Google, in the browser. k0 is not used without one: until
-  it is open the page waits, and goes on by itself. Somebody who used k0 before signing in is stopped here once, and
+  it is open the page is in the sessions' place too, and waits, and goes on by itself. Somebody who used k0 before signing in is stopped here once, and
   the stories made until then go up with the account's numbers, with a copy of the board kept in `~/.k0/backups`.
   With no network whoever is in already goes on working.
 - **Git** can be done without on a Mac. On Windows it cannot: k0's commands are written for Bash, which Claude

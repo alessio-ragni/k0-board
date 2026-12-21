@@ -3989,6 +3989,14 @@ fn a_problem_reported() {
     r.click("report-problem");
     wait_for(&mut r, "the page", |r| shown(r, "report-sign-in"));
     assert!(!shown(&mut r, "report-send"), "nothing is sent without an account");
+    // A session does not get round it: the same page is in its place.
+    let one = opening(base.join("work/shop"), stand_in(), Conversation::new(Mode::Plan), false, "K1-Before");
+    r.cx.update(|cx| desk::open_gathered(one, cx));
+    wait_for(&mut r, "its tab in front", |r| {
+        let d = desk_of(r);
+        r.cx.update(|cx| matches!(d.read(cx).page(), Page::Session(_)))
+    });
+    assert!(shown(&mut r, "setup-account"), "no session before the account");
 
     signed_in_to_cloud(&k0_home);
     r.press("cmd-0");
@@ -3997,6 +4005,9 @@ fn a_problem_reported() {
     r.shot("the first page, an account not open yet");
     cloud.approved.store(true, SeqCst);
     wait_for(&mut r, "the board, by itself", |r| !shown(r, "setup"));
+    r.press("cmd-alt-left");
+    let d = desk_of(&mut r);
+    assert!(matches!(r.cx.update(|cx| d.read(cx).page()), Page::Session(_)) && !shown(&mut r, "setup"), "and the session is there");
 
     r.click("report-problem");
     wait_for(&mut r, "Send", |r| shown(r, "report-send"));
@@ -4044,6 +4055,45 @@ fn a_problem_reported() {
     r.click("settings-report");
     assert!(shown(&mut r, "report"));
     assert_eq!(page(&mut r).entity_id(), view.entity_id());
+    r.cx.update(|cx| k0_desk::serving::stop(cx));
+    unsafe {
+        std::env::remove_var("K0_CONFIG");
+        std::env::remove_var("K0_CLOUD_URL");
+        match before {
+            Some(was) => std::env::set_var("K0_DESK_CLAUDE", was),
+            None => std::env::remove_var("K0_DESK_CLAUDE"),
+        }
+    }
+    let _ = std::fs::remove_dir_all(base);
+}
+
+/// Somebody whose account is open, with no network: k0 opens on the board as always.
+fn signed_in_with_no_network() {
+    let Some(claude) = stand_in() else { return };
+    let base = std::env::temp_dir().join(format!("k0-desk-offline-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(base.join("home")).unwrap();
+    std::fs::create_dir_all(base.join("work/shop")).unwrap();
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let cfg = k0_server::Config { cloud: true, installed: true, ..k0_desk::serving::scratch_config(port, &base) };
+    signed_in_to_cloud(&cfg.k0_home);
+    let file = cfg.k0_home.join("cloud.json");
+    let mut said: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    said["me"] = serde_json::json!({"id": "u1", "email": "anna@example.com", "approved": true, "workspace": "ws1"});
+    std::fs::write(&file, said.to_string()).unwrap();
+    std::fs::write(&cfg.config, serde_json::json!({"projectsRoot": base.join("work")}).to_string()).unwrap();
+    let before = std::env::var_os("K0_DESK_CLAUDE");
+    unsafe {
+        std::env::set_var("K0_CONFIG", &cfg.config);
+        // Nobody answers there.
+        std::env::set_var("K0_CLOUD_URL", "http://127.0.0.1:9");
+        std::env::set_var("K0_DESK_CLAUDE", &claude);
+    }
+    let mut r = rig_starting(port, cfg, true);
+    let d = desk_of(&mut r);
+    wait_for(&mut r, "how the account stands", |r| r.cx.update(|cx| d.read(cx).setup().unwrap().read(cx).found().account.is_some()));
+    assert_eq!(r.cx.update(|cx| d.read(cx).setup().unwrap().read(cx).found().account.clone()).as_deref(), Some("in"));
+    assert!(!shown(&mut r, "setup"), "nobody who is in is stopped by the network");
     r.cx.update(|cx| k0_desk::serving::stop(cx));
     unsafe {
         std::env::remove_var("K0_CONFIG");
@@ -4557,6 +4607,7 @@ fn main() {
             ("the embedded server", the_embedded_server),
             ("the first page", the_first_page),
             ("a problem reported", a_problem_reported),
+            ("signed in with no network", signed_in_with_no_network),
             ("k0 mobile in the settings", k0_mobile_in_the_settings),
             ("a session remembers its model and effort", a_session_remembers_its_model_and_effort),
             ("a slash opens on the most used", a_slash_opens_on_the_most_used),

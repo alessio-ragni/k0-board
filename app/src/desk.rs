@@ -474,7 +474,7 @@ pub fn open_roadmap(repo: String, cx: &mut App) {
 /// A key for the session on screen, if a session is.
 fn on_session(cx: &mut App, f: impl FnOnce(&mut SessionView, &mut Window, &mut Context<SessionView>) + 'static) {
     on_desk(cx, move |d, window, cx| {
-        if let Some(view) = d.current() {
+        if let Some(view) = d.current().filter(|_| !d.shut(cx)) {
             view.update(cx, |v, cx| f(v, window, cx));
         }
     });
@@ -1274,6 +1274,11 @@ impl DeskView {
     fn with_notice(mut self, cx: &mut Context<Self>) -> Self {
         self.refresh_notice(cx);
         self
+    }
+
+    /// Nothing is worked on until the k0 account is open (`SetupView::shut`).
+    fn shut(&self, cx: &App) -> bool {
+        self.setup.as_ref().is_some_and(|s| s.read(cx).shut())
     }
 
     /// The first page, when the board waits for it.
@@ -2578,6 +2583,9 @@ impl Render for DeskView {
         }
         let content: AnyElement = match self.page {
             Page::Board if self.setup.as_ref().is_some_and(|s| s.read(cx).showing()) => {
+                self.setup.clone().expect("it is there").into_any_element()
+            }
+            Page::Session(_) if self.shut(cx) => {
                 self.setup.clone().expect("it is there").into_any_element()
             }
             Page::Board => match self.file.clone() {

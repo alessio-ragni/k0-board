@@ -32,7 +32,7 @@ person() {
 # The emails are counted instead of sent: the function is put back at the end.
 NOTIFY=$(sql "select pg_get_functiondef('k0_notify(jsonb)'::regprocedure)")
 clean() { sql "delete from problem_inbox; delete from auth.users where email like '%@report.test'; drop table if exists told"; }
-trap 'clean; printf '%s;\n' "$NOTIFY" | psql "$DB_URL" -q; rm -rf "$TMP"' EXIT; clean
+trap 'clean; echo "$NOTIFY;" | psql "$DB_URL" -q; rm -rf "$TMP"' EXIT; clean
 sql "create table told (said jsonb); create or replace function k0_notify(payload jsonb) returns void language sql security definer set search_path = public as 'insert into told values (payload)'"
 told() { sql "select count(*) from told where said->>'kind' = 'problem'"; }
 
