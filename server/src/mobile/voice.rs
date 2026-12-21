@@ -92,7 +92,11 @@ pub fn forget(app: &App, device: &str, id: &str) -> Res {
     send(200, json!({"ok": true}))
 }
 
-pub fn end(app: &App, device: &str, id: &str) -> Res {
+/// Whisper finds the language by itself, but not of a word alone ("Sì" is "C." to it): for those
+/// `lang` says which one is being spoken.
+const A_WORD: usize = RATE as usize * 2 * 3 / 2;
+
+pub fn end(app: &App, device: &str, id: &str, lang: Option<&str>) -> Res {
     let take = {
         let mut takes = app.svc.mobile.voice.takes.lock().unwrap();
         if !takes.get(id).is_some_and(|t| t.device == device) {
@@ -110,13 +114,13 @@ pub fn end(app: &App, device: &str, id: &str) -> Res {
     let _ = getrandom::getrandom(&mut n);
     let wav = dir.join(format!("{:015}.wav", u64::from_le_bytes(n) % 1_000_000_000_000_000));
     std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&wav, wave(&take.sound))).map_err(|e| e.to_string())?;
-    let said = dictate::transcribe_live(app, &json!({"wav": wav.to_string_lossy()}), dictate::Opts::default());
+    let said = dictate::transcribe_live(app, &json!({"wav": wav.to_string_lossy(), "lang": lang.filter(|l| ["it", "en"].contains(l) && take.sound.len() < A_WORD)}), dictate::Opts::default());
     match said["error"].as_str() {
         Some(why) => {
             super::jot(app, &format!("voice: Whisper did not write down {} s: {why}", take.sound.len() / (RATE as usize * 2)));
             send(502, json!({"error": why}))
         }
-        None => send(200, json!({"text": said["text"], "ms": said["ms"]})),
+        None => send(200, json!({"text": said["text"], "ms": said["ms"], "lang": said["lang"]})),
     }
 }
 
