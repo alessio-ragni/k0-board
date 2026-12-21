@@ -3,7 +3,7 @@
 ///
 /// What is on the screen, what is said and what goes to the Mac are decided by the shared core
 /// (`mobile/core/src/car.rs`), the same as in the car: here it is drawn. On an iPhone the driver is
-/// CarPlay's own (`ios/Runner/CarDriver.swift`); on Android it is [_Here].
+/// CarPlay's own (`ios/Runner/CarDriver.swift`); on Android it is [Here].
 library;
 
 import 'dart:async';
@@ -39,7 +39,7 @@ abstract class Driver {
   void look();
   void tap(String action, [String x = '']);
 
-  static Driver of(K0 k0) => defaultTargetPlatform == TargetPlatform.iOS ? _Phone() : _Here(k0.mac);
+  static Driver of(K0 k0) => defaultTargetPlatform == TargetPlatform.iOS ? _Phone() : Here(k0.mac);
 }
 
 /// On an iPhone: the voice of the car, asked for through a channel.
@@ -80,9 +80,14 @@ class _Phone extends Driver {
 enum _Doing { nothing, speaking, listening, writing }
 
 /// Everywhere else: the device's own voice, its microphone, and Whisper on the Mac.
-class _Here extends Driver {
-  _Here(this.mac);
+class Here extends Driver {
+  Here(this.mac, {this.voice, this.sound, this.heard});
   final Mac mac;
+
+  /// For the trials: who speaks instead of the device, and what is heard instead of its microphone.
+  final Future<void> Function(String text, String lang)? voice;
+  final Stream<Uint8List>? sound;
+  final void Function(String text)? heard;
   final Core _core = Core();
   static const _voice = MethodChannel('k0/voice');
   final AudioRecorder _recorder = AudioRecorder();
@@ -249,7 +254,7 @@ class _Here extends Driver {
     });
     if (_mayOver) unawaited(_open());
     try {
-      await _voice.invokeMethod<void>('speak', {'text': text, 'lang': _lang});
+      await (voice?.call(text, _lang) ?? _voice.invokeMethod<void>('speak', {'text': text, 'lang': _lang}));
     } on Exception catch (e) {
       unawaited(_quietly('POST', '/api/log', {'what': 'audio: the voice did not speak: $e'}));
     }
@@ -282,6 +287,10 @@ class _Here extends Driver {
   /// The microphone, open for as long as they talk: k0 can be spoken over.
   Future<bool> _open() async {
     if (_sound != null) return true;
+    if (sound case final from?) {
+      _sound = from.listen(_piece);
+      return true;
+    }
     try {
       if (!await _recorder.hasPermission()) return false;
       final stream = await _recorder.startStream(
@@ -366,6 +375,7 @@ class _Here extends Driver {
     if (mine != _turn) return;
     _doing = _Doing.nothing;
     if (said == null) return _tell({'deaf': true});
+    heard?.call(said.$1);
     // A noise that was no word: k0 goes on listening.
     if (said.$1.isEmpty) return unawaited(_listen());
     _tell({'heard': said.$1, 'lang': said.$2, 'over': _over});

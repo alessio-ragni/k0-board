@@ -128,7 +128,7 @@ pub fn turn(app: &App, body: &Value) -> Res {
 }
 
 fn ask(live: &mut Live, body: &Value) -> Result<Value, String> {
-    let said = json!({"said": body["said"], "state": body["state"]}).to_string();
+    let said = json!({"said": body["said"], "lang": body["lang"], "state": body["state"]}).to_string();
     let line = json!({"type": "user", "message": {"role": "user", "content": said}});
     live.last = Instant::now();
     live.turns += 1;

@@ -12,9 +12,10 @@ use serde_json::{Value, json};
 const VOICE: f64 = 0.008;
 /// A cough or a door is shorter than this.
 const BEGINS: f64 = 180.0;
-const OVER_K0: f64 = 320.0;
+/// Over k0 a little more, but no more than a "stop".
+const OVER_K0: f64 = 200.0;
 /// How long a silence ends a phrase: people breathe in the middle of one.
-const ENDS: f64 = 850.0;
+const ENDS: f64 = 700.0;
 /// Nobody speaks: k0 stops waiting.
 const NOTHING: f64 = 9_000.0;
 const LONGEST: f64 = 60_000.0;
@@ -54,7 +55,7 @@ impl Ear {
         let mut sorted: Vec<f64> = self.lately.iter().copied().collect();
         sorted.sort_by(f64::total_cmp);
         let floor = sorted[sorted.len() / 5];
-        let bar = (floor * if over { 5.0 } else { 2.6 }).max(VOICE);
+        let bar = (floor * if over { 4.0 } else { 2.6 }).max(VOICE);
         self.since += ms;
         // Half the bar is enough to go on: the end of a word is softer than its beginning.
         let voice = level > if self.speaking { bar * 0.6 } else { bar };
@@ -123,6 +124,6 @@ mod tests {
         let mut ear = Ear::default();
         hear(&mut ear, 0.01, 4000, true);
         assert_eq!(hear(&mut ear, 0.03, 3000, true), Vec::<String>::new(), "what is left of its own voice");
-        assert_eq!(hear(&mut ear, 0.2, 400, true), ["began"]);
+        assert_eq!(hear(&mut ear, 0.2, 250, true), ["began"], "a stop is this short");
     }
 }

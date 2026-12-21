@@ -93,8 +93,8 @@ pub fn forget(app: &App, device: &str, id: &str) -> Res {
 }
 
 /// Whisper finds the language by itself, but not of a word alone ("Sì" is "C." to it): for those
-/// `lang` says which one is being spoken.
-const A_WORD: usize = RATE as usize * 2 * 3 / 2;
+/// `lang` says which one is being spoken. A second and a half of it is the quiet around the word.
+const A_WORD: usize = RATE as usize * 2 * 5 / 2;
 
 pub fn end(app: &App, device: &str, id: &str, lang: Option<&str>) -> Res {
     let take = {

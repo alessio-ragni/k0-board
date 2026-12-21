@@ -177,6 +177,7 @@ final class CarAudio: NSObject, CarVoice {
     pending = 0
     written = false
     spoken = done
+    if canSpeakOver { listenForWords(lang) }
     let u = AVSpeechUtterance(string: text)
     u.voice = Self.voice(lang)
     var said = false
@@ -337,9 +338,16 @@ final class CarAudio: NSObject, CarVoice {
     wordsTask = r.recognitionTask(with: ask) { [weak self] result, _ in
       guard let text = result?.bestTranscription.formattedString else { return }
       DispatchQueue.main.async {
-        guard let self, mine == self.turn, self.doing == .listening else { return }
+        guard let self, mine == self.turn, self.doing == .listening || self.doing == .speaking else { return }
         self.sure?.cancel()
         let word = text.lowercased().trimmingCharacters(in: .punctuationCharacters.union(.whitespaces))
+        // Over k0 only enough is enough, and at once: there is nothing it could be the beginning of.
+        if self.doing == .speaking {
+          guard ["stop", "basta", "fermati"].contains(word) else { return }
+          self.hush()
+          self.onHeard?(Heard(text: word, lang: "", over: false))
+          return
+        }
         guard Self.atOnce.contains(word) else { return }
         // A moment more, in case it is the beginning of a sentence: "yes, but".
         let sure = DispatchWorkItem { [weak self] in

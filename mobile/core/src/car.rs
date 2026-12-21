@@ -258,7 +258,21 @@ impl Car {
         } else if ev.get("done").is_some() {
             self.done(&ev["done"]);
         }
+        self.as_they_ask();
         self.out()
+    }
+
+    /// Where a blocked session stands is told by what it asks, which is heard live: a plan and a
+    /// permission are to approve, a question to answer, whatever the board made of it.
+    fn as_they_ask(&mut self) {
+        for i in 0..self.stories.len() {
+            if !matches!(s(&self.stories[i], "stand"), "ask" | "approve") {
+                continue;
+            }
+            if let Some(a) = self.open_ask(s(&self.stories[i], "session")) {
+                self.stories[i]["stand"] = if matches!(a.kind, AskKind::Questions(_)) { "ask" } else { "approve" }.into();
+            }
+        }
     }
 
     fn home(&mut self, h: &Value) {
@@ -622,6 +636,14 @@ impl Car {
         if stop(h) {
             return self.stop();
         }
+        // What Whisper writes for a lone "Sì": the letter it sounds like. Nothing else is meant by it
+        // when k0 has just asked, in Italian, for a yes or a no.
+        let asked = match &topic {
+            Topic::Session { need, .. } => matches!(need, Need::Plan { .. } | Need::Permission { .. } | Need::Stopped | Need::Review),
+            Topic::Story { text, repo, kind, .. } => !text.is_empty() && repo.is_some() && kind.is_some(),
+            _ => false,
+        };
+        let h = if asked && self.lang == Lang::It && words(h) == ["c"] { "sì" } else { h };
         let at_once = match &topic {
             Topic::Talk | Topic::Said => false,
             Topic::Story { text, repo, kind, .. } => match (text.is_empty(), repo, kind) {
@@ -676,7 +698,7 @@ impl Car {
         self.thinking = Some(h.to_string());
         self.send.push(
             json!({"tag": format!("think-{}", self.thought), "method": "POST", "path": "/api/drive/turn", "wait": 7,
-            "body": {"said": h, "state": self.state()}}),
+            "body": {"said": h, "lang": if self.lang == Lang::It { "it" } else { "en" }, "state": self.state()}}),
         );
     }
 
@@ -757,6 +779,8 @@ impl Car {
         }
         let say = s(v, "say").trim().to_string();
         if !say.is_empty() {
+            // Read by the voice of the language it is really in.
+            self.lang = lang_of(&say).unwrap_or(self.lang);
             return self.speak(say, true);
         }
         let act = &v["do"];
@@ -1268,6 +1292,11 @@ impl Car {
     }
 
     fn speak(&mut self, text: String, then_listen: bool) {
+        // Put together from pieces, some of which may be empty or end by themselves.
+        let mut text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        while text.contains("..") {
+            text = text.replace("..", ".");
+        }
         self.said = text.clone();
         self.say = Some(text);
         self.then_listen = then_listen;
@@ -1392,7 +1421,7 @@ fn words(h: &str) -> Vec<String> {
 
 /// A clear yes: it begins with yes, has nothing against it, and is short.
 pub fn yes(h: &str) -> bool {
-    const YES: [&str; 7] = ["yes", "yeah", "yep", "sì", "si", "certo", "sure"];
+    const YES: [&str; 8] = ["yes", "yeah", "yep", "sì", "si", "sí", "certo", "sure"];
     const BUT: [&str; 10] = ["no", "not", "don't", "but", "wait", "non", "ma", "però", "aspetta", "forse"];
     let w = words(h);
     !w.is_empty() && YES.contains(&w[0].as_str()) && w.len() <= 4 && !w.iter().any(|x| BUT.contains(&x.as_str()))
@@ -1978,6 +2007,24 @@ mod tests {
             (&b["title"], &b["repo_path"], &b["type"]),
             (&json!("Link-Footer-Rotti"), &json!("/r/site"), &json!("Bug"))
         );
+    }
+
+    #[test]
+    fn a_lone_si_is_heard_as_a_letter_and_only_there_is_a_yes() {
+        let mut c = on_the_plan();
+        c.call(&json!({"lang": "it"}));
+        assert_eq!(c.call(&json!({"heard": "C.", "lang": "spanish"}))["send"][0]["body"]["op"]["op"], "approve_plan");
+        let mut c = on_the_plan();
+        assert_eq!(c.call(&json!({"heard": "C."}))["send"][0]["path"], "/api/drive/turn", "not in English");
+        assert!(!yes("C."));
+    }
+
+    #[test]
+    fn a_plan_the_board_calls_a_question_is_to_approve() {
+        let mut c = car();
+        c.call(&home(vec![story("K14", "Tab-Bar-Colours", "ask", 1)]));
+        c.call(&plan("s-K14", "p1"));
+        assert_eq!(tap(&mut c, "group", "approve")["screen"]["rows"][0]["x"], "K14");
     }
 
     #[test]
