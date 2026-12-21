@@ -1,9 +1,11 @@
 name: release
 
-# A tag vX.Y.Z publishes k0: the Mac app, built on a macOS runner, signed with the Developer ID
-# certificate, checked by Apple, zipped, and attached to a GitHub release of this repository. Every installed k0 looks at the latest
+# A tag vX.Y.Z publishes k0, for the Mac and for Windows together or not at all: the Mac app, built
+# on a macOS runner, signed with the Developer ID certificate, checked by Apple and zipped, and the
+# installer for Windows, looked at by Microsoft Defender and tried on a Windows one. Only when both
+# are there does the release of this repository come out. Every installed k0 looks at the latest
 # release of the repository it was built for (K0_UPDATE_REPO, alessio-ragni/k0-board by default)
-# once an hour, downloads the zip, checks its signature and offers a restart.
+# once an hour, downloads its own file, checks it and offers a restart.
 #
 # The certificate and Apple's key are secrets of the environment "release", which only a tag v*
 # reaches (docs/mac.md says how they are made). Without them nothing is published.
@@ -12,14 +14,28 @@ on:
     tags: ["v*"]
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag agrees with the version
+        run: |
+          version="$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          if [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
+            echo "the tag ${GITHUB_REF_NAME} does not match the version ${version}" >&2
+            exit 1
+          fi
+
   mac:
+    needs: version
     runs-on: macos-latest
     timeout-minutes: 120
     environment: release
@@ -32,14 +48,6 @@ jobs:
             ~/.cargo/git
             target
           key: macos-release-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
-      - name: The tag agrees with the version
-        run: |
-          version="$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
-          if [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
-            echo "the tag ${GITHUB_REF_NAME} does not match the version ${version}" >&2
-            exit 1
-          fi
-          echo "VERSION=${version}" >> "$GITHUB_ENV"
       - name: The tests
         run: |
           cargo build -p k0-engine --bin fake-claude
@@ -74,27 +82,21 @@ jobs:
           K0_NOTARY_KEY: ${{ runner.temp }}/notary.p8
           K0_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
           K0_NOTARY_ISSUER: ${{ secrets.APPLE_NOTARY_ISSUER }}
-        run: scripts/mac-notarize.sh dist/k0.app "dist/k0-${VERSION}-macos.zip"
+        run: scripts/mac-notarize.sh dist/k0.app "dist/k0-${GITHUB_REF_NAME#v}-macos.zip"
       - name: The certificate goes
         if: always()
         run: |
           security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
           rm -f "$RUNNER_TEMP/notary.p8" "$RUNNER_TEMP/certificate.p12"
-      - name: The release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          notes="$(awk -v v="${VERSION}" '$0 ~ "^## \\[" v "\\]" {on=1; next} on && /^## \[/ {exit} on {print}' CHANGELOG.md)"
-          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
-            gh release upload "${GITHUB_REF_NAME}" "dist/k0-${VERSION}-macos.zip" --clobber
-          else
-            gh release create "${GITHUB_REF_NAME}" "dist/k0-${VERSION}-macos.zip" \
-              --title "k0 ${VERSION}" --notes "${notes:-k0 ${VERSION}}"
-          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac
+          path: dist/k0-*-macos.zip
+          if-no-files-found: error
 
-  # After the Mac's: the release is there, and a Windows that fails does not hold it back.
+  # The same steps as build.yml, which tries them before there is a tag.
   windows:
-    needs: mac
+    needs: version
     runs-on: windows-latest
     timeout-minutes: 90
     steps:
@@ -106,12 +108,41 @@ jobs:
             ~/.cargo/git
             target
           key: windows-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
-      - run: cargo build --release -p k0-desk
+      - run: cargo test -p k0-engine
+      - run: cargo build -p k0-engine --bin fake-claude
+      - run: cargo test -p k0-desk
+      - run: cargo build --release
       - name: The installer, made and tried
         shell: pwsh
         run: scripts/windows/installer.ps1
-      - name: Beside the Mac's app
-        shell: pwsh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/k0-*-windows-setup.exe
+          if-no-files-found: error
+
+  publish:
+    needs: [mac, windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: files
+          merge-multiple: true
+      - name: The release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload $env:GITHUB_REF_NAME (Get-Item dist/k0-*-windows-setup.exe).FullName --clobber
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          files=("files/k0-${version}-macos.zip" "files/k0-${version}-windows-setup.exe")
+          ls -l "${files[@]}"
+          notes="$(awk -v v="${version}" '$0 ~ "^## \\[" v "\\]" {on=1; next} on && /^## \[/ {exit} on {print}' CHANGELOG.md)"
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            gh release upload "${GITHUB_REF_NAME}" "${files[@]}" --clobber
+          else
+            gh release create "${GITHUB_REF_NAME}" "${files[@]}" --title "k0 ${version}" --notes "${notes:-k0 ${version}}"
+          fi

@@ -2125,6 +2125,32 @@ impl k0_desk::update::Effects for FakeMachine {
         self.0.lock().unwrap().push((bundle.to_path_buf(), args.iter().map(|a| a.to_string()).collect()));
         Ok(())
     }
+    fn platform(&self) -> k0_desk::update::Platform {
+        k0_desk::update::Platform::Mac
+    }
+}
+
+/// The same for Windows: the installer starts, or — `false` — something blocks it.
+struct FakeWindows(bool);
+impl k0_desk::update::Effects for FakeWindows {
+    fn get(&self, _: &str) -> k0_desk::update::Fetched {
+        k0_desk::update::Fetched::Failed("no network in the tests".into())
+    }
+    fn unzip(&self, _: &std::path::Path, _: &std::path::Path) -> Result<(), String> {
+        panic!("the Mac's way")
+    }
+    fn verify(&self, _: &std::path::Path) -> Result<(), String> {
+        panic!("the Mac's way")
+    }
+    fn launch(&self, _: &std::path::Path, _: &[&str]) -> Result<(), String> {
+        panic!("the installer starts it")
+    }
+    fn platform(&self) -> k0_desk::update::Platform {
+        k0_desk::update::Platform::Windows
+    }
+    fn install(&self, _: &std::path::Path) -> Result<(), String> {
+        if self.0 { Ok(()) } else { Err("blocked".into()) }
+    }
 }
 
 /// An app bundle named as `scripts/mac-app.sh --install` names it: `k0.app`.
@@ -2205,6 +2231,29 @@ fn updating_and_restarting() {
     r.click("update-now");
     assert_eq!(QUITS.load(std::sync::atomic::Ordering::SeqCst), 2, "now, with a session at work");
     assert_eq!(std::fs::read_to_string(installed.join("Contents/marker")).unwrap(), "99.1.0");
+    // On Windows the same button, and the installer does the rest: k0 only has to go. One that does not start leaves
+    // k0 open, and k0 says so.
+    let setup = scratch.join("updates/99.2.0/k0-99.2.0-windows-setup.exe");
+    std::fs::create_dir_all(setup.parent().unwrap()).unwrap();
+    std::fs::write(&setup, "").unwrap();
+    // The SHA-256 of nothing.
+    std::fs::write(setup.with_extension("sha256"), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855").unwrap();
+    let program = scratch.join("k0-desk.exe");
+    std::fs::write(&program, "99.1.0").unwrap();
+    for (starts, quits) in [(false, 2), (true, 3)] {
+        r.cx.update(|cx| {
+            update::stand_in(Arc::new(FakeWindows(starts)), Some(program.clone()), |_| {
+                QUITS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            }, cx);
+            update::set(State::Ready { version: "99.2.0".into(), bundle: setup.clone() }, cx);
+        });
+        r.click("update-k0");
+        r.click("update-now");
+        assert_eq!(QUITS.load(std::sync::atomic::Ordering::SeqCst), quits, "started: {starts}");
+        assert_eq!(shown(&mut r, "update-said"), !starts, "started: {starts}");
+    }
+    assert_eq!(std::fs::read_to_string(update::previous().join("k0-desk.exe")).unwrap(), "99.1.0", "the one before kept");
+    let _ = std::fs::remove_file(update::folder().join("expected"));
     // The new instance: the tabs written down come back, each on its conversation.
     update::keep_tabs(&update::take_tabs()).unwrap();
     let mut written = update::take_tabs();

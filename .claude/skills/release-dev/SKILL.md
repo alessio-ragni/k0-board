@@ -10,6 +10,9 @@ Everything a release needs is made and tried here, and nobody else gets anything
 are five things: the changelog, the site on localhost, the built files, the candidate branch on
 GitHub, and the **Update k0** button in the window. What goes out to people is `/release-public`.
 
+It is for the computer it runs on, and only that one: on this Mac nothing is built for Windows, and
+that is not something missing. What goes out to people is always for both, and `/release-public` sees to it.
+
 **Never, here:** push `main`, make or push a tag, create a GitHub release, run `npm run
 site:deploy`, press *Update k0* or restart the user's k0.
 
@@ -153,6 +156,7 @@ this command's or not planned. A line is never left out because it is grey.
 | | |
 |---|---|
 | Local release | 🟢 the version behind *Update k0*, the candidate pushed (🔴 when a check or a test stopped it) |
+| Windows | ⚪ not this command: `/release-public` tries it and publishes it with the Mac's |
 | Public release | ⚪ not this command: `/release-public` |
 | Public site | ⚪ not this command: `/release-public` (the site on localhost is in the local line) |
 | iPhone update | from `scripts/mobile.sh phones` |

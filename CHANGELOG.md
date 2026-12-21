@@ -8,6 +8,11 @@ backwards.
 
 ### Added
 
+- **On Windows k0 updates itself, as on the Mac.** It looks for a new version when it starts and every hour,
+  downloads it, checks that it is the very file that was published, and shows **Update k0**. Press it: k0 closes
+  and opens again by itself, with every tab as it was. If the new version cannot be put in place, the one you had
+  opens again and says so. k0 1.4.0 does not know how to do this yet, so on Windows the next version is
+  installed by hand one last time.
 - **Report a problem in one click.** A small bug is always in the top corner of the window, and in the k0 menu and
   Settings too. Write a note if you like and press Send: k0 adds the technical details by itself. You can read
   exactly what goes before it does, and nothing goes unless you press. No conversations, no code, no titles, no
@@ -16,6 +21,8 @@ backwards.
 
 ### Changed
 
+- **A new version comes out for the Mac and Windows together**, or it does not come out. Until now the Mac's could
+  be there with nothing for Windows.
 - **On a Mac, k0 opens without macOS standing in the way.** It is signed by its developer, Alessio Ragni, and
   checked by Apple before it comes out; until now macOS refused it at first and you had to insist. The first
   update to a signed version makes macOS ask once more for the Microphone and Accessibility, if you dictate; the
