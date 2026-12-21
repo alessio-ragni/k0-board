@@ -89,6 +89,9 @@ fn once(app: &App, bin: &str, url: &str) -> Result<Vec<u8>, String> {
         "--disable-background-networking".into(),
         "--disable-sync".into(),
         "--disable-extensions".into(),
+        // On a Mac Chrome clones itself (~2 GB) at every start, and the clone stays when it is killed,
+        // which is how a print ends: without this every PDF left one behind.
+        "--disable-features=MacAppCodeSignClone".into(),
         "--no-pdf-header-footer".into(),
         // The document arrives after the page has loaded: without this Chrome prints the blank
         // sheet from before. Chrome runs this clock itself and stops when nothing more is coming.
@@ -162,6 +165,7 @@ mod tests {
         let crate::services::run::Call::Spawn(cmd, opts) = &calls[0] else { panic!("{calls:?}") };
         assert!(cmd.args.contains(&"--headless".to_string()));
         assert!(cmd.args.contains(&"--no-pdf-header-footer".to_string()));
+        assert!(cmd.args.contains(&"--disable-features=MacAppCodeSignClone".to_string()));
         assert_eq!(cmd.args.last().unwrap(), "http://127.0.0.1:1/files.html?pdf=1");
         assert_eq!(
             arg(cmd, "--user-data-dir=").unwrap(),

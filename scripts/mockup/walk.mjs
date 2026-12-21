@@ -13,7 +13,7 @@ const chrome = [process.env.K0_CHROME, '/Applications/Google Chrome.app/Contents
 if (!chrome) { console.error('Google Chrome or Chromium is needed (or its path in K0_CHROME).'); process.exit(2) }
 if (out) fs.mkdirSync(out, { recursive:true })
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'k0-mockup-'))
-const child = spawn(chrome, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', 'about:blank'], { stdio:['ignore', 'ignore', 'pipe'] })
+const child = spawn(chrome, ['--headless=new', '--disable-features=MacAppCodeSignClone', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', 'about:blank'], { stdio:['ignore', 'ignore', 'pipe'] })
 const address = await new Promise((yes, no) => { let said = ''; child.stderr.on('data', d => { said += d; const m = said.match(/ws:\S+/); if (m) yes(m[0]) }); child.on('exit', () => no(new Error('Chrome did not start: ' + said))); setTimeout(() => no(new Error('Chrome did not answer')), 20000) })
 const ws = new WebSocket(address); await new Promise(r => ws.onopen = r)
 let id = 0, good = 0, bad = 0
@@ -137,7 +137,7 @@ try {
   await click('[data-a=reset]'); await V('mac'); await F('board'); await shot('board-dark'); await V('all'); await shot('all-dark')
   for (const w of [390, 820, 1280, 1512, 1920]) for (const x of ['mac', 'phone', 'tablet', 'web', 'car', 'all', 'features']) { await size(w, 950); await V(x); await ev("dispatchEvent(new Event('resize'))"); await sleep(50); const o = await ev('document.documentElement.scrollWidth-document.documentElement.clientWidth'); ok(`${w} ${x} fits`, o <= 0, o); if (w === 390 || w === 1920) await shot(`w${w}-${x}`) }
 } catch (e) { bad++; console.log('FAIL', e.message) } finally {
-  ws.close(); child.kill(); await new Promise(r => child.once('exit', r)); fs.rmSync(profile, { recursive:true, force:true, maxRetries:5 })
+  const gone = new Promise(r => child.once('exit', r)); raw('Browser.close').catch(() => {}); const slow = setTimeout(() => child.kill(), 10000); await gone; clearTimeout(slow); ws.close(); fs.rmSync(profile, { recursive:true, force:true, maxRetries:5 })
 }
 console.log(`${good} ok, ${bad} failed, page errors: ${errors.length ? errors.join('\n') : 'none'}`)
 process.exit(bad || errors.length ? 1 : 0)

@@ -17,7 +17,7 @@ render() { # <svg> <png 1024> [<colour behind it, the key then filling the squar
   cat > "$work/page.html" <<HTML
 <html><body style="margin:0;overflow:hidden;background:${3:-transparent}"><img src="file://$PWD/$1" width="$size" height="$size" style="margin:${off}px"></body></html>
 HTML
-  "$chrome" --headless=new --disable-gpu --hide-scrollbars --default-background-color=00000000 \
+  "$chrome" --headless=new --disable-features=MacAppCodeSignClone --disable-gpu --hide-scrollbars --default-background-color=00000000 \
     --screenshot="$2" --window-size=1024,1024 "file://$work/page.html" >/dev/null 2>&1
 }
 

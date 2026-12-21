@@ -17,3 +17,14 @@ needs the real window (the Dock, the menu, notifications) is tried with `scripts
 which opens minimized: never bring it in front of somebody who is working. What neither can show is
 named, with the test that covers it. Sessions, windows and stories opened for the trial are closed
 and deleted at the end.
+
+## Chrome — always closed clean
+
+On a Mac every start of the installed Chrome makes a copy of itself (about 2 GB), and the copy stays on disk when
+Chrome is killed, even by a plain `kill`. So, in code, scripts and sessions:
+
+- To print, photograph or test a page, prefer Playwright's Chromium or `chrome-headless-shell`: they make no copy.
+- Whoever starts the installed Google Chrome always passes `--disable-features=MacAppCodeSignClone`.
+- `close()` always in a `finally`, on errors, timeouts, SIGINT and SIGTERM too; never `process.exit()` before it.
+- Never `pkill`, `killall` or `kill -9` as the way to close Chrome: use `Browser.close`.
+- A Chrome opened in a session is closed before the session ends. Never delete anything in `/private/var/folders`.
