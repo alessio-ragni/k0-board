@@ -117,7 +117,17 @@ try {
   await click('[data-a=reset]'); await click('[data-a=car-talk][data-x=drive]'); await pause(); await next(); await click(C + '[data-a=car-no]'); await pause(); await next(); await next(); ok('continuous: a no goes on to the next', /Refund Flow/.test(await ev('car.log.at(-1).k0')) && await st('K14') === 'approve', await ev('car.log.at(-1).k0')); await click(C + '[data-a=car-home]')
   // by itself, with nobody pressing
   await click('[data-a=reset]'); await ev('get("K4").st="off";get("K2").st="off";get("K12").st="off";get("K16").st="off";get("K6").st="off"'); await click(C + '[data-a=car-open]'); await click(C + '[data-a=car-cont]'); for (let i = 0; i < 60 && await st('K14') === 'approve'; i++) await sleep(500); ok('continuous: goes on by itself', await st('K14') === 'work')
-  await click('[data-a=reset]'); ok('every screen', await ev(`document.querySelectorAll('.shots .car').length`) === 16 && !/undefined|NaN/.test(await text('.shots')))
+  // a conversation, and enough
+  await click('[data-a=car-talk][data-x=ask]'); await pause(); await next(); await next(); ok('car: thinks', await ev('car.ui.mode') === 'thinking' && await st('K14') === 'approve'); await next(); ok('car: answers', /Two: the one/.test(await lines())); await next(); await next(); await next(); ok('car: Claude’s word is no yes', /Is that a yes/.test(await ev('car.log.at(-1).k0')) && await st('K14') === 'approve'); await next(); ok('car: a yes is', await st('K14') === 'work')
+  await click('[data-a=car-talk][data-x=plan]'); await click(C + '[data-a=car-hush]'); await pause(); ok('car: spoken over', await ev('car.ui.mode') === 'listening')
+  await click('[data-a=car-talk][data-x=enough]'); await pause(); ok('car: it was going by itself', await ev('car.cont')); await next(); await next(); ok('car: a stop turns Continuous off', !await ev('car.cont') && await ev('car.screen') === 'home')
+  await click('[data-a=car-talk][data-x=drive]'); await pause(); await click(C + '[data-a=car-home]'); ok('car: and so does the button', !await ev('car.cont'))
+  // the driving mode, on the phone and on the tablet
+  for (const d of ['phone', 'tablet']) {
+    await click('[data-a=reset]'); await V(d); await F('waiting'); await click('[data-a=drive]'); ok(d + ': drives', /Talk[\s\S]*New story[\s\S]*To approve/.test(await text('.device')) && !await ev(`!!document.querySelector('.device .dock')`)); await shot(d + '-drive')
+    await click('.device [data-x=approve]'); await click('.device [data-k=K14]'); await pause(); ok(d + ': the same conversation', await ev('car.screen') === 'voice'); await shot(d + '-drive-voice'); await click('.device [data-a=car-home]'); await click('.device [data-a=drive-leave]'); ok(d + ': and leaves', await ev(`nav.${d}.v`) === 'home')
+  }
+  await V('car'); await click('[data-a=reset]'); ok('every screen', await ev(`document.querySelectorAll('.shots .car').length`) === 17 && !/undefined|NaN/.test(await text('.shots')))
   await ev(`document.querySelector('.shots').scrollIntoView()`); await size(1512, 1500); await ev("dispatchEvent(new Event('resize'));document.querySelector('.shots').scrollIntoView()"); await sleep(80); await shot('car-every'); await click('[data-a=theme][data-x=dark]'); await ev(`document.querySelector('.shots').scrollIntoView()`); await shot('car-every-dark'); await size(1512, 950); await ev('scrollTo(0,0)')
   await click('[data-a=awake][data-x=""]'); ok('car: says the Mac is away', /isn’t answering[\s\S]*Nothing has been sent/.test(await car())); await click(C + '[data-a=wake]')
   // ── every "See it", then widths

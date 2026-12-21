@@ -63,9 +63,14 @@ Claude runs there: it connects to k0 on the Mac.
 - **Flat and solid**: full colours, no gradients, nothing raised. New story is grey; colour is for
   the groups, which are the states' own. While k0 speaks or listens there is a moving sound wave and
   nothing around it, so that it is never taken for a button. Light and dark follow the car.
-- k0 speaks and listens in the phone's language.
-- **It has to flow.** Numbers, "go", yes and no are understood in code, and the summary is ready before
-  it is asked for.
+- **It is a conversation.** What is not a number, a yes, a no, a "later" or a "stop" goes to a small
+  Claude kept warm on the Mac, which answers in a sentence or two or says what it thinks is wanted.
+  It only proposes: the core does it, and asks for the yes itself.
+- **It can be interrupted at any moment**, by speaking over it or touching the wave. *Stop* and *Home*,
+  said or pressed, turn Continuous off for good.
+- **Italian or English, with no setting**: the language last spoken to it, and before that the session's.
+- **It has to flow.** Numbers, "go", yes, no and stop are understood in code, and the summary is ready
+  before it is asked for. While k0 thinks the wave is low and grey.
 - **A plan, a permission or the closing of a story needs a clear yes to that very question.**
   Anything else is a no. This is decided in code, never by a model. If the question changes in the
   meantime, the yes no longer counts.
@@ -75,11 +80,20 @@ Claude runs there: it connects to k0 on the Mac.
   has twelve lines; three screens deep; never the text of an answer; never "pick up your phone"; the
   audio is held only while it is used (`docs/mobile/carplay-request.md`).
 
+## The driving mode
+
+The car's screens on the phone and the tablet, under *Drive* on the first screen: for whoever has no
+CarPlay, and to try the car at a desk. Upright the four groups are two by two and a cross leaves it;
+the screen stays on. Not in a browser. What changes in the car changes here, because it is one thing.
+
 ## Where the car is built
 
-The logic is `mobile/core/src/car.rs` and its tests; the CarPlay scene is
-`mobile/app/ios/Runner/CarScene.swift`, which only draws, speaks and carries. A change to what the
-car does is made in the core, tried there, and drawn in the mockup.
+The logic is `mobile/core/src/car.rs` (and `ear.rs`, where a phrase begins and ends) with its tests.
+CarPlay is drawn by `mobile/app/ios/Runner/CarScene.swift`, the driving mode by
+`mobile/app/lib/drive.dart`. Whoever speaks, listens and carries is one for both on an iPhone
+(`CarDriver.swift`, `CarVoice.swift`) and `Here` in `drive.dart` on Android. The Claude one talks with is
+`server/src/mobile/drive.rs`. A change to what the car does is made in the core, tried there and with
+`scripts/mobile-trial/run.sh drive`, and drawn in the mockup.
 
 ## Checklist
 

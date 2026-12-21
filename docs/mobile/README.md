@@ -101,31 +101,51 @@ No notifications, no pictures, no files, no side panel, no search: it is for unb
 answering. A session open in a Terminal can be read and not answered. Windows has no board to
 connect to yet.
 
-## k0 Car
+## k0 Car and the driving mode
 
-k0 on the car's screen, inside the iPhone's app: there is no other app to install. What it does is the
-mockup's (`#car`) and the skill `k0-ui-mobile`'s.
+k0 on the car's screen through CarPlay, and the same screens in the app, under **Drive**, on an
+iPhone, an Android phone and a tablet. There is no other app to install. What it does is the mockup's
+(`#car`, and *The driving mode* on the phone and the tablet) and the skill `k0-ui-mobile`'s.
 
-- **What decides.** Everything — the groups, what is said, the clear yes, Continuous, the new story —
-  is `mobile/core/src/car.rs`: one event in (the first screen, what was pressed, what was heard, that
-  k0 finished speaking), the whole car out (the screen, what to say, whether to listen, what to ask of
-  the Mac, which sessions to follow live). Its tests are the car's paths, one by one.
-- **What draws.** `mobile/app/ios/Runner/CarScene.swift`, the CarPlay scene: CarPlay's own grid,
-  lists, voice screen and alert, which follow the car's light and dark. It speaks and listens with the
-  iPhone's own voice and recognition (`PhoneVoice`, behind `CarVoice`, so the voice can be replaced),
-  holds the audio only while it speaks or listens, and reaches the Mac by itself, with the phone
-  locked: the address and key the app keeps are readable after the first unlock.
-- **What the car says of a session** is written on the Mac as soon as the session stops
-  (`server/src/mobile/car.rs`, `GET /api/home?car=<language>`): Claude, without tools, the small model,
-  on the subscription — `ANTHROPIC_API_KEY` is taken out of its environment. Until it is ready the car
-  says the line it already has. It costs nothing more.
-- **Switching it on.** Apple's permission is on the account (16 December 2026). It is turned on for the
-  app at developer.apple.com → Certificates, IDs & Profiles → Identifiers → `com.k0board.k0Mobile` →
-  *Additional Capabilities* → **CarPlay Voice Based Conversation**. From then on `scripts/mobile.sh ios`
-  signs the app with it (`Runner/CarPlay.entitlements`) and says `carplay <iPhone>: on`; until then it
-  signs it as before and says `off`, with why.
-- **Xcode.** The two big buttons under the voice wave need the SDK of iOS 26.4 (Xcode 26.4 or later).
-  Built with an older one, the same buttons are in the bar at the top, and everything else is the same.
-- **Trying it.** The car's paths are `cargo test -p k0-mobile-core car`. The screens are seen in the
-  CarPlay Simulator (Xcode → Device Hub → CarPlay Simulator, iPhone by cable), and the rest — the phone
-  locked in a pocket, the music, the noise — only in the car.
+```
+ what is said ─► ear.rs: it began, it ended ─► Whisper on the Mac ─► car.rs
+                                                                     │  a number, a yes, a no, a stop: at once
+                                                                     └─ anything else ─► drive.rs, a warm Haiku ─► what it proposes
+ the device's own voice ◄─ what to say ◄─ car.rs: what is done, what needs a yes, what is on the screen
+```
+
+- **What decides** is `mobile/core/src/car.rs`: one event in (the first screen, what was pressed, what
+  was heard, that k0 finished speaking or was interrupted), the whole car out (the screen, what to say
+  and in which language, whether to listen, what to ask of the Mac, which sessions to follow live).
+- **Who one talks with** is `server/src/mobile/drive.rs`: one Haiku at low effort, started when somebody
+  begins to drive and stopped when they leave or after ten quiet minutes. No tools, none of the
+  person's settings or hooks, `ANTHROPIC_API_KEY` taken out of its environment: the subscription. It
+  answers, or proposes one of a short list of things; `car.rs` does it, and asks for a clear yes
+  whatever it says. If it is not there in six seconds the words are taken as they are.
+- **Who writes down what is said** is Whisper on the Mac, by the road the app's microphone uses. It
+  tells Italian from English by itself, except in a word alone, for which the device says the language.
+  On an iPhone the phone's own recognition also listens, only to catch a yes, a no, a number or a stop
+  at once.
+- **Who speaks** is the device: the best voice installed for the language. A better one is a free
+  download in the iPhone's Settings → Accessibility → Spoken Content → Voices.
+- **k0 can be spoken over.** The device takes k0's voice out of what it hears; if some of it still comes
+  back, k0 notices that it heard itself, says it again, and from then on only a touch stops it.
+- **What draws**: `ios/Runner/CarScene.swift` for CarPlay, `lib/drive.dart` for the driving mode. On an
+  iPhone both use `CarDriver.swift` and `CarVoice.swift`, so what is tried at a desk is what is heard in
+  the car; on Android it is `Here`, in `drive.dart`. With the phone locked it still works: the address
+  and the key are readable after the first unlock.
+- **How long it takes** (this Mac, a phrase of three seconds, 21 December 2026): 0.7 s to know that it
+  ended, 1 to 1.6 s for Whisper, 0.6 to 1.4 s for Haiku. About three seconds, and half of it for a yes or
+  a number.
+- **What the car says of a session** when it opens it is written ahead, as soon as the session stops
+  (`server/src/mobile/car.rs`, `GET /api/home?car=<language>`).
+- **When something is wrong with the sound**, `~/.k0/logs/mobile.log` on the Mac says where it was going
+  (`out CarAudio, in CarAudio, volume 60%, echo cancelling on, in the car`), what was refused, and why.
+- **CarPlay's permission** is on the App ID `com.k0board.k0Mobile` since 19 December 2026.
+  `scripts/mobile.sh ios` signs the app with it (`Runner/CarPlay.entitlements`) and says
+  `carplay <iPhone>: on`, or `off` and why.
+- **Trying it.** `cargo test -p k0-mobile-core` for every path. `scripts/mobile-trial/run.sh drive
+  <device>` for a whole drive on an Android device or emulator, with phrases said by the Mac's voices in
+  both languages, over a noise, a real Whisper and a real Haiku: it says how long each answer took and
+  leaves a picture of each screen. By hand, the driving mode at a desk. The noise, the music and the
+  car's own microphone, only in the car.
