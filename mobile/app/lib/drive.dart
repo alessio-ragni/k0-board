@@ -462,6 +462,9 @@ class _Car {
   static _Car of(BuildContext c) => Theme.of(c).brightness == Brightness.dark ? dark : light;
 }
 
+/// What is around the driving mode, up to the edges of the screen.
+Color driveEdge(BuildContext context) => _Car.of(context).paper;
+
 const _yes = Color(0xff2f9e5b), _on = Color(0xffd96e4a);
 
 class DriveMode extends StatefulWidget {

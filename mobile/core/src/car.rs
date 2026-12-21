@@ -105,7 +105,7 @@ pub struct Car {
     screen: Screen,
     topic: Option<Topic>,
     title: String,
-    buttons: Vec<(&'static str, String)>,
+    buttons: Vec<&'static str>,
     listening: bool,
     /// What comes once k0 has finished saying the last thing.
     then_listen: bool,
@@ -354,7 +354,7 @@ impl Car {
             "talk" => {
                 self.stop_talking();
                 self.topic = Some(Topic::Talk);
-                self.voice(t(self.lang, "Listening", "Ti ascolto"), vec![("stop", self.word("Stop", "Stop"))]);
+                self.voice(t(self.lang, "Listening", "Ti ascolto"), vec!["stop"]);
                 self.listening = true;
             }
             "continuous" => {
@@ -513,7 +513,7 @@ impl Car {
         let (said, buttons, listen) = match &need {
             Need::Loading => (
                 format!("{head}{summary}"),
-                vec![("later", self.word("Later", "Dopo")), ("stop", self.word("Stop", "Stop"))],
+                vec!["later", "stop"],
                 false,
             ),
             Need::Stopped => (
@@ -561,8 +561,8 @@ impl Car {
                 (
                     format!("{head}{intro} {q} {}", self.read_out(&c, many)),
                     vec![
-                        ("choices", self.word("Show choices", "Mostra scelte")),
-                        ("later", self.word("Later", "Dopo")),
+                        "choices",
+                        "later",
                     ],
                     true,
                 )
@@ -573,7 +573,7 @@ impl Car {
                     t(l, "has finished.", "ha finito."),
                     t(l, "What shall I tell it?", "Cosa le dico?")
                 ),
-                vec![("later", self.word("Later", "Dopo")), ("stop", self.word("Stop", "Stop"))],
+                vec!["later", "stop"],
                 true,
             ),
             Need::Review => (
@@ -1125,7 +1125,7 @@ impl Car {
         self.stop_talking();
         self.topic = Some(Topic::Story { text: String::new(), title: None, repo: None, kind: None, made: false });
         self.title = t(self.lang, "New story", "Nuova storia");
-        self.buttons = vec![("stop", self.word("Stop", "Stop"))];
+        self.buttons = vec!["stop"];
         self.screen = Screen::Voice;
         self.speak(t(self.lang, "What do you want done?", "Cosa vuoi fare?"), true);
     }
@@ -1182,8 +1182,8 @@ impl Car {
     /// Asks for the first thing still missing, or reads the story back for a yes.
     fn story_next(&mut self) {
         let Some(Topic::Story { text, title, repo, kind, .. }) = self.topic.clone() else { return };
-        let stop = ("stop", self.word("Stop", "Stop"));
-        let choices = ("choices", self.word("Show choices", "Mostra scelte"));
+        let stop = "stop";
+        let choices = "choices";
         if repo.is_none() {
             let names: Vec<String> = self.repos.iter().map(|r| r.0.clone()).collect();
             self.offer(&names, false);
@@ -1249,7 +1249,7 @@ impl Car {
             )
         };
         self.title = t(l, "Continuous", "Continua");
-        self.buttons = vec![("stop", self.word("Stop", "Stop"))];
+        self.buttons = vec!["stop"];
         self.utter(Topic::Said, text, false);
         self.quiet_said = n == 0;
     }
@@ -1306,11 +1306,11 @@ impl Car {
 
     fn utter(&mut self, topic: Topic, text: String, listen: bool) {
         self.topic = Some(topic);
-        self.buttons = vec![("stop", self.word("Stop", "Stop"))];
+        self.buttons = vec!["stop"];
         self.speak(text, listen);
     }
 
-    fn voice(&mut self, title: String, buttons: Vec<(&'static str, String)>) {
+    fn voice(&mut self, title: String, buttons: Vec<&'static str>) {
         self.title = title;
         self.buttons = buttons;
         self.screen = Screen::Voice;
@@ -1339,12 +1339,8 @@ impl Car {
         self.screen = Screen::Home;
     }
 
-    fn word(&self, en: &str, it: &str) -> String {
-        t(self.lang, en, it)
-    }
-
-    fn yes_no(&self) -> Vec<(&'static str, String)> {
-        vec![("yes", self.word("Yes", "Sì")), ("no", self.word("No", "No"))]
+    fn yes_no(&self) -> Vec<&'static str> {
+        vec!["yes", "no"]
     }
 
     // ── Going out ────────────────────────────────────────────────────────────
@@ -1391,7 +1387,13 @@ impl Car {
                     "title": self.title,
                     "mode": if self.thinking.is_some() { "thinking" } else if self.listening { "listening" } else { "speaking" },
                     "left": home, "right": cont, "stop": {"action": "stop", "label": "Stop"},
-                    "buttons": self.buttons.iter().map(|(a, label)| json!({"action": a, "label": label})).collect::<Vec<_>>(),
+                    "buttons": self.buttons.iter().map(|a| json!({"action": a, "label": match *a {
+                        "yes" => t(l, "Yes", "Sì"),
+                        "choices" => t(l, "Show choices", "Mostra scelte"),
+                        "later" => t(l, "Later", "Dopo"),
+                        "no" => "No".into(),
+                        _ => "Stop".into(),
+                    }})).collect::<Vec<_>>(),
                 }),
             }
         };
@@ -1949,6 +1951,7 @@ mod tests {
         let mut c = on_the_plan();
         let o = thought(&mut c, "sì dai mi sembra buono approvalo pure", "it", "", json!({"kind": "approve"}));
         assert_eq!((&o["send"], &o["say"]), (&json!([]), &json!("È un sì?")));
+        assert_eq!(o["screen"]["buttons"][0]["label"], "Sì", "the buttons too");
         spoken(&mut c);
         assert_eq!(c.call(&json!({"heard": "sì"}))["send"][0]["body"]["op"]["op"], "approve_plan");
         // And a kind nobody knows does nothing at all.

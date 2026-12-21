@@ -192,6 +192,14 @@ void main() {
     }
     expect(told.length, quiet, reason: 'eight seconds later it has said nothing');
     await shot('6-quiet');
+    t.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+    await t.pump(const Duration(milliseconds: 600));
+    await shot('7-dark');
+    await tap('Parla');
+    await until(() => mode() == 'listening', 'listens');
+    await shot('8-dark-listening');
+    await tap('Stop');
+    t.platformDispatcher.clearPlatformBrightnessTestValue();
 
     // The device's own voice, once: it is there, in both languages, and says when it has finished.
     for (final (l, words) in [('it', 'Tutto a posto.'), ('en', 'All good.')]) {
