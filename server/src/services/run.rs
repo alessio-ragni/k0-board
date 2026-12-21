@@ -658,6 +658,11 @@ impl Runner for Sandbox {
         Ok(())
     }
     fn http(&self, req: &HttpReq) -> Result<HttpResp, String> {
+        // A k0 Cloud on this same computer, named on purpose by a test: nothing goes out.
+        let own = std::env::var("K0_CLOUD_URL").is_ok_and(|u| u.starts_with("http://127.0.0.1:") && req.url.starts_with(&format!("{u}/")));
+        if own {
+            return Real.http(req);
+        }
         say(&format!("fetch {}", req.url));
         Err("network blocked by the contract sandbox".into())
     }

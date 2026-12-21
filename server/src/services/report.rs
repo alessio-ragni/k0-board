@@ -288,3 +288,42 @@ pub fn api(app: &App, req: &Req) -> Res {
         Err(why) => send(200, json!({"state": "waiting", "id": id, "why": why})),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Config;
+    use crate::services::run::{Child, HttpReq, HttpResp, Output, Real, Runner, SpawnOpts};
+
+    /// The machine, for asking programs their version and nothing else.
+    struct Versions;
+    impl Runner for Versions {
+        fn run(&self, cmd: &Cmd) -> Output {
+            let asks = ["--version", "-productVersion", "ver", "-r"];
+            if cmd.args.last().is_some_and(|a| asks.contains(&a.as_str())) { Real.run(cmd) } else { Output::failure(1, vec![]) }
+        }
+        fn spawn(&self, _: &Cmd, _: &SpawnOpts) -> Result<Child, String> {
+            Err("nothing is spawned here".into())
+        }
+        fn signal(&self, _: i32, _: i32) -> Result<(), i32> {
+            Err(3)
+        }
+        fn http(&self, _: &HttpReq) -> Result<HttpResp, String> {
+            Err("no network here".into())
+        }
+    }
+
+    #[test]
+    fn the_versions_are_those_of_this_computer() {
+        let dir = crate::testing::temp_dir("report-versions");
+        let app = App::open_with(Config::scratch(&dir), std::sync::Arc::new(Versions)).unwrap();
+        let text = compose(&app);
+        let line = |k: &str| text.lines().find_map(|l| l.strip_prefix(k)).unwrap_or_default().to_string();
+        println!("{text}");
+        assert!(line("System: ").chars().any(|c| c.is_ascii_digit()) && !line("System: ").contains('?'), "{text}");
+        assert_eq!(line("Account: "), "k0 Cloud is switched off here");
+        assert!(line("Git: ") == "not found" || line("Git: ").contains(char::is_numeric), "{text}");
+        assert!(text.ends_with("Nothing was written down.\n"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}

@@ -89,8 +89,12 @@ impl ReportView {
         match got {
             Ok(a) if a.code == 200 => {
                 let mut now = read(&a.json());
-                // The text stays the one first shown: it must not change under who is reading it.
-                now.text = self.said.text.take().or(now.text);
+                // The text stays the one first shown: it must not change under who is reading it. Only
+                // signing in, or being let in, has it made again: it says how the account stands.
+                now.text = match self.said.text.take() {
+                    Some(_) if now.account != self.said.account => None,
+                    shown => shown.or(now.text),
+                };
                 self.said = now;
                 if self.trouble.as_deref() == Some(NOBODY) {
                     self.trouble = None;
@@ -313,7 +317,7 @@ impl Render for ReportView {
 mod tests {
     use super::*;
 
-    #[test]
+    #[::core::prelude::v1::test]
     fn what_the_server_says() {
         let said = read(&json!({
             "text": "k0 1.5.0\n", "account": "in",

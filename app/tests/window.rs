@@ -3122,12 +3122,16 @@ fn settings_and_sizes() {
     assert!(!settings::read().0.notifications, "notifications are switched off from the page");
     r.click("notifications-on");
     assert!(!settings::read().0.handover_autostart, "handovers wait for a click unless switched on");
+    // Further down the page: scrolled to, as a person would.
+    r.on(|w, cx| {
+        w.render_frame(cx);
+        w.scroll("notifications-on", ScrollDelta::Pixels(point(px(0.), px(-200.))), cx);
+    });
     r.click("handover-autostart-on");
     assert!(settings::read().0.handover_autostart, "handovers start by themselves once switched on");
     r.click("handover-autostart-off");
     assert!(!settings::read().0.handover_autostart);
     assert!(settings::read().0.closing_summary, "the closing summary is on until switched off");
-    // Further down the page: scrolled to, as a person would.
     r.on(|w, cx| {
         w.render_frame(cx);
         w.scroll("handover-autostart-on", ScrollDelta::Pixels(point(px(0.), px(-300.))), cx);
@@ -4001,7 +4005,7 @@ fn a_problem_reported() {
         r.cx.update(|cx| d.read(cx).extra().unwrap().read(cx).report().cloned().unwrap())
     };
     let view = page(&mut r);
-    wait_for(&mut r, "the text", |r| r.cx.update(|cx| view.read(cx).said().text.is_some()));
+    wait_for(&mut r, "the text", |r| r.cx.update(|cx| view.read(cx).said().account == "in" && view.read(cx).said().text.is_some()));
     assert!(!shown(&mut r, "report-text"), "only for whoever asks");
     r.click("report-show");
     let text = label_of(&mut r, "report-text");

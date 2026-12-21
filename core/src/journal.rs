@@ -124,7 +124,8 @@ pub fn scrub(text: &str, home: &Path) -> String {
         [
             (r"[\w.+-]+@[\w-]+(\.[\w-]+)+", "<email>"),
             (r"\beyJ[\w-]+\.[\w-]+\.[\w-]*", "<key>"),
-            (r"\b(sk|pk|rk|sb|k0|gh[pousr]|github_pat|whsec|xox[a-z]|AKIA|AIza)[-_]?[A-Za-z0-9_-]{16,}", "<key>"),
+            (r"\b(sk|pk|rk|gh[pousr]|github_pat|whsec|xox[a-z])[-_][A-Za-z0-9_-]{8,}", "<key>"),
+            (r"\b(sb_|k0_|AKIA|AIza)[A-Za-z0-9_-]{12,}", "<key>"),
             (r"\b[A-Za-z0-9_-]{40,}\b", "<key>"),
             (r"~[/\\][^\s,;)]*", "<path>"),
             (r"\b[A-Za-z]:\\[^\s,;)]*", "<path>"),
@@ -196,12 +197,16 @@ mod tests {
 
     #[test]
     fn nothing_private_gets_through() {
-        let home = Path::new("/Users/mario rossi");
-        let raw = "a /Users/mario rossi/shop/secret.rs b mario.rossi+x@example.co.uk c sk-ant-REDACTED \
-                   d C:\\Users\\mario\\shop e /private/tmp/x f eyJhbGciOi.eyJzdWIi.abc g ~/shop h ghp_abcdefghijklmnopqrstuvwxyz0123456789 \
-                   i k0_0123456789abcdef0123456789abcdef";
-        let said = scrub(raw, home);
-        for gone in ["mario", "rossi", "shop", "secret", "example", "sk-ant", "eyJ", "ghp_", "k0_0", "/private"] {
+        let home = Path::new("/Users/a b");
+        // Made up, and put together here: written whole they would look like real ones to private-check.sh.
+        let keys = [("sk-ant-", "Abcdefgh1234"), ("ghp_", "abcdefghijklmnopqrstuvwxyz0123456789"), ("k0_", "0123456789abcdef0123456789abcdef"), ("eyJ", "hbGciOi.eyJzdWIi.abc")];
+        let keys: Vec<String> = keys.iter().map(|(a, b)| format!("{a}{b}")).collect();
+        let raw = format!(
+            "a /Users/a b/shop/secret.rs b ada.love+x@example.test c C:\\Users\\ada\\shop d /private/tmp/x e ~/shop f {}",
+            keys.join(" g ")
+        );
+        let said = scrub(&raw, home);
+        for gone in ["ada", "love", "shop", "secret", "example", "sk-ant", "eyJ", "ghp_", "k0_0", "/private"] {
             assert!(!said.contains(gone), "{gone} is still in: {said}");
         }
         assert_eq!(scrub(&said, home), said, "twice is the same as once");

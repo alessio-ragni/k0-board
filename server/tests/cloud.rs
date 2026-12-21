@@ -1437,17 +1437,19 @@ fn a_cloud_without_that_door_keeps_the_report_here() {
 #[test]
 fn a_file_taken_away_in_the_cloud_goes_from_here_too() {
     let w = world("report-swept");
-    w.sb.lock().unwrap().next_ticket = Some(1);
-    w.link_up(1);
+    w.sb.lock().unwrap().next_ticket = Some(5);
+    w.sign_in();
+    w.from_client("ticket", 1, json!({"key_num": 4, "original": "x", "requested_at": 1000}));
     let row = |n: u32| json!({"ticket_id_uid": uid(1), "name": "k0-report.txt", "mime": "text/plain", "size": 4, "storage_path": format!("ws1/{}/{}", uid(1), uid(n)), "at": 1});
     w.sb.lock().unwrap().files.push((format!("ws1/{}/{}", uid(1), uid(9)), b"text".to_vec()));
     w.from_client("ticket_attachment", 9, row(9));
     w.round();
     let file = w.app.cfg.k0_home.join("cache/attachments").join(uid(1)).join(format!("{}.txt", uid(9)));
     assert!(file.is_file(), "{}", file.display());
-    let before = w.outbox();
     w.gone("ticket_attachment", 9);
     w.round();
     assert!(!file.exists());
-    assert_eq!(w.outbox(), before, "and nothing goes back up about it");
+    w.round();
+    let there = w.sb.lock().unwrap().record(&format!("ticket_attachment:{}", uid(9))).cloned().unwrap();
+    assert_eq!((&there["deleted"], &there["machine"]), (&json!(true), &json!("portal")), "and it is not put back");
 }

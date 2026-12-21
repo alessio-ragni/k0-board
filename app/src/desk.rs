@@ -2352,6 +2352,14 @@ impl DeskView {
                     .child(div().text_2xl().font_weight(FontWeight::SEMIBOLD).child("Settings"))
                     // The version and its update, as Cursor has them: one line, one button.
                     .child(row("Updates", "k0 looks for a newer version when it starts and every hour, and downloads it by itself.").child(updates_row(cx)))
+                    .child(row("Problems", "Something in k0 does not work as it should? Tell whoever makes it: you see what is sent, and nothing leaves before you press Send.").child(
+                        div().flex().child(
+                            Button::new("settings-report")
+                                .label("Report a Problem…")
+                                .outline()
+                                .on_click(cx.listener(|this, _, _, cx| this.open_page(Kind::Report, cx))),
+                        ),
+                    ))
                     .children(self.projects.clone())
                     .child(row("Theme", "Light, dark, or as the Mac is.").child(div().flex().gap_2().children(
                         ThemeChoice::ALL.map(|choice| {
@@ -2415,14 +2423,6 @@ impl DeskView {
                                 .child(div().w(px(120.)).flex_none().font_weight(FontWeight::MEDIUM).child(how))
                                 .child(div().child(*what))
                         })),
-                    ))
-                    .child(row("Problems", "Something in k0 does not work as it should? Tell whoever makes it: you see what is sent, and nothing leaves before you press Send.").child(
-                        div().flex().child(
-                            Button::new("settings-report")
-                                .label("Report a Problem…")
-                                .outline()
-                                .on_click(cx.listener(|this, _, _, cx| this.open_page(Kind::Report, cx))),
-                        ),
                     ))
                     .child(row("k0's server", "Where the board is read from.").child(
                         div().text_sm().child(server_said(&serving::role(cx), cx.try_global::<serving::Serving>().map_or_else(serving::port, |s| s.port))),
