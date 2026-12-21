@@ -2757,6 +2757,9 @@ fn enter_finds_the_question_left() {
     r.press("enter");
     assert_eq!(at(&mut r), Some(0), "back to the one skipped");
     assert_eq!(r.phase(), Phase::Waiting);
+    // Past its two choices, which Enter would pick, to the box for one's own words.
+    r.press("down");
+    r.press("down");
     r.press("enter");
     assert_eq!(at(&mut r), Some(0), "the only one missing: Enter on it, empty, stays");
     assert_eq!(r.phase(), Phase::Waiting, "and sends nothing");

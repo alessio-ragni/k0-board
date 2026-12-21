@@ -110,6 +110,8 @@ void main() {
     await settle();
     await tap(find.text('Send'));
     await until(find.textContaining('Queued — goes after you answer', findRichText: true));
+    // Answer is there only once every question has its answer.
+    expect(find.text('Answer'), findsNothing);
     await tap(find.text('Next question →'));
     await tap(find.text('Large'));
     await shot('08-last-question');
