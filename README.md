@@ -2,7 +2,7 @@
 
 k0 in one window: the board of stories, the Claude Code sessions working on them, the search,
 the settings and k0's other pages — with k0's server inside the app. A prototype: private,
-unsigned, and on its way to replacing the old k0 (Node server, web board, two Swift apps).
+and on its way to replacing the old k0 (Node server, web board, two Swift apps).
 
 It is a native program, written in Rust and drawn by [GPUI](https://github.com/zed-industries/gpui),
 the engine of the Zed editor. There is no browser inside. It starts the `claude` already installed
@@ -293,7 +293,9 @@ gives — and says
 the new one takes its place — `~/Applications/k0.app` once installed — starts, and reopens every
 tab on its conversation. A tag `vX.Y.Z`
 makes `.github/workflows/release.yml` build the Mac's zip and the Windows installer, try them, and publish the
-release when it has both: a version comes out for the two together, or not at all.
+release when it has both: a version comes out for the two together, or not at all. The Mac's is signed with a
+Developer ID certificate, after Apple has checked the app, so macOS opens it without a warning
+([docs/mac.md](docs/mac.md) says what that takes).
 
 On Windows the installer puts the new one in place, with nothing to see: it waits for k0 to be gone, and
 starts it again. When it cannot, the k0 of before opens again and says so; `updates\install.log` says why.
@@ -363,8 +365,13 @@ version brings them up to date. One that was there already, or that you changed,
 `scripts/windows/k0.iss` makes the installer with Inno Setup, for the person alone and with no administrator:
 `.github/workflows/build.yml`, started by hand, tries it on Windows — installed, opened, updated by itself from a
 release made up there, uninstalled — and leaves it among its files; a release carries it. It
-is not signed yet, so Windows warns before opening it. It is installed by hand once: from then on k0 updates
+is not signed, so Windows can warn before opening it. It is installed by hand once: from then on k0 updates
 itself, as on the Mac. k0 1.4.0 could not yet, and needs the next installer by hand.
+
+Before it is published
+Microsoft Defender looks at it, and one it takes for a threat does not go out. That says nothing certain about the
+Defender of somebody's computer, which also asks Microsoft online: when one takes k0 for a virus, the file is
+reported to Microsoft as a mistake ([docs/windows-false-alarm.md](docs/windows-false-alarm.md)).
 
 ## k0's server, one at a time
 

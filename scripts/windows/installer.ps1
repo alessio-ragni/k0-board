@@ -1,6 +1,6 @@
-# Makes the installer out of target\release\k0-desk.exe, signs both when there is a certificate, and
-# tries it: installed, opened on a home of its own where nobody has used k0, asked, updated by itself
-# from a release made up here, uninstalled.
+# Makes the installer out of target\release\k0-desk.exe, signs both when there is a certificate, has
+# Microsoft Defender look at both, and tries it: installed, opened on a home of its own where nobody has
+# used k0, asked, updated by itself from a release made up here, uninstalled.
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..\..')
 $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
@@ -22,6 +22,34 @@ Sign 'target\release\k0-desk.exe'
 if ($LASTEXITCODE) { throw 'the installer was not made' }
 $setup = "dist\k0-$version-windows-setup.exe"
 Sign $setup
+
+# What Defender says of a file: 0 clean, 2 a threat. Nothing is taken away, and the folders the machine
+# excludes (GitHub's excludes its whole disk) are looked at all the same.
+$defender = Get-ChildItem "$env:ProgramData\Microsoft\Windows Defender\Platform\*\MpCmdRun.exe" -ErrorAction SilentlyContinue |
+  Sort-Object { [version]($_.Directory.Name -replace '-.*') } | Select-Object -Last 1 -ExpandProperty FullName
+if (-not $defender) { $defender = "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" }
+if (-not (Test-Path $defender)) { throw 'no Microsoft Defender here: the installer cannot be checked' }
+function Look($file) {
+  $out = & $defender -Scan -ScanType 3 -File $file -DisableRemediation 2>&1 | Out-String
+  @{ Code = $LASTEXITCODE; Said = $out }
+}
+& $defender -SignatureUpdate | Out-Null
+if ($LASTEXITCODE) { Write-Warning 'Defender could not be brought up to date: it looks with what it knows' }
+
+# First a file made to be found (EICAR, harmless, in two halves so that this script is not it): a check
+# that finds nothing in it would find nothing in k0 either.
+$bait = Join-Path ([IO.Path]::GetTempPath()) 'k0-defender-bait.com'
+[IO.File]::WriteAllText($bait, 'X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD-' + 'ANTIVIRUS-TEST-FILE!$H+H*')
+$found = Look $bait
+$taken = -not (Test-Path $bait)
+Remove-Item $bait -Force -ErrorAction SilentlyContinue
+if ($found.Code -ne 2 -and -not $taken) { throw "Defender does not work here, the installer is not checked: $($found.Said)" }
+
+foreach ($file in 'target\release\k0-desk.exe', $setup) {
+  $seen = Look (Resolve-Path $file).Path
+  if ($seen.Code) { throw "Defender does not pass ${file} ($($seen.Code)): $($seen.Said)" }
+  Write-Host "Defender finds nothing in $file"
+}
 
 $run = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
 if ($run.ExitCode) { throw "it did not install: $($run.ExitCode)" }

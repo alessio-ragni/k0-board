@@ -7,7 +7,9 @@
 #                waits until no session is working and reopens every tab (--now installs anyway).
 #   --debug      a debug build instead of release
 #   --no-build   bundle the k0-desk binary already built, without running cargo
-#   --ad-hoc     sign ad hoc even if k0's local signing certificate exists
+#   --release    sign for other people's Macs: with the Developer ID certificate or not at all, and
+#                with Apple's timestamp. `scripts/mac-notarize.sh` comes after.
+#   --ad-hoc     sign ad hoc even if there is a certificate
 #   --dev        build "k0 Dev" instead: the same k0 under another name and identifier, beside the
 #                one you work in, on the same server and database, with no Dictate, no updates,
 #                no menu bar. It goes to ~/Applications/k0 Dev.app and is started again at once,
@@ -18,21 +20,25 @@
 #
 # CARGO_TARGET_DIR is honoured; K0_DESK_DIST changes where the bundle is written (default dist).
 #
-# Signing mirrors k0's dictate/build.sh: with the certificate "k0 local signing" that k0 made in
-# <k0 home>/dictate/signing.keychain-db, both apps are signed with it, so a rebuild keeps the
-# Microphone and Accessibility grants of k0 Dictate (and the notification permission of k0).
-# Without it, ad hoc: good for this Mac only, and every changed build asks for those again.
-# This script never creates the certificate.
+# Signing takes the first of these there is:
+#   1. the "Developer ID Application" certificate of k0's team, in a keychain on the user's list. It
+#      is what a release has, so a build and a release are the same app to macOS, and k0 Dictate
+#      keeps its Microphone and Accessibility grants going from one to the other;
+#   2. "k0 local signing", which the old k0 made in <k0 home>/dictate/signing.keychain-db: the
+#      grants last from build to build, on this Mac;
+#   3. ad hoc: good for this Mac only, and every changed build asks for those again.
+# This script never creates a certificate.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-install=false profile=release build=true adhoc=false now=false dev=false front=false
+install=false profile=release build=true adhoc=false release=false now=false dev=false front=false
 for arg in "$@"; do
   case "$arg" in
     --install) install=true ;;
     --debug) profile=debug ;;
     --no-build) build=false ;;
     --ad-hoc) adhoc=true ;;
+    --release) release=true ;;
     --now) now=true ;;
     --dev) dev=true ;;
     --front) front=true ;;
@@ -40,6 +46,11 @@ for arg in "$@"; do
     *) echo "unknown option: $arg" >&2; exit 2 ;;
   esac
 done
+
+if $release && { $adhoc || $dev || [ "$profile" = debug ]; }; then
+  echo "--release goes with none of --ad-hoc, --dev, --debug" >&2
+  exit 2
+fi
 
 target="${CARGO_TARGET_DIR:-target}"
 # Absolute: mac/dictate/build.sh works from its own folder, so a relative "target" would land in
@@ -101,47 +112,68 @@ else
   echo "warning: k0 Dictate could not be built — this k0 has no dictation" >&2
 fi
 
-# The identity to sign with, as k0 finds it.
+# The identity to sign with. The team is the one app/src/update.rs knows a release by.
+team=9LWY4G2YYT
 k0_home="${K0_HOME:-$HOME/.k0}"
 keychain="$k0_home/dictate/signing.keychain-db"
 passfile="$k0_home/dictate/signing.pass"
-signer=-
-if ! $adhoc && [ -f "$keychain" ] && [ -f "$passfile" ] &&
+kind="ad hoc" signer=-
+developer="$(security find-identity -v -p codesigning | sed -n "s/^ *[0-9]*) \([0-9A-F]\{40\}\) \"Developer ID Application: .*($team)\"\$/\1/p" | head -1)"
+if $adhoc; then
+  :
+elif [ -n "$developer" ]; then
+  kind="Developer ID" signer="$developer"
+elif $release; then
+  echo "error: no \"Developer ID Application\" certificate of team $team here: a release is not signed any other way" >&2
+  exit 1
+elif [ -f "$keychain" ] && [ -f "$passfile" ] &&
   security unlock-keychain -p "$(cat "$passfile")" "$keychain" 2>/dev/null &&
   security find-identity -p codesigning "$keychain" 2>/dev/null | grep -q '"k0 local signing"'; then
-  signer="k0 local signing"
+  kind="k0 local signing" signer="k0 local signing"
 fi
 
 # With a fixed identifier: it is what System Settings shows the permissions under. codesign finds
-# an identity only in a keychain on the user's list, so k0's is put on it for the length of the
-# signatures and the list is put back as it was. A minute at most per signature.
-sign() { # <path> <identifier>
-  if [ "$signer" != - ]; then
-    /usr/bin/perl -e 'alarm 60; exec @ARGV' codesign --force --timestamp=none --keychain "$keychain" \
-      --sign "$signer" --identifier "$2" "$1" && return 0
-    # Signed ad hoc, Dictate loses its Microphone and Accessibility grants and macOS stops it at
-    # once: better no app than one whose dictation dies without a word. --ad-hoc says so on purpose.
-    echo "error: signing $1 with \"$signer\" failed; run again, or pass --ad-hoc to accept losing dictation's permissions" >&2
-    exit 1
-  fi
-  codesign --force --sign - --identifier "$2" "$1"
+# an identity only in a keychain on the user's list, so k0's own is put on it for the length of the
+# signatures and the list is put back as it was. A few minutes at most per signature: codesign
+# waits for ever when macOS asks to use the key and nobody answers.
+sign() { # <path> <identifier> <entitlements>
+  local how=()
+  case "$kind" in
+    # The hardened runtime is what Apple asks of an app it checks, and it refuses the microphone and
+    # Terminal to an app that does not declare them. Apple's timestamp only on a release: it takes
+    # the network, and changes nothing of who the app is.
+    "Developer ID")
+      how=(--options runtime --entitlements "$3")
+      if $release; then how+=(--timestamp); else how+=(--timestamp=none); fi
+      ;;
+    "k0 local signing") how=(--timestamp=none --keychain "$keychain") ;;
+    *)
+      codesign --force --sign - --identifier "$2" "$1"
+      return
+      ;;
+  esac
+  /usr/bin/perl -e 'alarm 180; exec @ARGV' codesign --force "${how[@]}" --sign "$signer" --identifier "$2" "$1" && return 0
+  # Signed ad hoc, Dictate loses its Microphone and Accessibility grants and macOS stops it at
+  # once: better no app than one whose dictation dies without a word. --ad-hoc says so on purpose.
+  echo "error: signing $1 with \"$kind\" failed; run again, or pass --ad-hoc to accept losing dictation's permissions" >&2
+  exit 1
 }
 
-if [ "$signer" != - ]; then
+if [ "$kind" = "k0 local signing" ]; then
   LIST=()
   while IFS= read -r k; do LIST+=("$k"); done < <(security list-keychains -d user | sed 's/^[[:space:]]*"//; s/"$//')
   trap 'security list-keychains -d user -s "${LIST[@]}"' EXIT
   security list-keychains -d user -s "${LIST[@]}" "$keychain"
 fi
 # Inside out: the helper first, so k0's signature seals a signed helper.
-if [ -d "$helper" ]; then sign "$helper" com.k0.dictate; fi
-sign "$app" "$bundle_id"
-if [ "$signer" != - ]; then
+if [ -d "$helper" ]; then sign "$helper" com.k0.dictate mac/dictate/K0Dictate.entitlements; fi
+sign "$app" "$bundle_id" mac/k0.entitlements
+if [ "$kind" = "k0 local signing" ]; then
   security list-keychains -d user -s "${LIST[@]}"
   trap - EXIT
 fi
 codesign --verify --deep --strict "$app"
-echo "Signed: ${signer/#-/ad hoc}"
+echo "Signed: $kind"
 
 # k0 at work: its sessions are not cut off. The build waits in updates/local/ for k0's Restart.
 # ps, not pgrep: pgrep does not see k0 from inside a sandboxed session.

@@ -97,7 +97,9 @@ shows **Update k0**; the user presses it when it suits them, and every tab comes
 closed the script would replace the app at once: do not run it, say so, and wait.
 
 Check the staged copy, not the hope: its version in `Info.plist`, `codesign --verify --deep
---strict`, and *k0 local signing* as its authority (signed ad hoc, Dictate loses its permissions).
+--strict`, and its authority: *Developer ID Application* when this Mac has that certificate, *k0 local
+signing* when it does not (signed ad hoc, Dictate loses its permissions). This zip is to be tried here: the
+one people download is made, and checked by Apple, by the release workflow.
 
 **7½ · k0 Mobile, on the phones.** After the button, so the phones carry what was pushed:
 

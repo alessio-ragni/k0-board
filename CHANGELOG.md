@@ -18,6 +18,13 @@ backwards.
 
 - **A new version comes out for the Mac and Windows together**, or it does not come out. Until now the Mac's could
   be there with nothing for Windows.
+- **On a Mac, k0 opens without macOS standing in the way.** It is signed by its developer, Alessio Ragni, and
+  checked by Apple before it comes out; until now macOS refused it at first and you had to insist. The first
+  update to a signed version makes macOS ask once more for the Microphone and Accessibility, if you dictate; the
+  ones after it do not.
+- **k0 for Windows is looked at by Microsoft Defender before it comes out**, and a version it takes for a threat is
+  not published. It is still not signed, so Windows can warn before opening it, and the antivirus of a computer can
+  still be wrong about it: tell us, and we report the mistake to Microsoft.
 
 ## [1.4.0] — 2026-12-21
 
