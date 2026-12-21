@@ -511,6 +511,10 @@ scripts/mac-app.sh --install     # ~/Applications/k0.app (an old ~/Applications/
 cargo run -- <folder>            # straight into a folder (debug, no notifications, no Dictate)
 ```
 
+Building and testing leave tens of gigabytes behind. `scripts/clean.sh` takes them away and keeps the builds
+(`--dry` only says what would go); the next build is made from nothing, and takes longer. Both release commands
+end with it.
+
 The app was called K0 Desk before 1.0.0. Its bundle identifier, `com.k0-board.desk`, did not change,
 so the permissions and notifications macOS gave it carry over; its program, its folder
 (`~/.k0-desk`) and its `K0_DESK_*` variables kept the old name too.

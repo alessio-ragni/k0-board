@@ -122,11 +122,25 @@ has `com.apple.developer.carplay-voice-based-conversation` when it is on.
 **9 · Nothing got out.** `git ls-remote origin main` has not moved, there is no tag `vx.y.z`, and
 `gh release list` still has the old version as Latest.
 
+**10 · Leave no gigabytes.** The last thing, once the button, the phones and the zip are there, and always,
+even when an earlier step went red and the release stopped:
+
+```bash
+scripts/clean.sh           # --dry says what would go
+```
+
+It takes away what compiling left (`target/`, `mobile/app/build`, build folders under the temporary ones, what
+the tests left) and keeps the builds: `dist/`, the k0 in use, the one behind **Update k0**. When it says that
+something is being built, another session is at work: wait for it to end and run it again, never delete by
+hand under it; if it does not end, say in the report how much is still there. A tool installed only for this run
+(a compiler, a simulator) is uninstalled too. A build made elsewhere goes under a folder whose name begins with
+`k0` in the temporary one, or the script cannot find it.
+
 ## Reporting back
 
 In the user's language, short: the number and why that one; what is new, in their words; the
 addresses on localhost worth opening; where the built files are; that the button is there; what was
-not tried. Then the lights, as below. Last line: when it is right, `/release-public`.
+not tried; how many gigabytes were given back. Then the lights, as below. Last line: when it is right, `/release-public`.
 
 ## The lights
 
