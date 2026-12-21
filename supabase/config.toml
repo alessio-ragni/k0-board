@@ -449,3 +449,7 @@ entrypoint = "./functions/notify/index.js"
 [functions.webhook]
 verify_jwt = false
 entrypoint = "./functions/webhook/index.js"
+
+[functions.sweep]
+verify_jwt = false
+entrypoint = "./functions/sweep/index.js"
