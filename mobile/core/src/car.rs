@@ -10,6 +10,11 @@
 //! something is pressed, unless Continuous is on; then only who is blocked, the longest wait first,
 //! never interrupting. A plan, a permission or a closing goes only with a clear yes to that very
 //! question, decided here and not by a model.
+//!
+//! What is said is understood twice over. Numbers, yes, no, later and stop are understood here, at
+//! once. Anything else is asked of the Claude kept warm on the Mac (`think`), which answers the
+//! driver or says what it thinks they want; [`Car::proposed`] decides what of that is done. When it
+//! does not answer, the words are taken as they are ([`Car::plainly`]).
 
 use std::collections::HashMap;
 
@@ -44,9 +49,18 @@ enum Screen {
 #[derive(Clone, PartialEq, Debug)]
 enum Need {
     /// The questions, each with its choices, and the answers gathered so far.
-    Questions { id: String, qs: Vec<(String, Vec<String>, bool)>, at: usize, said: Vec<(String, String)> },
-    Plan { id: String },
-    Permission { id: String },
+    Questions {
+        id: String,
+        qs: Vec<(String, Vec<String>, bool)>,
+        at: usize,
+        said: Vec<(String, String)>,
+    },
+    Plan {
+        id: String,
+    },
+    Permission {
+        id: String,
+    },
     Stopped,
     Turn,
     Review,
@@ -56,9 +70,18 @@ enum Need {
 
 #[derive(Clone, PartialEq, Debug)]
 enum Topic {
-    Session { key: String, need: Need },
+    Session {
+        key: String,
+        need: Need,
+    },
     /// A new story, a step at a time: what, where, what kind, then a yes.
-    Story { text: String, repo: Option<(String, String)>, kind: Option<String>, made: bool },
+    Story {
+        text: String,
+        title: Option<String>,
+        repo: Option<(String, String)>,
+        kind: Option<String>,
+        made: bool,
+    },
     /// Talk was pressed: k0 listens first.
     Talk,
     /// Something to say, and then nothing to wait for.
@@ -67,6 +90,11 @@ enum Topic {
 
 pub struct Car {
     lang: Lang,
+    /// Whether the driver has spoken: until then k0 speaks the language of the session.
+    heard_them: bool,
+    /// What was said and is being thought about, and which time it is: a late answer is not taken.
+    thinking: Option<String>,
+    thought: usize,
     stories: Vec<Value>,
     repos: Vec<(String, String)>,
     /// The sessions followed live: who is blocked, so that a question is known before it is opened.
@@ -99,6 +127,9 @@ impl Default for Car {
     fn default() -> Self {
         Car {
             lang: Lang::En,
+            heard_them: false,
+            thinking: None,
+            thought: 0,
             stories: Vec::new(),
             repos: Vec::new(),
             talks: HashMap::new(),
@@ -181,8 +212,14 @@ impl Car {
     /// One event in, the whole car out.
     pub fn call(&mut self, ev: &Value) -> Value {
         if let Some(l) = ev["lang"].as_str() {
-            self.lang = if l.starts_with("it") { Lang::It } else { Lang::En };
+            // Whisper's names and the phones': "italian", "it-IT". Any other language changes nothing.
+            match l.get(..2) {
+                Some("it") => self.lang = Lang::It,
+                Some("en") => self.lang = Lang::En,
+                _ => {}
+            }
         }
+        self.heard_them |= ev["heard"].as_str().is_some_and(|h| words(h).len() > 1);
         if ev.get("home").is_some() {
             self.home(&ev["home"]);
         } else if ev.get("history").is_some() {
@@ -201,6 +238,8 @@ impl Car {
             self.heard(h.trim());
         } else if ev["spoken"] == true {
             self.spoken();
+        } else if ev["interrupt"] == true {
+            self.interrupted();
         } else if ev.get("done").is_some() {
             self.done(&ev["done"]);
         }
@@ -227,9 +266,11 @@ impl Car {
             .map(|st| s(st, "session").to_string())
             .filter(|x| !x.is_empty())
             .collect();
+        self.follow_topic();
         self.talks.retain(|k, _| self.follow.contains(k));
         self.later.retain(|(k, at)| self.stories.iter().any(|s| self::s(s, "key") == k && since(s) == *at));
-        if self.cont && self.topic.is_none() {
+        // Only out of the quiet: never over a list somebody is looking at.
+        if self.cont && self.topic.is_none() && self.screen == Screen::Home {
             self.next_blocked();
         }
     }
@@ -238,7 +279,9 @@ impl Car {
     fn history(&mut self, h: &Value) {
         let session = s(h, "session").to_string();
         let talk = self.talks.entry(session.clone()).or_default();
-        talk.call(&json!({"do": "history", "lines": h["lines"], "model": h["model"], "effort": h["effort"], "cwd": h["cwd"]}));
+        talk.call(
+            &json!({"do": "history", "lines": h["lines"], "model": h["model"], "effort": h["effort"], "cwd": h["cwd"]}),
+        );
         self.arrived(&session);
     }
 
@@ -271,7 +314,8 @@ impl Car {
     fn tap(&mut self, a: &str, x: &Value) {
         let x = x.as_str().unwrap_or_default();
         match a {
-            "home" => self.go_home(),
+            "home" | "stop" => self.stop(),
+            "hush" => self.interrupted(),
             "group" => {
                 self.stop_talking();
                 self.screen = GROUPS.iter().find(|g| **g == x).map_or(Screen::Home, |g| Screen::List(g));
@@ -279,25 +323,21 @@ impl Car {
             "item" => self.open(x, true),
             "new" => self.new_story(),
             "talk" => {
-                if self.cont && self.next_blocked() {
-                    return;
-                }
+                self.stop_talking();
                 self.topic = Some(Topic::Talk);
                 self.voice(t(self.lang, "Listening", "Ti ascolto"), vec![("stop", self.word("Stop", "Stop"))]);
                 self.listening = true;
             }
             "continuous" => {
                 if self.cont {
-                    self.cont = false;
-                    self.go_home();
+                    self.stop();
                 } else {
                     self.drive();
                 }
             }
-            "yes" => self.heard(if self.lang == Lang::It { "sì" } else { "yes" }),
+            "yes" => self.heard("yes"),
             "no" => self.heard("no"),
             "later" => self.put_off(),
-            "stop" => self.go_home(),
             "choices" => {
                 self.stop_talking_keep_topic();
                 self.picks.clear();
@@ -335,7 +375,29 @@ impl Car {
         }
     }
 
+    /// Said or pressed, it stops everything: Continuous too, until it is turned on again.
+    fn stop(&mut self) {
+        self.cont = false;
+        self.go_home();
+    }
+
+    /// Somebody spoke over k0, or touched the wave: it is quiet at once, and listens.
+    fn interrupted(&mut self) {
+        if self.screen != Screen::Voice || self.thinking.is_some() {
+            return;
+        }
+        if matches!(self.topic, Some(Topic::Said) | None) {
+            self.topic = Some(Topic::Talk);
+        }
+        self.say = None;
+        self.then_listen = false;
+        self.listening = true;
+    }
+
     fn spoken(&mut self) {
+        if self.thinking.is_some() {
+            return;
+        }
         if std::mem::take(&mut self.then_listen) {
             self.listening = true;
             return;
@@ -355,13 +417,27 @@ impl Car {
 
     fn done(&mut self, d: &Value) {
         let tag = s(d, "tag");
+        if let Some(n) = tag.strip_prefix("think-") {
+            // Of something said before the last, or before a button was pressed: nobody waits for it.
+            if n.parse() != Ok(self.thought) {
+                return;
+            }
+            let Some(h) = self.thinking.take() else { return };
+            return if d["ok"] == true { self.proposed(&h, &d["body"]) } else { self.plainly(&h) };
+        }
         if d["ok"] != true {
             let why = s(d, "why");
-            self.utter(Topic::Said, format!("{} {why}", t(self.lang, "I couldn't do it:", "Non ci sono riuscito:")), false);
+            self.utter(
+                Topic::Said,
+                format!("{} {why}", t(self.lang, "I couldn't do it:", "Non ci sono riuscito:")),
+                false,
+            );
             return;
         }
         // A story just made: now it starts planning.
-        if tag == "story" && let Some(id) = d["body"]["id"].as_i64() {
+        if tag == "story"
+            && let Some(id) = d["body"]["id"].as_i64()
+        {
             self.send.push(json!({"tag": "start", "method": "POST", "path": format!("/api/story/{id}/start"), "body": {"command": "k0-plan"}}));
         }
     }
@@ -372,14 +448,22 @@ impl Car {
         let Some(st) = self.story(key).cloned() else { return self.go_home() };
         let session = s(&st, "session").to_string();
         let who = self.who(&st);
-        let summary = [s(&st, "spoken"), s(&st, "wants")].into_iter().find(|w| !w.trim().is_empty()).unwrap_or_default().trim().to_string();
+        let summary = [s(&st, "spoken"), s(&st, "wants")]
+            .into_iter()
+            .find(|w| !w.trim().is_empty())
+            .unwrap_or_default()
+            .trim()
+            .to_string();
         let ask = self.open_ask(&session);
         let need = match (s(&st, "stand"), ask) {
             ("stopped", _) => Need::Stopped,
             (_, Some(a)) => match a.kind {
                 AskKind::Questions(qs) => Need::Questions {
                     id: a.request_id,
-                    qs: qs.into_iter().map(|q| (q.text, q.choices.into_iter().map(|c| c.label).collect(), q.many)).collect(),
+                    qs: qs
+                        .into_iter()
+                        .map(|q| (q.text, q.choices.into_iter().map(|c| c.label).collect(), q.many))
+                        .collect(),
                     at: 0,
                     said: Vec::new(),
                 },
@@ -391,13 +475,23 @@ impl Car {
             _ if s(&st, "state") == "Review" => Need::Review,
             _ => Need::Turn,
         };
+        if !self.heard_them {
+            self.lang = lang_of(&format!("{summary} {}", self.detail(&st, &need))).unwrap_or(self.lang);
+        }
         let l = self.lang;
         let next = if self.cont && self.served > 1 && first { t(l, "Next. ", "La prossima. ") } else { String::new() };
         let head = if first { format!("{next}{who}, ") } else { String::new() };
         let (said, buttons, listen) = match &need {
-            Need::Loading => (format!("{head}{summary}"), vec![("later", self.word("Later", "Dopo")), ("stop", self.word("Stop", "Stop"))], false),
+            Need::Loading => (
+                format!("{head}{summary}"),
+                vec![("later", self.word("Later", "Dopo")), ("stop", self.word("Stop", "Stop"))],
+                false,
+            ),
             Need::Stopped => (
-                format!("{head}{}", t(l, "stopped halfway. Shall I tell it to go on?", "si è fermata a metà. Le dico di continuare?")),
+                format!(
+                    "{head}{}",
+                    t(l, "stopped halfway. Shall I tell it to go on?", "si è fermata a metà. Le dico di continuare?")
+                ),
                 self.yes_no(),
                 true,
             ),
@@ -405,38 +499,67 @@ impl Car {
                 format!(
                     "{head}{} {summary} {}",
                     t(l, "has its plan ready.", "ha pronto il piano."),
-                    t(l, "Shall I approve it, and let it go ahead without asking you?", "Lo approvo, e la lascio andare avanti senza chiederti niente?")
+                    t(
+                        l,
+                        "Shall I approve it, and let it go ahead without asking you?",
+                        "Lo approvo, e la lascio andare avanti senza chiederti niente?"
+                    )
                 ),
                 self.yes_no(),
                 true,
             ),
             Need::Permission { .. } => (
-                format!("{head}{} {summary} {}", t(l, "needs a permission.", "chiede un permesso."), t(l, "Shall I allow it, this once?", "Lo permetto, solo per questa volta?")),
+                format!(
+                    "{head}{} {summary} {}",
+                    t(l, "needs a permission.", "chiede un permesso."),
+                    t(l, "Shall I allow it, this once?", "Lo permetto, solo per questa volta?")
+                ),
                 self.yes_no(),
                 true,
             ),
             Need::Questions { qs, .. } => {
                 let intro = if qs.len() > 1 {
-                    format!("{} {}", t(l, &format!("has {} questions.", qs.len()), &format!("ha {} domande.", qs.len())), t(l, "The first:", "La prima:"))
+                    format!(
+                        "{} {}",
+                        t(l, &format!("has {} questions.", qs.len()), &format!("ha {} domande.", qs.len())),
+                        t(l, "The first:", "La prima:")
+                    )
                 } else {
                     t(l, "asks:", "chiede:")
                 };
                 let (q, c, many) = qs[0].clone();
                 self.offer(&c, many);
-                (format!("{head}{intro} {q} {}", self.read_out(&c, many)), vec![("choices", self.word("Show choices", "Mostra scelte")), ("later", self.word("Later", "Dopo"))], true)
+                (
+                    format!("{head}{intro} {q} {}", self.read_out(&c, many)),
+                    vec![
+                        ("choices", self.word("Show choices", "Mostra scelte")),
+                        ("later", self.word("Later", "Dopo")),
+                    ],
+                    true,
+                )
             }
             Need::Turn => (
-                format!("{head}{} {summary} {}", t(l, "has finished.", "ha finito."), t(l, "What shall I tell it?", "Cosa le dico?")),
+                format!(
+                    "{head}{} {summary} {}",
+                    t(l, "has finished.", "ha finito."),
+                    t(l, "What shall I tell it?", "Cosa le dico?")
+                ),
                 vec![("later", self.word("Later", "Dopo")), ("stop", self.word("Stop", "Stop"))],
                 true,
             ),
             Need::Review => (
-                format!("{head}{} {} {}", t(l, "is in review.", "è in revisione."), s(&st, "about"), t(l, "Shall I close the story?", "Chiudo la storia?")),
+                format!(
+                    "{head}{} {} {}",
+                    t(l, "is in review.", "è in revisione."),
+                    s(&st, "about"),
+                    t(l, "Shall I close the story?", "Chiudo la storia?")
+                ),
                 self.yes_no(),
                 true,
             ),
         };
         self.topic = Some(Topic::Session { key: key.to_string(), need });
+        self.follow_topic();
         self.title = format!("{} · {}", spoken(&st), s(&st, "repo"));
         self.buttons = buttons;
         self.screen = Screen::Voice;
@@ -445,10 +568,18 @@ impl Car {
 
     fn read_out(&self, choices: &[String], many: bool) -> String {
         let n = |i: usize| match self.lang {
-            Lang::En => ["One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight"].get(i).copied().unwrap_or("Next"),
-            Lang::It => ["Uno", "Due", "Tre", "Quattro", "Cinque", "Sei", "Sette", "Otto"].get(i).copied().unwrap_or("Poi"),
+            Lang::En => {
+                ["One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight"].get(i).copied().unwrap_or("Next")
+            }
+            Lang::It => {
+                ["Uno", "Due", "Tre", "Quattro", "Cinque", "Sei", "Sette", "Otto"].get(i).copied().unwrap_or("Poi")
+            }
         };
-        let l: Vec<String> = choices.iter().enumerate().map(|(i, c)| format!("{}, {}.", n(i), c.replace(" (Recommended)", ""))).collect();
+        let l: Vec<String> = choices
+            .iter()
+            .enumerate()
+            .map(|(i, c)| format!("{}, {}.", n(i), c.replace(" (Recommended)", "")))
+            .collect();
         let end = match (self.lang, many) {
             (Lang::En, false) => "Which one? Or tell me something else.",
             (Lang::En, true) => "Which ones? Or tell me something else.",
@@ -468,28 +599,253 @@ impl Car {
 
     fn heard(&mut self, h: &str) {
         let Some(topic) = self.topic.clone() else { return };
+        self.thinking = None;
         if h.is_empty() {
-            // Nothing said: in Continuous it waits for later, otherwise the buttons stay.
-            if self.cont {
-                return self.put_off();
-            }
-            return;
+            // Nothing said: in Continuous it waits for later, otherwise k0 stops listening.
+            return if self.cont && matches!(topic, Topic::Session { .. }) { self.put_off() } else { self.over() };
         }
+        if stop(h) {
+            return self.stop();
+        }
+        let at_once = match &topic {
+            Topic::Talk | Topic::Said => false,
+            Topic::Story { text, repo, kind, .. } => match (text.is_empty(), repo, kind) {
+                (true, ..) => false,
+                (_, None, _) => numbers(h, self.repos.len()).is_some() || named(h, &self.repos).is_some(),
+                (_, _, None) => TYPES.iter().any(|ty| words(h).contains(&kind_word(ty, self.lang))),
+                _ => yes(h) || no(h),
+            },
+            Topic::Session { need, .. } => {
+                later(h)
+                    || match need {
+                        Need::Questions { qs, at, .. } => {
+                            numbers(h, qs[*at].1.len()).is_some() || label(h, &qs[*at].1).is_some()
+                        }
+                        Need::Turn => go(h),
+                        Need::Loading => false,
+                        _ => yes(h) || no(h),
+                    }
+            }
+        };
+        if at_once { self.plainly(h) } else { self.think(h) }
+    }
+
+    /// What was said, taken as it is: a number, a yes, or whole words when Claude is not there.
+    fn plainly(&mut self, h: &str) {
+        let Some(topic) = self.topic.clone() else { return };
         match topic {
-            Topic::Talk => self.asked_first(h),
+            Topic::Talk | Topic::Said => self.asked_first(h),
             Topic::Story { .. } => self.story_heard(h),
-            Topic::Said => {}
             Topic::Session { key, need } => {
                 if later(h) {
                     return self.put_off();
                 }
                 let Some(st) = self.story(&key).cloned() else { return self.go_home() };
                 self.act(&st, h, need);
-                // Done with, until it moves on.
-                if !self.send.is_empty() {
-                    self.later.push((key, since(&st)));
-                }
+                self.dealt_with(&st);
             }
+        }
+    }
+
+    /// Done with, until it moves on.
+    fn dealt_with(&mut self, st: &Value) {
+        if !self.send.is_empty() {
+            self.later.push((s(st, "key").to_string(), since(st)));
+        }
+    }
+
+    // ── The Claude on the Mac ────────────────────────────────────────────────
+
+    fn think(&mut self, h: &str) {
+        self.thought += 1;
+        self.thinking = Some(h.to_string());
+        self.send.push(
+            json!({"tag": format!("think-{}", self.thought), "method": "POST", "path": "/api/drive/turn", "wait": 7,
+            "body": {"said": h, "state": self.state()}}),
+        );
+    }
+
+    /// What is in front of the driver, for Claude to answer from.
+    fn state(&self) -> Value {
+        let brief = |g: &str| -> Vec<Value> {
+            self.group(g).iter().take(12).map(|st| json!({"key": s(st, "key"), "name": spoken(st), "repo": s(st, "repo"), "needs": self.wants(st)})).collect()
+        };
+        let mut waiting = brief("approve");
+        waiting.extend(brief("answer"));
+        let now = match &self.topic {
+            Some(Topic::Session { key, need }) => self.story(key).map(|st| {
+                let needs = match need {
+                    Need::Questions { .. } => "an answer to its question",
+                    Need::Plan { .. } => "a yes to its plan",
+                    Need::Permission { .. } => "a yes to a permission",
+                    Need::Stopped => "to be told to go on: it stopped halfway",
+                    Need::Review => "a yes to close the story",
+                    Need::Turn | Need::Loading => "a word on what to do next: it has finished",
+                };
+                json!({"session": spoken(st), "repo": s(st, "repo"), "needs": needs, "detail": self.detail(st, need)})
+            }),
+            Some(Topic::Story { text, repo, kind, .. }) => Some(
+                json!({"needs": "what is missing of a new story", "so far": {"text": text, "repo": repo.as_ref().map(|r| &r.0), "type": kind}}),
+            ),
+            _ => None,
+        };
+        json!({"now": now, "waiting": waiting, "finished": brief("finished"), "repos": self.repos.iter().map(|r| &r.0).collect::<Vec<_>>()})
+    }
+
+    fn wants(&self, st: &Value) -> String {
+        [s(st, "spoken"), s(st, "wants"), s(st, "about")]
+            .into_iter()
+            .find(|w| !w.trim().is_empty())
+            .unwrap_or_default()
+            .trim()
+            .to_string()
+    }
+
+    /// All there is to know of what a session asks: the question with its choices, the plan, the
+    /// command, or the last thing it said.
+    fn detail(&self, st: &Value, need: &Need) -> String {
+        let session = s(st, "session");
+        let text = match self.open_ask(session).map(|a| a.kind) {
+            Some(AskKind::Questions(qs)) => {
+                let at = if let Need::Questions { at, .. } = need { *at } else { 0 };
+                qs.get(at).map_or(String::new(), |q| {
+                    let l: Vec<String> = q
+                        .choices
+                        .iter()
+                        .enumerate()
+                        .map(|(i, c)| format!("{}. {}: {}", i + 1, c.label, c.description))
+                        .collect();
+                    format!("{}\n{}", q.text, l.join("\n"))
+                })
+            }
+            Some(AskKind::Plan(plan)) => plan,
+            Some(AskKind::Permission { tool, about, detail }) => format!("{tool}: {about}\n{detail}"),
+            None => {
+                let said = self.talks.get(session).and_then(|t| {
+                    t.talk
+                        .items
+                        .iter()
+                        .rev()
+                        .find_map(|i| if let Item::Claude { text, .. } = i { Some(text.clone()) } else { None })
+                });
+                said.unwrap_or_else(|| self.wants(st))
+            }
+        };
+        text.chars().take(6000).collect()
+    }
+
+    /// What Claude made of it. It answers, or it says what it thinks is wanted: never both, and what
+    /// needs a yes is asked, whatever it says.
+    fn proposed(&mut self, h: &str, v: &Value) {
+        if self.heard_them {
+            self.lang = if s(v, "lang") == "en" { Lang::En } else { Lang::It };
+        }
+        let say = s(v, "say").trim().to_string();
+        if !say.is_empty() {
+            return self.speak(say, true);
+        }
+        let act = &v["do"];
+        let text = [s(act, "text"), h].into_iter().find(|w| !w.trim().is_empty()).unwrap_or_default().to_string();
+        let topic = self.topic.clone();
+        match (s(act, "kind"), topic) {
+            ("stop", _) => self.stop(),
+            ("later", Some(Topic::Session { .. })) => self.put_off(),
+            ("open", _) if self.story(s(act, "key")).is_some() => self.open(s(act, "key"), true),
+            ("finished", _) => self.tell_group("finished"),
+            ("waiting", _) => self.tell_group("waiting"),
+            ("story", topic) => {
+                let (repo, kind, before) = match topic {
+                    Some(Topic::Story { repo, kind, text, made: false, .. }) => (repo, kind, text),
+                    _ => (None, None, String::new()),
+                };
+                let title = Some(s(act, "title")).filter(|t| !t.is_empty()).map(title_of);
+                let repo = self.repos.iter().find(|r| r.0 == s(act, "repo")).cloned().or(repo);
+                let kind = TYPES.iter().find(|k| **k == s(act, "type")).map(|k| k.to_string()).or(kind);
+                let text = if s(act, "text").is_empty() && !before.is_empty() { before } else { text };
+                self.title = t(self.lang, "New story", "Nuova storia");
+                self.topic = Some(Topic::Story { text, title, repo, kind, made: false });
+                self.story_next();
+            }
+            (kind @ ("answer" | "say" | "change" | "approve"), Some(Topic::Session { key, need })) => {
+                let Some(st) = self.story(&key).cloned() else { return self.go_home() };
+                let session = s(&st, "session").to_string();
+                match (kind, need) {
+                    // Whatever it understood, the yes is asked for.
+                    ("approve", Need::Plan { .. } | Need::Permission { .. } | Need::Review | Need::Stopped) => {
+                        self.speak(t(self.lang, "Is that a yes?", "È un sì?"), true);
+                    }
+                    ("approve", _) => self.lost(),
+                    (_, Need::Questions { id, qs, at, mut said }) => {
+                        said.push((qs[at].0.clone(), text));
+                        self.next_question(key, session, id, qs, at, said);
+                    }
+                    (_, Need::Plan { id } | Need::Permission { id }) => {
+                        if !self.still_asked(&session, &id) {
+                            return self.changed();
+                        }
+                        self.send.push(json!({"tag": "op", "method": "POST", "path": format!("/api/session/{session}/send"), "body": {"op": {"op": "reject", "id": id, "why": text}}}));
+                        self.utter(
+                            Topic::Said,
+                            format!(
+                                "{} {text}",
+                                t(self.lang, "Not approved. I told it:", "Non approvato. Le ho detto:")
+                            ),
+                            false,
+                        );
+                    }
+                    (_, _) if session.is_empty() => self.lost(),
+                    _ => {
+                        self.say_to(&session, &text);
+                        self.utter(Topic::Said, format!("{} {text}", t(self.lang, "Sent:", "Inviato:")), false);
+                    }
+                }
+                self.dealt_with(&st);
+            }
+            _ => self.lost(),
+        }
+    }
+
+    fn lost(&mut self) {
+        self.speak(t(self.lang, "I didn't get that. Say it again?", "Non ho capito. Me lo ripeti?"), true);
+    }
+
+    fn changed(&mut self) {
+        let text = t(
+            self.lang,
+            "The question changed in the meantime, so nothing was sent.",
+            "Nel frattempo la domanda è cambiata, quindi non ho inviato niente.",
+        );
+        self.utter(Topic::Said, text, false);
+    }
+
+    /// Who is there, then k0 listens: the next thing said is likely one of the names.
+    fn tell_group(&mut self, g: &str) {
+        let l: Vec<String> = if g == "finished" {
+            self.group(g).iter().map(|s| self.who(s)).collect()
+        } else {
+            self.blocked().iter().map(|s| self.who(s)).collect()
+        };
+        let text = if l.is_empty() {
+            t(self.lang, "Nobody, for now.", "Nessuno, per ora.")
+        } else {
+            format!("{}.", l.join("; "))
+        };
+        self.title = if g == "finished" {
+            t(self.lang, "Finished", "Hanno finito")
+        } else {
+            t(self.lang, "Who waits", "Chi aspetta")
+        };
+        self.utter(Topic::Talk, text, true);
+    }
+
+    /// The session being talked about is followed too, blocked or not: what it last said is asked about.
+    fn follow_topic(&mut self) {
+        if let Some(Topic::Session { key, .. }) = &self.topic
+            && let Some(x) = self.story(key).map(|st| s(st, "session").to_string())
+            && !x.is_empty()
+            && !self.follow.contains(&x)
+        {
+            self.follow.push(x);
         }
     }
 
@@ -501,22 +857,46 @@ impl Car {
                 match need {
                     Need::Questions { id, qs, at, mut said } => {
                         let (_, choices, many) = &qs[at];
-                        let picks = numbers(h, choices.len(), self.lang).or_else(|| label(h, choices));
+                        let picks = numbers(h, choices.len()).or_else(|| label(h, choices));
                         let answer = match picks {
-                            Some(p) if !p.is_empty() && (*many || p.len() == 1) => {
-                                p.iter().map(|i| choices[*i].replace(" (Recommended)", "")).collect::<Vec<_>>().join(", ")
-                            }
+                            Some(p) if !p.is_empty() && (*many || p.len() == 1) => p
+                                .iter()
+                                .map(|i| choices[*i].replace(" (Recommended)", ""))
+                                .collect::<Vec<_>>()
+                                .join(", "),
                             _ => h.to_string(),
                         };
                         said.push((qs[at].0.clone(), answer));
                         self.next_question(key, session, id, qs, at, said);
                     }
-                    Need::Plan { id } => self.confirm(h, &key, &session, &id, json!({"op": "approve_plan", "id": id, "then": "bypassPermissions"}), t(self.lang, "Approved. It has started.", "Approvato. È partita.")),
-                    Need::Permission { id } => self.confirm(h, &key, &session, &id, json!({"op": "approve", "id": id, "remember": false}), t(self.lang, "Allowed. It's running.", "Permesso. Sta andando.")),
+                    Need::Plan { id } => self.confirm(
+                        h,
+                        &key,
+                        &session,
+                        &id,
+                        json!({"op": "approve_plan", "id": id, "then": "bypassPermissions"}),
+                        t(self.lang, "Approved. It has started.", "Approvato. È partita."),
+                    ),
+                    Need::Permission { id } => self.confirm(
+                        h,
+                        &key,
+                        &session,
+                        &id,
+                        json!({"op": "approve", "id": id, "remember": false}),
+                        t(self.lang, "Allowed. It's running.", "Permesso. Sta andando."),
+                    ),
                     Need::Stopped => {
                         if yes(h) {
                             self.send.push(json!({"tag": "resume", "method": "POST", "path": format!("/api/story/{}/start", st["id"]), "body": {"resume": true}}));
-                            self.utter(Topic::Said, t(self.lang, "Sent: go on. It's picking the work up.", "Inviato: continua. Riprende il lavoro."), false);
+                            self.utter(
+                                Topic::Said,
+                                t(
+                                    self.lang,
+                                    "Sent: go on. It's picking the work up.",
+                                    "Inviato: continua. Riprende il lavoro.",
+                                ),
+                                false,
+                            );
                         } else {
                             self.refuse(&st);
                         }
@@ -524,7 +904,15 @@ impl Car {
                     Need::Review => {
                         if yes(h) {
                             self.send.push(json!({"tag": "done", "method": "POST", "path": format!("/api/story/{}/done", st["id"]), "body": {}}));
-                            self.utter(Topic::Said, t(self.lang, "Closed. It closes as soon as it has finished.", "Chiusa. Si chiude appena ha finito."), false);
+                            self.utter(
+                                Topic::Said,
+                                t(
+                                    self.lang,
+                                    "Closed. It closes as soon as it has finished.",
+                                    "Chiusa. Si chiude appena ha finito.",
+                                ),
+                                false,
+                            );
                         } else {
                             self.refuse(&st);
                         }
@@ -547,28 +935,42 @@ impl Car {
                 }
             }
             Some(Topic::Session { .. }) => {
-                let said = if words.is_empty() { picks.iter().map(|i| (i + 1).to_string()).collect::<Vec<_>>().join(" ") } else { words };
+                let said = if words.is_empty() {
+                    picks.iter().map(|i| (i + 1).to_string()).collect::<Vec<_>>().join(" ")
+                } else {
+                    words
+                };
                 self.heard(&said);
             }
             _ => {}
         }
     }
 
-    fn next_question(&mut self, key: String, session: String, id: String, qs: Vec<(String, Vec<String>, bool)>, at: usize, said: Vec<(String, String)>) {
+    fn next_question(
+        &mut self,
+        key: String,
+        session: String,
+        id: String,
+        qs: Vec<(String, Vec<String>, bool)>,
+        at: usize,
+        said: Vec<(String, String)>,
+    ) {
         if at + 1 < qs.len() {
             let (q, c, many) = qs[at + 1].clone();
             self.offer(&c, many);
-            let text = format!("{} {q} {}", t(self.lang, "Next question:", "Prossima domanda:"), self.read_out(&c, many));
+            let text =
+                format!("{} {q} {}", t(self.lang, "Next question:", "Prossima domanda:"), self.read_out(&c, many));
             self.topic = Some(Topic::Session { key, need: Need::Questions { id, qs, at: at + 1, said } });
             return self.speak(text, true);
         }
         // Still the same question? Otherwise nothing goes.
         if !self.still_asked(&session, &id) {
-            return self.utter(Topic::Said, t(self.lang, "The question changed in the meantime, so nothing was sent.", "Nel frattempo la domanda è cambiata, quindi non ho inviato niente."), false);
+            return self.changed();
         }
         let answers: Vec<Value> = said.iter().map(|(q, a)| json!([q, a])).collect();
         self.send.push(json!({"tag": "answer", "method": "POST", "path": format!("/api/session/{session}/send"), "body": {"op": {"op": "answer", "id": id, "answers": answers}}}));
-        let told = said.iter().map(|(_, a)| a.as_str()).collect::<Vec<_>>().join(t(self.lang, ". Then, ", ". Poi, ").as_str());
+        let told =
+            said.iter().map(|(_, a)| a.as_str()).collect::<Vec<_>>().join(t(self.lang, ". Then, ", ". Poi, ").as_str());
         self.utter(Topic::Said, format!("{} {told}.", t(self.lang, "Sent:", "Inviato:")), false);
     }
 
@@ -576,7 +978,15 @@ impl Car {
     fn confirm(&mut self, h: &str, key: &str, session: &str, id: &str, op: Value, done: String) {
         if yes(h) {
             if !self.still_asked(session, id) {
-                return self.utter(Topic::Said, t(self.lang, "The question changed in the meantime, so nothing was approved.", "Nel frattempo la domanda è cambiata, quindi non ho approvato niente."), false);
+                return self.utter(
+                    Topic::Said,
+                    t(
+                        self.lang,
+                        "The question changed in the meantime, so nothing was approved.",
+                        "Nel frattempo la domanda è cambiata, quindi non ho approvato niente.",
+                    ),
+                    false,
+                );
             }
             self.send.push(json!({"tag": "op", "method": "POST", "path": format!("/api/session/{session}/send"), "body": {"op": op}}));
             return self.utter(Topic::Said, done, false);
@@ -585,17 +995,33 @@ impl Car {
             return self.refuse(&self.story(key).cloned().unwrap_or_default());
         }
         // Neither: asked once more, and nothing is done.
-        let again = t(self.lang, "That wasn't a clear yes, so nothing has been done. Yes or no?", "Non era un sì chiaro, quindi non ho fatto niente. Sì o no?");
+        let again = t(
+            self.lang,
+            "That wasn't a clear yes, so nothing has been done. Yes or no?",
+            "Non era un sì chiaro, quindi non ho fatto niente. Sì o no?",
+        );
         self.speak(again, true);
     }
 
     fn still_asked(&self, session: &str, id: &str) -> bool {
-        self.open_ask(session).is_some_and(|a| a.request_id == id) && self.stories.iter().any(|st| self::s(st, "session") == session && matches!(group_of(st), Some("approve" | "answer")))
+        self.open_ask(session).is_some_and(|a| a.request_id == id)
+            && self
+                .stories
+                .iter()
+                .any(|st| self::s(st, "session") == session && matches!(group_of(st), Some("approve" | "answer")))
     }
 
     fn refuse(&mut self, st: &Value) {
         self.later.push((s(st, "key").to_string(), since(st)));
-        self.utter(Topic::Said, t(self.lang, "All right. Nothing has been done, and it's still waiting.", "Va bene. Non ho fatto niente, e aspetta ancora."), false);
+        self.utter(
+            Topic::Said,
+            t(
+                self.lang,
+                "All right. Nothing has been done, and it's still waiting.",
+                "Va bene. Non ho fatto niente, e aspetta ancora.",
+            ),
+            false,
+        );
     }
 
     fn put_off(&mut self) {
@@ -618,17 +1044,25 @@ impl Car {
             return self.new_story();
         }
         if ["finished", "finito", "hanno finito"].iter().any(|w| low.contains(w)) {
-            let f: Vec<String> = self.group("finished").iter().map(|s| self.who(s)).collect();
-            let text = if f.is_empty() { t(self.lang, "Nobody, for now.", "Nessuno, per ora.") } else { format!("{}.", f.join("; ")) };
-            self.title = t(self.lang, "Finished", "Hanno finito");
-            return self.utter(Topic::Said, text, false);
+            return self.tell_group("finished");
         }
-        let words: Vec<String> = low.split(|c: char| !c.is_alphanumeric()).filter(|w| w.len() > 2).map(str::to_string).collect();
+        let words: Vec<String> =
+            low.split(|c: char| !c.is_alphanumeric()).filter(|w| w.len() > 2).map(str::to_string).collect();
         let found = self
             .stories
             .iter()
             .filter(|st| !s(st, "session").is_empty() || s(st, "state") == "Review")
-            .map(|st| (words.iter().filter(|w| spoken(st).to_lowercase().contains(w.as_str()) || s(st, "key").eq_ignore_ascii_case(w)).count(), st))
+            .map(|st| {
+                (
+                    words
+                        .iter()
+                        .filter(|w| {
+                            spoken(st).to_lowercase().contains(w.as_str()) || s(st, "key").eq_ignore_ascii_case(w)
+                        })
+                        .count(),
+                    st,
+                )
+            })
             .filter(|(n, _)| *n > 0)
             .max_by_key(|(n, _)| *n)
             .map(|(_, st)| s(st, "key").to_string());
@@ -636,7 +1070,11 @@ impl Car {
             Some(k) => self.open(&k, true),
             None => self.utter(
                 Topic::Said,
-                t(self.lang, "I didn't understand which session. Say its name, or new story, or who has finished.", "Non ho capito quale sessione. Dimmi il nome, oppure nuova storia, oppure chi ha finito."),
+                t(
+                    self.lang,
+                    "I didn't understand which session. Say its name, or new story, or who has finished.",
+                    "Non ho capito quale sessione. Dimmi il nome, oppure nuova storia, oppure chi ha finito.",
+                ),
                 false,
             ),
         }
@@ -646,7 +1084,7 @@ impl Car {
 
     fn new_story(&mut self) {
         self.stop_talking();
-        self.topic = Some(Topic::Story { text: String::new(), repo: None, kind: None, made: false });
+        self.topic = Some(Topic::Story { text: String::new(), title: None, repo: None, kind: None, made: false });
         self.title = t(self.lang, "New story", "Nuova storia");
         self.buttons = vec![("stop", self.word("Stop", "Stop"))];
         self.screen = Screen::Voice;
@@ -654,7 +1092,7 @@ impl Car {
     }
 
     fn story_heard(&mut self, h: &str) {
-        let Some(Topic::Story { mut text, mut repo, mut kind, made }) = self.topic.clone() else { return };
+        let Some(Topic::Story { mut text, title, mut repo, mut kind, made }) = self.topic.clone() else { return };
         if made {
             return;
         }
@@ -666,44 +1104,76 @@ impl Car {
             repo = named(h, &self.repos);
             kind = guess_kind(h);
         } else if asking_repo {
-            repo = numbers(h, self.repos.len(), self.lang)
+            repo = numbers(h, self.repos.len())
                 .and_then(|p| p.first().copied())
                 .map(|i| self.repos[i].clone())
                 .or_else(|| named(h, &self.repos));
         } else if asking_kind {
-            kind = TYPES.iter().find(|ty| h.to_lowercase().contains(&kind_word(ty, self.lang))).map(|t| t.to_string()).or_else(|| guess_kind(h));
+            kind = TYPES
+                .iter()
+                .find(|ty| h.to_lowercase().contains(&kind_word(ty, self.lang)))
+                .map(|t| t.to_string())
+                .or_else(|| guess_kind(h));
         } else if waiting_yes {
             if yes(h) {
                 let (_, path) = repo.clone().unwrap_or_default();
                 self.send.push(json!({"tag": "story", "method": "POST", "path": "/api/story",
-                    "body": {"title": title_of(&text), "text": text, "repo_path": path, "type": kind}}));
-                self.topic = Some(Topic::Story { text, repo, kind, made: true });
-                return self.utter(Topic::Said, t(self.lang, "It's on the board, and planning is starting.", "È sul board, e la pianificazione sta partendo."), false);
+                    "body": {"title": title.clone().unwrap_or_else(|| title_of(&text)), "text": text, "repo_path": path, "type": kind}}));
+                self.topic = Some(Topic::Story { text, title, repo, kind, made: true });
+                return self.utter(
+                    Topic::Said,
+                    t(
+                        self.lang,
+                        "It's on the board, and planning is starting.",
+                        "È sul board, e la pianificazione sta partendo.",
+                    ),
+                    false,
+                );
             }
-            return self.utter(Topic::Said, t(self.lang, "All right, I haven't created anything.", "Va bene, non ho creato niente."), false);
+            return self.utter(
+                Topic::Said,
+                t(self.lang, "All right, I haven't created anything.", "Va bene, non ho creato niente."),
+                false,
+            );
         }
-        self.topic = Some(Topic::Story { text: text.clone(), repo: repo.clone(), kind: kind.clone(), made: false });
+        self.topic = Some(Topic::Story { text, title, repo, kind, made: false });
+        self.story_next();
+    }
+
+    /// Asks for the first thing still missing, or reads the story back for a yes.
+    fn story_next(&mut self) {
+        let Some(Topic::Story { text, title, repo, kind, .. }) = self.topic.clone() else { return };
         let stop = ("stop", self.word("Stop", "Stop"));
         let choices = ("choices", self.word("Show choices", "Mostra scelte"));
         if repo.is_none() {
             let names: Vec<String> = self.repos.iter().map(|r| r.0.clone()).collect();
             self.offer(&names, false);
             self.buttons = vec![choices, stop];
-            let q = format!("{} {}", t(self.lang, "In which repository?", "In quale repository?"), self.read_out(&names, false));
+            let ask = t(self.lang, "In which repository?", "In quale repository?");
+            // A handful are read out; more than that are for the screen, or for whoever knows the name.
+            let q = if names.len() <= 4 { format!("{ask} {}", self.read_out(&names, false)) } else { ask };
             return self.speak(q, true);
         }
         if kind.is_none() {
             let kinds: Vec<String> = TYPES.iter().map(|k| kind_word(k, self.lang)).collect();
             self.offer(&kinds, false);
             self.buttons = vec![choices, stop];
-            return self.speak(t(self.lang, "Is it a bug, a feature, a change, a question or a chore?", "È un bug, una funzionalità, una modifica, una domanda o un lavoro di manutenzione?"), true);
+            return self.speak(
+                t(
+                    self.lang,
+                    "Is it a bug, a feature, a change, a question or a chore?",
+                    "È un bug, una funzionalità, una modifica, una domanda o un lavoro di manutenzione?",
+                ),
+                true,
+            );
         }
         self.buttons = self.yes_no();
         let read = format!(
-            "{}, {}, in {}: {text} {}",
-            title_of(&text).replace('-', " "),
+            "{}, {}, in {}: {} {}",
+            title.unwrap_or_else(|| title_of(&text)).replace('-', " "),
             kind_word(kind.as_deref().unwrap_or("Feature"), self.lang),
             repo.map(|r| r.0).unwrap_or_default(),
+            if text.ends_with(['.', '!', '?']) { text } else { format!("{text}.") },
             t(self.lang, "Shall I create it and start planning?", "La creo e comincio a pianificarla?")
         );
         self.speak(read, true);
@@ -718,13 +1188,25 @@ impl Car {
         let n = self.blocked().len();
         let l = self.lang;
         let text = if n == 0 {
-            t(l, "Continuous is on. Nobody is blocked: I'll tell you when somebody is.", "Modalità continua accesa. Nessuno è bloccato: te lo dico io quando succede.")
+            t(
+                l,
+                "Continuous is on. Nobody is blocked: I'll tell you when somebody is.",
+                "Modalità continua accesa. Nessuno è bloccato: te lo dico io quando succede.",
+            )
         } else {
             format!(
                 "{} {} {}",
                 t(l, "Continuous is on.", "Modalità continua accesa."),
-                if n == 1 { t(l, "One session is blocked.", "Una sessione è bloccata.") } else { t(l, &format!("{n} sessions are blocked."), &format!("{n} sessioni sono bloccate.")) },
-                t(l, "I'll start with the one that has waited longest.", "Comincio da quella che aspetta da più tempo.")
+                if n == 1 {
+                    t(l, "One session is blocked.", "Una sessione è bloccata.")
+                } else {
+                    t(l, &format!("{n} sessions are blocked."), &format!("{n} sessioni sono bloccate."))
+                },
+                t(
+                    l,
+                    "I'll start with the one that has waited longest.",
+                    "Comincio da quella che aspetta da più tempo."
+                )
             )
         };
         self.title = t(l, "Continuous", "Continua");
@@ -749,7 +1231,15 @@ impl Car {
         if !self.quiet_said {
             self.quiet_said = true;
             self.title = t(self.lang, "Continuous", "Continua");
-            return self.utter(Topic::Said, t(self.lang, "Nobody else needs you. I'll be quiet until somebody does.", "Nessun altro ha bisogno di te. Sto zitto finché qualcuno non si ferma."), false);
+            return self.utter(
+                Topic::Said,
+                t(
+                    self.lang,
+                    "Nobody else needs you. I'll be quiet until somebody does.",
+                    "Nessun altro ha bisogno di te. Sto zitto finché qualcuno non si ferma.",
+                ),
+                false,
+            );
         }
         self.screen = Screen::Home;
     }
@@ -781,9 +1271,16 @@ impl Car {
     }
 
     fn stop_talking_keep_topic(&mut self) {
+        self.thinking = None;
         self.listening = false;
         self.then_listen = false;
         self.asked += 1;
+    }
+
+    /// Nothing more to say or hear: quiet in Continuous, the first screen otherwise.
+    fn over(&mut self) {
+        self.stop_talking();
+        self.screen = Screen::Home;
     }
 
     fn go_home(&mut self) {
@@ -841,7 +1338,7 @@ impl Car {
                 Screen::Voice => json!({
                     "kind": "voice",
                     "title": self.title,
-                    "mode": if self.listening { "listening" } else { "speaking" },
+                    "mode": if self.thinking.is_some() { "thinking" } else if self.listening { "listening" } else { "speaking" },
                     "left": home, "right": cont,
                     "buttons": self.buttons.iter().map(|(a, label)| json!({"action": a, "label": label})).collect::<Vec<_>>(),
                 }),
@@ -854,6 +1351,8 @@ impl Car {
             "send": std::mem::take(&mut self.send),
             "follow": self.follow,
             "continuous": self.cont,
+            // The language of what is said now, and of the word that is expected.
+            "lang": if self.lang == Lang::It { "it" } else { "en" },
         })
     }
 }
@@ -861,7 +1360,11 @@ impl Car {
 // ── Understanding a few words, without a model ───────────────────────────────
 
 fn words(h: &str) -> Vec<String> {
-    h.to_lowercase().split(|c: char| !c.is_alphanumeric() && c != '\'').filter(|w| !w.is_empty()).map(str::to_string).collect()
+    h.to_lowercase()
+        .split(|c: char| !c.is_alphanumeric() && c != '\'')
+        .filter(|w| !w.is_empty())
+        .map(str::to_string)
+        .collect()
 }
 
 /// A clear yes: it begins with yes, has nothing against it, and is short.
@@ -882,8 +1385,55 @@ fn later(h: &str) -> bool {
     w.len() < 24 && ["later", "dopo", "più tardi", "piu tardi"].iter().any(|x| w.contains(x))
 }
 
-/// The choices named by number, in a short answer: "one and three", "la seconda", "2".
-fn numbers(h: &str, count: usize, _lang: Lang) -> Option<Vec<usize>> {
+/// Enough of k0, whatever it is saying.
+fn stop(h: &str) -> bool {
+    const STOP: [&str; 13] = [
+        "stop",
+        "basta",
+        "fermati",
+        "ferma",
+        "zitto",
+        "silenzio",
+        "quiet",
+        "enough",
+        "smettila",
+        "shut up",
+        "stop it",
+        "basta così",
+        "ok basta",
+    ];
+    let w = words(h);
+    w.len() <= 3
+        && (STOP.contains(&w.join(" ").as_str())
+            || w.first().is_some_and(|f| ["stop", "basta", "fermati"].contains(&f.as_str()))
+                && !w.iter().any(|x| x == "non"))
+}
+
+/// Said to one that has finished: go on with what it proposed.
+fn go(h: &str) -> bool {
+    ["go", "go on", "go ahead", "vai", "vai pure", "vai avanti", "continua", "procedi", "ok vai"]
+        .contains(&words(h).join(" ").as_str())
+}
+
+/// The language of a text, by the small words only one of the two has.
+fn lang_of(text: &str) -> Option<Lang> {
+    const IT: [&str; 18] = [
+        "il", "di", "che", "è", "non", "per", "una", "con", "sono", "della", "gli", "nel", "più", "quando", "questo",
+        "alla", "quale", "come",
+    ];
+    const EN: [&str; 18] = [
+        "the", "of", "that", "is", "not", "for", "with", "are", "and", "to", "when", "this", "which", "how", "its",
+        "it", "on", "what",
+    ];
+    let w = words(text);
+    let n = |l: &[&str]| w.iter().filter(|x| l.contains(&x.as_str())).count();
+    let (it, en) = (n(&IT), n(&EN));
+    if it == en { None } else { Some(if it > en { Lang::It } else { Lang::En }) }
+}
+
+/// The choices named by number, when nothing else is said: "one and three", "la seconda", "number 2".
+/// Any other word, and it is a sentence: "one thing first" is not the first choice.
+fn numbers(h: &str, count: usize) -> Option<Vec<usize>> {
     const N: [&[&str]; 8] = [
         &["1", "one", "first", "uno", "una", "primo", "prima"],
         &["2", "two", "second", "due", "secondo", "seconda"],
@@ -894,17 +1444,22 @@ fn numbers(h: &str, count: usize, _lang: Lang) -> Option<Vec<usize>> {
         &["7", "seven", "seventh", "sette", "settimo", "settima"],
         &["8", "eight", "eighth", "otto", "ottavo", "ottava"],
     ];
-    let w = words(h);
-    if w.len() > 7 {
-        return None;
+    const AROUND: [&str; 16] = [
+        "the", "and", "number", "option", "la", "il", "lo", "l", "e", "numero", "opzione", "scelta", "please",
+        "grazie", "ok", "direi",
+    ];
+    let mut w = words(h);
+    // "The second one" is one choice, not two.
+    if w.len() > 1 && w.last().is_some_and(|x| x == "one") && w[w.len() - 2] != "and" {
+        w.pop();
     }
     let mut out = Vec::new();
     for x in &w {
-        if let Some(i) = N.iter().position(|n| n.contains(&x.as_str()))
-            && i < count
-            && !out.contains(&i)
-        {
-            out.push(i);
+        match N.iter().position(|n| n.contains(&x.as_str())) {
+            Some(i) if i < count && !out.contains(&i) => out.push(i),
+            Some(_) => return None,
+            None if AROUND.contains(&x.as_str()) => {}
+            None => return None,
         }
     }
     (!out.is_empty()).then_some(out)
@@ -929,7 +1484,19 @@ fn named(h: &str, repos: &[(String, String)]) -> Option<(String, String)> {
 
 fn guess_kind(h: &str) -> Option<String> {
     let low = h.to_lowercase();
-    let bug = ["doesn't work", "don't work", "broken", "error", "crash", "bug", "non funziona", "non funzionano", "rotto", "errore", "si blocca"];
+    let bug = [
+        "doesn't work",
+        "don't work",
+        "broken",
+        "error",
+        "crash",
+        "bug",
+        "non funziona",
+        "non funzionano",
+        "rotto",
+        "errore",
+        "si blocca",
+    ];
     bug.iter().any(|w| low.contains(w)).then(|| "Bug".to_string())
 }
 
@@ -947,9 +1514,10 @@ fn kind_word(kind: &str, lang: Lang) -> String {
 /// Four words at most, joined by dashes, as every title of k0: the first ones that say something.
 pub fn title_of(text: &str) -> String {
     const EMPTY: [&str; 52] = [
-        "the", "a", "an", "to", "of", "i", "we", "it", "is", "and", "that", "please", "want", "would", "like", "so", "for", "in",
-        "on", "il", "lo", "la", "gli", "le", "un", "una", "uno", "di", "da", "del", "della", "che", "e", "ed", "allora", "vorrei",
-        "voglio", "per", "con", "è", "ok", "mi", "ci", "si", "al", "alla", "nel", "nella", "sul", "sulla", "don't", "i'd",
+        "the", "a", "an", "to", "of", "i", "we", "it", "is", "and", "that", "please", "want", "would", "like", "so",
+        "for", "in", "on", "il", "lo", "la", "gli", "le", "un", "una", "uno", "di", "da", "del", "della", "che", "e",
+        "ed", "allora", "vorrei", "voglio", "per", "con", "è", "ok", "mi", "ci", "si", "al", "alla", "nel", "nella",
+        "sul", "sulla", "don't", "i'd",
     ];
     let all: Vec<&str> = text.split(|c: char| !c.is_alphanumeric() && c != '\'').filter(|w| !w.is_empty()).collect();
     let full: Vec<&str> = all.iter().copied().filter(|w| !EMPTY.contains(&w.to_lowercase().as_str())).take(4).collect();
@@ -981,14 +1549,20 @@ mod tests {
     }
 
     fn question(session: &str, id: &str, many: bool) -> Value {
-        live(session, json!({"type": "control_request", "request_id": id, "request": {"subtype": "can_use_tool",
+        live(
+            session,
+            json!({"type": "control_request", "request_id": id, "request": {"subtype": "can_use_tool",
             "tool_name": "AskUserQuestion", "input": {"questions": [{"question": "Which details stay?", "header": "Details", "multiSelect": many,
-            "options": [{"label": "State and time", "description": ""}, {"label": "Memory in use", "description": ""}, {"label": "The arrows", "description": ""}]}]}}}))
+            "options": [{"label": "State and time", "description": ""}, {"label": "Memory in use", "description": ""}, {"label": "The arrows", "description": ""}]}]}}}),
+        )
     }
 
     fn plan(session: &str, id: &str) -> Value {
-        live(session, json!({"type": "control_request", "request_id": id, "request": {"subtype": "can_use_tool",
-            "tool_name": "ExitPlanMode", "input": {"plan": "Colour the tab."}}}))
+        live(
+            session,
+            json!({"type": "control_request", "request_id": id, "request": {"subtype": "can_use_tool",
+            "tool_name": "ExitPlanMode", "input": {"plan": "Colour the tab."}}}),
+        )
     }
 
     fn car() -> Car {
@@ -1001,8 +1575,22 @@ mod tests {
         c.call(&json!({"tap": a, "x": x}))
     }
 
+    /// Heard with no Claude to ask: what is not understood at once is taken as it is.
     fn heard(c: &mut Car, h: &str) -> Value {
-        c.call(&json!({"heard": h}))
+        let o = c.call(&json!({"heard": h}));
+        match o["send"][0]["tag"].as_str().filter(|t| t.starts_with("think-")) {
+            Some(tag) => c.call(&json!({"done": {"tag": tag, "ok": false, "why": "no Claude"}})),
+            None => o,
+        }
+    }
+
+    /// Heard, and Claude made this of it.
+    fn thought(c: &mut Car, h: &str, lang: &str, say: &str, act: Value) -> Value {
+        let o = c.call(&json!({"heard": h}));
+        let tag =
+            o["send"][0]["tag"].as_str().unwrap_or_else(|| panic!("“{h}” was not asked of Claude: {o}")).to_string();
+        assert_eq!((&o["screen"]["mode"], &o["listen"]), (&json!("thinking"), &json!(false)));
+        c.call(&json!({"done": {"tag": tag, "ok": true, "body": {"say": say, "lang": lang, "do": act}}}))
     }
 
     fn spoken(c: &mut Car) -> Value {
@@ -1012,9 +1600,15 @@ mod tests {
     #[test]
     fn it_opens_in_silence_with_the_four_groups() {
         let mut c = car();
-        let o = c.call(&home(vec![story("K14", "Tab-Bar-Colours", "approve", 1), story("K12", "Native-Board", "ask", 2), story("K4", "Pricing-Page", "turn", 3), story("K16", "Dictation", "work", 4)]));
+        let o = c.call(&home(vec![
+            story("K14", "Tab-Bar-Colours", "approve", 1),
+            story("K12", "Native-Board", "ask", 2),
+            story("K4", "Pricing-Page", "turn", 3),
+            story("K16", "Dictation", "work", 4),
+        ]));
         assert_eq!(o["say"], Value::Null, "nothing is said until something is pressed");
-        let badges: Vec<i64> = o["screen"]["cells"].as_array().unwrap().iter().map(|c| c["badge"].as_i64().unwrap()).collect();
+        let badges: Vec<i64> =
+            o["screen"]["cells"].as_array().unwrap().iter().map(|c| c["badge"].as_i64().unwrap()).collect();
         assert_eq!(badges, [0, 1, 1, 1]);
         assert_eq!(o["screen"]["cells"][0]["tint"], "grey");
         assert!(!o.to_string().contains("Dictation"), "nobody at work is shown");
@@ -1029,7 +1623,8 @@ mod tests {
         review["session"] = Value::Null;
         c.call(&home(vec![review, story("K4", "Pricing-Page", "turn", 5)]));
         let o = tap(&mut c, "group", "finished");
-        let rows: Vec<&str> = o["screen"]["rows"].as_array().unwrap().iter().map(|r| r["title"].as_str().unwrap()).collect();
+        let rows: Vec<&str> =
+            o["screen"]["rows"].as_array().unwrap().iter().map(|r| r["title"].as_str().unwrap()).collect();
         assert_eq!(rows, ["File Viewer", "Pricing Page"]);
     }
 
@@ -1040,12 +1635,20 @@ mod tests {
         c.call(&question("s-K12", "r1", true));
         let o = tap(&mut c, "item", "K12");
         let said = o["say"].as_str().unwrap();
-        assert!(said.starts_with("Native Board, in k0-desk, asks: Which details stay? One, State and time. Two, Memory in use."), "{said}");
+        assert!(
+            said.starts_with(
+                "Native Board, in k0-desk, asks: Which details stay? One, State and time. Two, Memory in use."
+            ),
+            "{said}"
+        );
         assert!(said.ends_with("Or tell me something else."));
         assert_eq!(o["listen"], false, "it listens once it has finished speaking");
         assert_eq!(spoken(&mut c)["listen"], true);
         let o = heard(&mut c, "One and three");
-        assert_eq!(o["send"][0]["body"]["op"], json!({"op": "answer", "id": "r1", "answers": [["Which details stay?", "State and time, The arrows"]]}));
+        assert_eq!(
+            o["send"][0]["body"]["op"],
+            json!({"op": "answer", "id": "r1", "answers": [["Which details stay?", "State and time, The arrows"]]})
+        );
         assert_eq!(o["say"], "Sent: State and time, The arrows.");
     }
 
@@ -1137,10 +1740,16 @@ mod tests {
         c.call(&home(vec![]));
         assert_eq!(tap(&mut c, "new", "")["say"], "What do you want done?");
         let o = heard(&mut c, "The links in the footer don't work on phones, I'd like them fixed");
-        assert!(o["say"].as_str().unwrap().starts_with("In which repository? One, k0-desk."), "a bug, so only where is asked");
+        assert!(
+            o["say"].as_str().unwrap().starts_with("In which repository? One, k0-desk."),
+            "a bug, so only where is asked"
+        );
         let o = heard(&mut c, "three");
         let said = o["say"].as_str().unwrap();
-        assert!(said.starts_with("Links-Footer-Work-Phones".replace('-', " ").as_str()) && said.contains("bug, in site"), "{said}");
+        assert!(
+            said.starts_with("Links-Footer-Work-Phones".replace('-', " ").as_str()) && said.contains("bug, in site"),
+            "{said}"
+        );
         assert_eq!(o["send"], json!([]), "nothing before the yes");
         let o = heard(&mut c, "yes");
         assert_eq!(o["send"][0]["body"]["type"], "Bug");
@@ -1152,7 +1761,11 @@ mod tests {
     #[test]
     fn continuous_goes_by_itself_the_longest_wait_first_and_never_interrupts() {
         let mut c = car();
-        c.call(&home(vec![story("K12", "Native-Board", "ask", 30), story("K14", "Tab-Bar-Colours", "approve", 10), story("K4", "Pricing-Page", "turn", 1)]));
+        c.call(&home(vec![
+            story("K12", "Native-Board", "ask", 30),
+            story("K14", "Tab-Bar-Colours", "approve", 10),
+            story("K4", "Pricing-Page", "turn", 1),
+        ]));
         c.call(&plan("s-K14", "p1"));
         c.call(&question("s-K12", "r1", false));
         let o = tap(&mut c, "continuous", "");
@@ -1160,12 +1773,20 @@ mod tests {
         let o = spoken(&mut c);
         assert!(o["say"].as_str().unwrap().starts_with("Tab Bar Colours, in k0-desk"), "the longest wait first: {o}");
         // Meanwhile another one stops: nothing is said about it now.
-        let o = c.call(&home(vec![story("K12", "Native-Board", "ask", 30), story("K14", "Tab-Bar-Colours", "approve", 10), story("K6", "Fix-Footer", "ask", 40)]));
+        let o = c.call(&home(vec![
+            story("K12", "Native-Board", "ask", 30),
+            story("K14", "Tab-Bar-Colours", "approve", 10),
+            story("K6", "Fix-Footer", "ask", 40),
+        ]));
         assert_eq!(o["say"], Value::Null);
         spoken(&mut c);
         heard(&mut c, "yes");
         let o = spoken(&mut c);
-        assert!(o["say"].as_str().unwrap().starts_with("Next. Native Board") || o["say"].as_str().unwrap().contains("Native Board"), "{o}");
+        assert!(
+            o["say"].as_str().unwrap().starts_with("Next. Native Board")
+                || o["say"].as_str().unwrap().contains("Native Board"),
+            "{o}"
+        );
         assert!(!o.to_string().contains("Pricing Page"), "who has finished is never brought up");
     }
 
@@ -1175,7 +1796,10 @@ mod tests {
         c.call(&home(vec![story("K4", "Pricing-Page", "turn", 1)]));
         tap(&mut c, "continuous", "");
         let o = spoken(&mut c);
-        assert_eq!((o["say"].clone(), o["listen"].clone(), o["screen"]["kind"].clone()), (Value::Null, json!(false), json!("home")));
+        assert_eq!(
+            (o["say"].clone(), o["listen"].clone(), o["screen"]["kind"].clone()),
+            (Value::Null, json!(false), json!("home"))
+        );
         let o = c.call(&home(vec![story("K6", "Fix-Footer", "ask", 50)]));
         assert!(o["say"].as_str().unwrap().starts_with("Fix Footer, in k0-desk"), "{o}");
     }
@@ -1192,13 +1816,15 @@ mod tests {
     fn italian_when_the_phone_is_in_italian() {
         let mut c = Car::default();
         c.call(&json!({"lang": "it-IT"}));
-        c.call(&home(vec![story("K14", "Tab-Bar-Colours", "approve", 1)]));
+        let mut st = story("K14", "Tab-Bar-Colours", "approve", 1);
+        st["wants"] = "Il piano è pronto.".into();
+        c.call(&home(vec![st]));
         c.call(&plan("s-K14", "p1"));
         let o = tap(&mut c, "item", "K14");
         assert!(o["say"].as_str().unwrap().contains("ha pronto il piano"));
         assert!(!yes("sì, ma aspetta"));
         assert!(yes("Sì grazie"));
-        assert_eq!(numbers("la seconda", 3, Lang::It), Some(vec![1]));
+        assert_eq!(numbers("la seconda", 3), Some(vec![1]));
     }
 
     #[test]
@@ -1207,5 +1833,164 @@ mod tests {
         c.call(&home(vec![]));
         let o = c.call(&json!({"away": true}));
         assert_eq!((o["screen"]["kind"].clone(), o["listen"].clone()), (json!("away"), json!(false)));
+    }
+
+    fn on_the_plan() -> Car {
+        let mut c = car();
+        c.call(&home(vec![story("K14", "Tab-Bar-Colours", "approve", 1), story("K4", "Pricing-Page", "turn", 2)]));
+        c.call(&plan("s-K14", "p1"));
+        tap(&mut c, "item", "K14");
+        spoken(&mut c);
+        c
+    }
+
+    #[test]
+    fn stop_said_or_pressed_turns_continuous_off_for_good() {
+        for how in ["stop", "basta", "fermati per favore", "Stop.", "(pressed)", "(home)"] {
+            let mut c = car();
+            c.call(&home(vec![story("K14", "Tab-Bar-Colours", "approve", 1)]));
+            c.call(&plan("s-K14", "p1"));
+            tap(&mut c, "continuous", "");
+            spoken(&mut c);
+            let o = match how {
+                "(pressed)" => tap(&mut c, "stop", ""),
+                "(home)" => tap(&mut c, "home", ""),
+                said => c.call(&json!({"heard": said})),
+            };
+            assert_eq!(
+                (&o["continuous"], &o["say"], &o["listen"], &o["send"]),
+                (&json!(false), &Value::Null, &json!(false), &json!([])),
+                "{how}"
+            );
+            let o =
+                c.call(&home(vec![story("K14", "Tab-Bar-Colours", "approve", 1), story("K6", "Fix-Footer", "ask", 9)]));
+            assert_eq!(o["say"], Value::Null, "{how}: three seconds later it is still quiet");
+        }
+    }
+
+    #[test]
+    fn a_list_being_looked_at_is_not_spoken_over() {
+        let mut c = car();
+        c.call(&home(vec![]));
+        tap(&mut c, "continuous", "");
+        spoken(&mut c);
+        tap(&mut c, "group", "finished");
+        assert_eq!(c.call(&home(vec![story("K6", "Fix-Footer", "ask", 9)]))["say"], Value::Null);
+    }
+
+    #[test]
+    fn a_question_about_the_plan_is_answered_and_the_yes_is_still_waited_for() {
+        let mut c = on_the_plan();
+        let o = c.call(&json!({"heard": "quali file cambia?", "lang": "italian"}));
+        assert_eq!(o["send"][0]["path"], "/api/drive/turn");
+        let state = &o["send"][0]["body"]["state"];
+        assert_eq!((&state["now"]["detail"], &state["finished"][0]["key"]), (&json!("Colour the tab."), &json!("K4")));
+        // It answers and, by mistake, also acts: only the answer counts.
+        let o = c.call(&json!({"done": {"tag": "think-1", "ok": true, "body": {"say": "Due file.", "lang": "it", "do": {"kind": "approve"}}}}));
+        assert_eq!((&o["say"], &o["send"], &o["lang"]), (&json!("Due file."), &json!([]), &json!("it")));
+        assert_eq!(spoken(&mut c)["listen"], true);
+        assert_eq!(heard(&mut c, "sì")["send"][0]["body"]["op"]["op"], "approve_plan");
+    }
+
+    #[test]
+    fn claude_never_approves_by_itself() {
+        let mut c = on_the_plan();
+        let o = thought(&mut c, "sì dai mi sembra buono approvalo pure", "it", "", json!({"kind": "approve"}));
+        assert_eq!((&o["send"], &o["say"]), (&json!([]), &json!("È un sì?")));
+        spoken(&mut c);
+        assert_eq!(c.call(&json!({"heard": "sì"}))["send"][0]["body"]["op"]["op"], "approve_plan");
+        // And a kind nobody knows does nothing at all.
+        let mut c = on_the_plan();
+        for kind in ["delete", "approve_plan", "done", ""] {
+            let o = thought(&mut c, "please do the thing", "en", "", json!({"kind": kind}));
+            assert_eq!(o["send"], json!([]), "{kind}");
+        }
+    }
+
+    #[test]
+    fn what_should_change_in_a_plan_goes_back_with_a_no() {
+        let mut c = on_the_plan();
+        let o = thought(
+            &mut c,
+            "tell it to keep the dot in front too",
+            "en",
+            "",
+            json!({"kind": "change", "text": "Keep the dot in front too."}),
+        );
+        assert_eq!(
+            o["send"][0]["body"]["op"],
+            json!({"op": "reject", "id": "p1", "why": "Keep the dot in front too."})
+        );
+    }
+
+    #[test]
+    fn an_answer_that_comes_late_is_not_taken() {
+        let mut c = on_the_plan();
+        c.call(&json!({"heard": "what about the tests"}));
+        tap(&mut c, "no", "");
+        let o = c.call(&json!({"done": {"tag": "think-1", "ok": true, "body": {"say": "They run.", "lang": "en", "do": {"kind": "none"}}}}));
+        assert_eq!(o["say"], Value::Null);
+    }
+
+    #[test]
+    fn a_story_said_whole_only_waits_for_the_yes() {
+        let mut c = car();
+        c.call(&home(vec![]));
+        tap(&mut c, "talk", "");
+        let o = thought(
+            &mut c,
+            "nuova storia, sul sito i link del footer non funzionano",
+            "it",
+            "",
+            json!({"kind": "story", "text": "I link del footer non funzionano", "title": "Link del footer rotti", "repo": "site", "type": "Bug"}),
+        );
+        let said = o["say"].as_str().unwrap();
+        assert!(
+            said.starts_with("Link Footer Rotti, bug, in site: I link del footer non funzionano. La creo"),
+            "{said}"
+        );
+        assert_eq!(o["send"], json!([]));
+        let b = &c.call(&json!({"heard": "sì"}))["send"][0]["body"];
+        assert_eq!(
+            (&b["title"], &b["repo_path"], &b["type"]),
+            (&json!("Link-Footer-Rotti"), &json!("/r/site"), &json!("Bug"))
+        );
+    }
+
+    #[test]
+    fn k0_can_be_interrupted_and_listens() {
+        let mut c = car();
+        c.call(&home(vec![story("K4", "Pricing-Page", "turn", 1)]));
+        tap(&mut c, "item", "K4");
+        let o = c.call(&json!({"interrupt": true}));
+        assert_eq!((&o["say"], &o["listen"], &o["screen"]["mode"]), (&Value::Null, &json!(true), &json!("listening")));
+        let o = c.call(&json!({"heard": "vai"}));
+        assert_eq!(o["send"][0]["body"]["op"]["text"], "vai");
+        // Even when it only had something to tell.
+        assert_eq!(tap(&mut c, "hush", "")["listen"], true);
+    }
+
+    #[test]
+    fn the_language_is_the_drivers_and_before_that_the_sessions() {
+        let mut c = car();
+        let mut st = story("K4", "Pricing-Page", "turn", 1);
+        st["wants"] = "La pagina è pronta, dimmi quale testo mettere per il titolo.".into();
+        c.call(&home(vec![st, story("K5", "Blog", "turn", 2)]));
+        let o = tap(&mut c, "item", "K4");
+        assert!(o["lang"] == "it" && o["say"].as_str().unwrap().contains("Cosa le dico?"), "{o}");
+        assert_eq!(c.call(&json!({"heard": "let me think about it", "lang": "english"}))["lang"], "en");
+        // A word alone does not turn it round, nor a language k0 does not speak.
+        assert_eq!(c.call(&json!({"heard": "ok", "lang": "spanish"}))["lang"], "en");
+        tap(&mut c, "stop", "");
+        assert_eq!(tap(&mut c, "item", "K4")["lang"], "en", "now it is the driver's");
+    }
+
+    #[test]
+    fn a_number_is_a_choice_only_when_nothing_else_is_said() {
+        assert_eq!(numbers("the second one", 3), Some(vec![1]));
+        assert_eq!(numbers("la uno e la tre", 3), Some(vec![0, 2]));
+        assert_eq!(numbers("one thing first", 3), None);
+        assert_eq!(numbers("sei", 3), None, "out of the choices, and also a verb");
+        assert!(!stop("non fermarti") && stop("ok basta") && !stop("stop using the old button there"));
     }
 }
