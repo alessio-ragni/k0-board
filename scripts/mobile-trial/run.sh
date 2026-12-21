@@ -9,6 +9,7 @@
 #   scripts/mobile-trial/run.sh drive <device>    talks with k0 while driving, on an Android device: phrases said by
 #                                                 the Mac's own voices, written down by a real Whisper and
 #                                                 answered by the real Claude of this Mac's account (Haiku)
+#   scripts/mobile-trial/run.sh sound <iPhone>    whether an iPhone's simulator speaks, with the voice of the car
 #   scripts/mobile-trial/run.sh stop              stops it and deletes what it made
 #
 # With K0_MOBILE_ALONE=0 its devices come in through Tailscale, as with the real one: then switch k0
@@ -78,6 +79,15 @@ case "${1:-}" in
     for port in 4331 4332; do "$adb" -s "$2" reverse tcp:$port tcp:$port; done
     (cd mobile/app && flutter drive --driver test_driver/integration_test.dart --target integration_test/drive_test.dart \
       -d "$2" --dart-define=K0_ADDRESS=http://127.0.0.1:4331 --dart-define=K0_CODE="$(code)")
+    ;;
+  sound)
+    [ -n "${2:-}" ] || { echo "which iPhone or simulator? flutter devices" >&2; exit 2; }
+    start
+    (cd mobile/app && flutter drive --driver test_driver/integration_test.dart --target integration_test/drive_sound_test.dart \
+      -d "$2" --dart-define=K0_ADDRESS=http://127.0.0.1:4331 --dart-define=K0_CODE="$(code)") || failed=1
+    echo "What it said of the sound:"
+    grep -E "audio:|voice:" "$trial/k0/logs/mobile.log" || echo "nothing"
+    [ -z "${failed:-}" ]
     ;;
   stop) stop ;;
   *) sed -n "2,16p" "$0" >&2; exit 2 ;;

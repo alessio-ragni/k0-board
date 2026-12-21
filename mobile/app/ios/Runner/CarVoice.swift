@@ -22,10 +22,12 @@ struct Heard {
   var over: Bool
 }
 
-final class CarAudio: NSObject, CarVoice {
+final class CarAudio: NSObject, CarVoice, AVSpeechSynthesizerDelegate {
   private let engine = AVAudioEngine()
   private let player = AVAudioPlayerNode()
   private let synth = AVSpeechSynthesizer()
+  /// The system's own way of saying it, for when the engine's does not come out.
+  private let plain = AVSpeechSynthesizer()
   /// In the car's own screen, and not the phone's: the sound goes where the car says.
   let inCar: Bool
   private let mac: CarMac
@@ -44,7 +46,11 @@ final class CarAudio: NSObject, CarVoice {
   private var expected = "en"
   private var turn = 0
   private var pending = 0, written = false
-  private var spoken: (() -> Void)?
+  /// How long the last sentence is, and how loud: for the Mac's log, where the car's sound is read.
+  private var seconds = 0.0, peak: Float = 0
+  private struct Saying { let text: String, lang: String, over: Bool, done: () -> Void; var tries = 0 }
+  private var saying: Saying?
+  private var again: DispatchWorkItem?
   private var playerRate = 0.0
 
   // What is being said: the half second before it began too, or its first word is lost.
@@ -65,6 +71,7 @@ final class CarAudio: NSObject, CarVoice {
     self.log = log
     super.init()
     engine.attach(player)
+    plain.delegate = self
     let n = NotificationCenter.default
     n.addObserver(self, selector: #selector(reconfigured), name: .AVAudioEngineConfigurationChange, object: engine)
     n.addObserver(self, selector: #selector(interrupted(_:)), name: AVAudioSession.interruptionNotification, object: nil)
@@ -82,6 +89,7 @@ final class CarAudio: NSObject, CarVoice {
       // The speaker is asked for only outside the car, where the voice would go to the earpiece.
       try s.setCategory(.playAndRecord, mode: .voiceChat, options: inCar ? [.allowBluetoothHFP] : [.allowBluetoothHFP, .defaultToSpeaker])
       try s.setActive(true)
+      active = true
     } catch {
       log("audio: the session was refused: \(error.localizedDescription)")
       return false
@@ -115,13 +123,15 @@ final class CarAudio: NSObject, CarVoice {
     return true
   }
   private var cancelsEcho = false
+  private var active = false
 
   /// The music comes back.
   func release() {
     hush()
-    guard engine.isRunning else { return }
-    engine.inputNode.removeTap(onBus: 0)
-    engine.stop()
+    let held = active
+    halt()
+    guard held else { return }
+    active = false
     try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
   }
 
@@ -130,14 +140,30 @@ final class CarAudio: NSObject, CarVoice {
     playerRate = rate
   }
 
-  /// The car was plugged in or out: the engine stopped by itself, and what was being said is said on.
+  /// The way of the sound changed: the car was plugged in or out, or iOS has just made room for the
+  /// microphone. The engine throws away what it was about to play, and says nothing of it: the
+  /// sentence is said again from its beginning.
   @objc private func reconfigured() {
     DispatchQueue.main.async { [self] in
-      guard doing != .nothing, !engine.isRunning else { return }
-      let was = doing, done = spoken
-      if !hold() { return }
-      if was == .speaking { done?() }
+      guard doing != .nothing else { return }
+      // Several come together: only after the last.
+      again?.cancel()
+      let work = DispatchWorkItem { [self] in
+        guard doing != .nothing, doing != .writing else { return }
+        halt()
+        if let s = saying { return say(s) }
+        if !hold() { onDeaf?() }
+      }
+      again = work
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: work)
     }
+  }
+
+  private func halt() {
+    guard engine.isRunning || player.isPlaying else { return }
+    player.stop()
+    engine.inputNode.removeTap(onBus: 0)
+    engine.stop()
   }
 
   /// A phone call: k0 is quiet, and has nothing more to say until it is asked.
@@ -167,32 +193,74 @@ final class CarAudio: NSObject, CarVoice {
   /// `over`: whether somebody may speak over it.
   func speak(_ text: String, lang: String, over: Bool, done: @escaping () -> Void) {
     hush()
-    guard hold() else { return done() }
-    doing = .speaking
-    canSpeakOver = over && cancelsEcho
-    expected = lang
-    _ = ear.ask(["do": "ear", "ear": ["reset": true]])
+    say(Saying(text: text, lang: lang, over: over, done: done))
+  }
+
+  private func say(_ what: Saying) {
+    var what = what
+    what.tries += 1
     turn += 1
     let mine = turn
+    doing = .speaking
+    expected = what.lang
+    saying = what
+    synth.stopSpeaking(at: .immediate)
+    guard what.tries <= 2, hold() else { return sayPlainly(what) }
+    canSpeakOver = what.over && cancelsEcho
+    _ = ear.ask(["do": "ear", "ear": ["reset": true]])
     pending = 0
     written = false
-    spoken = done
-    if canSpeakOver { listenForWords(lang) }
-    let u = AVSpeechUtterance(string: text)
-    u.voice = Self.voice(lang)
-    var said = false
+    seconds = 0
+    peak = 0
+    if canSpeakOver { listenForWords(what.lang) }
+    let u = AVSpeechUtterance(string: what.text)
+    u.voice = Self.voice(what.lang)
     synth.write(u) { [weak self] b in
       guard let self, let b = b as? AVAudioPCMBuffer else { return }
       DispatchQueue.main.async {
         guard mine == self.turn else { return }
-        if b.frameLength == 0 {
-          self.written = true
-          if !said { self.log("audio: the voice for \(lang) said nothing") }
-          return self.finished(mine)
-        }
-        said = true
-        self.play(b, mine)
+        // The end is an empty piece, or, since iOS 27, one of a single sample.
+        if b.frameLength > 1 { return self.play(b, mine) }
+        self.written = true
+        self.finished(mine)
+        // It should be over when the sound is: if it is not, it did not come out.
+        self.unless(mine, after: self.seconds + 3, "it did not come out")
       }
+    }
+    unless(mine, after: 6, "no voice for \(what.lang)") { self.seconds == 0 }
+  }
+
+  private func unless(_ mine: Int, after s: Double, _ why: String, _ still: @escaping () -> Bool = { true }) {
+    DispatchQueue.main.asyncAfter(deadline: .now() + s) { [weak self] in
+      guard let self, mine == self.turn, self.doing == .speaking, let what = self.saying, still() else { return }
+      self.log("audio: \(why), after \(what.tries) \(what.tries == 1 ? "try" : "tries")")
+      self.halt()
+      self.say(what)
+    }
+  }
+
+  /// Without the engine, and so without being spoken over; but heard.
+  private func sayPlainly(_ what: Saying) {
+    halt()
+    canSpeakOver = false
+    let s = AVAudioSession.sharedInstance()
+    do {
+      try s.setCategory(.playback, mode: .spokenAudio)
+      try s.setActive(true)
+      active = true
+    } catch { log("audio: not even plainly: \(error.localizedDescription)") }
+    log("audio: said plainly, from " + s.currentRoute.outputs.map(\.portType.rawValue).joined(separator: ","))
+    let u = AVSpeechUtterance(string: what.text)
+    u.voice = Self.voice(what.lang)
+    plain.speak(u)
+  }
+
+  func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish u: AVSpeechUtterance) {
+    DispatchQueue.main.async { [self] in
+      guard doing == .speaking, let what = saying, what.text == u.speechString else { return }
+      saying = nil
+      doing = .nothing
+      what.done()
     }
   }
 
@@ -204,6 +272,8 @@ final class CarAudio: NSObject, CarVoice {
       guard let c = AVAudioConverter(from: b.format, to: mono), let to = AVAudioPCMBuffer(pcmFormat: mono, frameCapacity: b.frameLength), (try? c.convert(to: to, from: b)) != nil else { return }
       out = to
     }
+    seconds += Double(out.frameLength) / out.format.sampleRate
+    if let p = out.floatChannelData?[0] { for i in stride(from: 0, to: Int(out.frameLength), by: 8) { peak = max(peak, abs(p[i])) } }
     pending += 1
     player.scheduleBuffer(out, completionCallbackType: .dataPlayedBack) { [weak self] _ in
       DispatchQueue.main.async {
@@ -215,18 +285,35 @@ final class CarAudio: NSObject, CarVoice {
     if !player.isPlaying { player.play() }
   }
 
+  private func told(_ how: String) {
+    log(String(format: "audio: %.1f s, as loud as %.2f, ", seconds, peak) + how + ", from " + AVAudioSession.sharedInstance().currentRoute.outputs.map(\.portType.rawValue).joined(separator: ","))
+  }
+
   private func finished(_ mine: Int) {
-    guard mine == turn, written, pending == 0, let done = spoken else { return }
-    spoken = nil
+    guard mine == turn, pending == 0, seconds > 0, let what = saying else { return }
+    guard written else {
+      // Nothing left to play, and the end was not said: when nothing more comes, that was it.
+      let sofar = seconds
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+        guard let self, mine == self.turn, self.pending == 0, self.seconds == sofar else { return }
+        self.written = true
+        self.finished(mine)
+      }
+      return
+    }
+    saying = nil
     doing = .nothing
-    done()
+    told("said all of it")
+    what.done()
   }
 
   func hush() {
     turn += 1
-    spoken = nil
+    again?.cancel()
+    saying = nil
     doing = .nothing
     synth.stopSpeaking(at: .immediate)
+    plain.stopSpeaking(at: .immediate)
     if engine.isRunning { player.stop() }
     noWords()
     take?.drop()
@@ -251,8 +338,9 @@ final class CarAudio: NSObject, CarVoice {
 
   /// k0 stops speaking for whoever speaks over it, and what they are saying goes on being heard.
   private func spokenOver() {
+    told("stopped by a voice over it")
     turn += 1
-    spoken = nil
+    saying = nil
     synth.stopSpeaking(at: .immediate)
     player.stop()
     doing = .listening
