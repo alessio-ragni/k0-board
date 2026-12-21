@@ -133,6 +133,7 @@ main{padding:22px 24px 40px}
 .bar .s{font-size:14px;display:flex;gap:10px;opacity:.85}
 .bar .s b{font-weight:650;white-space:nowrap}
 .bar .on{font-family:var(--mono);font-size:.93em;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar .copy{background:var(--danger);color:#fff;border-radius:6px;padding:0 8px;font-size:.875em;white-space:nowrap}
 .bar.wide{display:flex;align-items:center;gap:13px;padding:7px 20px}
 .bar.wide .t{font-size:16px}
 .in-bar{background:var(--cd);border:1px solid rgb(0 0 0/.25);border-radius:6px;padding:8px 14px;font-size:14.5px}

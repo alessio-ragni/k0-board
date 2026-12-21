@@ -6,6 +6,13 @@ backwards.
 
 ## [Unreleased]
 
+### Fixed
+
+- **The bar says the branch Claude is really working on.** When a session worked on another branch, in a copy of
+  the repository made by hand, its bar still said `main`. Now it has the branch of the folder Claude writes in, with
+  the red *worktree* label beside it, and the phone, the tablet and the web have the same branch. Going into a plain
+  subfolder no longer brings that label up.
+
 ### Added
 
 - **Report a problem in one click.** A small bug is always in the top corner of the window, and in the k0 menu and
