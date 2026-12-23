@@ -73,15 +73,17 @@ function talk(s, d) {
 }
 
 function words(d, s, target, value, hint) {
-  return `<div class="words">${target === 'words' && d === 'mac' ? `<div class="pops" data-wpop="${d}">${wordsPop(s, d)}</div>` : ''}<textarea rows="1" data-f="${d}:${s.key}:${target}" aria-label="${hint}" placeholder="${hint}">${esc(value)}</textarea>${d === 'mac' ? '' : b('mic', icon.mic, {d, k:s.key, x:target, c:'mic s', aria:'Speak instead of writing', off:!awake})}</div>`
+  return `<div class="words"><div class="pops" data-wpop="${d}:${target}">${wordsPop(s, d, target)}</div><textarea rows="1" data-f="${d}:${s.key}:${target}" aria-label="${hint}" placeholder="${hint}">${esc(value)}</textarea>${d === 'mac' ? '' : b('mic', icon.mic, {d, k:s.key, x:target, c:'mic s', aria:'Speak instead of writing', off:!awake})}</div>`
 }
 
-// The list under a slash in one's own words on a question, on the Mac: only what Claude reads in an
-// answer — no setting, nothing of k0's own.
-function wordsPop(s, d) {
-  const m = (s.ask.qs[s.ask.at].words || '').match(/(?:^|\s)(\/[\w-]*)$/)
+// The list under a slash or an @ in one's own words on a card, as in the box: under a slash only what
+// Claude reads in an answer — no setting, nothing of k0's own.
+function wordsPop(s, d, target) {
+  const text = (target === 'no' ? s.ask.words : s.ask.qs[s.ask.at].words) || '', m = text.match(/(?:^|\s)(\/[\w-]*)$/), at = text.match(/(?:^|\s)@([\w-]*)$/)
+  const line = (x, name, about, edge) => b('pick-word', `<span class="tick"></span><span>${name}</span><small>${esc(about)}</small>`, {d, k:s.key, x, c:`line ${edge ? 'edge' : ''}`, more:`data-into="${target}"`})
+  if (at) { const all = others(s, at[1]); return all.length ? `<div class="pop">${all.map(o => line(`@${o.key}-${o.title}`, `<span class="dot st-${onBoard(o)}"></span> ${o.key}-${o.title}`, `${o.repo} · ${K0.states[o.st].name}`)).join('')}</div>` : '' }
   const rows = m ? byUse(s, m[1], COMMANDS.filter(c => c[0].startsWith(m[1]) && !VALUES[c[0]] && !OWN.includes(c[0]))) : []
-  return rows.length ? `<div class="pop">${rows.map(c => b('pick-word', `<span class="tick"></span><span>${c[0]}</span><small>${esc([c[1], c[2]].filter(Boolean).join(' — '))}</small>`, {d, k:s.key, x:c[0], c:`line ${c.edge ? 'edge' : ''}`})).join('')}</div>` : ''
+  return rows.length ? `<div class="pop">${rows.map(c => line(c[0], c[0], [c[1], c[2]].filter(Boolean).join(' — '), c.edge)).join('')}</div>` : ''
 }
 
 function card(s, d) {

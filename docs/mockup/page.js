@@ -184,7 +184,7 @@ const ACT = {
   q:e => { get(e.k).ask.at = +e.x }, show:e => { const c = $(`[data-s="${e.d}-${e.k}"] [data-card]`); if (c) c.scrollIntoView({block:'nearest'}); return false }, answer:e => answer(get(e.k)), plan:e => approvePlan(get(e.k), e.x), allow:e => { const s = get(e.k); permit(s, e.x, s.ask.words.trim()) },
   send:e => { const s = get(e.k), t = value(e.d, e.k, 'draft'); if (t.trim()) { put(e.d, e.k, 'draft', ''); say(s, t) } },
   quote:e => { const was = value(e.d, e.k, 'draft').trimEnd(); put(e.d, e.k, 'draft', (was ? was + '\n\n' : '') + e.x + '\n\n'); toBox(e.d, e.k) },
-  'pick-word':e => { const q = get(e.k).ask.qs[get(e.k).ask.at]; q.words = q.words.replace(/\/[\w-]*$/, '') + e.x + ' '; setTimeout(() => { const t = $(`[data-f="${e.d}:${e.k}:words"]`); if (t) { t.focus({preventScroll:true}); t.setSelectionRange(t.value.length, t.value.length) } }) },
+  'pick-word':(e, el) => { const x = el.dataset.into; put(e.d, e.k, x, (value(e.d, e.k, x) || '').replace(/[/@][\w-]*$/, '') + e.x + ' '); setTimeout(() => { const t = $(`[data-f="${e.d}:${e.k}:${x}"]`); if (t) { t.focus({preventScroll:true}); t.setSelectionRange(t.value.length, t.value.length) } }) },
   'pick-cmd':e => { const s = get(e.k), [c, v] = e.x.split(' '), t = draftOf(s, e.d); nav[e.d].menu = null; if (v) { setValue(s, c, v); if (t.startsWith(c)) put(e.d, e.k, 'draft', ''); return } put(e.d, e.k, 'draft', t.replace(/[/@][\w-]*$/, '') + c + ' '); toBox(e.d, e.k) },
   unqueue:e => { const s = get(e.k); put(e.d, e.k, 'draft', s.queue); s.queue = null }, stop:e => stop(get(e.k)), resume:e => resume(get(e.k)), mode:e => { const s = get(e.k); s.mode = s.mode === 'plan' ? 'free' : 'plan' },
   menu:e => { if (e.x === 'steps' && !big(e.d)) return void (nav[e.d].sheet = e.k); nav[e.d].menu = nav[e.d].menu === e.x ? null : e.x }, close:e => { nav[e.d].sheet = null }, stay:() => false, step:e => doStep(e.d, e.k, e.x),
@@ -229,7 +229,7 @@ document.addEventListener('input', ev => {
   if (k === 'find') $('[data-hits]').innerHTML = found()
   else if (k === 'files') draw()
   else if (k === 'new') document.querySelectorAll('[data-cont]').forEach(e => e.disabled = !nav[d].form.text.trim())
-  else if (x === 'words') { if (full !== answerable(get(k))) return draw(); const p = $(`[data-wpop="${d}"]`); if (p) p.innerHTML = wordsPop(get(k), d) }
+  else if (x === 'words' || x === 'no') { if (x === 'words' && full !== answerable(get(k))) return draw(); const p = $(`[data-wpop="${d}:${x}"]`); if (p) p.innerHTML = wordsPop(get(k), d, x) }
   else if (x === 'draft') { nav[d].menu = null; if (d !== 'mac' && had !== ready(ev.target.value)) draw(); else { const p = $(`[data-pop="${d}"]`); if (p) p.innerHTML = popup(get(k), d) } }
 })
 // A file dragged in, on the Mac: let go anywhere on the session, its name goes in the box.

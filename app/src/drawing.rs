@@ -288,8 +288,9 @@ fn steps(through: &[At], smooth: bool) -> Vec<Step> {
 }
 
 /// What the text says of the marks: which number is on which picture, where, and its note. `pictures`
-/// are those that go, in order, each with the number the box knows it by and its size.
-pub fn legend(marks: &Marks, pictures: &[(usize, Option<(u32, u32)>)]) -> String {
+/// are those that go, in order, each with the number the box knows it by and its size; the first of
+/// them is `[Image first]` in the text.
+pub fn legend(marks: &Marks, pictures: &[(usize, Option<(u32, u32)>)], first: usize) -> String {
     let mut lines = Vec::new();
     for mark in &marks.all {
         let Some(place) = pictures.iter().position(|(n, _)| *n == mark.picture) else { continue };
@@ -299,7 +300,7 @@ pub fn legend(marks: &Marks, pictures: &[(usize, Option<(u32, u32)>)]) -> String
         let (l, r, t, b) = (part(l, size.0), part(r, size.0), part(t, size.1), part(b, size.1));
         let span = |from: u32, to: u32| if from == to { format!("{from}%") } else { format!("{from}–{to}%") };
         let what = if mark.strokes.is_empty() { "a point" } else { "drawn" };
-        let mut line = format!("({}) {what} on {}, {} across, {} down", mark.n, wire::picture_mark(place + 1), span(l, r), span(t, b));
+        let mut line = format!("({}) {what} on {}, {} across, {} down", mark.n, wire::picture_mark(place + first), span(l, r), span(t, b));
         let note = mark.note.split_whitespace().collect::<Vec<_>>().join(" ");
         if !note.is_empty() {
             line.push_str(&format!(": {note}"));
@@ -446,9 +447,9 @@ impl DrawingView {
         }
     }
 
-    pub fn legend(&self, going: &[usize]) -> String {
+    pub fn legend(&self, going: &[usize], first: usize) -> String {
         let sizes: Vec<_> = going.iter().map(|n| (*n, self.pictures.iter().find(|p| p.n == *n).and_then(|p| p.size))).collect();
-        legend(&self.marks, &sizes)
+        legend(&self.marks, &sizes, first)
     }
 
     /// Something is on the pictures, or no longer is: they are made again once the pen rests, so
@@ -851,10 +852,10 @@ mod tests {
         m.all[1].note = "only\nthe icon".into();
         m.point(5, 0, (1., 1.), 0);
         assert_eq!(
-            legend(&m, &[(9, Some(SIZE)), (4, Some(SIZE))]),
+            legend(&m, &[(9, Some(SIZE)), (4, Some(SIZE))], 1),
             "The numbers on the pictures:\n(1) a point on [Image 2], 25% across, 20% down\n(2) drawn on [Image 1], 10–20% across, 20–80% down: only the icon"
         );
-        assert_eq!(legend(&Marks::default(), &[(1, Some(SIZE))]), "");
+        assert_eq!(legend(&Marks::default(), &[(1, Some(SIZE))], 1), "");
     }
 
     #[test]

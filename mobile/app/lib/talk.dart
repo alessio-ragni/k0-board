@@ -140,14 +140,19 @@ Future<StoryStep?> pickStep(BuildContext context, Story s, {required bool all}) 
 class _Answers {
   _Answers(int n)
     : picked = [for (var i = 0; i < n; i++) <int>{}],
-      words = [for (var i = 0; i < n; i++) TextEditingController()];
+      words = [for (var i = 0; i < n; i++) TextEditingController()],
+      focus = [for (var i = 0; i < n; i++) FocusNode()];
   final List<Set<int>> picked;
   final List<TextEditingController> words;
+  final List<FocusNode> focus;
   int at = 0;
 
   void dispose() {
     for (final w in words) {
       w.dispose();
+    }
+    for (final f in focus) {
+      f.dispose();
     }
   }
 }
@@ -167,6 +172,7 @@ class _TalkViewState extends State<TalkView> {
   final _focus = FocusNode();
   final _scroll = ScrollController();
   final _why = TextEditingController();
+  final _whyFocus = FocusNode();
   final Map<String, _Answers> _answers = {};
   final Set<int> _open = {};
   Timer? _second;
@@ -242,6 +248,7 @@ class _TalkViewState extends State<TalkView> {
     _focus.dispose();
     _scroll.dispose();
     _why.dispose();
+    _whyFocus.dispose();
     for (final a in _answers.values) {
       a.dispose();
     }
@@ -533,27 +540,63 @@ class _TalkViewState extends State<TalkView> {
           ),
         ],
       ),
-      _words(_why, 'Why not, or what to do instead'),
+      _words(_why, _whyFocus, 'Why not, or what to do instead'),
     ], edge: Stand.approve.colour);
   }
 
-  Widget _words(TextEditingController into, String hint) => Row(
-    crossAxisAlignment: CrossAxisAlignment.end,
-    children: [
-      Expanded(
-        child: TextField(
-          controller: into,
-          minLines: 1,
-          maxLines: 6,
-          enabled: can,
-          onChanged: (_) => setState(() {}),
-          decoration: InputDecoration(hintText: hint),
-        ),
-      ),
-      const SizedBox(width: 8),
-      Mic(_mic(into), size: 44, plain: true),
-    ],
+  /// One's own words on a card: the same box as the message's, for something Claude reads as an answer.
+  Widget _words(TextEditingController into, FocusNode focus, String hint) => _writing(
+    into,
+    focus,
+    hint,
+    answer: true,
+    side: Mic(_mic(into), size: 44, plain: true),
   );
+
+  /// The box one writes to Claude in, wherever it stands: over it the list for what is being typed,
+  /// beside it what sends or listens. `edge` is the colour round it, when it has one of its own.
+  Widget _writing(
+    TextEditingController into,
+    FocusNode focus,
+    String hint, {
+    required Widget side,
+    bool answer = false,
+    Color? edge,
+  }) {
+    final border = edge == null
+        ? null
+        : OutlineInputBorder(
+            borderRadius: BorderRadius.circular(8),
+            borderSide: BorderSide(color: edge, width: 2),
+          );
+    final list = _list(into, focus, answer);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (list != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: list),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Expanded(
+              child: TextField(
+                controller: into,
+                focusNode: focus,
+                minLines: 1,
+                maxLines: 7,
+                enabled: !answer || can,
+                textCapitalization: TextCapitalization.sentences,
+                onChanged: answer ? (_) => setState(() {}) : null,
+                decoration: InputDecoration(hintText: hint, enabledBorder: border, focusedBorder: border),
+              ),
+            ),
+            const SizedBox(width: 9),
+            side,
+          ],
+        ),
+      ],
+    );
+  }
 
   _Answers _of(Map<String, dynamic> a) =>
       _answers.putIfAbsent(a['id'] as String, () => _Answers((a['questions'] as List).length));
@@ -640,7 +683,7 @@ class _TalkViewState extends State<TalkView> {
                       : null,
                 ),
               const SizedBox(height: 8),
-              _words(mine.words[n], 'Or answer in your own words'),
+              _words(mine.words[n], mine.focus[n], 'Or answer in your own words'),
             ],
           ),
       if (next != null)
@@ -819,11 +862,12 @@ class _TalkViewState extends State<TalkView> {
     ];
   }
 
-  /// The list under a slash: the commands, or what one can be set to.
-  Widget? _slash() {
-    if (!_box.text.contains(RegExp('[/@]')) || !_focus.hasFocus) return null;
-    final cursor = _box.selection.isValid ? _box.selection.extentOffset : _box.text.length;
-    final said = session.core({'do': 'typing', 'text': _box.text, 'cursor': cursor});
+  /// The list under a slash or an @, for what is being typed in a box: the commands, what one can be
+  /// set to, the other sessions. In an answer no setting is offered, and nothing goes by itself.
+  Widget? _list(TextEditingController into, FocusNode focus, bool answer) {
+    if (!into.text.contains(RegExp('[/@]')) || !focus.hasFocus) return null;
+    final cursor = into.selection.isValid ? into.selection.extentOffset : into.text.length;
+    final said = session.core({'do': 'typing', 'text': into.text, 'cursor': cursor, 'answer': answer});
     final typed = said['session'] as String?;
     final list = typed != null ? _others(typed) : (said['list'] as List).cast<Map<String, dynamic>>();
     if (list.isEmpty) return null;
@@ -846,17 +890,18 @@ class _TalkViewState extends State<TalkView> {
             InkWell(
               onTap: () {
                 if (said['value'] == true) {
-                  final command = RegExp(r'^/\w+').stringMatch(_box.text)!;
-                  _box.text = '$command ${c['name']}';
+                  final command = RegExp(r'^/\w+').stringMatch(into.text)!;
+                  into.text = '$command ${c['name']}';
                   unawaited(_send());
                   return;
                 }
                 final from = said['from'] as int, to = said['to'] as int;
                 final put = '${typed != null ? '@' : '/'}${c['name']} ';
-                _box.value = TextEditingValue(
-                  text: _box.text.replaceRange(from, to, put),
+                into.value = TextEditingValue(
+                  text: into.text.replaceRange(from, to, put),
                   selection: TextSelection.collapsed(offset: from + put.length),
                 );
+                setState(() {});
               },
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
@@ -1025,7 +1070,6 @@ class _TalkViewState extends State<TalkView> {
         ),
       if (stand == Stand.work || a != null) Btn('Stop', () => _op({'op': 'stop'}), kind: Kind.red, tight: !wide),
     ];
-    final slash = _slash();
     final bodies = <Widget>[
       if (a != null && a['ask'] != 'permission') _pin(a),
       if (stand == Stand.stopped)
@@ -1059,36 +1103,14 @@ class _TalkViewState extends State<TalkView> {
           ),
         ),
       if (!wide) ?alive,
-      ?slash,
-      Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          Expanded(
-            child: TextField(
-              controller: _box,
-              focusNode: _focus,
-              minLines: 1,
-              maxLines: 7,
-              textCapitalization: TextCapitalization.sentences,
-              decoration: InputDecoration(
-                hintText: hint,
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  borderSide: BorderSide(color: _colour, width: 2),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  borderSide: BorderSide(color: _colour, width: 2),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 9),
-          if (ready || !k0.voice)
-            SizedBox(height: 52, child: Btn('Send', ready && !_sending ? _send : null, kind: Kind.primary))
-          else
-            Mic(_mic(_box)),
-        ],
+      _writing(
+        _box,
+        _focus,
+        hint,
+        edge: _colour,
+        side: ready || !k0.voice
+            ? SizedBox(height: 52, child: Btn('Send', ready && !_sending ? _send : null, kind: Kind.primary))
+            : Mic(_mic(_box)),
       ),
       if (wide)
         Row(

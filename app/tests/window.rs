@@ -14,7 +14,7 @@ use gpui_kit::test::{ClickOptions, TestWindowExt as _};
 use gpui_kit::*;
 use k0_desk::desk::{self, DeskView, Opening, Page};
 use k0_desk::session_view::SessionView;
-use k0_engine::conversation::{Conversation, Item, Phase, TaskItem, TaskState, ToolState, Touched};
+use k0_engine::conversation::{AskKind, Conversation, Item, Phase, TaskItem, TaskState, ToolState, Touched};
 use k0_engine::launch::{Launch, find_claude};
 use k0_engine::wire::Mode;
 
@@ -639,12 +639,54 @@ fn a_picture_in_own_words() {
     r.press(if cfg!(target_os = "macos") { "cmd-v" } else { "ctrl-v" });
     r.write("this one");
     let words = r.view.read_with(&r.cx, |v, cx| v.words_text("q1", 0, cx)).unwrap_or_default();
-    let path = words.strip_prefix("[Image: ").and_then(|w| w.split(']').next()).map(PathBuf::from);
-    assert!(path.as_ref().is_some_and(|p| p.is_file()), "the picture is kept as a file the words name: {words}");
+    assert_eq!(words, "[Image 1] this one");
+    assert!(shown(&mut r, "own-picture-1") && !shown(&mut r, ("picture", 1usize)), "its thumbnail is on the card, not over the message box");
     r.shot("a picture in one's own words");
     r.click(("answer", ix));
     r.until("answered", |v| v.session().talk.phase == Phase::Idle);
-    assert!(said(&r.items()).contains("[Image: "), "{}", said(&r.items()));
+    let told = said(&r.items());
+    let path = told.split_once("[Image 1: ").and_then(|(_, w)| w.split(']').next()).map(PathBuf::from);
+    assert!(path.is_some_and(|p| p.is_file()), "the picture is kept as a file the words name: {told}");
+    let Item::Ask(card) = &r.items()[ix] else { panic!() };
+    assert_eq!(card.answered.as_deref(), Some("[Image 1] this one"), "and the card says its number, not where it is");
+}
+
+/// A picture of an answer is drawn on as one of a message is: its box is under it meanwhile.
+fn a_picture_of_an_answer_is_drawn_on() {
+    let mut r = rig(std::env::temp_dir(), stand_in(), Conversation::new(Mode::Plan), false);
+    r.turn("question");
+    let ix = last_ask(&r.items());
+    let view = r.view.clone();
+    r.on(|w, cx| view.update(cx, |v, cx| v.go_to_question("q1", 0, w, cx)));
+    let paste = |r: &mut Rig| {
+        r.cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_image(&a_screenshot())));
+        r.press(if cfg!(target_os = "macos") { "cmd-v" } else { "ctrl-v" });
+    };
+    paste(&mut r);
+    paste(&mut r);
+    r.click("own-picture-remove-1");
+    assert!(!shown(&mut r, "own-picture-1") && shown(&mut r, "own-picture-2"), "the × takes one out");
+    r.on(|w, cx| {
+        w.render_frame(cx);
+        w.click_with_options("own-picture-2", ClickOptions::new().with_count(2), cx);
+    });
+    assert!(shown(&mut r, "drawing") && shown(&mut r, ("own-words", 0usize)), "in the conversation's place, over the answer's box");
+    assert!(!shown(&mut r, "composer-box") && !shown(&mut r, "send"), "one box at a time");
+    draw(&mut r, &[(0.3, 0.1), (0.31, 0.2), (0.3, 0.35)], MouseButton::Left);
+    noting(&mut r, Some(1));
+    r.write("lower");
+    r.press("enter");
+    noting(&mut r, None);
+    r.write("like this");
+    r.shot("drawing on a picture of an answer");
+    r.press("escape");
+    assert!(!shown(&mut r, "drawing") && shown(&mut r, "composer-box"), "Esc goes back to the card");
+    r.click(("answer", ix));
+    r.until("answered", |v| v.session().talk.phase == Phase::Idle);
+    let told = said(&r.items());
+    assert!(told.contains("[Image 1: ") && told.contains("like this") && told.contains("(1) drawn on [Image 1], ") && told.contains(": lower"), "{told}");
+    let path = told.split_once("[Image 1: ").and_then(|(_, w)| w.split(']').next()).map(PathBuf::from).unwrap();
+    assert_ne!(std::fs::read(path).unwrap(), a_screenshot().bytes, "with what was drawn on it");
 }
 
 fn a_message_waits_for_the_question() {
@@ -2952,6 +2994,86 @@ fn the_list_under_a_slash_in_own_words() {
     assert_eq!(words(&mut r).as_deref(), Some("only the large ones, then /k0-work or /k0-work "));
 }
 
+/// The same things done in every box one writes to Claude in come out the same.
+fn every_box_is_the_same() {
+    let one = |name: &str| opening(std::env::temp_dir(), stand_in(), Conversation::new(Mode::Ask), false, name);
+    let mut r = desk_rig(vec![one("K61-Asks"), one("K62-Fix-Login"), one("K62-Twice"), one("K62-Twice")]);
+    let asks = session_named(&mut r, "K61-Asks");
+    r.view = asks.clone();
+    let (id, desk) = (asks.entity_id(), desk_of(&mut r));
+    r.on(|w, cx| desk.update(cx, |d, cx| d.go_to(id, w, cx)));
+    r.until("ready", |v| v.session().talk.phase == Phase::Idle && !v.session().talk.commands.is_empty());
+    let (dir, pdf, _) = files_to_drop("every-box");
+    let note = "/api/session/tell?pid=$$&to=";
+    for turn in ["", "question", "permission"] {
+        let card = !turn.is_empty();
+        if card {
+            r.turn(turn);
+        }
+        let ix = if card { last_ask(&r.items()) } else { 0 };
+        let asked = match r.items().get(ix) { Some(Item::Ask(a)) => a.request_id.clone(), _ => String::new() };
+        let text = |r: &mut Rig| if card { r.view.read_with(&r.cx, |v, cx| v.words_text(&asked, 0, cx)).unwrap_or_default() } else { input(r) };
+        let place: ElementId = if card { ("own-words", 0usize).into() } else { "composer-box".into() };
+        let picture: ElementId = if card { "own-picture-1".into() } else { ("picture", 1usize).into() };
+
+        drop_on(&mut r, place, std::slice::from_ref(&pdf));
+        assert_eq!(text(&mut r), format!("[File: {}] ", pdf.display()), "{turn}: a file");
+        r.press("backspace");
+        r.press("backspace");
+        assert_eq!(text(&mut r), "", "{turn}");
+        r.cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_image(&a_screenshot())));
+        r.press(if cfg!(target_os = "macos") { "cmd-v" } else { "ctrl-v" });
+        assert!(shown(&mut r, picture.clone()), "{turn}: a picture and its thumbnail");
+        r.press("backspace");
+        r.press("backspace");
+        assert!(!shown(&mut r, picture), "{turn}: gone with its name");
+        r.write("use /k0-w");
+        assert!(listed(&mut r), "{turn}: the list under a slash");
+        r.press("tab");
+        assert_eq!(text(&mut r), "use /k0-work ", "{turn}");
+        r.write("ask @fxlog");
+        assert!(listed(&mut r), "{turn}: the list under an at sign");
+        if turn == "question" {
+            r.shot("the sessions under an at sign in an answer");
+        }
+        r.press("enter");
+        assert_eq!(text(&mut r), "use /k0-work ask @K62-Fix-Login ", "{turn}: the whole name, and nothing sent");
+
+        // A name that could be two sessions: nothing goes and nothing is lost.
+        r.write("@K62-Twice");
+        r.press("escape");
+        let send = |r: &mut Rig| match turn {
+            "" => r.click("send"),
+            "question" => r.click(("answer", ix)),
+            _ => r.click(("no", ix)),
+        };
+        send(&mut r);
+        assert_eq!(text(&mut r), "use /k0-work ask @K62-Fix-Login @K62-Twice", "{turn}: still there");
+        assert!(r.items().iter().any(|i| matches!(i, Item::Notice { text, .. } if text.contains("More than one session"))), "{turn}: and why is said");
+        for _ in 0.."@K62-Twice".len() {
+            r.press("backspace");
+        }
+        send(&mut r);
+        r.until("sent", |v| v.session().talk.phase == Phase::Idle && matches!(v.session().talk.items.last(), Some(Item::Claude { .. })));
+        assert!(said(&r.items()).contains(note), "{turn}: Claude is told how to write to it: {}", said(&r.items()));
+        if let Some(Item::Ask(a)) = r.items().get(ix) {
+            assert!(!a.answered.as_deref().unwrap_or_default().contains("k0-note"), "the card does not show it: {:?}", a.answered);
+        }
+    }
+
+    // From the phone, where a name can be written by hand.
+    r.turn("question");
+    let ix = last_ask(&r.items());
+    let Item::Ask(ask) = &r.items()[ix] else { panic!() };
+    let AskKind::Questions(questions) = &ask.kind else { panic!() };
+    let answers = vec![(questions[0].text.clone(), format!("{} — ask @K62-Fix-Login", questions[0].choices[0].label))];
+    let op = k0_engine::relay::Op::Answer { id: ask.request_id.clone(), answers };
+    r.on(|w, cx| asks.update(cx, |v, cx| v.obey(op, w, cx))).unwrap();
+    r.until("answered", |v| v.session().talk.phase == Phase::Idle);
+    assert!(said(&r.items()).contains(note), "{}", said(&r.items()));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 fn one_question_after_another() {
     let mut r = rig(std::env::temp_dir(), stand_in(), Conversation::new(Mode::Plan), false);
     r.turn("questions");
@@ -4565,6 +4687,8 @@ fn main() {
             ("a file dropped in own words", a_file_dropped_in_own_words),
             ("lists write themselves", lists_write_themselves),
             ("a picture in own words", a_picture_in_own_words),
+            ("a picture of an answer is drawn on", a_picture_of_an_answer_is_drawn_on),
+            ("every box is the same", every_box_is_the_same),
             ("a message waits for the question", a_message_waits_for_the_question),
             ("the clock runs from the send", the_clock_runs_from_the_send),
             ("the files panel is dragged", the_files_panel_is_dragged),

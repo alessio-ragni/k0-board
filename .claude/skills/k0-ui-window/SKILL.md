@@ -190,13 +190,17 @@ There is no Done button anywhere: a page closes with its ×.
   from the first frame. They are the session's own: a pick stays with it across restarts and is
   never shown on, or given to, another session.
 
+- **There is one box to write to Claude in** (`WritingBox`, `app/src/writing.rs`): the message box, one's own words on
+  a question, the reason for a No. What is added to it is in all of them. What sets one apart is said in `Kind`, or does
+  not exist: in an answer no command of k0's and no setting, nothing goes by being picked, and the arrows in an empty box
+  are for the choices.
 - **A file** dropped anywhere on the session, or pasted, goes in the box at the cursor as a mark with its name, a
   long one cut in the middle; what Claude gets is where it is, never a copy. A picture goes as a picture. While one is
   held over the session, the box's edge turns the colour of the text. A question's own words take what is dropped on
   them. Shown in the conversation it is its name, a link.
 
 - **A picture in the box** is small over it, with its number, its × and how many marks it has. A double click gives it the
-  conversation's place (`app/src/drawing.rs`): the box stays under it with the keyboard, so that what is dictated goes there. The pens, Undo and
+  conversation's place (`app/src/drawing.rs`): the box it is in stays under it with the keyboard, an answer's too, so that what is dictated goes there. The pens, Undo and
   Close are on top. A mark has its number at once and its note beside it, except while somebody dictates: then the
   number goes among the words. The numbers go on across the pictures of a message and are never given twice. What is on the
   screen and what Claude gets are painted by the same code.

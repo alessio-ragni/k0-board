@@ -115,8 +115,11 @@ and settings are all tabs or panels inside it.
   sessions, over a thin line: `/` and Enter does the first, the arrows reach the others, and from the first
   letter on the list is by name. The count is read from Claude Code's own transcripts, so nothing has to be
   set and what was done in a terminal counts too. The one picked goes there and the rest of the message stays as it was. The same list opens in your
-  own words on a question of Claude's, with only what Claude reads in an answer: no setting and nothing
+  own words on a question or a permission of Claude's, with only what Claude reads in an answer: no setting and nothing
   k0 does by itself, and nothing goes until you answer.
+- **An answer is written in the same box as a message**: `/`, `@`, pictures with their thumbnail and what is drawn on
+  them, files, lists. In the code it is one component, `app/src/writing.rs`, and what sets an answer apart is said there, in
+  `Kind`. An answer can only be words, so a picture in it is kept as a file in k0's folder and Claude is told where.
 - **A file dragged from the Finder** can be let go anywhere on the session, whose box lights up meanwhile: its name
   goes in the box as a mark, where the cursor is, and the writing goes on after it. Claude gets where the
   file is, not a copy: moved before Claude reads it, it is not found. Several at once, a folder, and a file copied and
@@ -244,6 +247,7 @@ and settings are all tabs or panels inside it.
   yours, and passes the messages on even while it works; one with a question or a plan waiting for
   you hears them after your answer. The other session only answers, unless your own words ask
   it for work. After ten messages in all they stop and come back to you; your next `@` starts again.
+  It works in an answer to a question too; a name that could be two sessions is said, and the question stays open.
   Ask to close the other one and it checks its story against your decisions and closes, as with Done.
 - `/login` signs in again, and the sessions follow.
 - **Settings → Shortcuts** lists every key of the window: ⌘ on a Mac, Ctrl on Windows. They

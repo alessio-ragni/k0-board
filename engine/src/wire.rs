@@ -19,6 +19,37 @@ pub fn picture_mark(n: usize) -> String {
     format!("[Image {n}]")
 }
 
+/// The same in an answer to a card, which is words only: the picture is a file, and the words say
+/// where.
+pub fn picture_file(n: usize, path: &str) -> String {
+    format!("[Image {n}: {path}]")
+}
+
+/// A text as a person reads it, its pictures by their number and not by where they are.
+pub fn without_picture_files(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find("[Image ") {
+        let (before, mark) = rest.split_at(at);
+        out.push_str(before);
+        let digits = mark["[Image ".len()..].bytes().take_while(u8::is_ascii_digit).count();
+        let after = &mark["[Image ".len() + digits..];
+        match after.strip_prefix(": ").and_then(|path| path.split_once(']')).filter(|_| digits > 0) {
+            Some((_, more)) => {
+                out.push_str(&mark[.."[Image ".len() + digits]);
+                out.push(']');
+                rest = more;
+            }
+            None => {
+                out.push_str("[Image ");
+                rest = &mark["[Image ".len()..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 /// The text and its pictures in the order they were written: each `[Image n]` is followed by the
 /// picture it names, so Claude reads the words after it as being about that picture. A picture
 /// the text does not name goes before the text, as it always did.
@@ -202,6 +233,14 @@ mod tests {
                 _ => format!("i:{}", b["source"]["data"].as_str().unwrap()),
             })
             .collect()
+    }
+
+    #[test]
+    fn a_picture_of_an_answer_is_read_by_its_number() {
+        let said = format!("{} and {}, not [Image x]", picture_file(1, "/a/b.png"), picture_file(12, "C:\\k0\\c.png"));
+        assert_eq!(said, "[Image 1: /a/b.png] and [Image 12: C:\\k0\\c.png], not [Image x]");
+        assert_eq!(without_picture_files(&said), "[Image 1] and [Image 12], not [Image x]");
+        assert_eq!(without_picture_files("as it is [Image 1] è [Image"), "as it is [Image 1] è [Image");
     }
 
     #[test]

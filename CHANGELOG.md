@@ -6,6 +6,18 @@ backwards.
 
 ## [Unreleased]
 
+### Changed
+
+- **You answer a question in the same box you write a message in.** `@` lists the other sessions there too, and Claude
+  really writes to the one you name. A picture has its thumbnail, its × and, with a double click, the pen. A file held
+  over the box lights it up. The same on the reason for a No to a permission. On the phone, the tablet and the web the
+  lists under `/` and `@` open in your answers as well.
+
+### Fixed
+
+- **A `/` in the reason for a No to a permission** opened a list nobody could see, which took Enter and the arrows.
+- **A picture that cannot be kept for Claude is said**, and the answer waits. Before, it was left out in silence.
+
 ## [1.5.0] — 2026-12-23
 
 When something in k0 goes wrong, one click tells us, with the technical details added for you and shown before they
