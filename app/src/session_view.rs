@@ -1046,7 +1046,7 @@ impl SessionView {
         if std::mem::replace(&mut self.offline_said, true) {
             return;
         }
-        let said = "k0 is not open on this Mac: open k0 to write to this session. Until then it is read only here.";
+        let said = "k0 is not open on this computer: open k0 to write to this session. Until then it is read only here.";
         let change = self.session.talk.note(said, false);
         self.show(vec![change], window, cx);
     }
@@ -3887,6 +3887,9 @@ impl SessionView {
             .child(
                 div()
                     .flex()
+                    // With the side panel open they do not all fit, the names of the keys being longer
+                    // on Windows: they go on under, never over the panel.
+                    .flex_wrap()
                     .items_center()
                     .gap_2()
                     // An answer has its own button, over the box.

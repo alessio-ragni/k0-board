@@ -38,6 +38,10 @@ gh run watch <id> --exit-status            # some twenty minutes: in the backgro
 
 A green run already there for the same `headSha` counts. A red one stops everything, the Mac too.
 
+Green is not enough: the installer that run leaves (`gh run download <id>`) is tried on the new Windows of
+the virtual machine, every point of `docs/windows-trial.md`. Not done on this candidate, or a point that does
+not work: stop, and say which.
+
 The release is signed on GitHub, and without its secrets nothing is published. `gh secret list --env release
 -R alessio-ragni/k0-board` names six: `RELEASES_TOKEN` and `MACOS_CERTIFICATE`, `MACOS_CERTIFICATE_PASSWORD`, `APPLE_NOTARY_KEY`,
 `APPLE_NOTARY_KEY_ID`, `APPLE_NOTARY_ISSUER`. One missing: `docs/mac.md` says how they are made; stop.

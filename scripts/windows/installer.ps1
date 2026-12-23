@@ -17,6 +17,11 @@ function Sign($file) {
   if ($LASTEXITCODE) { throw "$file could not be signed" }
 }
 
+# A Windows nobody has put anything on has no Microsoft C library: a k0 that asks for it does not open there.
+# Every machine of GitHub's has it, so nothing else here would notice.
+$asks = [regex]::Matches([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$PWD\target\release\k0-desk.exe")), '(?i)(vcruntime|msvcp)\d+\w*\.dll')
+if ($asks.Count) { throw "k0-desk.exe asks for $($asks[0].Value), which a new Windows does not have" }
+
 Sign 'target\release\k0-desk.exe'
 & node scripts\licenses.mjs x86_64-pc-windows-msvc target\release\THIRD-PARTY-LICENSES.txt
 if ($LASTEXITCODE) { throw 'the licences were not written' }
@@ -106,7 +111,9 @@ $github = {
   param($port, $file, $digest, $log)
   $on = [Net.HttpListener]::new(); $on.Prefixes.Add("http://127.0.0.1:$port/"); $on.Start()
   while ($true) {
-    $c = $on.GetContext(); $path = $c.Request.Url.AbsolutePath
+    # Waited for a little at a time: a job stuck in GetContext cannot be stopped, and holds the whole script.
+    $next = $on.GetContextAsync(); while (-not $next.Wait(300)) {}
+    $c = $next.Result; $path = $c.Request.Url.AbsolutePath
     if ($path -like '*/releases/latest') {
       $asset = @{ name = 'k0-99.0.0-windows-setup.exe'; browser_download_url = "http://127.0.0.1:$port/setup.exe"; digest = "sha256:$digest" }
       $body = [Text.Encoding]::UTF8.GetBytes((@{ tag_name = 'v99.0.0'; draft = $false; prerelease = $false; assets = @($asset) } | ConvertTo-Json -Depth 5))
@@ -181,6 +188,7 @@ try {
   if ($listed.DisplayVersion -ne '99.0.0') { throw "Windows lists k0 as $($listed.DisplayVersion)" }
 } finally {
   Close-K0
+  Get-Job | Remove-Job -Force
   $env:USERPROFILE, $env:HOME = $was
   $env:K0_UPDATE_OFF = '1'
 }

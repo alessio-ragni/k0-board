@@ -412,7 +412,7 @@ fn session_send(app: &App, session: &str, body: &Value) -> Res {
 pub(crate) fn on_the_tab(app: &App, session: &str, body: &Value) -> Res {
     let op = &body["op"];
     if !app.desk.connected() {
-        return send(503, json!({"ok": false, "error": "k0 is not open on this Mac"}));
+        return send(503, json!({"ok": false, "error": "k0 is not open on this computer"}));
     }
     let mut payload = Map::new();
     payload.insert("session".into(), session.into());

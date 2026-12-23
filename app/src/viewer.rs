@@ -292,7 +292,7 @@ impl Viewer {
                 let (reveal, open) = (out.clone(), out.clone());
                 line.bg(cx.theme().secondary)
                     .child(div().min_w_0().flex_1().truncate().child(format!("PDF saved: {name}, in {place}")))
-                    .child(Button::new("viewer-pdf-reveal").label("Show in Finder").small().ghost().on_click(move |_, _, cx| cx.reveal_path(&reveal)))
+                    .child(Button::new("viewer-pdf-reveal").label(if cfg!(target_os = "macos") { "Show in Finder" } else { "Show in its folder" }).small().ghost().on_click(move |_, _, cx| cx.reveal_path(&reveal)))
                     .child(Button::new("viewer-pdf-open").label("Open").small().ghost().on_click(move |_, _, cx| cx.open_with_system(&open)))
                     .child(dismiss)
                     .into_any_element()

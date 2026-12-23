@@ -2377,7 +2377,7 @@ impl DeskView {
                         ),
                     ))
                     .children(self.projects.clone())
-                    .child(row("Theme", "Light, dark, or as the Mac is.").child(div().flex().gap_2().children(
+                    .child(row("Theme", if cfg!(target_os = "macos") { "Light, dark, or as the Mac is." } else { "Light, dark, or as Windows is." }).child(div().flex().gap_2().children(
                         ThemeChoice::ALL.map(|choice| {
                             pick(format!("theme-{}", choice.key()).into(), choice.label().into(), now.theme == choice)
                                 .on_click(move |_, _, cx| settings::change(cx, |s| s.theme = choice))
@@ -2394,7 +2394,7 @@ impl DeskView {
                         )),
                     ))
                     .child(
-                        row("Size", "⌘+ and ⌘− do the same from anywhere.").child(
+                        row("Size", if cfg!(target_os = "macos") { "⌘+ and ⌘− do the same from anywhere." } else { "Ctrl++ and Ctrl+− do the same from anywhere." }).child(
                             div()
                                 .flex()
                                 .items_center()

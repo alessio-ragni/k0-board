@@ -33,7 +33,7 @@ impl ThemeChoice {
         match self {
             ThemeChoice::Light => "Light",
             ThemeChoice::Dark => "Dark",
-            ThemeChoice::System => "Follow the Mac",
+            ThemeChoice::System => if cfg!(target_os = "macos") { "Follow the Mac" } else { "Follow Windows" },
         }
     }
 
