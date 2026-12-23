@@ -80,7 +80,7 @@ fn a_device_speaks_to_the_sessions_of_the_board_and_to_no_other() {
     assert_eq!(ask(&s, "GET", "/api/session/nobody/history", json!({})).0, 404);
     story(&s, "s1");
     let (code, said) = ask(&s, "POST", "/api/session/s1/send", say);
-    assert_eq!((code, said["error"].as_str()), (503, Some("k0 is not open on this Mac")));
+    assert_eq!((code, said["error"].as_str()), (503, Some("k0 is not open on this computer")));
     assert_eq!(ask(&s, "POST", "/api/session/s1/send", json!({"op": {"op": "format"}})).0, 400);
     assert_eq!(ask(&s, "POST", "/api/session/s1/send", json!({"op": {"op": "say", "text": " "}})).0, 400);
     let (code, past) = ask(&s, "GET", "/api/session/s1/history", json!({}));

@@ -399,6 +399,11 @@ release made up there, uninstalled — and leaves it among its files; a release 
 is not signed, so Windows can warn before opening it. It is installed by hand once: from then on k0 updates
 itself, as on the Mac. k0 1.4.0 could not yet, and needs the next installer by hand.
 
+GitHub's machines have everything on them already, so what is missing on a new computer is not seen there, and
+nobody clicks. That is tried on a new Windows 11 in a virtual machine on the Mac, with real clicks and keys and
+real Claude sessions: `scripts/windows/vm/vm.sh` drives it, and [docs/windows-trial.md](docs/windows-trial.md) says
+how the machine is made and what is tried before every release.
+
 Before it is published
 Microsoft Defender looks at it, and one it takes for a threat does not go out. That says nothing certain about the
 Defender of somebody's computer, which also asks Microsoft online: when one takes k0 for a virus, the file is

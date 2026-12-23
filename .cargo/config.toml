@@ -1,0 +1,4 @@
+# Windows does not come with Microsoft's C library (vcruntime140.dll): without it k0 does not even
+# open. It goes inside k0-desk.exe. `scripts/windows/installer.ps1` checks that it is not asked for.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

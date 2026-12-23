@@ -424,7 +424,7 @@ fn another_app_sends_through_k0() {
     let say = json!({"op": {"op": "say", "text": "hello", "pictures": []}, "cwd": "/r", "name": "K9-Nine", "story": 9});
     let (code, out) = s.call("POST", "/api/session/sid9/send", Some(say.clone()));
     assert_eq!(code, 503, "with k0 not open, nothing can be sent: {out}");
-    assert_eq!(out["error"], "k0 is not open on this Mac");
+    assert_eq!(out["error"], "k0 is not open on this computer");
     let (code, _) = s.call("POST", "/api/session/sid9/send", Some(json!({"op": {"op": "format_disk"}})));
     assert_eq!(code, 400, "only what k0 knows how to do");
 

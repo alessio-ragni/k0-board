@@ -578,7 +578,7 @@ impl Render for Launcher {
                     .text_xs()
                     .text_color(muted)
                     .child("↵ session")
-                    .child("⌘↵ on the board")
+                    .child(format!("{} on the board", crate::desk::shown_key("enter")))
                     .child("↑↓ move")
                     .child("esc close"),
             )

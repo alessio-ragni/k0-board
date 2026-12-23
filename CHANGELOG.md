@@ -68,9 +68,13 @@ objecting, and k0 on Windows updates itself.
 
 ### Fixed
 
+- **On Windows k0 opens on every computer.** On one where no other program had put Microsoft's C library, it
+  stopped before its window with “VCRUNTIME140.dll was not found”. k0 now has it inside.
 - **On Windows the tabs can be clicked.** With a tab open, a click on another did nothing, and neither did its ×,
   its star, **+N more** or the update button: Windows took it for somebody moving the window. The window is still
   moved by the empty part of the bar.
+- **Effort and Model stay in their place with the side panel open.** In a narrow window they ended up over the panel.
+- **On Windows k0 says Ctrl, and Windows**, where the search and the Settings still said ⌘ and “the Mac”.
 - **On Windows a session starts when Claude Code was installed with npm.** It stopped at once with “batch file
   arguments are invalid”. The summaries and the log k0 asks Claude for did not come either, for the same reason.
 - **On Windows the bar says the branch of the folder Claude goes to**, when Claude writes that folder the way Git

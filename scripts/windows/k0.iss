@@ -63,9 +63,15 @@ begin
       Result := True;
 end;
 
+var
+  Installed: String;
+
+{ Where k0 is: where it was installed, once Setup knows it; before that, where it goes by itself. }
 function Program_: String;
 begin
-  Result := ExpandConstant('{localappdata}\Programs\k0\k0-desk.exe');
+  Result := Installed;
+  if Result = '' then
+    Result := ExpandConstant('{localappdata}\Programs\k0\k0-desk.exe');
 end;
 
 { A program that is running cannot be opened to be written. }
@@ -91,6 +97,7 @@ begin
   Result := '';
   if not Updating then
     Exit;
+  Installed := ExpandConstant('{app}\k0-desk.exe');
   { Thirty seconds; one still open after that is closed as CloseApplications says. }
   Tries := 0;
   while InUse and (Tries < 150) do
