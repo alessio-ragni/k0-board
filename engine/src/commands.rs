@@ -277,7 +277,8 @@ fn walk(root: &std::path::Path, dir: &std::path::Path, depth: usize, found: &mut
                 walk(root, &path, depth + 1, found);
             }
         } else if let Ok(rel) = path.strip_prefix(root) {
-            found.push(rel.to_string_lossy().into_owned());
+            // Written as git writes them, on Windows too: whoever reads the list splits it on `/`.
+            found.push(rel.to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/"));
         }
     }
 }

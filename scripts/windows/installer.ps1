@@ -18,9 +18,10 @@ function Sign($file) {
 }
 
 # A Windows nobody has put anything on has no Microsoft C library: a k0 that asks for it does not open there.
-# Every machine of GitHub's has it, so nothing else here would notice.
-$asks = [regex]::Matches([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$PWD\target\release\k0-desk.exe")), '(?i)(vcruntime|msvcp)\d+\w*\.dll')
-if ($asks.Count) { throw "k0-desk.exe asks for $($asks[0].Value), which a new Windows does not have" }
+# Every machine of GitHub's has it, so nothing else here would notice. What a program asks for ends with a
+# zero: the same name in the changelog k0 carries does not.
+$asks = [regex]::Matches([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$PWD\target\release\k0-desk.exe")), '(?i)(vcruntime|msvcp)\d+\w*\.dll\x00')
+if ($asks.Count) { throw "k0-desk.exe asks for $($asks[0].Value.TrimEnd([char]0)), which a new Windows does not have" }
 
 Sign 'target\release\k0-desk.exe'
 & node scripts\licenses.mjs x86_64-pc-windows-msvc target\release\THIRD-PARTY-LICENSES.txt
