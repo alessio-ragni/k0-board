@@ -192,7 +192,44 @@ pub fn find_claude() -> Option<PathBuf> {
     places.extend(windows_places());
     places.extend(std::env::split_paths(search_path()));
     places.extend(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from));
-    places.iter().flat_map(|dir| names.iter().map(move |n| dir.join(n))).find(|p| p.is_file())
+    places.iter().flat_map(|dir| names.iter().map(move |n| dir.join(n))).find(|p| p.is_file()).map(behind_npm)
+}
+
+/// The program behind the `claude.cmd` npm puts on the `PATH` of Windows. That file only starts it,
+/// and stands in the way: an argument on more than one line cannot be given to a `.cmd`, and ending
+/// it leaves Claude running. Anything else is given back as it is, and so is a `.cmd` with no
+/// program behind it: npm leaves a few words of text there when its install script did not run.
+fn behind_npm(found: PathBuf) -> PathBuf {
+    if !is_batch(&found) {
+        return found;
+    }
+    let program = found.with_file_name("node_modules").join("@anthropic-ai").join("claude-code").join("bin").join("claude.exe");
+    let mut start = [0u8; 2];
+    let real = std::fs::File::open(&program).and_then(|mut f| std::io::Read::read_exact(&mut f, &mut start)).is_ok() && &start == b"MZ";
+    if real { program } else { found }
+}
+
+fn is_batch(program: &Path) -> bool {
+    program.extension().is_some_and(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat"))
+}
+
+/// The same arguments for a `.cmd`, which takes none on more than one line: the text added to the
+/// system prompt goes in `file`, and is named instead. Not written, it is left out: a session that
+/// starts without it is better than one that does not start.
+fn for_batch(args: Vec<String>, file: &Path) -> Vec<String> {
+    const TEXT: &str = "--append-system-prompt";
+    let mut out = Vec::with_capacity(args.len());
+    let mut args = args.into_iter();
+    while let Some(arg) = args.next() {
+        if arg != TEXT {
+            out.push(arg);
+        } else if let Some(text) = args.next()
+            && std::fs::write(file, text).is_ok()
+        {
+            out.extend([format!("{TEXT}-file"), file.to_string_lossy().into_owned()]);
+        }
+    }
+    out
 }
 
 #[derive(Clone, Debug)]
@@ -253,7 +290,9 @@ impl Launch {
 
     pub fn command(&self, claude: &Path) -> Command {
         let mut cmd = Command::new(claude);
-        cmd.args(self.args()).current_dir(&self.cwd);
+        let args = self.args();
+        let args = if is_batch(claude) { for_batch(args, &std::env::temp_dir().join("k0-closing.txt")) } else { args };
+        cmd.args(args).current_dir(&self.cwd);
         cmd.env("PATH", search_path()).env("CLAUDE_CODE_ENABLE_TODO_TOOLS", "1");
         for mark in SESSION_MARKS {
             cmd.env_remove(mark);
@@ -297,4 +336,57 @@ pub fn quiet(cmd: &mut Command) -> &mut Command {
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
     cmd
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn npm(name: &str, program: &[u8]) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("k0-npm-{name}-{}", std::process::id()));
+        let bin = dir.join("node_modules/@anthropic-ai/claude-code/bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("claude.exe"), program).unwrap();
+        std::fs::write(dir.join("claude.cmd"), "").unwrap();
+        dir
+    }
+
+    #[test]
+    fn the_program_is_looked_for_behind_npms_cmd() {
+        let dir = npm("real", b"MZ and the rest");
+        assert_eq!(behind_npm(dir.join("claude.cmd")), dir.join("node_modules/@anthropic-ai/claude-code/bin/claude.exe"));
+        assert_eq!(behind_npm(dir.join("claude.exe")), dir.join("claude.exe"));
+        std::fs::remove_dir_all(dir).unwrap();
+        // What npm leaves there when its install script did not run is not a program.
+        let dir = npm("stub", b"echo \"Error: claude native binary not installed.\" >&2");
+        assert_eq!(behind_npm(dir.join("claude.cmd")), dir.join("claude.cmd"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_cmd_is_given_nothing_on_two_lines() {
+        let launch = Launch::new("/tmp".into(), "s1".into(), "n".into(), false, Mode::Plan);
+        assert!(launch.args().iter().any(|a| a.contains('\n')), "or there is nothing to try here");
+        let file = std::env::temp_dir().join(format!("k0-closing-{}.txt", std::process::id()));
+        let args = for_batch(launch.args(), &file);
+        assert!(!args.iter().any(|a| a.contains('\n')), "{args:?}");
+        assert!(args.windows(2).any(|w| w[0] == "--append-system-prompt-file" && Path::new(&w[1]) == file));
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), crate::closing::CLOSING);
+        assert_eq!(args.len(), launch.args().len(), "and everything else is still there");
+        std::fs::remove_file(file).unwrap();
+    }
+
+    /// As on the computer of somebody who has Claude Code from npm.
+    #[cfg(windows)]
+    #[test]
+    fn a_cmd_starts_with_the_closing_text() {
+        let dir = std::env::temp_dir().join(format!("k0-cmd-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let cmd = dir.join("claude.cmd");
+        std::fs::write(&cmd, "@echo off\r\necho started\r\n").unwrap();
+        let launch = Launch::new(dir.clone(), "s1".into(), "n".into(), false, Mode::Plan);
+        let out = launch.command(&cmd).output().expect("it starts");
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "started");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

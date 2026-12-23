@@ -118,7 +118,16 @@ impl Claude {
                 }
                 std::thread::sleep(Duration::from_millis(50));
             }
-            let _ = child.lock().unwrap().kill();
+            let mut child = child.lock().unwrap();
+            // On Windows ending a program leaves what it started: its servers, or Claude itself when
+            // a `.cmd` started it.
+            #[cfg(windows)]
+            {
+                let mut tree = std::process::Command::new("taskkill");
+                tree.args(["/PID", &child.id().to_string(), "/T", "/F"]).stdout(Stdio::null()).stderr(Stdio::null());
+                let _ = crate::launch::quiet(&mut tree).status();
+            }
+            let _ = child.kill();
         });
     }
 }

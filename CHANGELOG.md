@@ -45,6 +45,12 @@ objecting, and k0 on Windows updates itself.
 
 ### Fixed
 
+- **On Windows the tabs can be clicked.** With a tab open, a click on another did nothing, and neither did its ×,
+  its star, **+N more** or the update button: Windows took it for somebody moving the window. The window is still
+  moved by the empty part of the bar.
+- **On Windows a session starts when Claude Code was installed with npm.** It stopped at once with “batch file
+  arguments are invalid”. The summaries and the log k0 asks Claude for did not come either, for the same reason.
+- **On Windows closing a session leaves nothing of it running**, when Claude does not go by itself within six seconds.
 - **A story without a title says so where the title goes.** The box turns red, with the reason under it, until
   you write one. Until now a line at the bottom of the board said it for four seconds and was easily missed.
 - **The bar says the branch Claude is really working on.** When a session worked on another branch, in a copy of
