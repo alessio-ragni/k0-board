@@ -3,39 +3,50 @@
 //! With a subscription nobody pays per message, so this is not a bill: it is the one yardstick
 //! that puts a Fable hour and a Haiku hour on the same scale. Anthropic's first-party rates,
 //! dollars per million tokens, as published on [`LIST_DATE`]. Cache writes are 1.25× input for
-//! the five-minute lifetime and 2× for the hour; cache reads 0.1× input, except on Fable 5.1,
-//! whose reads are a flat $0.25. Fast mode on Opus 5 is twice the standard rate, applied to the
-//! whole request.
+//! the five-minute lifetime and 2× for the hour; cache reads 0.1× input, except on Fable and
+//! Mythos 5.1 and 5.2 (0.025×) and on Opus and Sonnet 5.5 and 5.6 (0.05×). Fast mode on Opus and
+//! Fable is twice the standard rate, applied to the whole request. Haiku 5.5 costs five times as
+//! much, on everything, when the request's prompt — input, cache reads and cache writes — is over
+//! 100,000 tokens.
 //!
 //! A model that is not in the table costs `None`, never zero: a page that added up an unknown
 //! model as free would be telling you the wrong thing with complete confidence.
 
 /// `LIST_DATE`.
-pub const LIST_DATE: &str = "2026-06-24";
+pub const LIST_DATE: &str = "2026-12-23";
 
 struct Rate {
     input: f64,
     output: f64,
     read: Option<f64>,
     fast: Option<f64>,
+    /// A prompt over this many tokens pays every rate this many times: `(tokens, times)`.
+    long: Option<(f64, f64)>,
 }
 
 const fn rate(input: f64, output: f64, read: Option<f64>, fast: Option<f64>) -> Rate {
-    Rate { input, output, read, fast }
+    Rate { input, output, read, fast, long: None }
 }
 
 /// `RATES`.
-const RATES: [(&str, Rate); 11] = [
+const RATES: [(&str, Rate); 18] = [
+    ("claude-fable-5-2", rate(8.0, 40.0, Some(0.20), Some(2.0))),
+    ("claude-mythos-5-2", rate(8.0, 40.0, Some(0.20), Some(2.0))),
     ("claude-fable-5-1", rate(10.0, 50.0, Some(0.25), None)),
     ("claude-fable-5", rate(10.0, 50.0, Some(1.0), None)),
     ("claude-mythos-5-1", rate(10.0, 50.0, Some(0.25), None)),
     ("claude-mythos-5", rate(10.0, 50.0, Some(1.0), None)),
+    ("claude-opus-5-6", rate(4.0, 20.0, Some(0.20), Some(2.0))),
+    ("claude-opus-5-5", rate(4.0, 20.0, Some(0.20), Some(2.0))),
     ("claude-opus-5", rate(5.0, 25.0, None, Some(2.0))),
     ("claude-opus-4-8", rate(5.0, 25.0, None, Some(2.0))),
     ("claude-opus-4-7", rate(5.0, 25.0, None, None)),
     ("claude-opus-4-6", rate(5.0, 25.0, None, None)),
+    ("claude-sonnet-5-6", rate(2.0, 10.0, Some(0.10), None)),
+    ("claude-sonnet-5-5", rate(2.0, 10.0, Some(0.10), None)),
     ("claude-sonnet-5", rate(2.0, 10.0, None, None)),
     ("claude-sonnet-4-6", rate(3.0, 15.0, None, None)),
+    ("claude-haiku-5-5", Rate { long: Some((100_000.0, 5.0)), ..rate(0.10, 0.50, None, None) }),
     ("claude-haiku-4-5", rate(1.0, 5.0, None, None)),
 ];
 
@@ -83,7 +94,12 @@ pub fn cost(model: &str, t: &Tokens, speed: &str) -> Option<f64> {
         + t.write_5m * r.input * 1.25
         + t.write_1h * r.input * 2.0;
     let fast = if speed == "fast" { r.fast.unwrap_or(1.0) } else { 1.0 };
-    Some((per_million * fast) / 1e6)
+    let prompt = t.input + t.cache_read + t.write_5m + t.write_1h;
+    let long = match r.long {
+        Some((over, times)) if prompt > over => times,
+        _ => 1.0,
+    };
+    Some((per_million * fast * long) / 1e6)
 }
 
 #[cfg(test)]
@@ -128,6 +144,31 @@ mod tests {
             "a model not on the list has no price, not a zero one"
         );
         assert_eq!(model_id("  claude-opus-5 "), "claude-opus-5");
+    }
+
+    #[test]
+    fn the_models_after_june() {
+        let close = |got: Option<f64>, want: f64, what: &str| {
+            assert!((got.expect(what) - want).abs() < 1e-9, "{what}: {got:?}, not {want}");
+        };
+        close(cost("claude-opus-5-6", &t(|x| x.input = 1e6), "standard"), 4.0, "a million input tokens on Opus 5.6");
+        close(cost("claude-opus-5-6", &t(|x| x.output = 1e6), "standard"), 20.0, "a million output tokens on Opus 5.6");
+        close(cost("claude-opus-5-5", &t(|x| x.cache_read = 1e6), "standard"), 0.20, "Opus 5.5 reads its cache at 0.05×");
+        close(cost("claude-sonnet-5-6", &t(|x| x.cache_read = 1e6), "standard"), 0.10, "Sonnet 5.6 reads its cache at 0.05×");
+        close(cost("claude-sonnet-5-6", &t(|x| x.input = 1e6), "fast"), 2.0, "Sonnet 5.6 has no fast mode");
+        close(cost("claude-opus-5-6", &t(|x| x.input = 1e6), "fast"), 8.0, "fast mode on Opus 5.6 is twice");
+        close(cost("claude-fable-5-2", &t(|x| { x.input = 1e6; x.output = 1e6 }), "fast"), 96.0, "fast mode on Fable 5.2 is twice");
+        close(cost("claude-fable-5-2", &t(|x| x.cache_read = 1e6), "standard"), 0.20, "Fable 5.2 reads its cache at 0.025×");
+        close(cost("claude-mythos-5-2", &t(|x| x.input = 1e6), "standard"), 8.0, "Mythos 5.2 is priced as Fable 5.2");
+        close(cost("claude-haiku-5-5", &t(|x| x.input = 100_000.0), "standard"), 0.01, "Haiku 5.5 up to 100,000 tokens");
+        close(cost("claude-haiku-5-5", &t(|x| x.input = 100_001.0), "standard"), 100_001.0 * 0.50 / 1e6, "Haiku 5.5 over 100,000 tokens is 5×");
+        close(
+            cost("claude-haiku-5-5", &t(|x| { x.input = 1_000.0; x.cache_read = 100_000.0; x.output = 1e3 }), "standard"),
+            (1_000.0 * 0.50 + 100_000.0 * 0.05 + 1_000.0 * 2.50) / 1e6,
+            "cache reads count toward the prompt, and every rate goes up",
+        );
+        assert!(known("claude-haiku-5-5-20260901"), "a dated Haiku 5.5 still has a price");
+        assert_eq!(cost("claude-opus-5-7", &t(|x| x.input = 1e6), "standard"), None, "a model not on the list has no price");
         assert_eq!(model_id("x-2025100"), "x-2025100");
     }
 }

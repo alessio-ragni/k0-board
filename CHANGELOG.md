@@ -6,7 +6,7 @@ backwards.
 
 ## [Unreleased]
 
-## [1.5.0] — 2026-12-21
+## [1.5.0] — 2026-12-23
 
 When something in k0 goes wrong, one click tells us, with the technical details added for you and shown before they
 leave. k0 now asks for your account the first time and is not used without one. The Mac opens k0 without
@@ -48,6 +48,11 @@ objecting, and k0 on Windows updates itself.
   the red *worktree* label beside it, and the phone, the tablet and the web have the same branch. Going into a plain
   subfolder no longer brings that label up.
 - **Signing in ends on a page that says so.** The browser used to stop at *Not found*, although it had worked.
+- **The Usage page puts a price on the newest models.** Opus and Sonnet 5.6, Opus, Sonnet and Haiku 5.5, and
+  Fable 5.2 had none, so what they would have cost at API prices was left out. Now they are counted at the prices
+  Anthropic published on 23 December 2026, and Haiku 5.5 costs five times as much for a message over 100,000
+  tokens, as it does on the bill. A model k0 does not know yet still has no price, never a price of zero. Checked
+  by the tests, not yet on the page itself.
 
 ## [1.4.0] — 2026-12-21
 
