@@ -678,6 +678,7 @@ fn a_picture_of_an_answer_is_drawn_on() {
     r.press("enter");
     noting(&mut r, None);
     r.write("like this");
+    assert_eq!(r.view.read_with(&r.cx, |v, cx| v.words_text("q1", 0, cx)).as_deref(), Some("[Image 2] like this"), "the × left the cursor where it was");
     r.shot("drawing on a picture of an answer");
     r.press("escape");
     assert!(!shown(&mut r, "drawing") && shown(&mut r, "composer-box"), "Esc goes back to the card");
@@ -3053,8 +3054,10 @@ fn every_box_is_the_same() {
         for _ in 0.."@K62-Twice".len() {
             r.press("backspace");
         }
+        // Nobody answers for k0 here, and that is said after the answer.
+        let before = r.items().iter().filter(|i| matches!(i, Item::Claude { .. })).count();
         send(&mut r);
-        r.until("sent", |v| v.session().talk.phase == Phase::Idle && matches!(v.session().talk.items.last(), Some(Item::Claude { .. })));
+        r.until("sent", |v| v.session().talk.phase == Phase::Idle && v.session().talk.items.iter().filter(|i| matches!(i, Item::Claude { .. })).count() > before);
         assert!(said(&r.items()).contains(note), "{turn}: Claude is told how to write to it: {}", said(&r.items()));
         if let Some(Item::Ask(a)) = r.items().get(ix) {
             assert!(!a.answered.as_deref().unwrap_or_default().contains("k0-note"), "the card does not show it: {:?}", a.answered);

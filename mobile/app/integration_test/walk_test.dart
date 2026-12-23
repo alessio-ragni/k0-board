@@ -106,6 +106,20 @@ void main() {
     );
     await tap(find.text('Blue'));
     await shot('07-question');
+    // The box of an answer is the message box: the same lists, under a slash and an at.
+    final own = find.byType(TextField).first;
+    await tap(own);
+    await t.enterText(own, '/');
+    await settle();
+    expect(find.text('/k0-work'), findsOneWidget);
+    expect(find.text('/effort'), findsNothing, reason: 'an answer changes no setting');
+    await shot('07-slash-in-answer');
+    await t.enterText(own, 'ask @Try');
+    await settle();
+    await shot('07-at-in-answer');
+    await tap(find.text('K1-Try-The-Phone').last);
+    expect(t.widget<TextField>(own).controller!.text, 'ask @K1-Try-The-Phone ');
+    expect(find.text('Next question →'), findsOneWidget, reason: 'a name picked sends nothing');
     await t.enterText(find.byType(TextField).last, 'And tell me when it is done');
     await settle();
     await tap(find.text('Send'));
@@ -118,6 +132,8 @@ void main() {
     await tap(find.text('Answer'));
     await until(find.textContaining('And tell me when it is done', findRichText: true));
     await until(find.textContaining('yes {', findRichText: true));
+    // The stand-in repeats what it was given: Claude is told of the name, and nothing else shows it.
+    expect(find.textContaining('k0-note', findRichText: true), findsOneWidget);
     await shot('09-answered');
 
     // A permission, refused with a reason.
@@ -125,6 +141,11 @@ void main() {
     await tap(find.text('Refund-Flow'));
     await until(find.textContaining('Claude wants to use'));
     await shot('10-permission');
+    await tap(find.byType(TextField).first);
+    await t.enterText(find.byType(TextField).first, 'ask @K2');
+    await settle();
+    await shot('10-at-in-no');
+    expect(find.text('K2-Native-Board'), findsWidgets);
     await t.enterText(find.byType(TextField).first, 'Not on a Friday');
     await settle();
     await tap(find.text('No'));

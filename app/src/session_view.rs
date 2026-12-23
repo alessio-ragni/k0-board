@@ -153,6 +153,8 @@ pub struct SessionView {
     stop_told: bool,
     /// The box last written in: only there a list can be open.
     writing_in: BoxId,
+    /// The box of a card a file is being held over: it goes there, and not in the message box.
+    held_over: Option<BoxId>,
     /// The other sessions, as they were when the list under `@` was last asked for, and those
     /// picked from it: two can have one name.
     near: Vec<Near>,
@@ -370,6 +372,7 @@ impl SessionView {
             last_stopped: session.talk.stopped,
             stop_told: session.talk.stopped,
             writing_in: BoxId::Message,
+            held_over: None,
             near: Vec::new(),
             recent: Vec::new(),
             tagged: Vec::new(),
@@ -2224,6 +2227,7 @@ impl SessionView {
 
     /// Files let go on a box stay in that box.
     fn dropped_in(&mut self, id: &BoxId, paths: &ExternalPaths, window: &mut Window, cx: &mut Context<Self>) {
+        self.held_over = None;
         self.paste(id, &writing::carried(paths), window, cx);
         self.focus_box(id, window, cx);
     }
@@ -2312,8 +2316,12 @@ impl SessionView {
             input.update(cx, |input, cx| {
                 // The space that came with it goes as well.
                 let end = if input.value()[range.end..].starts_with(' ') { range.end + 1 } else { range.end };
+                let was = input.cursor();
                 input.set_selected_range(range.start..end, cx);
                 input.replace("", window, cx);
+                // The cursor stays among the words it was in.
+                let back = if was >= end { was - (end - range.start) } else { was.min(range.start) };
+                input.set_selected_range(back..back, cx);
             });
         }
         cx.notify();
@@ -3059,7 +3067,7 @@ impl SessionView {
             if let Some(recent) = asking.await {
                 let _ = this.update(cx, |this, cx| {
                     // Never under the fingers: a list that is open stays as it was read.
-                    if this.typing(cx).is_none() {
+                    if this.message.typing(cx).is_none() {
                         this.recent = recent;
                     }
                 });
@@ -3616,7 +3624,7 @@ impl SessionView {
         let list = self.list(id, cx);
         let drawn = b.drawn.clone();
         let message = *id == BoxId::Message;
-        let (view, pasted, let_go) = (cx.weak_entity(), id.clone(), id.clone());
+        let (view, pasted, let_go, held) = (cx.weak_entity(), id.clone(), id.clone(), id.clone());
         let (family, size) = look::body(cx);
         let lit = cx.theme().foreground;
         let name: ElementId = match id {
@@ -3631,11 +3639,18 @@ impl SessionView {
             .map(|d| if message { d.rounded_lg().border_2() } else { d.rounded_md().border_1() })
             .border_color(edge)
             // A file held over the session: this is where it will go.
-            .when(message, |d| d.group_drag_over::<ExternalPaths>(SESSION, move |s| s.border_color(lit)))
+            .when(message && self.held_over.is_none(), |d| d.group_drag_over::<ExternalPaths>(SESSION, move |s| s.border_color(lit)))
             // The same over the box itself: without it gpui gives the box no place to look at.
             .drag_over::<ExternalPaths>(move |s, _, _, _| s.border_color(lit))
             .when(!message, |d| {
-                d.on_drop(cx.listener(move |this, paths: &ExternalPaths, window, cx| this.dropped_in(&let_go, paths, window, cx)))
+                d.on_drag_move(cx.listener(move |this, e: &DragMoveEvent<ExternalPaths>, _, cx| {
+                    let here = e.bounds.contains(&e.event.position);
+                    if here != (this.held_over.as_ref() == Some(&held)) {
+                        this.held_over = here.then(|| held.clone());
+                        cx.notify();
+                    }
+                }))
+                .on_drop(cx.listener(move |this, paths: &ExternalPaths, window, cx| this.dropped_in(&let_go, paths, window, cx)))
             })
             .child(canvas(move |bounds, _, _| drawn.set(bounds), |_, _, _, _| {}).absolute().top_0().left_0().size_full())
             .child(
