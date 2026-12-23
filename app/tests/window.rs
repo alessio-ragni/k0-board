@@ -2180,6 +2180,8 @@ fn updating_and_restarting() {
     });
     assert!(shown(&mut r, "update-k0"), "one button: Update k0");
     let (update, bug, wide) = r.on(|w, _| (w.find("update-notice").bounds(), w.find("report-problem").bounds(), w.viewport_size().width));
+    // On Windows its three buttons are in that corner, 34 each.
+    let wide = if cfg!(windows) { wide - px(102.) } else { wide };
     assert!(update.right() <= bug.left() && bug.right() <= wide && wide - bug.right() < px(20.), "the bug in the corner, the update at its left: {update:?} {bug:?}");
     r.view = session_named(&mut r, "K21-Asks");
     let view = r.view.clone();

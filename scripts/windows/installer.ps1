@@ -26,7 +26,7 @@ Sign $setup
 # What Defender says of a file: 0 clean, 2 a threat. Nothing is taken away, and the folders the machine
 # excludes (GitHub's excludes its whole disk) are looked at all the same.
 $defender = Get-ChildItem "$env:ProgramData\Microsoft\Windows Defender\Platform\*\MpCmdRun.exe" -ErrorAction SilentlyContinue |
-  Sort-Object { [version]($_.Directory.Name -replace '-.*') } | Select-Object -Last 1 -ExpandProperty FullName
+  Where-Object { $_.Directory.Name -match '^\d+(\.\d+)+' } | Sort-Object { [version]($_.Directory.Name -replace '-.*') } | Select-Object -Last 1 -ExpandProperty FullName
 if (-not $defender) { $defender = "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" }
 if (-not (Test-Path $defender)) { throw 'no Microsoft Defender here: the installer cannot be checked' }
 function Look($file) {
