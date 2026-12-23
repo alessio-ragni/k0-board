@@ -244,6 +244,9 @@ pub fn typing(text: &str, cursor: usize) -> Option<Typed> {
     })
 }
 
+/// A repository is listed up to here.
+pub const MOST_FILES: usize = 20000;
+
 /// The files of a folder worth naming: what git tracks, or — outside a repository — a shallow
 /// look, so a home folder is never walked whole.
 pub fn files(cwd: &std::path::Path) -> Vec<String> {
@@ -254,7 +257,7 @@ pub fn files(cwd: &std::path::Path) -> Vec<String> {
     if let Ok(out) = git.output()
         && out.status.success()
     {
-        return String::from_utf8_lossy(&out.stdout).split('\0').filter(|p| !p.is_empty()).map(str::to_string).take(20000).collect();
+        return String::from_utf8_lossy(&out.stdout).split('\0').filter(|p| !p.is_empty()).map(str::to_string).take(MOST_FILES).collect();
     }
     let mut found = Vec::new();
     walk(cwd, cwd, 0, &mut found);

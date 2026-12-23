@@ -260,9 +260,13 @@ and settings are all tabs or panels inside it.
   once clicked it is a tick for a moment. A block of commands (`bash`, `sh`, `zsh`, `shell`,
   `console`) has **Run** beside it too: it opens Terminal in the session's folder and runs them there,
   without asking (a console's `$ ` is taken off).
-- **A file of the session's repository**, clicked in a conversation, opens beside it, half the
-  width, as one opened from Files. One outside the repository, a PDF or an Office document opens in
-  its own app as before; a folder is shown in the Finder.
+- **A file Claude names in `code` is a link when it exists**, by its name alone too: k0 looks in the
+  session's folder and in the folders the same message names, then among the files Claude wrote in the
+  conversation and those of the repository. When two files fit, the name stays text: a click never opens
+  the wrong one.
+- **A file clicked in a conversation** opens beside it, half the width, as one opened from Files,
+  outside the repository too when it is a text or a picture. A PDF, an Office document, or a web page
+  outside the repository opens in its own app; a folder is shown in the Finder.
 - In **Plan** nothing asks for permission: the tools Claude uses go ahead as in *don't ask*; only
   its questions and its plan are cards.
 - On a question, ↑ ↓ and Enter work as soon as the tab is in front, even when the box does not
@@ -579,6 +583,7 @@ board/    the board, drawn natively (Board, List, Roadmap, Tickets); it tells th
 mac/      the menu bar, notifications, Terminal helpers and k0 Dictate (docs/mac.md)
 app/      the window
   desk          the one window: tabs, ⌘ keys, the board's events, the switch
+  places        the files of each repository by name, for the links of those named alone
   linked        which sessions sit under which, from the board's arrows: only roots have a tab
   launcher      the one search (⌘K)
   session_view  one conversation     asks      the cards Claude waits on

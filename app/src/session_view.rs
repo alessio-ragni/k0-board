@@ -137,6 +137,10 @@ pub struct SessionView {
     cut: bool,
     /// Waiting for a selection to be gone, to bring the stories named in that message up to date.
     naming: Option<Task<()>>,
+    /// The files are to be looked for again as well, once the selection is gone.
+    naming_files: bool,
+    /// The plans in their cards, with their links.
+    plans: std::cell::RefCell<std::collections::HashMap<usize, String>>,
     story: Option<i64>,
     /// What the session was opened to do (`k0-plan`), told to k0 when it is attached.
     command: Option<String>,
@@ -252,7 +256,7 @@ pub fn follow(cwd: PathBuf) -> Box<LinkHandler> {
             let send = gpui_kit::Modifiers::secondary(&event.modifiers(), cx);
             desk::command_clicked(command, send, cx)
         }
-        // A file of the session's own repository is read beside the conversation.
+        // A file to read is read beside the conversation.
         Destination::Open(path) | Destination::Reveal(path) if beside(&path, &cwd) => desk::file_clicked(path, cx),
         to => go(to, cx),
     })
@@ -261,8 +265,12 @@ pub fn follow(cwd: PathBuf) -> Box<LinkHandler> {
 /// Documents k0 cannot lay out itself: they go to the app that can, wherever they are.
 const NOT_BESIDE: [&str; 7] = ["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx"];
 
-/// Whether a file clicked in a conversation is read beside it: one inside the session's repository
-/// (the folder above with `.git`, or the session's folder), and not a document only its own app reads.
+/// Pages, which outside the repository are to be looked at in the browser and not as code.
+const PAGES: [&str; 2] = ["html", "htm"];
+
+/// Whether a file clicked in a conversation is read beside it: any of the session's repository (the
+/// folder above with `.git`, or the session's folder), and outside it one that is plainly to be read.
+/// Never a document only its own app reads.
 pub fn beside(path: &std::path::Path, cwd: &std::path::Path) -> bool {
     if !path.is_file() {
         return false;
@@ -270,6 +278,9 @@ pub fn beside(path: &std::path::Path, cwd: &std::path::Path) -> bool {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_lowercase();
     if NOT_BESIDE.contains(&ext.as_str()) {
         return false;
+    }
+    if links::is_to_read(path) && !PAGES.contains(&ext.as_str()) {
+        return true;
     }
     let real = |p: &std::path::Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
     let cwd = real(cwd);
@@ -330,7 +341,8 @@ impl SessionView {
         let subscriptions = vec![
             cx.subscribe_in(&input, window, |this, _, event, window, cx| this.typed(&BoxId::Message, event, window, cx)),
             Self::intercept(window, cx),
-            cx.observe_global::<desk::StoryNames>(|this, cx| this.name_stories_again(cx)),
+            cx.observe_global::<desk::StoryNames>(|this, cx| this.link_again(false, cx)),
+            cx.observe_global::<crate::places::Known>(|this, cx| this.link_again(true, cx)),
             cx.subscribe(&files_query, |this, _, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
                     // A search looks in the whole repository unless "Only modified" says otherwise.
@@ -357,6 +369,8 @@ impl SessionView {
             last_steps: None,
             cut: opening.cut,
             naming: None,
+            naming_files: false,
+            plans: Default::default(),
             story: opening.story,
             command: opening.command.clone(),
             attached: opening.attached,
@@ -729,7 +743,7 @@ impl SessionView {
                     if let (Item::Claude { text, live: false }, Some(view)) =
                         (&self.session.talk.items[ix], self.rows[ix].text.clone())
                     {
-                        let finished = linkified(text, self.cwd(), cx);
+                        let finished = self.linked(text, cx);
                         view.update(cx, |view, cx| view.set_text(&finished, cx));
                         self.rows[ix].said = finished;
                     }
@@ -797,6 +811,12 @@ impl SessionView {
             if self.last_phase == Phase::Idle {
                 self.look_for_plan(cx);
                 self.look_for_recent(cx);
+                // Its steps may have made files, or taken some away.
+                let turn = self.session.talk.items.iter().rev().take_while(|i| !matches!(i, Item::You { .. }));
+                if turn.into_iter().any(|i| matches!(i, Item::Tool { .. })) {
+                    crate::places::look(self.cwd(), cx);
+                    self.link_again(true, cx);
+                }
             }
         }
         self.follow_the_clock();
@@ -2671,7 +2691,7 @@ impl SessionView {
                     .into_any_element()
             }
             Item::You { text, pictures } => {
-                let said = your_words(&text, pictures, self.cwd(), cx);
+                let said = self.unless_drawn(ix, cx, |this, cx| this.your_words(&text, pictures, cx));
                 div()
                     .flex()
                     .justify_end()
@@ -2727,7 +2747,7 @@ impl SessionView {
                     cx.notify();
                 }));
                 let frame = if open {
-                    let said = linkified(&text, self.cwd(), cx);
+                    let said = self.unless_drawn(ix, cx, |this, cx| this.linked(&text, cx));
                     let words = with_code_actions(TextView::new(&self.text(ix, &said, cx)), self.cwd())
                         .selectable(true)
                         .on_link_click(follow(self.cwd().clone()));
@@ -2740,7 +2760,7 @@ impl SessionView {
                 div().flex().child(frame).into_any_element()
             }
             Item::Claude { text, live } => {
-                let text = if live { text } else { linkified(&text, self.cwd(), cx) };
+                let text = if live { text } else { self.unless_drawn(ix, cx, |this, cx| this.linked(&text, cx)) };
                 with_code_actions(TextView::new(&self.answer_text(ix, &text, cx)), self.cwd())
                     .selectable(true)
                     .on_link_click(follow(self.cwd().clone()))
@@ -2759,18 +2779,55 @@ impl SessionView {
         div().w_full().px_6().map(|d| if step { d.py_0p5() } else { d.py_3() }).child(body).into_any_element()
     }
 
-    /// The stories named in the messages already on screen, shown as the board has them now: the dot
-    /// of their state and their name. A message with something selected in it is left as it is until
-    /// the selection is gone, since a new text would take it away.
-    fn name_stories_again(&mut self, cx: &mut Context<Self>) {
+    /// Files, addresses and stories made links; a story's key with its whole name, `K1700-Terminal-UI`,
+    /// as the board knows it.
+    pub fn linked(&self, text: &str, cx: &App) -> String {
+        let written = self.session.talk.files.iter().filter(|f| !f.is_link).map(|f| PathBuf::from(&f.target));
+        let touched: Vec<PathBuf> = written.filter(|p| p.is_absolute()).collect();
+        linkified(text, self.cwd(), &touched, cx)
+    }
+
+    /// A plan in its card, which is drawn again and again: its links are looked for once.
+    pub fn linked_plan(&self, ix: usize, plan: &str, cx: &App) -> String {
+        self.plans.borrow_mut().entry(ix).or_insert_with(|| self.linked(plan, cx)).clone()
+    }
+
+    /// One of your messages in full, and how many pictures went with it.
+    fn your_words(&self, text: &str, pictures: usize, cx: &App) -> String {
+        let said = self.linked(text, cx);
+        let count = match pictures {
+            0 => return said,
+            1 => "1 picture".to_string(),
+            n => format!("{n} pictures"),
+        };
+        if said.is_empty() { format!("*{count}*") } else { format!("{said}\n\n*{count}*") }
+    }
+
+    /// What a message is drawn from, worked out the first time only: from then on its text is kept,
+    /// and [`Self::link_again`] follows what changes. The first one also has the repository's files listed.
+    fn unless_drawn(&self, ix: usize, cx: &mut Context<Self>, words: impl FnOnce(&Self, &App) -> String) -> String {
+        if self.rows[ix].text.is_some() {
+            return String::new();
+        }
+        crate::places::look_once(self.cwd(), cx);
+        words(self, cx)
+    }
+
+    /// The links in the messages already on screen, as things stand now: the stories' dots and names
+    /// as the board has them and, with `files`, the files that can be found. A message with something
+    /// selected in it is left as it is until the selection is gone, since a new text would take it away.
+    fn link_again(&mut self, files: bool, cx: &mut Context<Self>) {
         self.naming = None;
+        self.plans.borrow_mut().clear();
+        let files = std::mem::take(&mut self.naming_files) || files;
+        let concerns = |text: &str| links::names_a_story(text) || files && text.contains('`');
         let mut selected = false;
         for ix in 0..self.rows.len() {
             let Some(view) = self.rows[ix].text.clone() else { continue };
             let said = match &self.session.talk.items[ix] {
-                Item::Claude { text, live: false } if links::names_a_story(text) => linkified(text, self.cwd(), cx),
-                Item::Session { text, .. } if links::names_a_story(text) => linkified(text, self.cwd(), cx),
-                Item::You { text, pictures } if links::names_a_story(text) => your_words(text, *pictures, self.cwd(), cx),
+                Item::Claude { text, live: false } if concerns(text) => self.linked(text, cx),
+                Item::Session { text, .. } if concerns(text) => self.linked(text, cx),
+                Item::You { text, pictures } if concerns(text) => self.your_words(text, *pictures, cx),
                 _ => continue,
             };
             if self.rows[ix].said == said {
@@ -2786,9 +2843,10 @@ impl SessionView {
             cx.notify();
         }
         if selected {
+            self.naming_files = files;
             self.naming = Some(cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(SELECTION_EVERY).await;
-                let _ = this.update(cx, |this, cx| this.name_stories_again(cx));
+                let _ = this.update(cx, |this, cx| this.link_again(false, cx));
             }));
         }
     }
@@ -3982,21 +4040,11 @@ impl Render for SessionView {
     }
 }
 
-/// Files, addresses and stories made links; a story's key with its whole name, `K1700-Terminal-UI`,
-/// as the board knows it.
-pub fn linkified(text: &str, cwd: &std::path::Path, cx: &App) -> String {
-    links::linkify_named(text, cwd, &|key| desk::story_name(key, cx), &|name| desk::known_command(name, cx))
-}
-
-/// One of your messages in full, and how many pictures went with it.
-fn your_words(text: &str, pictures: usize, cwd: &std::path::Path, cx: &App) -> String {
-    let said = linkified(text, cwd, cx);
-    let count = match pictures {
-        0 => return said,
-        1 => "1 picture".to_string(),
-        n => format!("{n} pictures"),
-    };
-    if said.is_empty() { format!("*{count}*") } else { format!("{said}\n\n*{count}*") }
+/// A text with its links, looking for the files it names among `touched` too, those Claude wrote.
+pub fn linkified(text: &str, cwd: &std::path::Path, touched: &[PathBuf], cx: &App) -> String {
+    let repo = crate::places::of(cwd, cx);
+    let places = links::Places { cwd, touched, repo: repo.as_deref() };
+    links::linkify_named(text, places, &|key| desk::story_name(key, cx), &|name| desk::known_command(name, cx))
 }
 
 /// The languages of a block that is a command for the terminal: it carries Run as well.
@@ -4265,22 +4313,27 @@ mod tests {
     use super::first_line;
 
     #[test]
-    fn a_file_of_the_repository_is_read_beside() {
+    fn a_file_to_read_is_read_beside() {
         let root = std::env::temp_dir().join(format!("k0-beside-{}", std::process::id()));
         let repo = root.join("repo");
         std::fs::create_dir_all(repo.join(".git")).unwrap();
         std::fs::create_dir_all(repo.join("docs")).unwrap();
-        for f in ["docs/a.md", "run.sh", "b.pdf"] {
+        for f in ["docs/a.md", "run.sh", "b.pdf", "page.html"] {
             std::fs::write(repo.join(f), "x").unwrap();
         }
-        std::fs::write(root.join("outside.md"), "x").unwrap();
+        let outside = ["outside.md", "outside.png", "outside.pdf", "outside.docx", "outside.html", "outside.command", "outside"];
+        for f in outside {
+            std::fs::write(root.join(f), "x").unwrap();
+        }
         // From a folder inside the repository, too.
         let cwd = repo.join("docs");
         assert!(super::beside(&repo.join("docs/a.md"), &cwd));
         assert!(super::beside(&repo.join("run.sh"), &cwd));
         assert!(!super::beside(&repo.join("b.pdf"), &cwd));
         assert!(!super::beside(&repo.join("docs"), &cwd));
-        assert!(!super::beside(&root.join("outside.md"), &cwd));
+        assert!(super::beside(&repo.join("page.html"), &cwd));
+        let read: Vec<&str> = outside.into_iter().filter(|f| super::beside(&root.join(f), &cwd)).collect();
+        assert_eq!(read, ["outside.md", "outside.png"], "outside it, only what is plainly to be read");
         std::fs::remove_dir_all(&root).ok();
     }
 

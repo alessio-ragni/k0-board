@@ -255,8 +255,10 @@ follows it in the messages already on screen (one with something selected waits 
 go). The name written again right after the key (`K42 · Fix-It`, `K42 «Fix it»`) is shown once, only
 when it is the same name. A web address is a link wherever it is written, in code too and
 without its `https://` (`localhost:8084/admin`, `k0-board.com`); only a block of code is left alone.
-A file of the session's repository opens **beside the conversation**, half the width, as from Files; one
-outside it, a PDF or an Office document goes to its own app, a folder to the Finder.
+A file named in code is a link when it exists, **by its name alone too**: looked for in the session's folder and the
+folders the message names, then among what Claude wrote here and the repository's files. **Two that fit are no link**: a
+click never opens the wrong file. It opens **beside the conversation**, half the width, as from Files, and so does a text
+or a picture outside the repository; a PDF, an Office document, or a web page outside it goes to its own app, a folder to the Finder.
 A block of code has the copy icon in its corner, and a block of commands (`bash`, `sh`, `zsh`, `shell`,
 `console`) **Run** too: Terminal, in the session's folder, the commands run at once.
 A `/command` the session knows is a link: a click puts it in
