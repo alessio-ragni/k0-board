@@ -56,10 +56,22 @@ fn entered(command: &str, cwd: &str) -> Option<PathBuf> {
     if word == "~" || word.starts_with("~/") {
         return Some(crate::launch::home().join(word[1..].trim_start_matches('/')));
     }
-    let dir = PathBuf::from(word);
+    let dir = PathBuf::from(if cfg!(windows) { from_bash(word) } else { word.into() });
     match dir.is_absolute() {
         true => Some(dir),
         false => (!cwd.is_empty()).then(|| Path::new(cwd).join(dir)),
+    }
+}
+
+/// `/c/Users` as Windows writes it, `C:/Users`: Claude's commands there are written for the Bash of
+/// Git for Windows, which has the drives as folders.
+fn from_bash(path: &str) -> String {
+    let mut chars = path.chars();
+    match (chars.next(), chars.next(), chars.next()) {
+        (Some('/'), Some(drive), None | Some('/')) if drive.is_ascii_alphabetic() => {
+            format!("{}:/{}", drive.to_ascii_uppercase(), path.get(3..).unwrap_or_default())
+        }
+        _ => path.into(),
     }
 }
 
@@ -927,29 +939,42 @@ mod tests {
 
     #[test]
     fn the_folders_claude_went_to() {
-        // Written with `/`, as Windows takes them too: it puts its own `\` where it joins two.
-        let at = |c: &str| entered(c, "/work/shop").map(|p| p.display().to_string().replace('\\', "/"));
-        assert_eq!(at("cd /work/copy && git status").as_deref(), Some("/work/copy"));
-        assert_eq!(at("cd \"/work/a copy\"; ls").as_deref(), Some("/work/a copy"));
-        assert_eq!(at("cd ../copy\nls").as_deref(), Some("/work/shop/../copy"));
+        // Windows calls a path whole only when it names the drive.
+        let root = if cfg!(windows) { "C:/work" } else { "/work" };
+        let shop = format!("{root}/shop");
+        let at = |c: String| entered(&c, &shop);
+        let to = |rest: &str| Some(PathBuf::from(format!("{root}/{rest}")));
+        assert_eq!(at(format!("cd {root}/copy && git status")), to("copy"));
+        assert_eq!(at(format!("cd \"{root}/a copy\"; ls")), to("a copy"));
+        assert_eq!(at("cd ../copy\nls".into()), to("shop/../copy"));
         for none in ["ls /work/copy", "cd - && ls", "cd $WORK && ls", "cdx /work"] {
-            assert_eq!(at(none), None, "{none}");
+            assert_eq!(at(none.into()), None, "{none}");
         }
         assert_eq!(entered("cd copy", ""), None, "from a folder nobody knows");
 
         let mut talk = Conversation::new(Mode::Ask);
-        let used = |name: &str, input: Value, parent: Value| {
+        let used = |name: &str, file: &str, parent: Value| {
             json!({"type": "assistant", "parent_tool_use_id": parent,
-                "message": {"content": [{"type": "tool_use", "id": "t", "name": name, "input": input}]}})
+                "message": {"content": [{"type": "tool_use", "id": "t", "name": name, "input": {"file_path": format!("{root}/{file}")}}]}})
         };
-        talk.apply(&json!({"type": "system", "subtype": "init", "cwd": "/work/shop"}));
-        talk.apply(&used("Edit", json!({"file_path": "/work/copy/src/a.rs"}), Value::Null));
-        talk.apply(&used("Read", json!({"file_path": "/work/other/a.rs"}), Value::Null));
-        talk.apply(&used("Write", json!({"file_path": "/work/agent/a.rs"}), "t".into()));
-        talk.apply(&json!({"type": "system", "subtype": "init", "cwd": "/work/shop"}));
-        let went = |dir: &str, how| Went { dir: dir.into(), how };
-        assert_eq!(talk.went, [went("/work/shop", How::Entered), went("/work/copy/src", How::Wrote)]);
-        talk.apply(&json!({"type": "system", "subtype": "init", "cwd": "/work/copy"}));
-        assert_eq!(talk.went.last(), Some(&went("/work/copy", How::Moved("/work/shop".into()))));
+        let init = |dir: &str| json!({"type": "system", "subtype": "init", "cwd": format!("{root}/{dir}")});
+        talk.apply(&init("shop"));
+        talk.apply(&used("Edit", "copy/src/a.rs", Value::Null));
+        talk.apply(&used("Read", "other/a.rs", Value::Null));
+        talk.apply(&used("Write", "agent/a.rs", "t".into()));
+        talk.apply(&init("shop"));
+        let went = |dir: &str, how| Went { dir: to(dir).unwrap(), how };
+        assert_eq!(talk.went, [went("shop", How::Entered), went("copy/src", How::Wrote)]);
+        talk.apply(&init("copy"));
+        assert_eq!(talk.went.last(), Some(&went("copy", How::Moved(to("shop").unwrap()))));
+    }
+
+    #[test]
+    fn a_folder_as_git_bash_writes_it() {
+        assert_eq!(from_bash("/c/Users/somebody"), "C:/Users/somebody");
+        assert_eq!(from_bash("/d"), "D:/");
+        for same in ["/tmp/x", "C:/work", "../copy", "/", "copy"] {
+            assert_eq!(from_bash(same), same);
+        }
     }
 }

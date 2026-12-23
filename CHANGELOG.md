@@ -50,6 +50,8 @@ objecting, and k0 on Windows updates itself.
   moved by the empty part of the bar.
 - **On Windows a session starts when Claude Code was installed with npm.** It stopped at once with “batch file
   arguments are invalid”. The summaries and the log k0 asks Claude for did not come either, for the same reason.
+- **On Windows the bar says the branch of the folder Claude goes to**, when Claude writes that folder the way Git
+  for Windows does (`/c/work/shop`).
 - **On Windows closing a session leaves nothing of it running**, when Claude does not go by itself within six seconds.
 - **A story without a title says so where the title goes.** The box turns red, with the reason under it, until
   you write one. Until now a line at the bottom of the board said it for four seconds and was easily missed.

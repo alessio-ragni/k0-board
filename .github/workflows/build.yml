@@ -24,11 +24,16 @@ jobs:
             ~/.cargo/git
             target
           key: windows-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
-      - run: cargo test -p k0-engine
+      # One that fails does not stop the others: a run says everything that is wrong, and is red all the same.
+      - run: cargo test -p k0-engine --no-fail-fast
       - run: cargo build -p k0-engine --bin fake-claude
-      - run: cargo test -p k0-desk
+        if: ${{ !cancelled() }}
+      - run: cargo test -p k0-desk --no-fail-fast
+        if: ${{ !cancelled() }}
       - run: cargo build --release
+        if: ${{ !cancelled() }}
       - name: The installer, made and tried
+        if: ${{ !cancelled() }}
         shell: pwsh
         run: scripts/windows/installer.ps1
       # Also when Defender does not pass it: it is the file to send to Microsoft (docs/windows-false-alarm.md).
