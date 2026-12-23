@@ -43,6 +43,7 @@ Name: "it"; MessagesFile: "compiler:Languages\Italian.isl"
 
 [Files]
 Source: "{#Exe}"; DestDir: "{app}"; DestName: "k0-desk.exe"; Flags: ignoreversion
+Source: "..\..\target\release\THIRD-PARTY-LICENSES.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{userprograms}\k0"; Filename: "{app}\k0-desk.exe"

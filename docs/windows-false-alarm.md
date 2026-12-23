@@ -7,15 +7,15 @@ looks again for free. It does not promise that the answer holds for the next ver
    history), the version of k0, and where they got it.
 2. **Take the file from the release**, not from them, and check it is the one that was published:
    ```
-   gh release download vX.Y.Z -R alessio-ragni/k0-board -p '*-windows-setup.exe'
+   gh release download vX.Y.Z -R alessio-ragni/k0-releases -p '*-windows-setup.exe'
    shasum -a 256 k0-X.Y.Z-windows-setup.exe
-   gh release view vX.Y.Z -R alessio-ragni/k0-board --json assets -q '.assets[]|.name+" "+.digest'
+   gh release view vX.Y.Z -R alessio-ragni/k0-releases --json assets -q '.assets[]|.name+" "+.digest'
    ```
    If their file is a different one, stop: it is not k0, and the antivirus may be right.
 3. **Send it** at <https://www.microsoft.com/wdsi/filesubmission> as *Software developer*, *incorrectly detected*,
    with the name of the threat. Signed in, the answer can be followed. Words that do:
    > k0 is a desktop app for people who work with Claude Code (https://k0-board.com). This is its installer, made
-   > with Inno Setup by our public release workflow; the source is at https://github.com/alessio-ragni/k0-board.
+   > with Inno Setup and published at https://github.com/alessio-ragni/k0-releases.
    > Microsoft Defender reports it as <threat name> on a customer's computer. It is a false positive: please
    > review it and remove the detection.
 4. **When Microsoft has answered**, the person updates Defender (Virus & threat protection → Protection updates)

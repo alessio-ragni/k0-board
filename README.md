@@ -288,8 +288,8 @@ k0 has to be running: without it nothing is handed over.
 ## Versions and updates
 
 The version is in the workspace's `Cargo.toml` and is shown in the settings; `CHANGELOG.md` says
-what each one changed. k0 looks for the latest release of the repository it is built for
-(`K0_UPDATE_REPO`, by default `alessio-ragni/k0-board`) when it starts and every hour, downloads a
+what each one changed. k0 looks for the latest release in the public repository of the downloads
+(`K0_UPDATE_REPO`, by default `alessio-ragni/k0-releases`, which has no code: this one is private) when it starts and every hour, downloads a
 newer one (`k0-X.Y.Z-macos.zip`) into `~/.k0-desk/updates/`, checks its signature — on Windows it is the
 installer, `k0-X.Y.Z-windows-setup.exe`, into `%LOCALAPPDATA%\k0-desk\updates\`, checked against the SHA-256 GitHub
 gives — and says
@@ -300,7 +300,12 @@ tab on its conversation. A tag `vX.Y.Z`
 makes `.github/workflows/release.yml` build the Mac's zip and the Windows installer, try them, and publish the
 release when it has both: a version comes out for the two together, or not at all. The Mac's is signed with a
 Developer ID certificate, after Apple has checked the app, so macOS opens it without a warning
-([docs/mac.md](docs/mac.md) says what that takes).
+([docs/mac.md](docs/mac.md) says what that takes). The release is made in `k0-releases` and in this repository,
+where k0 up to 1.4.0 looks.
+
+k0 is closed: [LICENSE](LICENSE). The app carries the names and licences of what it is made with in
+`THIRD-PARTY-LICENSES.txt`, written by `scripts/licenses.mjs`, which stops a build that has a part whose licence
+does not allow a closed app.
 
 On Windows the installer puts the new one in place, with nothing to see: it waits for k0 to be gone, and
 starts it again. When it cannot, the k0 of before opens again and says so; `updates\install.log` says why.
@@ -308,7 +313,7 @@ starts it again. When it cannot, the k0 of before opens again and says so; `upda
 Two commands of this repository do all of it. **`/release-dev`** prepares the next version on this
 Mac alone: changelog, number, the site's pages, every check, the push of the `release-candidate/…`
 branch, the build behind *Update k0*, the site on localhost. **`/release-public`** sends it to
-everybody, after one yes: `main`, the tag, k0-board.com. `main` is what is public; work lands on the
+everybody, after one yes: `main`, the tag, k0-board.com. `main` is what is out; work lands on the
 candidate. Before a push, `scripts/private-check.sh` looks for keys, home folders, addresses and the
 names listed in `~/.k0/private-words`, which stays out of the repository.
 
@@ -586,6 +591,7 @@ probe/    the scripts the first measurements were made with
 mobile/       k0 on a phone, a tablet and in a browser, not announced yet: the core they share with the
               window (Rust) and the app (Flutter); docs/mobile/README.md
 docs/mockup/  k0 drawn on every device, kept as k0 is: `cargo test` fails when the two part ways
+downloads/    the page of github.com/alessio-ragni/k0-releases; the release workflow puts it there with the manuals
 site/     k0-board.com: the feature pages, and app/ — k0 Cloud on the web (board, Projects, Requests, Keys, admin, join)
 supabase/ k0 Cloud's database: one `records` table of documents, written by the computers and,
           for projects (`space` rows), by the web page; the sync (server/src/services/sync.rs)

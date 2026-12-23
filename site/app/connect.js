@@ -5,7 +5,7 @@
 // It draws itself again on its own, so that nothing being written elsewhere on the page is lost.
 import { api, el } from './cloud.js?v=2'
 
-const MANUAL = 'https://github.com/alessio-ragni/k0-board/blob/main/docs/tickets-api.md'
+const MANUAL = 'https://github.com/alessio-ragni/k0-releases/blob/main/docs/tickets-api.md'
 const EVENTS = {
   'ticket.created': 'New request',
   'ticket.status': 'Status',

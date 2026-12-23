@@ -29,8 +29,9 @@ use serde_json::Value;
 
 use crate::memory::{self, Remembered};
 
-/// Where releases are looked for: `owner/repo`, the repository the code lives in.
-pub const UPDATE_REPO: &str = "alessio-ragni/k0-board";
+/// Where releases are looked for: `owner/repo`, the public repository that has the downloads and no
+/// code. The code is in a private one, `alessio-ragni/k0-board`, where k0 up to 1.4.0 looks.
+pub const UPDATE_REPO: &str = "alessio-ragni/k0-releases";
 /// How often, after the first look at start.
 pub const EVERY: Duration = Duration::from_secs(60 * 60);
 /// This build.
@@ -977,7 +978,7 @@ mod tests {
         early["prerelease"] = Value::Bool(true);
         assert_eq!(read_release(&early, Platform::Mac), None, "a pre-release is not offered");
         assert!(newer("0.16.0", "0.15.0") && !newer("0.15.0", "0.15.0") && !newer("0.14.9", "0.15.0"));
-        assert_eq!(UPDATE_REPO, "alessio-ragni/k0-board");
+        assert_eq!(UPDATE_REPO, "alessio-ragni/k0-releases");
     }
 
     // A signed app bundle and its zip are a Mac's: the update they prove is the Mac's.
