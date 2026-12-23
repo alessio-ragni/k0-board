@@ -18,6 +18,8 @@ function Sign($file) {
 }
 
 Sign 'target\release\k0-desk.exe'
+& node scripts\licenses.mjs x86_64-pc-windows-msvc target\release\THIRD-PARTY-LICENSES.txt
+if ($LASTEXITCODE) { throw 'the licences were not written' }
 & $iscc /Qp "/DVersion=$version" scripts\windows\k0.iss
 if ($LASTEXITCODE) { throw 'the installer was not made' }
 $setup = "dist\k0-$version-windows-setup.exe"
@@ -55,6 +57,7 @@ $run = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/
 if ($run.ExitCode) { throw "it did not install: $($run.ExitCode)" }
 $app = "$env:LOCALAPPDATA\Programs\k0"
 if (-not (Test-Path "$app\k0-desk.exe")) { throw 'k0 is not where it should be' }
+if (-not (Test-Path "$app\THIRD-PARTY-LICENSES.txt")) { throw 'the licences are not with it' }
 
 $fresh = Join-Path $env:RUNNER_TEMP 'fresh'
 New-Item -ItemType Directory -Force "$fresh\Contacts", "$fresh\work\shop", "$fresh\work\notes" | Out-Null

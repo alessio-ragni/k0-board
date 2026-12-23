@@ -39,7 +39,7 @@ gh run watch <id> --exit-status            # some twenty minutes: in the backgro
 A green run already there for the same `headSha` counts. A red one stops everything, the Mac too.
 
 The release is signed on GitHub, and without its secrets nothing is published. `gh secret list --env release
--R alessio-ragni/k0-board` names five: `MACOS_CERTIFICATE`, `MACOS_CERTIFICATE_PASSWORD`, `APPLE_NOTARY_KEY`,
+-R alessio-ragni/k0-board` names six: `RELEASES_TOKEN` and `MACOS_CERTIFICATE`, `MACOS_CERTIFICATE_PASSWORD`, `APPLE_NOTARY_KEY`,
 `APPLE_NOTARY_KEY_ID`, `APPLE_NOTARY_ISSUER`. One missing: `docs/mac.md` says how they are made; stop.
 
 **4 · This Mac's own copy.** k0 is never offered a version equal to the one it runs, so the Mac
@@ -79,10 +79,12 @@ git diff --quiet <candidate> && git push origin main
 git tag -a vx.y.z -m "k0 x.y.z" && git push origin vx.y.z
 gh run list --workflow=release --limit 1
 gh run watch <id> --exit-status            # some thirty minutes: in the background
-gh release view vx.y.z --json assets       # k0-x.y.z-macos.zip and k0-x.y.z-windows-setup.exe, each with its digest
+gh release view vx.y.z -R alessio-ragni/k0-releases --json assets       # k0-x.y.z-macos.zip and k0-x.y.z-windows-setup.exe, each with its digest
 ```
 
-Both files or it is not done: the workflow publishes only when it has the two.
+Both files or it is not done: the workflow publishes only when it has the two. The release that people get is the one
+in `alessio-ragni/k0-releases`, public and without code; the same one is made here, where k0 up to 1.4.0 looks. That
+repository has to be public, or nobody downloads anything: `gh repo view alessio-ragni/k0-releases --json visibility`.
 
 Then the zip as people get it, downloaded into a folder of its own and unpacked: `spctl --assess --type execute
 --verbose=2 k0.app` says *accepted* and *Notarized Developer ID*, and `xcrun stapler validate k0.app` works.

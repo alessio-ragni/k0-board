@@ -243,7 +243,12 @@ the repository.
 5. On GitHub, an environment called `release` that only tags `v*` can use, with the secrets
    `MACOS_CERTIFICATE` (the `.p12` in base64), `MACOS_CERTIFICATE_PASSWORD`, `APPLE_NOTARY_KEY` (what the
    `.p8` holds), `APPLE_NOTARY_KEY_ID` and `APPLE_NOTARY_ISSUER`. Without them the release workflow
-   stops before publishing anything.
+   stops before publishing anything. In a private repository an environment depends on the plan of the
+   GitHub account: where there is none, they are secrets of the repository, and the `environment:` lines go.
+6. `RELEASES_TOKEN`, a secret beside those: it writes the downloads in `alessio-ragni/k0-releases`, the public
+   repository without code. On GitHub: Settings → Developer settings → Fine-grained tokens → *Generate new
+   token*, only that repository, permission *Contents: Read and write*. It expires: the release stops at its
+   first step when it has, and a new one goes in its place.
 
 ## Not ported
 

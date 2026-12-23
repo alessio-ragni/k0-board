@@ -43,9 +43,8 @@ How the whole thing fits together, step by step, is on [its own page](/features/
 
 ## How to use it
 
-1. The commands are skills of Claude Code, in the
-   [`skills` folder of k0's repository](https://github.com/alessio-ragni/k0-board/tree/main/skills).
-   The app does not install them: copy the `k0-` folders into `~/.claude/skills/`, side by side.
+1. The commands are skills of Claude Code. k0 carries them, puts them in `~/.claude/skills` and keeps them up to
+   date by itself: there is nothing to install.
 2. Press `+` in the top bar: **Story** for something you already know you want, **Epic** for
    something big, which opens a session running `/k0-epic`.
 3. Press the one button on the note — **Discuss**, **Plan** or **Work**. A session opens in a tab

@@ -53,7 +53,7 @@ between and says in a few lines what is different for you.
 
 **Explain the differences** is the same machinery as [the ChangeLog](/features/changelog/): nothing
 is stored, and there is no model of k0's own and no key of its own. It needs the `k0-whatsnew` skill
-that sits beside k0's source, which the downloaded app does not find today: there the page is the
+that sits beside k0's code, which the downloaded app does not find today: there the page is the
 changelog alone.
 
-The releases come from k0's public repository on GitHub.
+The releases come from [k0's downloads](https://github.com/alessio-ragni/k0-releases/releases) on GitHub.

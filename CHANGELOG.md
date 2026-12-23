@@ -29,6 +29,9 @@ objecting, and k0 on Windows updates itself.
 
 ### Changed
 
+- **k0's downloads have a page of their own**, github.com/alessio-ragni/k0-releases, and from this version k0 looks for
+  its updates there. k0's code is no longer public. What k0 is made with, and under which licences, is in a file inside
+  the app.
 - **A new version comes out for the Mac and Windows together**, or it does not come out. Until now the Mac's could
   be there with nothing for Windows.
 - **On a Mac, k0 opens without macOS standing in the way.** It is signed by its developer, Alessio Ragni, and

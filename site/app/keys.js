@@ -89,7 +89,7 @@ function render() {
     made ? madeCard() : null,
     keys.length ? table() : el('p', { class: 'empty' }, 'No keys yet.'),
     el('p', { class: 'lead' }, 'Stories are sent to ', el('code', {}, URL_BASE + '/rest/v1/rpc/k0_deposit_story'), '. ',
-      el('a', { href: 'https://github.com/alessio-ragni/k0-board/blob/main/docs/cloud-api.md' }, 'How to send one'))))
+      el('a', { href: 'https://github.com/alessio-ragni/k0-releases/blob/main/docs/cloud-api.md' }, 'How to send one'))))
 }
 
 async function start() {

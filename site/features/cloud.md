@@ -61,7 +61,7 @@ story to k0 Cloud and is told its K number at once. When k0 runs, the story is i
 repository it was meant for, and its Log says which key left it.
 
 A key only leaves stories: it cannot read your board or start a session, and you can revoke it at any
-time. [How to send one](https://github.com/alessio-ragni/k0-board/blob/main/docs/cloud-api.md).
+time. [How to send one](https://github.com/alessio-ragni/k0-releases/blob/main/docs/cloud-api.md).
 
 ## Your clients' requests, from your own programs
 
@@ -72,7 +72,7 @@ webhook tells an address of yours, with a signature to check, when a request arr
 comment. From there the email, the chat message or the report is yours to write.
 
 A key reaches the requests of one project and never your stories.
-[Every call, with a program to start from](https://github.com/alessio-ragni/k0-board/blob/main/docs/tickets-api.md).
+[Every call, with a program to start from](https://github.com/alessio-ragni/k0-releases/blob/main/docs/tickets-api.md).
 
 ## Small print
 

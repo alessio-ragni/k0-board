@@ -1,0 +1,20 @@
+k0
+Copyright (c) 2026 Alessio Ragni. All rights reserved.
+
+This repository and everything in it is private. Nobody may copy, publish, change, distribute or
+sell it, in whole or in part, as source or built, without the written permission of the copyright
+holder.
+
+The k0 app, as published at https://github.com/alessio-ragni/k0-releases and on
+https://k0-board.com, may be installed and used under the terms at
+https://k0-board.com/terms.html. Those terms do not allow redistributing it.
+
+Versions that came out under another licence keep it: the `k0-board` package up to and including
+0.5.0 is under the MIT License, and the later ones that carried the Sustainable Use License remain
+available under it.
+
+k0 contains software made by others, each part under its own licence. The app carries their names
+and texts in THIRD-PARTY-LICENSES.txt, written by scripts/licenses.mjs. The copy of GPUI in
+vendor/gpui-base is under the Apache License 2.0, in its folder, with what k0 changed in it.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED.

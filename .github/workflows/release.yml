@@ -3,12 +3,14 @@ name: release
 # A tag vX.Y.Z publishes k0, for the Mac and for Windows together or not at all: the Mac app, built
 # on a macOS runner, signed with the Developer ID certificate, checked by Apple and zipped, and the
 # installer for Windows, looked at by Microsoft Defender and tried on a Windows one. Only when both
-# are there does the release of this repository come out. Every installed k0 looks at the latest
-# release of the repository it was built for (K0_UPDATE_REPO, alessio-ragni/k0-board by default)
-# once an hour, downloads its own file, checks it and offers a restart.
+# are there does the release come out, in alessio-ragni/k0-releases: a public repository with the
+# downloads and no code, since this one is private. Every installed k0 looks there once an hour
+# (K0_UPDATE_REPO), downloads its own file, checks it and offers a restart. The same release is made
+# in this repository too: k0 up to 1.4.0 looks here, and it is the record beside the code.
 #
-# The certificate and Apple's key are secrets of the environment "release", which only a tag v*
-# reaches (docs/mac.md says how they are made). Without them nothing is published.
+# The certificate, Apple's key and RELEASES_TOKEN, which writes in k0-releases, are secrets of the
+# environment "release", which only a tag v* reaches (docs/mac.md says how they are made). Without
+# them nothing is published.
 on:
   push:
     tags: ["v*"]
@@ -24,7 +26,16 @@ jobs:
   version:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    environment: release
     steps:
+      - name: The downloads can be written to
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          if [ "$(gh api repos/alessio-ragni/k0-releases --jq .permissions.push)" != true ]; then
+            echo "RELEASES_TOKEN is missing, has expired, or cannot write in alessio-ragni/k0-releases" >&2
+            exit 1
+          fi
       - uses: actions/checkout@v4
       - name: The tag agrees with the version
         run: |
@@ -125,6 +136,7 @@ jobs:
     needs: [mac, windows]
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    environment: release
     permissions:
       contents: write
     steps:
@@ -133,16 +145,38 @@ jobs:
         with:
           path: files
           merge-multiple: true
+      # What people read there, kept here: the page of the downloads and the manuals for programs.
+      - name: The page of the downloads
+        env:
+          DOWNLOADS: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          git clone --quiet "https://x-access-token:${DOWNLOADS}@github.com/alessio-ragni/k0-releases.git" page
+          mkdir -p page/docs
+          cp downloads/README.md page/README.md
+          cp docs/cloud-api.md docs/tickets-api.md docs/client-api.md docs/client-data.md page/docs/
+          cd page
+          git add -A
+          if ! git diff --cached --quiet; then
+            git -c user.name="k0" -c user.email="hello@k0-board.com" commit --quiet -m "k0 ${GITHUB_REF_NAME#v}"
+            git push --quiet origin HEAD:main
+          fi
       - name: The release
         env:
-          GH_TOKEN: ${{ github.token }}
+          HERE: ${{ github.token }}
+          DOWNLOADS: ${{ secrets.RELEASES_TOKEN }}
         run: |
           version="${GITHUB_REF_NAME#v}"
           files=("files/k0-${version}-macos.zip" "files/k0-${version}-windows-setup.exe")
           ls -l "${files[@]}"
           notes="$(awk -v v="${version}" '$0 ~ "^## \\[" v "\\]" {on=1; next} on && /^## \[/ {exit} on {print}' CHANGELOG.md)"
-          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
-            gh release upload "${GITHUB_REF_NAME}" "${files[@]}" --clobber
-          else
-            gh release create "${GITHUB_REF_NAME}" "${files[@]}" --title "k0 ${version}" --notes "${notes:-k0 ${version}}"
-          fi
+          publish() { # <owner/repo> <more for gh release create>
+            local repo="$1"; shift
+            if gh release view "${GITHUB_REF_NAME}" -R "$repo" >/dev/null 2>&1; then
+              gh release upload "${GITHUB_REF_NAME}" "${files[@]}" -R "$repo" --clobber
+            else
+              gh release create "${GITHUB_REF_NAME}" "${files[@]}" -R "$repo" --title "k0 ${version}" --notes "${notes:-k0 ${version}}" "$@"
+            fi
+          }
+          # The tag exists only here: there the release makes its own, on the page that says what it is.
+          GH_TOKEN="$DOWNLOADS" publish alessio-ragni/k0-releases --target main
+          GH_TOKEN="$HERE" publish "$GITHUB_REPOSITORY"

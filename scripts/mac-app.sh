@@ -79,6 +79,8 @@ cp "$target/$profile/k0-desk" "$app/Contents/MacOS/k0-desk"
 # k0 Dev has its own icon, so the two are never taken for each other in the Dock.
 if $dev; then cp assets/icon-dev.icns "$app/Contents/Resources/icon.icns"; else cp assets/icon.icns "$app/Contents/Resources/icon.icns"; fi
 cp CHANGELOG.md "$app/Contents/Resources/CHANGELOG.md"
+# The licences of what k0 is made with go with it. A build for trying does without.
+if ! $dev; then node scripts/licenses.mjs "$(rustc -vV | sed -n 's/^host: //p')" "$app/Contents/Resources/THIRD-PARTY-LICENSES.txt"; fi
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
