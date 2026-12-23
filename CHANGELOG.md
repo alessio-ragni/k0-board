@@ -6,16 +6,6 @@ backwards.
 
 ## [Unreleased]
 
-### Added
-
-- **⌘↵ in the title of a new story is Quick Start** (Ctrl+Enter on Windows), so a story starts without reaching for
-  the mouse, and even when a floating window of another app sits on the button. Enter alone still only saves it.
-
-### Fixed
-
-- **A story without a title says so where the title goes.** The box turns red, with the reason under it, until
-  you write one. Until now a line at the bottom of the board said it for four seconds and was easily missed.
-
 ## [1.5.0] — 2026-12-23
 
 When something in k0 goes wrong, one click tells us, with the technical details added for you and shown before they
@@ -34,6 +24,8 @@ objecting, and k0 on Windows updates itself.
   exactly what goes before it does, and nothing goes unless you press. No conversations, no code, no titles, no
   folders. You get a number and follow it on the page of your requests. With no network, k0 keeps it and
   sends it later.
+- **⌘↵ in the title of a new story is Quick Start** (Ctrl+Enter on Windows), so a story starts without reaching for
+  the mouse, and even when a floating window of another app sits on the button. Enter alone still only saves it.
 
 ### Changed
 
@@ -53,11 +45,13 @@ objecting, and k0 on Windows updates itself.
 
 ### Fixed
 
+- **A story without a title says so where the title goes.** The box turns red, with the reason under it, until
+  you write one. Until now a line at the bottom of the board said it for four seconds and was easily missed.
 - **The bar says the branch Claude is really working on.** When a session worked on another branch, in a copy of
   the repository made by hand, its bar still said `main`. Now it has the branch of the folder Claude writes in, with
   the red *worktree* label beside it, and the phone, the tablet and the web have the same branch. Going into a plain
   subfolder no longer brings that label up.
-- **Signing in ends on a page that says so.** The browser used to stop at *Not found*, although it had worked.
+- **Signing in ends on a page that says so.** The browser used to stop at “Not found”, although it had worked.
 - **The Usage page puts a price on the newest models.** Opus and Sonnet 5.6, Opus, Sonnet and Haiku 5.5, and
   Fable 5.2 had none, so what they would have cost at API prices was left out. Now they are counted at the prices
   Anthropic published on 23 December 2026, and Haiku 5.5 costs five times as much for a message over 100,000

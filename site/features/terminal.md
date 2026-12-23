@@ -43,7 +43,8 @@ again, as in a browser.
 
 ## How to use it
 
-- Press **+** next to a repository, give it a title, **Quick Start**.
+- Press **+** next to a repository, give it a title, **Quick Start** (⌘↵ from
+  the title does the same).
 - **Double-click** a note to go to its session, or to pick the conversation up where it was.
 - **Double-click the name on a tab** to change it: write, Enter. The number stays, the board follows, and
   Claude goes on working. Esc leaves it as it was.
