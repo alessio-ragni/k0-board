@@ -63,11 +63,20 @@ cargo test --workspace -- --include-ignored
 Never `--no-verify`, never a skipped test, never a weakened assertion to get a run green.
 
 **5 · Close the version, when `/release-dev` asks for it** — never on an ordinary commit: until then
-the entry stays under `[Unreleased]`. The number is decided here and now, without asking:
+the entry stays under `[Unreleased]`. The number is decided here and now, without asking (but for the first number):
 
 - it is counted from the last version that was **published** (the last tag `v*`), not from the last
-  candidate: something that breaks what people rely on is a major; new behaviour, or something
-  removed, is a minor; fixes alone (and work nobody can see) are a patch;
+  candidate, and the biggest thing in it decides:
+
+  | Number | When | From 1.4.0 |
+  |---|---|---|
+  | the last | **no new feature**: fixes, something that was there and now works better or reads better, a key or a button for what could already be done, work nobody can see | 1.4.1 |
+  | the middle | **at least one new feature**: something a person could not do with k0 before | 1.5.0 |
+  | the first | **a very big new feature**, one that changes what k0 is. Rare: propose it and ask, never decide it alone | 2.0.0 |
+
+  In doubt between the last and the middle, the last. The section a bullet is in does not decide: one under
+  *Added* can be a small thing. Something removed, or that asks people to do something again, is not a
+  feature by itself: say it plainly in the version's opening words;
 - **one number for the whole candidate.** When `Cargo.toml` is already ahead of the last tag, this
   candidate has its number: what is under `[Unreleased]` joins that version's sections, its date
   becomes today's, and the number moves only if the new work asks for a bigger step;
@@ -75,7 +84,8 @@ the entry stays under `[Unreleased]`. The number is decided here and now, withou
   (`cargo metadata --format-version 1 >/dev/null` is enough to rewrite it);
 - turn `## [Unreleased]` into `## [x.y.z] — YYYY-MM-DD`, leave a fresh empty `## [Unreleased]`
   above it, and open the version with two or three sentences on what it is about;
-- say the number and why in one line.
+- say the number and **the one bullet that decided it**, in one line: “1.5.0, for *Report a problem in one
+  click*”. With no bullet to name, it is the last number.
 
 The tag is not made here: making it is what publishes, and that is `/release-public`.
 
