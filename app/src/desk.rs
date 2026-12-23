@@ -1096,6 +1096,15 @@ fn shaped_tab(id: ElementId, look: TabLook, cx: &App) -> Stateful<Div> {
 /// How thick the line under the tabs is while the board is in front.
 const BOARD_LINE: f32 = 3.;
 
+/// What is pressed in the title bar. On Windows the whole bar is the handle the window is moved by,
+/// and Windows keeps for itself a click anywhere on it: what is laid over it has to cover it. A Mac
+/// tells a click from a drag by itself, and there a tab moves the window too.
+///
+/// It goes on what holds the tabs, not on each: covered, a strip no longer hears the wheel.
+fn pressed<E: InteractiveElement>(over: E) -> E {
+    if cfg!(windows) { over.occlude() } else { over }
+}
+
 /// How a key with a number is written on a tab.
 fn number_key(n: usize) -> String {
     if cfg!(target_os = "macos") { format!("⌘{n}") } else { format!("Ctrl {n}") }
@@ -1999,8 +2008,9 @@ impl DeskView {
             })
             .child(div().text_xs().text_color(cx.theme().button_primary_foreground.opacity(0.6)).child(number_key(0)))
             .on_click(cx.listener(|this, _, _, cx| this.show(Page::Board, cx)));
+        let board = pressed(board);
         // Every tab as wide as its name. The wheel over them, or a swipe, scrolls them sideways.
-        let mut bar = div()
+        let mut bar = pressed(div())
             .id("tab-strip")
             .test_support()
             .overflow_x_scroll()
@@ -2010,7 +2020,8 @@ impl DeskView {
             .h_full()
             .gap_1()
             .min_w_0()
-            .flex_1();
+            // On Windows no wider than its tabs: the window is moved by what is left empty.
+            .map(|d| if cfg!(windows) { d.flex_initial() } else { d.flex_1() });
         // Settings is a page like the others: a white tab with its ×, right after the board's.
         if self.settings_open {
             bar = bar.child(
@@ -2073,7 +2084,7 @@ impl DeskView {
         }
         // The tabs with a star stay where they are, as the board's does, while the others scroll.
         let starred = (stars > 0).then(|| {
-            div()
+            pressed(div())
                 .id("tab-starred")
                 .test_support()
                 .overflow_x_scroll()
@@ -2097,7 +2108,7 @@ impl DeskView {
         let count = elsewhere + drawn.hidden + stars_drawn.hidden;
         let room = rems(MORE_REMS);
         let more = (elsewhere > 0 || drawn.overflows || stars_drawn.overflows).then(|| {
-            let slot = div().w(room).h_full().flex_none().flex().items_center();
+            let slot = pressed(div()).w(room).h_full().flex_none().flex().items_center();
             if count == 0 {
                 return slot;
             }
@@ -2156,7 +2167,7 @@ impl DeskView {
                     // On the right the update, when there is one, and always the bug, the last of all;
                     // Settings is in the k0 menu and on ⌘,.
                     .child(
-                        div()
+                        pressed(div())
                             .flex()
                             .flex_none()
                             .items_center()

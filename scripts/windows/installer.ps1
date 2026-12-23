@@ -79,6 +79,7 @@ try {
   $kids = Get-CimInstance Win32_Process -Filter "ParentProcessId=$($k0.Id)"
   $seen = $kids | Where-Object { (Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue).MainWindowHandle -gt 0 }
   if ($seen) { throw "a window of its own: $($seen.Name)" }
+  & "$PSScriptRoot\strip.ps1" -Id $k0.Id
   Write-Host "k0 $version installs, opens and asks for the folder"
 } finally {
   if (-not $k0.HasExited) { Stop-Process -Id $k0.Id -Force; $k0.WaitForExit() }

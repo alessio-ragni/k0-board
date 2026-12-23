@@ -59,6 +59,8 @@ development version.
   brings it into sight; after that it can be scrolled away, and no redraw brings it back.
 - **+N more** counts the sessions' tabs not wholly in sight and the live sessions that have no tab
   here, and opens the search.
+- **On Windows the empty part of the bar moves the window, and only that.** Windows keeps for itself a click on
+  the title bar: whatever is pressed there goes through `pressed()` (`app/src/desk.rs`), or it is never clicked.
 - **On the right, the bug and the update**: the bug is always there, the last thing in the corner, and opens
   Report a Problem; at its left the Update button when one is downloaded, or what it is doing. Neither
   gets pushed out. Settings is not there: it is a page.
