@@ -46,7 +46,7 @@ pub const SHORTCUTS: [(&str, &str); 22] = [
     ("k", "Search"),
     (",", "Settings"),
     ("f", "Show or hide the side panel"),
-    ("enter", "Send"),
+    ("enter", "Send; in the title of a new story, Quick Start"),
     ("m", "Mode: Plan and Don't ask, back and forth (from the others, Plan)"),
     ("shift-m", "Mode: every one in turn, Ask and Edits allowed too"),
     ("shift-s", "Discuss: talk the story through first, when it is still vague (k0 action)"),

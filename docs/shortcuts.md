@@ -31,7 +31,7 @@ it is. They cannot be changed yet.
 | ⌘K | Ctrl+K | Search |
 | ⌘, | Ctrl+, | Settings |
 | ⌘F | Ctrl+F | Show or hide the side panel (Context, Story, Files) |
-| ⌘↵ | Ctrl+Enter | Send |
+| ⌘↵ | Ctrl+Enter | Send. In the title of a story on the board, Quick Start (or Resume); Enter alone only saves it |
 | ⌘M | Ctrl+M | Mode: Plan and Don't ask, back and forth (from Ask or Edits, Plan) — a click on Mode does the same |
 | ⌘⇧M | Ctrl+Shift+M | Mode: every one in turn, Ask and Edits allowed included |
 | ⌘⇧S | Ctrl+Shift+S | Discuss the story first, when it is still vague (k0 action) |
