@@ -39,7 +39,7 @@ On the installer GitHub made, never on a copy built here, with a picture of each
 7. Every key of [shortcuts.md](shortcuts.md).
 8. A picture pasted, a file opened, Report a Problem looked at and not sent.
 9. Claude Code from npm and from its own installer; without Claude; without Git.
-10. k0 closed and opened again: the tabs of before.
+10. k0 closed and opened again: the tabs with a star are back.
 
 Then k0 updating itself, to a version made up for it, and with an installer that installs nothing. At the end
 `vm.sh down`.

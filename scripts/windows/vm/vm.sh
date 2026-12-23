@@ -7,6 +7,7 @@
 #   vm.sh steps <sheet.png> "steps…"… real clicks and keys (act.ps1 lists them), a picture after each group
 #   vm.sh put <file> [folder]          copy a file there (C:\trial when no folder is said)
 #   vm.sh get <file there> <folder>    copy one back
+#   vm.sh signin                     signs Claude Code in: opens its page here, asks for the code, says how it went
 #   vm.sh photo <file.png>             what is on its screen
 set -euo pipefail
 vm=k0-windows
@@ -30,6 +31,23 @@ case "${1:-}" in
       guest run --exe="$powershell" --wait-stdout --wait-stderr -- powershell -NoProfile -ExecutionPolicy Bypass -File "$there\\admin.ps1" "$there\\$(basename "$f")" "$@" ;;
   put) put "$2" "${3:-}" ;;
   get) guest copyfrom --target-directory="$3" "$2" ;;
+  signin) "$0" up; dir=$(mktemp -d); trap 'rm -rf "$dir"' EXIT; here="$(cd "$(dirname "$0")" && pwd)"
+      put "$here/signin.ps1"
+      # One left waiting by a time before would answer with its own address.
+      cat >"$dir/start.ps1" <<'PS'
+Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -match '(signin|login)\.ps1' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+Get-Process claude -ErrorAction SilentlyContinue | Stop-Process -Force
+Start-Sleep 1; Remove-Item C:\trial\login.out, C:\trial\code.txt -ErrorAction SilentlyContinue
+Start-Process powershell.exe '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File C:\trial\signin.ps1'
+PS
+      "$0" desk "$dir/start.ps1"
+      said() { guest copyfrom --target-directory="$dir/" "$there\\login.out" >/dev/null 2>&1 || true; cat "$dir/login.out" 2>/dev/null || true; }
+      page=""; for _ in $(seq 20); do page=$(said | grep -o 'https://[^[:space:]]*' | head -1 || true); [ -n "$page" ] && break; sleep 1; done
+      [ -n "$page" ] || { echo "Claude Code gave no address" >&2; exit 1; }
+      open "$page"; echo "Say yes on the page that opened, copy the code it gives, and paste it here (it is not shown):"
+      read -rs code; printf '%s' "$code" >"$dir/code.txt"; unset code; put "$dir/code.txt"; rm -f "$dir/code.txt"
+      for _ in $(seq 30); do case "$(said)" in *"ended 0"*) echo "Signed in."; exit 0 ;; *"ended "*) break ;; esac; sleep 1; done
+      said | tail -3 >&2; echo "Not signed in: run it again." >&2; exit 1 ;;
   steps) sheet=$2; shift 2; n=0; all=(); dir=$(mktemp -d)
       for group in "$@"; do read -ra some <<<"$group"; all+=("${some[@]}" "shot:$n"); n=$((n + 1)); done
       "$0" desk "$(cd "$(dirname "$0")" && pwd)/act.ps1" "${all[@]}"
@@ -41,5 +59,5 @@ case "${1:-}" in
       if [ $n = 1 ]; then cp "$dir/s_0.png" "$sheet"
       else ffmpeg -v error -y "${in[@]}" -filter_complex "${names}xstack=inputs=$n:layout=${lay%|}:fill=black" "$sheet"; fi ;;
   photo) VBoxManage controlvm $vm screenshotpng "$2" ;;
-  *) sed -n '2,11p' "$0"; exit 2 ;;
+  *) sed -n '2,12p' "$0"; exit 2 ;;
 esac
