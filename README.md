@@ -189,6 +189,9 @@ and settings are all tabs or panels inside it.
   you type; the word you are typing is always finished, and only a seventh one does not start. Older
   titles were put in this form once, keeping their words (a copy of the board was left beside it,
   `k0.db.before-dash-titles`).
+- In the title of a new story **⌘↵ is Quick Start** (Ctrl+Enter on Windows), written on the button too; Enter
+  alone saves the story and starts nothing. Without a title nothing starts: the box turns red and says so
+  under it until one is written.
 - Of Claude's steps (*✓ Bash …*) only the last line stays in the conversation; a run of several
   opens into its steps, a step alone opens into what it gave back. Questions, plans and permissions are cards with
   buttons, edged in the colour of what they ask: red for a question, orange for a plan or a permission; answering one moves on to the next by itself,

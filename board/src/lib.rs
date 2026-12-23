@@ -171,6 +171,8 @@ pub(crate) struct Editor {
     pub picking: bool,
     pub active: usize,
     pub bad: bool,
+    /// Asked to save without a title: said under it, in red, until one is written.
+    pub title_missing: bool,
     /// The type and module picked in the editor; empty is none.
     pub kind: String,
     pub module: String,
@@ -327,14 +329,21 @@ impl BoardView {
             }),
             cx.subscribe_in(&ed_title, window, |this: &mut Self, state, e: &InputEvent, window, cx| {
                 if let InputEvent::Change = e {
+                    if let Some(Side::Editor(ed)) = &mut this.side
+                        && std::mem::take(&mut ed.title_missing)
+                    {
+                        cx.notify();
+                    }
                     let now = state.read(cx).value().to_string();
                     let fixed = logic::title_case(&now);
                     if fixed != now {
                         state.update(cx, |s, cx| s.set_value(fixed, window, cx));
                     }
                 }
-                if let InputEvent::PressEnter { .. } = e {
-                    this.save(None, window, cx);
+                if let InputEvent::PressEnter { secondary, .. } = e {
+                    // ⌘↵ is the button under it, which is not there while the session is open.
+                    let alive = matches!(&this.side, Some(Side::Editor(ed)) if ed.story.as_ref().is_some_and(|s| s.session_alive));
+                    this.save((*secondary && !alive).then_some("start"), window, cx);
                 }
             }),
         ];
@@ -1436,6 +1445,7 @@ impl BoardView {
             picking: false,
             active: 0,
             bad: false,
+            title_missing: false,
         }));
         if focus_title {
             self.ed_title.update(cx, |s, cx| s.focus(window, cx));
@@ -1537,7 +1547,10 @@ impl BoardView {
         };
         if title.is_empty() {
             self.ed_title.update(cx, |s, cx| s.focus(window, cx));
-            return self.say("A title is required", 4000, cx);
+            if let Some(Side::Editor(e)) = &mut self.side {
+                e.title_missing = true;
+            }
+            return cx.notify();
         }
         let mut payload = json!({ "title": title, "project_path": project });
         if ed.story.is_some() {

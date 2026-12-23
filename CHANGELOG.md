@@ -6,6 +6,16 @@ backwards.
 
 ## [Unreleased]
 
+### Added
+
+- **⌘↵ in the title of a new story is Quick Start** (Ctrl+Enter on Windows), so a story starts without reaching for
+  the mouse, and even when a floating window of another app sits on the button. Enter alone still only saves it.
+
+### Fixed
+
+- **A story without a title says so where the title goes.** The box turns red, with the reason under it, until
+  you write one. Until now a line at the bottom of the board said it for four seconds and was easily missed.
+
 ## [1.5.0] — 2026-12-23
 
 When something in k0 goes wrong, one click tells us, with the technical details added for you and shown before they

@@ -1453,7 +1453,15 @@ impl BoardView {
                     .child(div().font_weight(FontWeight::SEMIBOLD).child("Title"))
                     .child("(this is also the session name)"),
             )
-            .child(Input::new(&self.ed_title).font_family(l.sans.clone()).text_size(l.t(15.)))
+            .child(
+                div()
+                    .rounded(px(8.))
+                    .when(ed.title_missing, |d| d.border_1().border_color(l.alert))
+                    .child(Input::new(&self.ed_title).font_family(l.sans.clone()).text_size(l.t(15.))),
+            )
+            .when(ed.title_missing, |d| {
+                d.child(div().id("editor-title-missing").test_support().mt(px(5.)).text_size(l.t(13.5)).text_color(l.alert).child("Write a title first"))
+            })
             .when(story.is_some(), |d| {
                 d.child(label("Notes"))
                     .child(Textarea::new(&self.ed_notes).font_family(l.sans.clone()).text_size(l.t(15.)))
@@ -1549,7 +1557,7 @@ impl BoardView {
                     })
                     .when(!session_alive, |d| {
                         d.child(
-                            primary("editor-start", if has_session { "Resume" } else { "Quick Start" }, l)
+                            primary("editor-start", format!("{} {}", if has_session { "Resume" } else { "Quick Start" }, if cfg!(target_os = "macos") { "⌘↵" } else { "Ctrl+Enter" }), l)
                                 .on_click(cx.listener(|this, _, window, cx| this.save(Some("start"), window, cx))),
                         )
                     }),

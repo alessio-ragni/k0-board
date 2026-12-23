@@ -173,6 +173,14 @@ impl Rig {
         }
     }
 
+    fn until_gone(&mut self, id: &'static str) {
+        let end = Instant::now() + Duration::from_secs(10);
+        while self.has(id) {
+            assert!(Instant::now() < end, "still there: {id}");
+            std::thread::sleep(Duration::from_millis(15));
+        }
+    }
+
     fn on<T>(&mut self, f: impl FnOnce(&mut Window, &mut App) -> T) -> T {
         let out = self.cx.update_window(self.window, |_, window, cx| f(window, cx)).unwrap();
         self.cx.run_until_parked();
@@ -609,6 +617,45 @@ fn the_editor(dark: bool) {
     assert!(asked.iter().any(|(m, p, b)| m == "PATCH" && p == "/api/story/5" && b["title"] == "Menubar-Modes"), "{asked:?}");
 }
 
+/// K1879: a title that is missing is said under it until one is written, and ⌘↵ in it is Quick Start.
+fn a_title_missing_and_the_key(dark: bool) {
+    let mut r = rig(dark);
+    let new = |r: &mut Rig| {
+        r.click("new-story");
+        r.click("new-kind-story");
+        r.click(("editor-repo-row", 0usize));
+    };
+    let press = |r: &mut Rig, key: &'static str| {
+        r.on(|w, cx| w.press(key, cx));
+        r.settle();
+    };
+    let go = if cfg!(target_os = "macos") { "cmd-enter" } else { "ctrl-enter" };
+
+    new(&mut r);
+    r.click("editor-start");
+    assert!(r.has("editor-title-missing") && !r.has("toast"), "no title: said under it");
+    r.cx.advance_clock(Duration::from_secs(10));
+    assert!(r.has("editor-title-missing"), "and it stays");
+    assert!(r.events().is_empty(), "nothing starts");
+    r.shot("editor-title-missing");
+    r.on(|w, cx| w.input("fix it", cx));
+    r.settle();
+    assert!(!r.has("editor-title-missing"), "writing takes it away");
+
+    press(&mut r, "enter");
+    r.until_gone("editor");
+    assert!(r.events().is_empty(), "Enter alone only saves");
+
+    new(&mut r);
+    press(&mut r, go);
+    assert!(r.has("editor-title-missing"), "the key asks for the title too");
+    r.on(|w, cx| w.input("fix it", cx));
+    press(&mut r, go);
+    r.until_gone("editor");
+    let events = r.events();
+    assert!(matches!(&events[..], [BoardEvent::OpenStory { story_id: 99, session_id: None, .. }]), "{events:?}");
+}
+
 /// A menu of the bar opens right under its own button, wherever the bar has put it.
 fn under(r: &mut Rig, button: &'static str, menu: &'static str) {
     let (b, m) = (r.bounds(button), r.bounds(menu));
@@ -841,6 +888,8 @@ fn main() {
         ("the editor", Box::new(|| the_editor(false))),
         ("the bar, the globe and new things", Box::new(the_bar_the_globe_and_new_things)),
         ("the editor, dark", Box::new(|| the_editor(true))),
+        ("a title missing and the key", Box::new(|| a_title_missing_and_the_key(false))),
+        ("a title missing, dark", Box::new(|| a_title_missing_and_the_key(true))),
         ("types and modules", Box::new(|| types_and_modules(false))),
         ("a module stays in its repository", Box::new(a_module_stays_in_its_repository)),
         ("a long name is never cut", Box::new(a_long_name_is_never_cut)),

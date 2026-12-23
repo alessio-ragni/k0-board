@@ -133,6 +133,8 @@ in a message, in Story, in ⌘K and under an `@`, the pill in List, in Roadmap a
 - **Tickets**, the last of the four switches, is only to read: no button there changes a ticket. Links
   are a column of their own. What a client wrote is plain text, never markdown, and only `http(s)`
   addresses are opened. The panel's history names who did what. The panel beside takes the links' and the story's columns in a small window.
+- **A new story's title**: ⌘↵ in it is Quick Start, and the button says the key; Enter alone saves. Missing, it is asked
+  for under its own box, in red, until it is written: what a field lacks is said at the field, never in passing.
 - **A note has no git mark.** Old and Others, at the right, keep the mark with its number.
 - **A note's type and module** are at its foot: the type is its icon alone, its word under the pointer
   (`Glyph::of_type`, the only table; a project's own type has the tag), the module a small filled label, faint when its project no longer lists it. An empty one draws nothing. The bar filters by
