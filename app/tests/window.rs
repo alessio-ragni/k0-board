@@ -1058,7 +1058,7 @@ fn one_colour_for_a_story() {
             r.shot("every colour a story can have");
         }
     }
-    let said = r.cx.update(|cx| k0_desk::session_view::linkified(&keys, &std::env::temp_dir(), cx));
+    let said = r.cx.update(|cx| k0_desk::session_view::linkified(&keys, &std::env::temp_dir(), &[], cx));
     assert!(said.contains("[K17-Menubar-Modes ●](<k0:story/K17?IDLE#"), "{said}");
     r.cx.update(|cx| k0_desk::settings::change(cx, |s| s.theme = k0_desk::settings::ThemeChoice::Light));
     let _ = std::fs::remove_dir_all(root);
@@ -1779,6 +1779,35 @@ fn an_address_is_a_link_wherever_it_is_written() {
     assert_eq!(input(&mut r), "", "the text of a line quotes nothing either");
     r.on(|w, cx| w.within(line("- `logger")).click("list-marker", cx));
     assert_eq!(input(&mut r), "> logger.info is code\n\n", "its marker does");
+}
+
+/// A file named without its folder is a link when it can only be one, in the messages already on
+/// screen too, and one to read opens beside the conversation wherever it is.
+fn a_file_named_alone_is_a_link() {
+    let root = std::env::temp_dir().join(format!("k0-named-{}", std::process::id()));
+    let (repo, launch) = (root.join("repo"), root.join("launch"));
+    for f in ["repo/.git/x", "repo/src/deep.rs", "repo/a/README.md", "repo/b/README.md", "launch/2-question.md"] {
+        let f = root.join(f);
+        std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+        std::fs::write(f, "x").unwrap();
+    }
+    let said = format!("- `2-question.md` to send\n- `deep.rs` in the repository\n- `README.md` is two\n- all in `{}`\n", launch.display());
+    let mut past = Conversation::new(Mode::Plan);
+    past.items.push(Item::Claude { live: false, text: said });
+    past.phase = Phase::Idle;
+    let mut r = desk_rig(vec![opening(repo.clone(), stand_in(), past, true, "K5-Files")]);
+    wait_for(&mut r, "the repository's files", |r| drawn(r, 0).contains("[`deep.rs`](<"));
+    let shown = drawn(&mut r, 0);
+    assert!(shown.contains("[`2-question.md`](<") && shown.contains("- `README.md` is two"), "{shown}");
+    r.shot("files named alone");
+    let line = ElementId::from(("list-item", shown.find("- [`2-q").unwrap()));
+    r.on(|w, cx| w.click_at(line, point(px(50.), px(10.)), cx));
+    let view = r.view.clone();
+    let open = r.cx.update(|cx| view.read(cx).viewer().map(|(v, wide)| (v.read(cx).path.clone(), wide)));
+    let (path, wide) = open.expect("read beside the conversation");
+    assert_eq!((path.canonicalize().unwrap(), wide), (launch.join("2-question.md").canonicalize().unwrap(), false));
+    r.settle();
+    let _ = std::fs::remove_dir_all(root);
 }
 
 fn one_face_and_one_size() {
@@ -4709,6 +4738,7 @@ fn main() {
             ("a story named in a message follows the board", a_story_named_in_a_message_follows_the_board),
             ("a change on the board reaches a conversation", a_change_on_the_board_reaches_a_conversation),
             ("an address is a link wherever it is written", an_address_is_a_link_wherever_it_is_written),
+            ("a file named alone is a link", a_file_named_alone_is_a_link),
             ("one face and one size", one_face_and_one_size),
             ("the tabs are tabs", the_tabs_are_tabs),
             ("the tabs scroll", the_tabs_scroll),

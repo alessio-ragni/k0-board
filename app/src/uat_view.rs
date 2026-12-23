@@ -506,7 +506,10 @@ impl UatView {
             if said.is_empty() {
                 self.texts.remove(&key);
             } else if self.texts.get(&key).is_none_or(|(was, _)| *was != said) {
-                let drawn = k0_engine::links::linkify(&said, &self.cwd);
+                let drawn = {
+                    let repo = crate::places::of(&self.cwd, cx);
+                    k0_engine::links::linkify(&said, k0_engine::links::Places { repo: repo.as_deref(), ..self.cwd.as_path().into() })
+                };
                 self.texts.insert(key, (said, cx.new(|cx| TextViewState::markdown(&drawn, cx))));
             }
         }

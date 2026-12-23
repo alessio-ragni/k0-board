@@ -19,6 +19,7 @@ pub mod menubar;
 pub mod mobile;
 pub mod pages;
 pub mod peers;
+pub mod places;
 pub mod report;
 pub mod serving;
 pub mod session_view;

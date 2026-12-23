@@ -1,6 +1,7 @@
 //! What in an answer can be clicked, and what happens when it is.
 
-use std::path::{Path, PathBuf};
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Component, Path, PathBuf};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Destination {
@@ -193,12 +194,13 @@ pub fn destination(target: &str, cwd: &Path) -> Destination {
     if path.is_dir() {
         return Destination::Reveal(path);
     }
+    if is_to_read(&path) { Destination::Open(path) } else { Destination::Reveal(path) }
+}
+
+/// Whether a file is plainly one to read, by its extension.
+pub fn is_to_read(path: &Path) -> bool {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_lowercase();
-    if DOCUMENTS.contains(&ext.as_str()) || (!cfg!(windows) && SOURCES.contains(&ext.as_str())) {
-        Destination::Open(path)
-    } else {
-        Destination::Reveal(path)
-    }
+    DOCUMENTS.contains(&ext.as_str()) || (!cfg!(windows) && SOURCES.contains(&ext.as_str()))
 }
 
 /// Endings that make an address of a domain with more to it: `k0-board.com/app`, `www.a.it`,
@@ -274,10 +276,190 @@ fn existing(text: &str, cwd: &Path) -> Option<PathBuf> {
     }
 }
 
+/// The files of a repository by their name, so that one written without its folder is found.
+#[derive(Debug, Default, PartialEq)]
+pub struct RepoFiles {
+    root: PathBuf,
+    /// `links.rs` → `engine/src/links.rs`, and every other file called that.
+    by_name: HashMap<String, Vec<String>>,
+}
+
+impl RepoFiles {
+    /// The files below `root`, as [`crate::commands::files`] lists them. Of a list that was cut nothing
+    /// is kept: nobody could say that a name in it is the only one.
+    pub fn new(root: PathBuf, files: Vec<String>) -> Self {
+        let mut by_name: HashMap<String, Vec<String>> = HashMap::new();
+        if files.len() < crate::commands::MOST_FILES {
+            for file in files {
+                // A folder with a repository of its own is listed as `name/`.
+                if let Some(name) = file.rsplit('/').next().filter(|n| !n.is_empty()) {
+                    by_name.entry(name.to_string()).or_default().push(file);
+                }
+            }
+        }
+        RepoFiles { root, by_name }
+    }
+}
+
+/// Where a file named in a message is looked for.
+#[derive(Clone, Copy)]
+pub struct Places<'a> {
+    pub cwd: &'a Path,
+    /// What Claude wrote in this conversation, by its full path.
+    pub touched: &'a [PathBuf],
+    pub repo: Option<&'a RepoFiles>,
+}
+
+impl<'a> From<&'a Path> for Places<'a> {
+    fn from(cwd: &'a Path) -> Self {
+        Places { cwd, touched: &[], repo: None }
+    }
+}
+
+impl<'a> From<&'a PathBuf> for Places<'a> {
+    fn from(cwd: &'a PathBuf) -> Self {
+        cwd.as_path().into()
+    }
+}
+
+/// A file as it may be written, the likeliest first: whole, without `#L3`, without `:12` and `:12:3`.
+fn spellings(text: &str) -> Vec<&str> {
+    let mut all = vec![text];
+    let mut name = text.split('#').next().unwrap_or_default();
+    if name.len() < text.len() {
+        all.push(name);
+    }
+    while let Some((rest, last)) = name.rsplit_once(':') {
+        if last.is_empty() || !last.bytes().all(|b| b.is_ascii_digit() || b == b'-') {
+            break;
+        }
+        name = rest;
+        all.push(name);
+    }
+    all.retain(|n| !n.is_empty());
+    all
+}
+
+/// The same file by whatever way one gets to it, counted once.
+fn distinct(files: impl Iterator<Item = PathBuf>) -> Vec<PathBuf> {
+    let one: BTreeMap<PathBuf, PathBuf> = files.map(|f| (f.canonicalize().unwrap_or_else(|_| f.clone()), f)).collect();
+    one.into_values().collect()
+}
+
+/// A path as the address of a link, when it can be one.
+fn address_of(path: &Path) -> Option<String> {
+    let path = path.to_str()?;
+    // Markdown takes `\\` before a point or a dash for its own; Windows reads `/` as well.
+    let path = if cfg!(windows) { path.replace('\\', "/") } else { path.to_string() };
+    (!path.contains(['<', '>', '\\', '\n'])).then_some(path)
+}
+
+/// A message being read for its links: where to look, and the folders it names itself.
+struct Reading<'a> {
+    places: Places<'a>,
+    folders: Vec<PathBuf>,
+}
+
+impl<'a> Reading<'a> {
+    fn new(markdown: &str, places: Places<'a>) -> Self {
+        let mut folders = Vec::new();
+        for (line, _) in lines(markdown).into_iter().filter(|(_, code)| !code) {
+            let ends = |c: char| c.is_whitespace() || matches!(c, '`' | '<' | '>' | '"' | '«' | '»' | '“' | '”' | '(' | ')' | '[' | ']' | '*');
+            for word in line.split(ends).map(|w| w.trim_end_matches(['.', ',', ';', ':', '!', '?'])) {
+                if !word.contains(['/', '\\']) || !names_something(word) {
+                    continue;
+                }
+                let full = word.starts_with("~/") || Path::new(word).is_absolute();
+                match existing(word, places.cwd) {
+                    Some(path) if path.is_dir() => folders.push(path),
+                    // A file written whole says its folder too.
+                    Some(path) if full => folders.extend(path.parent().map(Path::to_path_buf)),
+                    _ => {}
+                }
+            }
+        }
+        Reading { places, folders: distinct(folders.into_iter()) }
+    }
+
+    /// Where the link of a file written in code leads, when it can only be one file: from the
+    /// session's folder and those the message names, then among what Claude wrote here and the
+    /// files of the repository. Two that fit are none: a click never opens the wrong one.
+    fn file(&self, code: &str) -> Option<String> {
+        let here = existing(code, self.places.cwd);
+        let full = code.starts_with("~/") || Path::new(code).is_absolute();
+        // With its folder, and there: that one and no other.
+        if full || (here.is_some() && code.contains(['/', '\\'])) {
+            return here.map(|_| code.to_string());
+        }
+        for name in spellings(code) {
+            let near = self.folders.iter().map(|f| f.join(name)).filter(|p| p.exists());
+            let found = distinct(here.clone().into_iter().chain(near));
+            match found.as_slice() {
+                [] => {}
+                [one] => return if here.is_some() { Some(code.to_string()) } else { address_of(one) },
+                _ => return None,
+            }
+        }
+        for name in spellings(code) {
+            match self.further(name).as_slice() {
+                [] => {}
+                [one] => return address_of(one),
+                _ => return None,
+            }
+        }
+        None
+    }
+
+    /// The files whose path ends with this name, by whole folders: `src/links.rs`, never `mysrc/links.rs`.
+    fn further(&self, name: &str) -> Vec<PathBuf> {
+        let name = Path::new(name.trim_start_matches("./"));
+        let plain = name.components().all(|c| matches!(c, Component::Normal(_)));
+        let Some(last) = name.file_name().and_then(|n| n.to_str()).filter(|_| plain) else { return Vec::new() };
+        let touched: Vec<&PathBuf> = self.places.touched.iter().filter(|p| p.ends_with(name) && p.is_file()).collect();
+        let mut all: Vec<PathBuf> = touched.iter().map(|p| p.to_path_buf()).collect();
+        if let Some(repo) = self.places.repo {
+            let copies = repo.root.join(".claude").join("worktrees");
+            for file in repo.by_name.get(last).into_iter().flatten().map(Path::new).filter(|f| f.ends_with(name)) {
+                // The same file in a worktree of the repository is the one Claude is writing.
+                let copied = touched.iter().any(|t| {
+                    t.strip_prefix(&copies).is_ok_and(|t| t.components().skip(1).collect::<PathBuf>() == file)
+                });
+                let path = repo.root.join(file);
+                if !copied && path.is_file() {
+                    all.push(path);
+                }
+            }
+        }
+        distinct(all.into_iter())
+    }
+}
+
+/// Never `/`, `~` or `.` alone, which would open the whole disk.
+fn names_something(text: &str) -> bool {
+    !text.trim_matches(['/', '~', '.', '\\']).is_empty()
+}
+
+/// The lines of a text, and whether each is part of a block of code.
+fn lines(markdown: &str) -> Vec<(&str, bool)> {
+    let mut fence: Option<&str> = None;
+    let read = |line| {
+        let start = str::trim_start(line);
+        let mark = ["```", "~~~"].into_iter().find(|m| start.starts_with(m));
+        match (fence, mark) {
+            (Some(open), Some(m)) if open == m => fence = None,
+            (None, Some(m)) => fence = Some(m),
+            (None, None) => return (line, false),
+            _ => {}
+        }
+        (line, true)
+    };
+    markdown.split_inclusive('\n').map(read).collect()
+}
+
 /// Turns the files named in `code` into links, when they exist, and web addresses, in code or not,
 /// with their `https://` or without. Blocks of code are left alone.
-pub fn linkify(markdown: &str, cwd: &Path) -> String {
-    linkify_named(markdown, cwd, &|_| None, &|_| false)
+pub fn linkify<'a>(markdown: &str, places: impl Into<Places<'a>>) -> String {
+    linkify_named(markdown, places, &|_| None, &|_| false)
 }
 
 /// As [`linkify`], and a story is always one link, shown by its whole name and a dot
@@ -287,27 +469,20 @@ pub fn linkify(markdown: &str, cwd: &Path) -> String {
 ///
 /// A command the session knows (`commands` says which), written as `/name` or in code with what
 /// follows it (`/k0-verify K1702`), becomes a link that puts it in the box.
-pub fn linkify_named(
+pub fn linkify_named<'a>(
     markdown: &str,
-    cwd: &Path,
+    places: impl Into<Places<'a>>,
     names: &dyn Fn(&str) -> Option<StoryRef>,
     commands: &dyn Fn(&str) -> bool,
 ) -> String {
     let mut out = String::with_capacity(markdown.len() + 64);
-    let mut fence: Option<&str> = None;
-    for line in markdown.split_inclusive('\n') {
-        let start = line.trim_start();
-        let mark = ["```", "~~~"].into_iter().find(|m| start.starts_with(m));
-        match (fence, mark) {
-            (Some(open), Some(m)) if open == m => fence = None,
-            (None, Some(m)) => fence = Some(m),
-            (None, None) => {
-                linkify_line(line, cwd, names, commands, &mut out);
-                continue;
-            }
-            _ => {}
+    let reading = Reading::new(markdown, places.into());
+    for (line, code) in lines(markdown) {
+        if code {
+            out.push_str(line);
+        } else {
+            linkify_line(line, &reading, names, commands, &mut out);
         }
-        out.push_str(line);
     }
     out
 }
@@ -346,7 +521,7 @@ fn marked_file(line: &str) -> Option<(std::ops::Range<usize>, &str)> {
 
 fn linkify_line(
     line: &str,
-    cwd: &Path,
+    reading: &Reading,
     names: &dyn Fn(&str) -> Option<StoryRef>,
     commands: &dyn Fn(&str) -> bool,
     out: &mut String,
@@ -357,7 +532,7 @@ fn linkify_line(
         if path.contains(['<', '>', '\\']) && !cfg!(windows) {
             break;
         }
-        linkify_rest(&rest[..range.start], cwd, names, commands, out);
+        linkify_rest(&rest[..range.start], reading, names, commands, out);
         let name = Path::new(path).file_name().map_or(path.into(), |n| n.to_string_lossy());
         out.push('[');
         for c in name.chars() {
@@ -369,12 +544,12 @@ fn linkify_line(
         out.push_str(&format!("](<{path}>)"));
         rest = &rest[range.end..];
     }
-    linkify_rest(rest, cwd, names, commands, out);
+    linkify_rest(rest, reading, names, commands, out);
 }
 
 fn linkify_rest(
     line: &str,
-    cwd: &Path,
+    reading: &Reading,
     names: &dyn Fn(&str) -> Option<StoryRef>,
     commands: &dyn Fn(&str) -> bool,
     out: &mut String,
@@ -387,19 +562,17 @@ fn linkify_rest(
         let Some(len) = body.find(open) else { break };
         let code = &body[..len];
         let end = at + ticks + len + ticks;
-        bare(&rest[..at], cwd, names, commands, out);
+        bare(&rest[..at], reading, names, commands, out);
         let in_link = out.ends_with('[') && rest[end..].starts_with(']');
-        // A path names something: never `/`, `~` or `.` alone, which would open the whole disk.
-        let names_something = !code.trim_matches(['/', '~', '.', '\\']).is_empty();
-        let is_path = names_something
+        let is_path = names_something(code)
             && code.contains(['/', '.', '\\'])
             && !code.contains([' ', '<', '>', '*', '(', '{'])
             && code.len() < 300;
         let command = command_name(code).is_some_and(commands) && !code.contains(['`', '\n']);
         if ticks == 1 && !in_link && command {
             out.push_str(&format!("[`{code}`](<{}>)", command_link(code)));
-        } else if ticks == 1 && !in_link && is_path && existing(code, cwd).is_some() {
-            out.push_str(&format!("[`{code}`](<{code}>)"));
+        } else if ticks == 1 && !in_link && is_path && let Some(file) = reading.file(code) {
+            out.push_str(&format!("[`{code}`](<{file}>)"));
         } else if ticks == 1
             && !in_link
             && !in_link_text(&rest[end..])
@@ -411,7 +584,7 @@ fn linkify_rest(
         }
         rest = &rest[end..];
     }
-    bare(rest, cwd, names, commands, out);
+    bare(rest, reading, names, commands, out);
 }
 
 /// A full path as Windows writes it: `C:\\Users\\…`.
@@ -424,7 +597,7 @@ fn on_a_drive(text: &str) -> bool {
 /// They become links where they stand. One already inside a link is left as it is.
 fn bare(
     text: &str,
-    cwd: &Path,
+    reading: &Reading,
     names: &dyn Fn(&str) -> Option<StoryRef>,
     commands: &dyn Fn(&str) -> bool,
     out: &mut String,
@@ -519,12 +692,12 @@ fn bare(
         let after_is_link_text = here[len..].starts_with(']');
         let good = !linked
             && !after_is_link_text
-            && if address.is_some() { !in_link_text(&here[len..]) } else { word.len() > 2 && existing(word, cwd).is_some() };
+            && if address.is_some() { !in_link_text(&here[len..]) } else { word.len() > 2 && existing(word, reading.places.cwd).is_some() };
         if good {
             out.push_str(&text[from..ix]);
             if let Some(address) = address {
                 // A folder here that has a domain's name is the folder.
-                let target = if !schemed && existing(word, cwd).is_some() { word } else { &address };
+                let target = if !schemed && existing(word, reading.places.cwd).is_some() { word } else { &address };
                 out.push_str(&format!("[{word}](<{target}>)"));
             } else {
                 out.push_str(&format!("[`{word}`](<{word}>)"));
@@ -893,5 +1066,83 @@ mod tests {
         let gone = file_mark(&d.join("not there.pdf"));
         assert_eq!(linkify(&gone, &d), gone);
         assert_eq!(linkify("[File: x.pdf]", &d), "[File: x.pdf]");
+    }
+
+    /// A repository and a folder outside it, new for each test.
+    fn outside_and_in(name: &str) -> (PathBuf, PathBuf) {
+        let root = std::env::temp_dir().join(format!("k0-places-{name}-{}", std::process::id()));
+        std::fs::remove_dir_all(&root).ok();
+        for f in ["repo/engine/src/links.rs", "repo/app/README.md", "repo/board/README.md", "repo/notes.md", "launch/1-article.md", "launch/x#3.md", "other/1-article.md"] {
+            let f = root.join(f);
+            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+            std::fs::write(f, "x").unwrap();
+        }
+        (root.join("repo"), root.join("launch"))
+    }
+
+    fn link(shown: &str, to: &Path) -> String {
+        format!("[`{shown}`](<{}>)", address_of(to).unwrap())
+    }
+
+    #[test]
+    fn a_file_is_found_in_a_folder_the_message_names() {
+        let (repo, launch) = outside_and_in("named");
+        let folder = launch.display().to_string();
+        let article = link("1-article.md", &launch.join("1-article.md"));
+        for (written, shown) in [
+            ("in `{}`: `1-article.md`", "in [`{}`](<{}>): #"),
+            ("`1-article.md` is\nin `{}`", "# is\nin [`{}`](<{}>)"),
+        ] {
+            assert_eq!(linkify(&written.replace("{}", &folder), &repo), shown.replace("{}", &folder).replace('#', &article));
+        }
+        let whole = launch.join("x#3.md").display().to_string();
+        assert!(linkify(&format!("`{whole}`, `1-article.md:12`"), &repo).ends_with(&link("1-article.md:12", &launch.join("1-article.md"))), "a file written whole says its folder");
+        assert!(linkify(&format!("`{folder}` `x#3.md`"), &repo).ends_with(&link("x#3.md", &launch.join("x#3.md"))));
+        for left in ["`1-article.md`", "`nope.md`"] {
+            assert_eq!(linkify(left, &repo), left, "no folder says where it is");
+        }
+        assert!(linkify(&format!("`{folder}` `nope.md`"), &repo).ends_with(" `nope.md`"), "not there");
+        let other = launch.with_file_name("other").display().to_string();
+        assert!(linkify(&format!("`{folder}`, `{other}`: `1-article.md`"), &repo).ends_with(": `1-article.md`"), "in both: which one?");
+        assert!(linkify(&format!("```\n{folder}\n```\n`1-article.md`"), &repo).ends_with("\n`1-article.md`"), "a block of code names nothing");
+    }
+
+    #[test]
+    fn a_file_is_found_by_its_name_when_it_is_the_only_one() {
+        let (repo, launch) = outside_and_in("only");
+        let files = |all: &[&str]| RepoFiles::new(repo.clone(), all.iter().map(|f| f.to_string()).collect());
+        let index = files(&["engine/src/links.rs", "app/README.md", "board/README.md", "notes.md", "gone.md", "inner/"]);
+        let touched = [launch.join("1-article.md")];
+        let places = Places { cwd: &repo, touched: &touched, repo: Some(&index) };
+        let links = repo.join("engine/src/links.rs");
+        for name in ["links.rs", "src/links.rs", "./src/links.rs", "links.rs:12", "links.rs:12:3", "links.rs#L3"] {
+            assert_eq!(linkify(&format!("`{name}`"), places), link(name, &links));
+        }
+        assert_eq!(destination(&address_of(&links).unwrap(), &repo), if cfg!(windows) { Destination::Reveal(links.clone()) } else { Destination::Open(links.clone()) });
+        assert_eq!(linkify("`app/README.md`", places), "[`app/README.md`](<app/README.md>)");
+        assert_eq!(linkify("`1-article.md`", places), link("1-article.md", &touched[0]), "written by Claude, outside the repository");
+        assert_eq!(linkify("`notes.md`", places), "[`notes.md`](<notes.md>)");
+        for left in ["`README.md`", "`gone.md`", "`c/links.rs`", "`../links.rs`", "`links`", "```\n`links.rs`\n```\n"] {
+            assert_eq!(linkify(left, places), left, "{left}");
+        }
+        // One of the two being Claude's own does not say which is meant.
+        let mine = [repo.join("app/README.md")];
+        assert_eq!(linkify("`README.md`", Places { touched: &mine, ..places }), "`README.md`");
+        let cut = RepoFiles::new(repo.clone(), vec!["engine/src/links.rs".into(); crate::commands::MOST_FILES]);
+        assert_eq!(linkify("`links.rs`", Places { repo: Some(&cut), ..places }), "`links.rs`", "a list that was cut");
+    }
+
+    #[test]
+    fn a_file_claude_writes_in_a_worktree_is_that_one() {
+        let (repo, _) = outside_and_in("worktree");
+        let copy = repo.join(".claude/worktrees/K1-Fix/engine/src/links.rs");
+        std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
+        std::fs::write(&copy, "x").unwrap();
+        let index = RepoFiles::new(repo.clone(), vec!["engine/src/links.rs".into()]);
+        let touched = [copy.clone()];
+        let places = Places { cwd: &repo, touched: &touched, repo: Some(&index) };
+        assert_eq!(linkify("`links.rs`", places), link("links.rs", &copy));
+        std::fs::remove_file(&copy).unwrap();
+        assert_eq!(linkify("`links.rs`", places), link("links.rs", &repo.join("engine/src/links.rs")), "the worktree gone");
     }
 }

@@ -158,10 +158,11 @@ fn make_pdf(port: u16, path: &Path, cwd: &Path) -> Result<PathBuf, String> {
     Ok(out)
 }
 
-/// The Export PDF button for a viewer's header, or nothing for a picture.
+/// The Export PDF button for a viewer's header, or nothing for a picture or a file outside any
+/// repository, which k0 does not print.
 pub fn export_button(viewer: &Entity<Viewer>, id: &'static str, cx: &App) -> Option<AnyElement> {
     let v = viewer.read(cx);
-    if v.kind == Kind::Image {
+    if v.kind == Kind::Image || !v.prints {
         return None;
     }
     let working = v.export == Export::Working;
@@ -181,6 +182,8 @@ pub fn export_button(viewer: &Entity<Viewer>, id: &'static str, cx: &App) -> Opt
 pub struct Viewer {
     pub path: PathBuf,
     pub kind: Kind,
+    /// Whether k0 can make a PDF of it.
+    prints: bool,
     body: Option<Entity<TextViewState>>,
     trouble: Option<String>,
     cut: bool,
@@ -191,7 +194,8 @@ pub struct Viewer {
 impl Viewer {
     pub fn new(path: PathBuf, cwd: PathBuf, cx: &mut Context<Self>) -> Self {
         let kind = kind(&path);
-        let this = Viewer { path, kind, body: None, trouble: None, cut: false, cwd, export: Export::Idle };
+        let prints = repo_of(&path).is_some() || path.starts_with(&cwd);
+        let this = Viewer { path, kind, prints, body: None, trouble: None, cut: false, cwd, export: Export::Idle };
         if this.kind != Kind::Image {
             let path = this.path.clone();
             let reading = cx.background_executor().spawn(async move { std::fs::read(path) });
@@ -207,7 +211,8 @@ impl Viewer {
                             }
                             let markdown = as_markdown(&this.kind, &text);
                             let markdown = if this.kind == Kind::Markdown {
-                                k0_engine::links::linkify(&markdown, &this.cwd)
+                                let repo = crate::places::of(&this.cwd, cx);
+                                k0_engine::links::linkify(&markdown, k0_engine::links::Places { repo: repo.as_deref(), ..this.cwd.as_path().into() })
                             } else {
                                 markdown
                             };

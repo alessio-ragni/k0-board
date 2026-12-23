@@ -8,6 +8,14 @@ backwards.
 
 ### Changed
 
+- **The files Claude names are links, even without their folder.** `notes.md` alone is enough: k0 finds it in a
+  folder named in the same message, among the files Claude wrote in the conversation, or in the repository. If two
+  files have that name it stays text, so a click never opens the wrong one.
+- **A text or a picture outside the repository opens beside the conversation**, like the others. PDFs, Office
+  documents and web pages out there still open in their own app.
+
+### Changed
+
 - **You answer a question in the same box you write a message in.** `@` lists the other sessions there too, and Claude
   really writes to the one you name. A picture has its thumbnail, its × and, with a double click, the pen. A file held
   over the box lights it up. The same on the reason for a No to a permission. On the phone, the tablet and the web the
