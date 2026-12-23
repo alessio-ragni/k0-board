@@ -927,7 +927,8 @@ mod tests {
 
     #[test]
     fn the_folders_claude_went_to() {
-        let at = |c: &str| entered(c, "/work/shop").map(|p| p.display().to_string());
+        // Written with `/`, as Windows takes them too: it puts its own `\` where it joins two.
+        let at = |c: &str| entered(c, "/work/shop").map(|p| p.display().to_string().replace('\\', "/"));
         assert_eq!(at("cd /work/copy && git status").as_deref(), Some("/work/copy"));
         assert_eq!(at("cd \"/work/a copy\"; ls").as_deref(), Some("/work/a copy"));
         assert_eq!(at("cd ../copy\nls").as_deref(), Some("/work/shop/../copy"));
