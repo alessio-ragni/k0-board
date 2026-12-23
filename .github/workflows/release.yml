@@ -153,7 +153,9 @@ jobs:
           git clone --quiet "https://x-access-token:${DOWNLOADS}@github.com/alessio-ragni/k0-releases.git" page
           mkdir -p page/docs
           cp downloads/README.md page/README.md
-          cp docs/cloud-api.md docs/tickets-api.md docs/client-api.md docs/client-data.md page/docs/
+          cp docs/cloud-api.md page/docs/
+          # The people's own doors are described for whoever works on k0: named there, without the link.
+          sed 's/\[\([^]]*\)\](client-api\.md)/\1/' docs/tickets-api.md > page/docs/tickets-api.md
           cd page
           git add -A
           if ! git diff --cached --quiet; then
