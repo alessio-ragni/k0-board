@@ -811,13 +811,14 @@ impl Conversation {
     /// Answers with what was picked, and with what was typed where something was typed.
     pub fn answer(&mut self, request_id: &str, answers: &[(String, String)]) -> Option<(Value, Vec<Change>)> {
         let mut out = Vec::new();
-        let said = answers.iter().map(|(_, a)| a.as_str()).collect::<Vec<_>>().join(" · ");
+        let shown: Vec<String> = answers.iter().map(|(_, a)| as_read(a)).collect();
+        let said = shown.join(" · ");
         let ask = self.settle(request_id, &said, &mut out)?;
         let mut input = ask.input;
         input["answers"] = Value::Object(answers.iter().map(|(q, a)| (q.clone(), json!(a))).collect::<Map<_, _>>());
         // The card keeps its answers, one for each question, to show them once it is settled.
         if let Some(Item::Ask(kept)) = self.items.iter_mut().rev().find(|i| matches!(i, Item::Ask(a) if a.request_id == request_id)) {
-            kept.input["answers"] = input["answers"].clone();
+            kept.input["answers"] = Value::Object(answers.iter().zip(shown).map(|((q, _), a)| (q.clone(), json!(a))).collect::<Map<_, _>>());
         }
         Some((wire::allow(request_id, &input, None), out))
     }
@@ -830,10 +831,15 @@ impl Conversation {
 
     pub fn reject(&mut self, request_id: &str, why: &str) -> Option<(Value, Vec<Change>)> {
         let mut out = Vec::new();
-        let said = if why.trim().is_empty() { "No".to_string() } else { format!("No: {}", between::said(why).trim()) };
+        let said = if why.trim().is_empty() { "No".to_string() } else { format!("No: {}", as_read(why)) };
         self.settle(request_id, &said, &mut out)?;
         Some((wire::deny(request_id, why), out))
     }
+}
+
+/// What a person answered, without what k0 put in it for Claude.
+fn as_read(answer: &str) -> String {
+    wire::without_picture_files(between::said(answer)).trim().to_string()
 }
 
 fn task_state(status: &Value) -> Option<TaskState> {

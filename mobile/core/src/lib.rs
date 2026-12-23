@@ -164,11 +164,18 @@ impl Talk {
         let Some(typed) = commands::typing(text, cursor) else { return json!({"list": []}) };
         let line = |name: &str, about: &str, hint: &str, on: bool| json!({"name": name, "about": about, "hint": hint, "on": on});
         let typed_range = typed.range.clone();
+        // In an answer to a card, only what Claude reads there: no setting.
+        let answer = ask["answer"] == true;
+        if answer && matches!(typed.what, Typing::Value { .. }) {
+            return json!({"list": []});
+        }
         // How many of the list are the most used: a thin line goes under them.
         let mut first = 0;
         let list: Vec<Value> = match &typed.what {
             Typing::Command(name) => {
-                let (list, count) = commands::offered(&self.talk.commands, name, &self.recent);
+                let known: Vec<_> =
+                    self.talk.commands.iter().filter(|c| !answer || !commands::VALUED.contains(&c.name.as_str())).cloned().collect();
+                let (list, count) = commands::offered(&known, name, &self.recent);
                 first = count;
                 list.iter().map(|c| line(&c.name, &c.description, &c.hint, false)).collect()
             }
@@ -383,6 +390,9 @@ mod tests {
         assert_eq!((&said["session"], &said["from"], &said["to"]), (&json!("K1"), &json!(4), &json!(7)));
         let said = talk.call(&json!({"do": "typing", "text": "/effort h", "cursor": 9}));
         assert_eq!(said["list"][0]["name"], "high");
+        assert_eq!(talk.call(&json!({"do": "typing", "text": "/effort h", "cursor": 9, "answer": true}))["list"], json!([]));
+        let said = talk.call(&json!({"do": "typing", "text": "ask @K1", "cursor": 7, "answer": true}));
+        assert_eq!(said["session"], "K1", "another session is named in an answer too");
         let named = |name: &str| commands::Command { name: name.into(), description: String::new(), hint: String::new(), own: false };
         talk.talk.commands = vec![named("run"), named("k0-done")];
         talk.call(&json!({"do": "history", "lines": [], "recent": ["k0-done"]}));

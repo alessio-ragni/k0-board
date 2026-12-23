@@ -30,6 +30,7 @@ pub mod update;
 pub mod viewer;
 pub mod week;
 pub mod whereabouts;
+pub mod writing;
 
 /// This is k0 Dev: the same program under another name, to try a build beside the k0 one works
 /// in. It looks at k0's board and never runs it, keeps its own tabs, and has no Dictate, no

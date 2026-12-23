@@ -1,16 +1,14 @@
 //! One conversation, in its window.
 
-use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use futures_channel::mpsc;
 use futures_util::StreamExt as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{InlineToken, Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui_kit::component::input::{InlineToken, Input, InputEvent, InputState, Textarea};
 use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::text::{TextView, TextViewState};
@@ -38,6 +36,7 @@ use crate::peers::{self, Near};
 use crate::uat_view::{UatEvent, UatView};
 use crate::viewer::Viewer;
 use crate::whereabouts;
+use crate::writing::{self, BoxId, Brought, Kind, WritingBox, put};
 use crate::{lists, look, terminal};
 
 /// The whole of a conversation, as the box knows it when a file is held over it.
@@ -116,15 +115,8 @@ pub struct SessionView {
     rows: Vec<Row>,
     drafts: HashMap<String, Draft>,
     scroll: Entity<MessageScrollerState>,
-    input: Entity<TextareaState>,
-    /// The pictures pasted in the box, each with the number of its `[Image n]` in the text.
-    pictures: Vec<(usize, Arc<Image>)>,
-    next_picture: usize,
-    /// What is drawn on them, and whether one of them has the conversation's place to be drawn on.
-    drawing: Option<Entity<DrawingView>>,
-    drawing_open: bool,
-    /// The last thing done was on a picture, not in the box: Undo is for the picture.
-    drew_last: bool,
+    /// The message box. The boxes of a card are its draft's.
+    message: WritingBox,
     /// Something was just written in one's own words on a card: until then they are kept in sight.
     keep_words: Option<Instant>,
     files_shown: bool,
@@ -159,10 +151,8 @@ pub struct SessionView {
     /// Whether it had stopped halfway when last looked at, and whether the Mac was told.
     last_stopped: bool,
     stop_told: bool,
-    /// The line picked in the list of a `/`.
-    chosen: usize,
-    /// What was in the box when Esc put the list away: it stays away until the text changes.
-    put_away: Option<String>,
+    /// The box last written in: only there a list can be open.
+    writing_in: BoxId,
     /// The other sessions, as they were when the list under `@` was last asked for, and those
     /// picked from it: two can have one name.
     near: Vec<Near>,
@@ -170,14 +160,6 @@ pub struct SessionView {
     /// said.
     recent: Vec<String>,
     tagged: Vec<(String, Peer)>,
-    /// The box as it was left by the last thing typed, and the cursor in it: the list opens for
-    /// what is being typed, not for a command the cursor merely goes by.
-    typed_at: Option<(String, usize)>,
-    /// The box the list under `/` is for when it is not the message box: one's own words on a
-    /// card of questions.
-    listing: Option<Entity<TextareaState>>,
-    /// Where the box was last drawn: the list is placed inside it, and goes where it goes.
-    box_drawn: Rc<Cell<Bounds<Pixels>>>,
     /// The repository and the branch the session works on, as last read, and where Claude had been then.
     place: Option<Place>,
     place_of: Option<Vec<Went>>,
@@ -338,22 +320,15 @@ impl SessionView {
         if missing {
             session.talk.note("Claude Code is not on this computer. Install it from claude.com/claude-code, sign in, and open this window again.", true);
         }
-        let input = cx.new(|cx| {
-            let hint = if opening.watching {
-                "Write to Claude — it runs in k0"
-            } else {
-                "Write to Claude"
-            };
-            let mut input = TextareaState::new(window, cx).auto_grow(2, 14).placeholder(hint);
-            input.set_submit_on_enter(true, cx);
-            if !opening.draft.is_empty() {
-                input.set_value(opening.draft.clone(), window, cx);
-            }
-            input
-        });
+        let hint = if opening.watching { "Write to Claude — it runs in k0" } else { "Write to Claude" };
+        let message = WritingBox::new(Kind::Message, hint, window, cx);
+        let input = message.input.clone();
+        if !opening.draft.is_empty() {
+            input.update(cx, |input, cx| input.set_value(opening.draft.clone(), window, cx));
+        }
         let files_query = cx.new(|cx| InputState::new(window, cx).placeholder("Search files"));
         let subscriptions = vec![
-            cx.subscribe_in(&input, window, Self::typed),
+            cx.subscribe_in(&input, window, |this, _, event, window, cx| this.typed(&BoxId::Message, event, window, cx)),
             Self::intercept(window, cx),
             cx.observe_global::<desk::StoryNames>(|this, cx| this.name_stories_again(cx)),
             cx.subscribe(&files_query, |this, _, event: &InputEvent, cx| {
@@ -371,12 +346,7 @@ impl SessionView {
             rows: (0..items).map(|_| Row::default()).collect(),
             drafts: HashMap::new(),
             scroll: cx.new(|cx| MessageScrollerState::new(items, cx)),
-            input: input.clone(),
-            pictures: Vec::new(),
-            next_picture: 1,
-            drawing: None,
-            drawing_open: false,
-            drew_last: false,
+            message,
             keep_words: None,
             files_shown: memory::files_shown(),
             watching: opening.watching,
@@ -399,14 +369,10 @@ impl SessionView {
             last_phase: Phase::Off,
             last_stopped: session.talk.stopped,
             stop_told: session.talk.stopped,
-            chosen: 0,
-            put_away: None,
+            writing_in: BoxId::Message,
             near: Vec::new(),
             recent: Vec::new(),
             tagged: Vec::new(),
-            typed_at: None,
-            listing: None,
-            box_drawn: Rc::default(),
             place: None,
             place_of: None,
             names: None,
@@ -480,35 +446,19 @@ impl SessionView {
                 return;
             }
             let _ = this.update(cx, |this, cx| {
-                if this.input.read(cx).focus_handle(cx).is_focused(window) {
-                    this.keys(&event.keystroke, window, cx);
-                } else if this.drawing.as_ref().is_some_and(|d| d.read(cx).note_focused(window, cx)) {
+                if let Some(id) = this.focused_box(window, cx) {
+                    this.keys(&id, &event.keystroke, window, cx);
+                } else if let Some(drawing) = this.drawing().filter(|d| d.read(cx).note_focused(window, cx)).cloned() {
                     // Esc in the note of a mark shuts the note, not the picture.
-                    if event.keystroke.key == "escape"
-                        && let Some(drawing) = this.drawing.clone()
-                    {
+                    if event.keystroke.key == "escape" {
                         drawing.update(cx, |d, cx| d.close_note(cx));
                         cx.stop_propagation();
                     }
-                } else if let Some(words) = this.focused_words(window, cx)
-                    && (this.words_keys(&words, &event.keystroke, window, cx) || lists::key(&words, &event.keystroke, window, cx))
-                {
-                    // A list in one's own words on a card goes on as it does in the message box:
-                    // the one under `/`, and a list being written.
-                    cx.stop_propagation();
-                    cx.notify();
                 } else if window.focused(cx).is_none() && !event.keystroke.modifiers.modified() && this.on_screen(cx) {
                     // Nothing has the keyboard — the tab was just shown, or a click went elsewhere:
                     // the arrows and Enter are for the question waiting, and the box takes it back.
                     if this.question_keys(event.keystroke.key.as_str(), window, cx) {
                         this.focus_input(window, cx);
-                        cx.stop_propagation();
-                        cx.notify();
-                    }
-                } else if this.in_empty_own_words(window, cx) && !event.keystroke.modifiers.modified() {
-                    // The box for one's own words on a question, still empty: the arrows and Enter
-                    // are for the choices above it until something is written in it.
-                    if this.question_keys(event.keystroke.key.as_str(), window, cx) {
                         cx.stop_propagation();
                         cx.notify();
                     }
@@ -542,8 +492,8 @@ impl SessionView {
 
     /// What k0 asked for, in a window already open: a prompt to leave in the box, or one to send.
     pub fn ordered(&mut self, draft: &str, send: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if !draft.trim().is_empty() && self.input.read(cx).value().trim().is_empty() {
-            put(&self.input, draft, window, cx);
+        if !draft.trim().is_empty() && self.message.input.read(cx).value().trim().is_empty() {
+            put(&self.message.input, draft, window, cx);
         }
         if !send.trim().is_empty() {
             self.say(send, &[], window, cx);
@@ -630,16 +580,16 @@ impl SessionView {
 
     /// What is in the box.
     pub fn input_text(&self, cx: &App) -> String {
-        self.input.read(cx).value().to_string()
+        self.message.input.read(cx).value().to_string()
     }
 
     /// The keyboard to the message box.
     pub fn focus_input(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.input.update(cx, |input, cx| input.focus(window, cx));
+        self.message.input.update(cx, |input, cx| input.focus(window, cx));
     }
 
     pub fn clear_input(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.input.update(cx, |input, cx| input.set_value("", window, cx));
+        self.message.input.update(cx, |input, cx| input.set_value("", window, cx));
     }
 
     pub fn is_busy(&self) -> bool {
@@ -679,7 +629,7 @@ impl SessionView {
                 cx.background_executor().timer(every).await;
                 let alive = this.update_in(cx, |this, window, cx| {
                     // Half a sentence in the box means somebody is about to need it.
-                    if this.input.read(cx).value().is_empty() {
+                    if this.message.input.read(cx).value().is_empty() {
                         let changes = this.session.tick(this.park_after);
                         this.show(changes, window, cx);
                     }
@@ -795,20 +745,10 @@ impl SessionView {
         for ix in self.rows.len()..self.session.talk.items.len() {
             if let Item::Ask(ask) = &self.session.talk.items[ix] {
                 let mut draft = Draft::new(ask, window, cx);
-                let questions = matches!(ask.kind, AskKind::Questions(_));
-                for q in 0..draft.count_words() {
-                    let id = ask.request_id.clone();
-                    let Some(own) = draft.words(q).cloned() else { continue };
-                    draft._subscriptions.push(cx.subscribe_in(&own, window, move |this, own, event, window, cx| {
-                        match event {
-                            InputEvent::PressEnter { shift: false, .. } if questions => this.own_words_done(&id, window, cx),
-                            InputEvent::Change => {
-                                lists::typed(own, window, cx);
-                                this.words_typed(own, window, cx);
-                            }
-                            _ => {}
-                        }
-                    }));
+                for n in 0..draft.boxes().len() {
+                    let id = BoxId::Card { id: ask.request_id.clone(), n };
+                    let own = draft.boxes()[n].input.clone();
+                    draft._subscriptions.push(cx.subscribe_in(&own, window, move |this, _, event, window, cx| this.typed(&id, event, window, cx)));
                 }
                 self.drafts.insert(ask.request_id.clone(), draft);
             }
@@ -956,9 +896,9 @@ impl SessionView {
         let (text, _) = self.queued.remove(ix);
         // Another session's goes: only what the person wrote comes back.
         if let Read::Yours(text) = between::read(&text)
-            && self.input.read(cx).value().trim().is_empty()
+            && self.message.input.read(cx).value().trim().is_empty()
         {
-            put(&self.input, text, window, cx);
+            put(&self.message.input, text, window, cx);
         }
         cx.notify();
     }
@@ -971,8 +911,8 @@ impl SessionView {
         }
         // The space after it says the name is whole: the list under `/` stays shut.
         let text = commands::joined(&self.input_text(cx), command);
-        put(&self.input, &format!("{text} "), window, cx);
-        self.input.update(cx, |input, cx| input.focus(window, cx));
+        put(&self.message.input, &format!("{text} "), window, cx);
+        self.message.input.update(cx, |input, cx| input.focus(window, cx));
         cx.notify();
     }
 
@@ -987,7 +927,7 @@ impl SessionView {
             "" => format!("{quote}\n\n"),
             before => format!("{before}\n\n{quote}\n\n"),
         };
-        put(&self.input, &text, window, cx);
+        put(&self.message.input, &text, window, cx);
         self.focus_input(window, cx);
         cx.notify();
     }
@@ -1024,11 +964,7 @@ impl SessionView {
                 }
             }
             Op::Answer { id, answers } => {
-                let changes = self.session.answer(&id, &answers);
-                if changes.is_empty() {
-                    return Err("That has already been answered".into());
-                }
-                self.answered(&id, changes, window, cx);
+                self.answer_with(&id, answers, window, cx)?;
             }
             Op::Approve { id, remember } => self.approve(&id, remember, window, cx),
             Op::Reject { id, why } => {
@@ -1073,8 +1009,8 @@ impl SessionView {
                     let change = this.session.talk.note(format!("k0 could not do it: {why}"), true);
                     this.show(vec![change], window, cx);
                     let refused = !why.contains("did not answer");
-                    if let Some(text) = written.filter(|_| refused && this.input.read(cx).value().is_empty()) {
-                        put(&this.input, &text, window, cx);
+                    if let Some(text) = written.filter(|_| refused && this.message.input.read(cx).value().is_empty()) {
+                        put(&this.message.input, &text, window, cx);
                     }
                 });
             }
@@ -1211,23 +1147,69 @@ impl SessionView {
         self.show(changes, window, cx);
     }
 
-    fn typed(&mut self, _: &Entity<TextareaState>, event: &InputEvent, window: &mut Window, cx: &mut Context<Self>) {
+    /// One of the session's boxes.
+    fn writing(&self, id: &BoxId) -> Option<&WritingBox> {
+        match id {
+            BoxId::Message => Some(&self.message),
+            BoxId::Card { id, n } => self.drafts.get(id)?.boxes().get(*n),
+        }
+    }
+
+    fn writing_mut(&mut self, id: &BoxId) -> Option<&mut WritingBox> {
+        match id {
+            BoxId::Message => Some(&mut self.message),
+            BoxId::Card { id, n } => self.drafts.get_mut(id)?.boxes_mut().get_mut(*n),
+        }
+    }
+
+    /// Every box there is now: the message box, and those of the cards.
+    fn box_ids(&self) -> Vec<BoxId> {
+        let cards = self.drafts.iter().flat_map(|(id, d)| (0..d.boxes().len()).map(move |n| BoxId::Card { id: id.clone(), n }));
+        std::iter::once(BoxId::Message).chain(cards).collect()
+    }
+
+    /// The box that has the keyboard.
+    fn focused_box(&self, window: &Window, cx: &App) -> Option<BoxId> {
+        self.box_ids().into_iter().find(|id| self.writing(id).is_some_and(|b| b.is_focused(window, cx)))
+    }
+
+    /// The box whose picture is being drawn on. A card that is over has none.
+    fn drawing_box(&self) -> Option<BoxId> {
+        let open = |id: &BoxId| match id {
+            BoxId::Message => true,
+            BoxId::Card { id, .. } => self.session.talk.items.iter().any(|i| matches!(i, Item::Ask(a) if a.request_id == *id && a.answered.is_none())),
+        };
+        self.box_ids().into_iter().find(|id| self.writing(id).is_some_and(|b| b.drawing_open) && open(id))
+    }
+
+    fn focus_box(&self, id: &BoxId, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(input) = self.writing(id).map(|b| b.input.clone()) {
+            input.update(cx, |input, cx| input.focus(window, cx));
+        }
+    }
+
+    /// Something happened in a box.
+    fn typed(&mut self, id: &BoxId, event: &InputEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(input) = self.writing(id).map(|b| b.input.clone()) else { return };
         match event {
             InputEvent::PressEnter { shift: false, .. } => {
-                self.listing = None;
+                self.writing_in = id.clone();
                 // With the list open, Enter takes the line picked in it.
-                let list = self.suggestions(cx);
-                match list.get(self.chosen.min(list.len().saturating_sub(1))).cloned() {
-                    Some(picked) => self.take(picked, true, window, cx),
-                    None => self.send(window, cx),
+                let list = self.suggestions(id, cx);
+                let chosen = self.writing(id).map_or(0, |b| b.chosen);
+                if let Some(picked) = list.get(chosen.min(list.len().saturating_sub(1))).cloned() {
+                    return self.take(id, picked, true, window, cx);
+                }
+                match id {
+                    BoxId::Message => self.send(window, cx),
+                    BoxId::Card { id, .. } => self.own_words_done(id, window, cx),
                 }
             }
             InputEvent::Change => {
-                self.chosen = 0;
-                self.listing = None;
-                lists::typed(&self.input, window, cx);
+                self.writing_in = id.clone();
+                lists::typed(&input, window, cx);
                 let typed_at = {
-                    let input = self.input.read(cx);
+                    let input = input.read(cx);
                     (input.value().to_string(), input.cursor())
                 };
                 // The list stands where the `/` was last drawn: drawn again once this text has
@@ -1239,15 +1221,38 @@ impl SessionView {
                 if typing.is_some() {
                     cx.on_next_frame(window, |_, _, cx| cx.notify());
                 }
-                self.typed_at = Some(typed_at);
+                if let Some(b) = self.writing_mut(id) {
+                    b.chosen = 0;
+                    b.typed_at = Some(typed_at);
+                    b.drew_last = false;
+                }
                 // On the value in use, so that Enter by itself changes nothing.
-                self.chosen = self.suggestions(cx).iter().position(|s| s.picked).unwrap_or(0);
-                self.drew_last = false;
-                self.forget_unnamed_pictures(cx);
-                // By the time the sentence is finished, Claude has been awake for a while.
-                let asleep = self.session.talk.phase == Phase::Off && self.session.launch.resume;
-                if asleep && !self.handing_over && !self.watching && !self.input.read(cx).value().is_empty() {
-                    self.wake(window, cx);
+                let chosen = self.suggestions(id, cx).iter().position(|s| s.picked).unwrap_or(0);
+                if let Some(b) = self.writing_mut(id) {
+                    b.chosen = chosen;
+                    if b.forget_unnamed_pictures(cx) {
+                        self.pictures_changed(id, cx);
+                    }
+                }
+                match id {
+                    BoxId::Message => {
+                        // By the time the sentence is finished, Claude has been awake for a while.
+                        let asleep = self.session.talk.phase == Phase::Off && self.session.launch.resume;
+                        if asleep && !self.handing_over && !self.watching && !self.message.is_empty(cx) {
+                            self.wake(window, cx);
+                        }
+                    }
+                    BoxId::Card { id, .. } => {
+                        // The box grows a moment after what is written in it.
+                        self.keep_words = Some(Instant::now() + Duration::from_millis(400));
+                        // Words are an answer: with them Answer comes, and without them it goes.
+                        if let Some(questions) = self.questions(id)
+                            && let Some(draft) = self.drafts.get_mut(id)
+                        {
+                            draft.settle(&questions, cx);
+                        }
+                        self.remeasure_card(id, cx);
+                    }
                 }
                 cx.notify();
             }
@@ -1258,22 +1263,21 @@ impl SessionView {
     }
 
     fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let text = self.input.read(cx).value().trim().to_string();
-        if (text.is_empty() && self.pictures.is_empty()) || self.handing_over {
+        let text = self.message.input.read(cx).value().trim().to_string();
+        if (text.is_empty() && self.message.pictures.is_empty()) || self.handing_over {
             return;
         }
         if self.watching && !self.linked {
             return self.offline(window, cx);
         }
         if self.value_command(&text, window, cx) {
-            self.input.update(cx, |input, cx| input.set_value("", window, cx));
+            self.message.input.update(cx, |input, cx| input.set_value("", window, cx));
             return;
         }
         // Connected: what is written goes to k0's Claude, and comes back from there.
         if self.watching {
             let (text, pictures) = self.text_and_pictures(cx);
-            self.input.update(cx, |input, cx| input.set_value("", window, cx));
-            self.next_picture = 1;
+            self.message.clear(window, cx);
             self.uat_asked(&text, window, cx);
             let op = match self.open_plan() {
                 Some(id) => Op::Reject { id, why: text },
@@ -1282,7 +1286,7 @@ impl SessionView {
             return self.remote(op, window, cx);
         }
         if self.own_command(&text, window, cx) {
-            self.input.update(cx, |input, cx| input.set_value("", window, cx));
+            self.message.input.update(cx, |input, cx| input.set_value("", window, cx));
             return;
         }
         // The sessions named in it are told apart before the box is emptied: not clear which one is
@@ -1293,8 +1297,7 @@ impl SessionView {
         }
         let (text, pictures) = self.text_and_pictures(cx);
         let text = self.with_tags(between::plain(&text), cx).unwrap_or(text);
-        self.input.update(cx, |input, cx| input.set_value("", window, cx));
-        self.next_picture = 1;
+        self.message.clear(window, cx);
         // A plan waiting for its answer: what is written is what should change. The plan is
         // turned down with it, and Claude writes it again — nothing waits in a queue.
         if let Some(id) = self.open_plan() {
@@ -1334,12 +1337,18 @@ impl SessionView {
         Ok(meant)
     }
 
-    /// The person's message as Claude gets it. For every session named in it, k0 is told that the
-    /// two may write to each other, and Claude how.
+    /// The person's message as Claude gets it: with a note, when it names other sessions.
     fn with_tags(&mut self, text: String, cx: &mut Context<Self>) -> Result<String, String> {
-        let meant = self.tags_in(&text, cx)?;
+        let note = self.note_for(&text, cx)?;
+        Ok(format!("{text}{note}"))
+    }
+
+    /// What goes with words that name other sessions. For every one of them, k0 is told that the
+    /// two may write to each other, and the note tells Claude how. Nothing when they name none.
+    fn note_for(&mut self, words: &str, cx: &mut Context<Self>) -> Result<String, String> {
+        let meant = self.tags_in(words, cx)?;
         if meant.is_empty() {
-            return Ok(text);
+            return Ok(String::new());
         }
         self.tagged.clear();
         let launch = &self.session.launch;
@@ -1349,9 +1358,10 @@ impl SessionView {
             cwd: launch.cwd.display().to_string(),
             story: self.story,
         };
-        let with_note = format!("{text}{}", between::note(&meant));
+        let note = between::note(&meant);
+        let words = words.to_string();
         let telling = cx.background_executor().spawn(async move {
-            meant.iter().try_for_each(|to| desk::board().link(&me, to, &text))
+            meant.iter().try_for_each(|to| desk::board().link(&me, to, &words))
         });
         cx.spawn(async move |this, cx| {
             if let Err(why) = telling.await {
@@ -1364,7 +1374,7 @@ impl SessionView {
             }
         })
         .detach();
-        Ok(with_note)
+        Ok(note)
     }
 
     /// The other sessions, read again.
@@ -1475,30 +1485,19 @@ impl SessionView {
     }
 
     /// What is being typed that a list is offered for, if anything is.
-    fn typing(&self, cx: &App) -> Option<Typed> {
-        let typing_box = self.typing_box();
-        let input = typing_box.read(cx);
-        let (text, cursor) = self.typed_at.as_ref()?;
-        if input.cursor() != *cursor || !input.selected_range().is_empty() || input.value().as_ref() != text.as_str() {
-            return None;
-        }
-        commands::typing(text, *cursor)
-    }
-
     /// The lines offered where one is writing: commands after a `/`, the other sessions after an
     /// `@`, and what
     /// `/model `, `/effort ` and `/autocompact ` can be given after their names.
-    fn suggestions(&mut self, cx: &mut Context<Self>) -> Vec<Suggestion> {
-        let text = self.typing_box().read(cx).value().to_string();
-        if self.put_away.as_deref() == Some(text.as_str()) {
+    fn suggestions(&self, id: &BoxId, cx: &App) -> Vec<Suggestion> {
+        let Some(b) = self.writing(id).filter(|_| self.writing_in == *id) else { return Vec::new() };
+        let text = b.text(cx);
+        if b.put_away.as_deref() == Some(text.as_str()) {
             return Vec::new();
         }
         let talk = &self.session.talk;
-        let Some(Typed { what, range, mut leads, mut alone }) = self.typing(cx) else { return Vec::new() };
-        // In one's own words on a card, only what Claude reads in an answer: no command of k0's,
-        // no setting, nothing sent by itself — and no other session to tag.
-        if self.listing.is_some() {
-            if !matches!(what, Typing::Command(_)) {
+        let Some(Typed { what, range, mut leads, mut alone }) = b.typing(cx) else { return Vec::new() };
+        if !b.kind.commands() {
+            if matches!(what, Typing::Value { .. }) {
                 return Vec::new();
             }
             (leads, alone) = (false, false);
@@ -1602,41 +1601,45 @@ impl SessionView {
 
     /// A line picked from the list takes the place of what was typed, and of nothing else. With
     /// Enter, a command that is the whole message and needs nothing more is sent.
-    fn take(&mut self, picked: Suggestion, enter: bool, window: &mut Window, cx: &mut Context<Self>) {
-        self.chosen = 0;
+    fn take(&mut self, id: &BoxId, picked: Suggestion, enter: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(b) = self.writing_mut(id) else { return };
+        b.chosen = 0;
+        let input = b.input.clone();
         if let Some(n) = &picked.near {
             self.tagged.push((picked.label.clone(), n.peer.clone()));
         }
         let cursor = picked.range.start + picked.becomes.len();
-        lists::apply(&self.typing_box(), lists::Edit { range: picked.range, text: picked.becomes, cursor }, window, cx);
+        lists::apply(&input, lists::Edit { range: picked.range, text: picked.becomes, cursor }, window, cx);
         if enter && picked.sends {
             self.send(window, cx);
         }
         cx.notify();
     }
 
-    /// The keys the list and the box answer before the box does: the arrows and Tab in the list,
-    /// Esc to put it away — or, with no list, to stop Claude — and ↑ in an empty box for the last
-    /// message, as in a terminal.
-    fn keys(&mut self, stroke: &Keystroke, window: &mut Window, cx: &mut Context<Self>) {
-        // The keyboard is in the message box: a list left open in one's own words is not its own.
-        self.listing = None;
-        let list = self.suggestions(cx);
+    /// The keys the list and the box answer before the box does: the arrows, Tab and Enter in the
+    /// list, Esc to put it away. In the message box, with no list, Esc stops Claude and ↑ in an
+    /// empty box brings the last message back, as in a terminal; while a question waits, the
+    /// arrows and Enter in an empty box are for its choices.
+    fn keys(&mut self, id: &BoxId, stroke: &Keystroke, window: &mut Window, cx: &mut Context<Self>) {
+        self.writing_in = id.clone();
+        let list = self.suggestions(id, cx);
+        let Some(b) = self.writing(id) else { return };
+        let (input, drawing) = (b.input.clone(), b.drawing.clone().filter(|_| b.drawing_open));
         // A picture is being drawn on: Undo is for what was drawn last, Esc puts it away.
-        if self.drawing_open && self.drew_last && stroke.key == "z" && stroke.modifiers.secondary(cx) && !stroke.modifiers.shift {
-            if let Some(drawing) = &self.drawing {
+        if let Some(drawing) = drawing {
+            if b.drew_last && stroke.key == "z" && stroke.modifiers.secondary(cx) && !stroke.modifiers.shift {
                 drawing.update(cx, |d, cx| d.undo(cx));
+                cx.stop_propagation();
+                return;
             }
-            cx.stop_propagation();
-            return;
-        }
-        if self.drawing_open && list.is_empty() && stroke.key == "escape" && !stroke.modifiers.modified() {
-            self.close_drawing(window, cx);
-            cx.stop_propagation();
-            return;
+            if list.is_empty() && stroke.key == "escape" && !stroke.modifiers.modified() {
+                self.close_drawing(id, window, cx);
+                cx.stop_propagation();
+                return;
+            }
         }
         // Enter and Tab on a line of a list are for the list, unless the list under `/` is open.
-        if list.is_empty() && lists::key(&self.input, stroke, window, cx) {
+        if list.is_empty() && lists::key(&input, stroke, window, cx) {
             cx.stop_propagation();
             cx.notify();
             return;
@@ -1646,25 +1649,30 @@ impl SessionView {
         }
         let key = stroke.key.as_str();
         if !list.is_empty() {
-            if self.list_keys(&list, key, false, window, cx) {
+            if self.list_keys(id, &list, key, window, cx) {
                 cx.stop_propagation();
                 cx.notify();
             }
             return;
         }
-        if self.input.read(cx).value().is_empty() && self.question_keys(key, window, cx) {
+        let empty = input.read(cx).value().is_empty();
+        let for_question = empty && (*id == BoxId::Message || self.in_own_words(window, cx));
+        if for_question && self.question_keys(key, window, cx) {
             cx.stop_propagation();
             cx.notify();
             return;
         }
+        if *id != BoxId::Message {
+            return;
+        }
         match key {
-            "up" if self.input.read(cx).value().is_empty() => {
+            "up" if empty => {
                 let last = self.session.talk.items.iter().rev().find_map(|i| match i {
                     Item::You { text, .. } if !text.is_empty() => Some(text.clone()),
                     _ => None,
                 });
                 if let Some(last) = last {
-                    put(&self.input, &last, window, cx);
+                    put(&input, &last, window, cx);
                     cx.stop_propagation();
                 }
             }
@@ -1676,97 +1684,42 @@ impl SessionView {
         }
     }
 
-    /// The arrows, Tab and Esc on an open list — and Enter, where the box does not take it first.
-    /// True when the key was for the list.
-    fn list_keys(&mut self, list: &[Suggestion], key: &str, enter: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let picked = list[self.chosen.min(list.len() - 1)].clone();
+    /// The arrows, Tab, Enter and Esc on an open list. True when the key was for the list.
+    fn list_keys(&mut self, id: &BoxId, list: &[Suggestion], key: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(b) = self.writing_mut(id) else { return false };
+        let picked = list[b.chosen.min(list.len() - 1)].clone();
         match key {
-            "down" => self.chosen = (self.chosen + 1) % list.len(),
-            "up" => self.chosen = (self.chosen + list.len() - 1) % list.len(),
-            "tab" => self.take(picked, false, window, cx),
-            "enter" if enter => self.take(picked, true, window, cx),
-            "escape" => self.put_away = Some(self.typing_box().read(cx).value().to_string()),
+            "down" => b.chosen = (b.chosen + 1) % list.len(),
+            "up" => b.chosen = (b.chosen + list.len() - 1) % list.len(),
+            "escape" => b.put_away = Some(b.text(cx)),
+            "tab" | "enter" => self.take(id, picked, key == "enter", window, cx),
             _ => return false,
         }
         true
     }
 
-    /// The keys of one's own words on a card while the list under `/` is open in them: the same
-    /// as in the message box. True when the key was for the list.
-    fn words_keys(&mut self, words: &Entity<TextareaState>, stroke: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.listing.as_ref() != Some(words) || stroke.modifiers.modified() {
-            return false;
-        }
-        let list = self.suggestions(cx);
-        !list.is_empty() && self.list_keys(&list, stroke.key.as_str(), true, window, cx)
-    }
-
-    /// The box the list under `/` is for: the message box, or one's own words on a card.
-    fn typing_box(&self) -> Entity<TextareaState> {
-        self.listing.clone().unwrap_or_else(|| self.input.clone())
-    }
-
-    /// Something typed in one's own words on a card: the list under `/` opens there as it does in
-    /// the message box.
-    fn words_typed(&mut self, own: &Entity<TextareaState>, window: &mut Window, cx: &mut Context<Self>) {
-        self.chosen = 0;
-        self.listing = Some(own.clone());
-        // The box grows a moment after what is written in it.
-        self.keep_words = Some(Instant::now() + Duration::from_millis(400));
-        let typed_at = {
-            let input = own.read(cx);
-            (input.value().to_string(), input.cursor())
-        };
-        if commands::typing(&typed_at.0, typed_at.1).is_some() {
-            cx.on_next_frame(window, |_, _, cx| cx.notify());
-        }
-        self.typed_at = Some(typed_at);
-        // Words are an answer: with them Answer comes, and without them it goes.
-        if let Some((id, questions)) = self.open_questions()
-            && let Some(draft) = self.drafts.get_mut(&id)
-        {
-            draft.settle(&questions, cx);
-            self.remeasure_card(&id, cx);
-        }
-        cx.notify();
-    }
-
-    /// The list under a `/` in one's own words on this card: the question it is written in, and
-    /// the list, placed from the corner of that box as the message box's is from its own.
-    fn words_list(&mut self, id: &str, cx: &mut Context<Self>) -> Option<(usize, AnyElement)> {
-        let listing = self.listing.clone()?;
-        let draft = self.drafts.get(id)?;
-        let q = (0..draft.count_words()).find(|q| draft.words(*q) == Some(&listing))?;
-        let drawn = draft.drawn(q)?.get().origin;
-        let list = self.suggestions(cx);
+    /// What stands over a box: the list under a `/` or an `@`, or what the command just written
+    /// waits for.
+    fn list(&self, id: &BoxId, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let b = self.writing(id)?;
+        let list = self.suggestions(id, cx);
         if list.is_empty() {
-            return None;
-        }
-        let slash = list[self.chosen.min(list.len() - 1)].range.start;
-        let at = listing.read(cx).range_to_bounds(&(slash..slash)).map_or(Point::default(), |b| b.origin - drawn);
-        Some((q, self.panel(list, at, cx)))
-    }
-
-    fn list(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        // A list open in one's own words on a card is drawn there, not over this box.
-        let list = if self.listing.is_some() { Vec::new() } else { self.suggestions(cx) };
-        if list.is_empty() {
-            return self.hint(cx);
+            return self.hint(b, cx);
         }
         // On the `/` itself, just above its line — told from the box's corner, so that a window made
         // smaller or a box that moves takes the list along. At the corner, before it has been drawn.
-        let slash = list[self.chosen.min(list.len() - 1)].range.start;
-        let drawn = self.box_drawn.get().origin;
-        let at = self.input.read(cx).range_to_bounds(&(slash..slash)).map_or(Point::default(), |b| b.origin - drawn);
-        Some(self.panel(list, at, cx))
+        let chosen = b.chosen.min(list.len() - 1);
+        let slash = list[chosen].range.start;
+        let drawn = b.drawn.get().origin;
+        let at = b.input.read(cx).range_to_bounds(&(slash..slash)).map_or(Point::default(), |b| b.origin - drawn);
+        Some(self.panel(id, list, chosen, at, cx))
     }
 
     /// The list itself, just above `at`.
-    fn panel(&self, list: Vec<Suggestion>, at: Point<Pixels>, cx: &mut Context<Self>) -> AnyElement {
+    fn panel(&self, id: &BoxId, list: Vec<Suggestion>, chosen: usize, at: Point<Pixels>, cx: &mut Context<Self>) -> AnyElement {
         let valued = list.iter().any(|s| s.picked);
         // A thin line under the most used.
         let first = list.iter().filter(|s| s.first).count();
-        let chosen = self.chosen.min(list.len() - 1);
         let muted = cx.theme().muted_foreground;
         let shown: Vec<(usize, Suggestion)> =
             list.into_iter().enumerate().skip(chosen.saturating_sub(7)).take(8).collect();
@@ -1784,7 +1737,7 @@ impl SessionView {
             .bg(cx.theme().popover)
             .shadow_lg()
             .children(shown.into_iter().map(|(ix, s)| {
-                let picked = s.clone();
+                let (picked, id) = (s.clone(), id.clone());
                 div()
                     .id(("suggestion", ix))
                     .role(Role::Button)
@@ -1803,7 +1756,7 @@ impl SessionView {
                     .when(valued, |d| d.child(div().w(px(14.)).flex_none().child(if s.picked { "✓" } else { "" })))
                     .child(div().flex_none().when(valued, |d| d.min_w(px(62.))).font_weight(FontWeight::MEDIUM).child(s.label))
                     .child(div().min_w_0().truncate().text_sm().text_color(muted).child(s.about))
-                    .on_click(cx.listener(move |this, _, window, cx| this.take(picked.clone(), true, window, cx)))
+                    .on_click(cx.listener(move |this, _, window, cx| this.take(&id, picked.clone(), true, window, cx)))
             }));
         let above = anchored()
             .anchor(Anchor::BottomLeft)
@@ -1814,8 +1767,8 @@ impl SessionView {
     }
 
     /// What the command just written waits for, in a line over the box: nothing to pick.
-    fn hint(&self, cx: &App) -> Option<AnyElement> {
-        let text = self.input.read(cx).value();
+    fn hint(&self, b: &WritingBox, cx: &App) -> Option<AnyElement> {
+        let text = b.input.read(cx).value();
         let command = commands::waiting_for_more(&self.session.talk.commands, &text)?;
         let line = div()
             .id("command-hint")
@@ -2031,7 +1984,7 @@ impl SessionView {
     pub fn go_to_question(&mut self, id: &str, question: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(draft) = self.drafts.get_mut(id) else { return };
         draft.at = (question, 0);
-        if let Some(words) = draft.words(question).cloned() {
+        if let Some(words) = draft.boxes().get(question).map(|b| b.input.clone()) {
             words.update(cx, |w, cx| w.focus(window, cx));
         }
         if let Some(row) = self.session.talk.items.iter().position(|i| matches!(i, Item::Ask(a) if a.request_id == id)) {
@@ -2050,7 +2003,7 @@ impl SessionView {
 
     /// What is written in a card's box for one's own words.
     pub fn words_text(&self, id: &str, q: usize, cx: &App) -> Option<String> {
-        self.drafts.get(id)?.words(q).map(|w| w.read(cx).value().to_string())
+        self.drafts.get(id)?.boxes().get(q).map(|b| b.text(cx))
     }
 
     /// The question a card is showing.
@@ -2077,20 +2030,67 @@ impl SessionView {
     }
 
     pub fn answer(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let questions = self.session.talk.items.iter().find_map(|i| match i {
-            Item::Ask(ask) if ask.request_id == id => match &ask.kind {
-                AskKind::Questions(questions) => Some(questions.clone()),
-                _ => None,
-            },
-            _ => None,
-        });
-        let answers = questions.zip(self.drafts.get(id)).and_then(|(q, draft)| draft.answers(&q, cx));
-        if let Some(answers) = answers {
+        let Some(questions) = self.questions(id) else { return };
+        if self.drafts.get(id).is_none_or(|d| d.answers(&questions, cx).is_none()) {
+            return;
+        }
+        let done = self.own_words(id, cx).and_then(|own| {
+            let answers = self.drafts.get(id).map(|d| d.answers_saying(&questions, &own)).unwrap_or_default();
             if self.watching {
-                return self.remote(Op::Answer { id: id.to_string(), answers }, window, cx);
+                self.remote(Op::Answer { id: id.to_string(), answers }, window, cx);
+                return Ok(());
             }
-            let changes = self.session.answer(id, &answers);
-            self.answered(id, changes, window, cx);
+            self.answer_with(id, answers, window, cx)
+        });
+        self.or_say_why(done, window, cx);
+    }
+
+    /// The answers to a card, from here or from another app, as Claude gets them. The sessions named
+    /// in them are looked for in the person's own words, never in the choices Claude wrote.
+    fn answer_with(&mut self, id: &str, answers: Vec<(String, String)>, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
+        let over = || Err("That has already been answered".to_string());
+        let open = self.session.talk.items.iter().any(|i| matches!(i, Item::Ask(a) if a.request_id == id && a.answered.is_none()));
+        let Some(questions) = self.questions(id).filter(|_| open) else { return over() };
+        let mut answers: Vec<(String, String)> = answers.into_iter().map(|(q, a)| (q, between::plain(&a))).collect();
+        let own: Vec<&str> = answers
+            .iter()
+            .map(|(asked, said)| questions.iter().find(|q| q.text == *asked).map_or(said.as_str(), |q| asks::own_part(q, said)))
+            .collect();
+        let note = self.note_for(&own.join("\n"), cx)?;
+        if let Some((_, last)) = answers.last_mut() {
+            last.push_str(&note);
+        }
+        let changes = self.session.answer(id, &answers);
+        if changes.is_empty() {
+            return over();
+        }
+        self.answered(id, changes, window, cx);
+        Ok(())
+    }
+
+    /// What is written in each box of a card, as Claude gets it: its pictures kept as files, their
+    /// numbers going on from one box to the next. When it cannot go as it is, why, and nothing changes.
+    fn own_words(&mut self, id: &str, cx: &mut Context<Self>) -> Result<Vec<String>, String> {
+        let raw: Vec<String> = self.drafts.get(id).map(|d| d.boxes().iter().map(|b| b.text(cx)).collect()).unwrap_or_default();
+        // Before anything is kept. Connected, k0 looks for them.
+        if !self.watching {
+            self.tags_in(&raw.join("\n"), cx)?;
+        }
+        let Some(draft) = self.drafts.get(id) else { return Ok(Vec::new()) };
+        let (mut all, mut next) = (Vec::new(), 1);
+        for b in draft.boxes() {
+            let (text, pictures) = b.said(next, cx, writing::keep_picture)?;
+            next += pictures.len();
+            all.push(text);
+        }
+        Ok(all)
+    }
+
+    /// What could not be sent stays where it was written, and why is said.
+    fn or_say_why(&mut self, done: Result<(), String>, window: &mut Window, cx: &mut Context<Self>) {
+        if let Err(why) = done {
+            let change = self.session.talk.note(why, true);
+            self.show(vec![change], window, cx);
         }
     }
 
@@ -2112,12 +2112,18 @@ impl SessionView {
     }
 
     pub fn reject(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let why = self.drafts.get(id).map(|d| d.written(0, cx)).unwrap_or_default();
-        if self.watching {
-            return self.remote(Op::Reject { id: id.to_string(), why }, window, cx);
-        }
-        let changes = self.session.reject(id, &why);
-        self.answered(id, changes, window, cx);
+        let done = self.own_words(id, cx).and_then(|own| {
+            let why = own.into_iter().next().unwrap_or_default();
+            if self.watching {
+                self.remote(Op::Reject { id: id.to_string(), why }, window, cx);
+                return Ok(());
+            }
+            let why = self.with_tags(between::plain(&why), cx)?;
+            let changes = self.session.reject(id, &why);
+            self.answered(id, changes, window, cx);
+            Ok(())
+        });
+        self.or_say_why(done, window, cx);
     }
 
     fn answered(&mut self, id: &str, changes: Vec<Change>, window: &mut Window, cx: &mut Context<Self>) {
@@ -2127,7 +2133,7 @@ impl SessionView {
             self.send_queued(window, cx);
         }
         self.scroll.update(cx, |s, cx| s.scroll_to_end(cx));
-        self.input.update(cx, |input, cx| input.focus(window, cx));
+        self.message.input.update(cx, |input, cx| input.focus(window, cx));
     }
 
     /// The way back. Nothing opens the conversation until this side has let go of it.
@@ -2168,180 +2174,142 @@ impl SessionView {
     /// What is pasted or dropped goes in the text where the cursor is: a picture as `[Image n]`,
     /// with a thumbnail of the same number beside the box; any other file by its name, which
     /// stands for where it is.
-    fn paste(&mut self, item: &ClipboardItem, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let marks: Vec<InlineToken> = brought(item)
+    fn paste(&mut self, id: &BoxId, item: &ClipboardItem, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        // The numbers of a card's pictures go on from one of its boxes to the next.
+        let mut next = match id {
+            BoxId::Message => self.message.next_picture,
+            BoxId::Card { id, .. } => self.drafts.get(id).and_then(|d| d.boxes().iter().map(|b| b.next_picture).max()).unwrap_or(1),
+        };
+        let Some(b) = self.writing_mut(id) else { return false };
+        let mut fresh = None;
+        let marks: Vec<InlineToken> = writing::brought(item)
             .into_iter()
             .map(|one| match one {
                 Brought::Picture(picture) => {
-                    let n = self.next_picture;
-                    self.next_picture += 1;
-                    self.pictures.push((n, picture));
-                    // One is being drawn on: the new one is, next. Not while the box hands it over.
-                    if self.drawing_open {
-                        cx.defer_in(window, move |this, window, cx| this.draw_on(n, window, cx));
-                    }
-                    InlineToken::new(picture_id(n), wire::picture_mark(n))
+                    b.pictures.push((next, picture));
+                    fresh = Some(next);
+                    next += 1;
+                    b.next_picture = next;
+                    writing::picture_token(next - 1)
                 }
-                Brought::File(path) => file_token(&path),
+                Brought::File(path) => writing::file_token(&path),
             })
             .collect();
-        self.put_marks(self.input.clone(), marks, window, cx)
-    }
-
-    /// The same in one's own words on a card. An answer to a card is words only, so a picture is
-    /// kept as a file and the words say where it is, for Claude to look at; the box shows it as
-    /// `[Image n]`, like the message box.
-    pub fn paste_in_words(&mut self, words: Entity<TextareaState>, item: &ClipboardItem, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let dir = memory::folder().join("pictures");
-        let mut marks = Vec::new();
-        for one in brought(item) {
-            let picture = match one {
-                Brought::Picture(picture) => picture,
-                Brought::File(path) => {
-                    marks.push(file_token(&path));
-                    continue;
-                }
-            };
-            let n = self.next_picture;
-            self.next_picture += 1;
-            let ext = match picture.format {
-                ImageFormat::Jpeg => "jpg",
-                ImageFormat::Gif => "gif",
-                ImageFormat::Webp => "webp",
-                _ => "png",
-            };
-            let file = dir.join(format!("{}.{ext}", uuid::Uuid::new_v4()));
-            if std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&file, &picture.bytes)).is_ok() {
-                marks.push(InlineToken::new(picture_id(n), format!("[Image: {}]", file.display())).with_label(wire::picture_mark(n)));
-            }
-        }
-        self.put_marks(words, marks, window, cx)
-    }
-
-    /// Writes the marks in a box where its cursor is, a space after each. False with none.
-    fn put_marks(&mut self, words: Entity<TextareaState>, marks: Vec<InlineToken>, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if marks.is_empty() {
             return false;
         }
+        let (input, id) = (b.input.clone(), id.clone());
+        // One is being drawn on: the new one is, next.
+        let fresh = fresh.filter(|_| b.drawing_open);
         // The box may be the one handing the paste over: it is written in once it is done.
-        cx.defer_in(window, move |_, window, cx| {
-            words.update(cx, |input, cx| {
-                for mark in marks {
-                    let text = mark.text().clone();
-                    if input.replace_with_token(mark, window, cx).is_err() {
-                        // A name with a line break in it: as plain text, on one line.
-                        input.insert(text.replace(char::is_control, " "), window, cx);
-                    }
-                    input.insert(" ", window, cx);
-                }
-            });
-            cx.notify();
+        cx.defer_in(window, move |this, window, cx| {
+            writing::put_marks(&input, marks, window, cx);
+            if let Some(n) = fresh {
+                this.draw_on(&id, n, window, cx);
+            }
+            this.pictures_changed(&id, cx);
         });
         cx.notify();
         true
     }
 
-    /// Files let go anywhere on the session go in the message box, ready to be written after.
+    /// Files let go anywhere on the session go in the message box, ready to be written after — or in
+    /// the box under the picture being drawn on.
     fn dropped(&mut self, paths: &ExternalPaths, window: &mut Window, cx: &mut Context<Self>) {
         // A file read at full width hides the box: it comes back.
         self.viewer_wide = false;
-        self.paste(&carried(paths), window, cx);
-        self.focus_input(window, cx);
+        let id = self.drawing_box().unwrap_or(BoxId::Message);
+        self.dropped_in(&id, paths, window, cx);
     }
 
-    /// Files let go on the box for one's own words on a card stay in that box.
-    pub fn dropped_in_words(&mut self, words: Entity<TextareaState>, paths: &ExternalPaths, window: &mut Window, cx: &mut Context<Self>) {
-        self.paste_in_words(words.clone(), &carried(paths), window, cx);
-        words.update(cx, |input, cx| input.focus(window, cx));
+    /// Files let go on a box stay in that box.
+    fn dropped_in(&mut self, id: &BoxId, paths: &ExternalPaths, window: &mut Window, cx: &mut Context<Self>) {
+        self.paste(id, &writing::carried(paths), window, cx);
+        self.focus_box(id, window, cx);
     }
 
-    /// The pictures whose `[Image n]` is still in the text, in the order the text names them.
-    fn named_pictures(&self, cx: &App) -> Vec<(std::ops::Range<usize>, usize)> {
-        let input = self.input.read(cx);
-        let mut named: Vec<(std::ops::Range<usize>, usize)> = input
-            .tokens()
-            .iter()
-            .filter_map(|span| {
-                let n = span.token().id().strip_prefix("picture-")?.parse().ok()?;
-                self.pictures.iter().any(|(p, _)| *p == n).then(|| (span.range(), n))
-            })
-            .collect();
-        named.sort_by_key(|(range, _)| range.start);
-        named
-    }
-
-    /// A picture whose `[Image n]` was deleted from the text is gone too.
-    fn forget_unnamed_pictures(&mut self, cx: &mut Context<Self>) {
-        if self.pictures.is_empty() {
-            return;
+    /// Gives a picture of a box the conversation's place, to be drawn on: the box stays under it.
+    fn draw_on(&mut self, id: &BoxId, n: usize, window: &mut Window, cx: &mut Context<Self>) {
+        for other in self.box_ids().iter().filter(|o| *o != id) {
+            if let Some(b) = self.writing_mut(other) {
+                b.drawing_open = false;
+            }
         }
-        let named: Vec<usize> = self.named_pictures(cx).into_iter().map(|(_, n)| n).collect();
-        let before = self.pictures.len();
-        self.pictures.retain(|(n, _)| named.contains(n));
-        if self.pictures.len() != before {
-            self.pictures_changed(cx);
-        }
-    }
-
-    /// The picture takes the conversation's place, to be drawn on.
-    pub fn draw_on(&mut self, n: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let drawing = match &self.drawing {
+        let Some(b) = self.writing(id) else { return };
+        let pictures = b.pictures.clone();
+        let drawing = match &b.drawing {
             Some(drawing) => drawing.clone(),
             None => {
                 let drawing = cx.new(DrawingView::new);
-                cx.subscribe_in(&drawing, window, |this, _, event, window, cx| match event {
-                    DrawingEvent::Close => this.close_drawing(window, cx),
+                let id = id.clone();
+                cx.subscribe_in(&drawing, window, move |this, _, event, window, cx| match event {
+                    DrawingEvent::Close => this.close_drawing(&id, window, cx),
                     DrawingEvent::ToBox => {
-                        this.drew_last = true;
-                        this.focus_input(window, cx);
+                        if let Some(b) = this.writing_mut(&id) {
+                            b.drew_last = true;
+                        }
+                        this.focus_box(&id, window, cx);
                         cx.notify();
                     }
                 })
                 .detach();
-                self.drawing = Some(drawing.clone());
                 drawing
             }
         };
-        let pictures = self.pictures.clone();
         drawing.update(cx, |d, cx| {
             d.follow(&pictures, cx);
             d.show(n, cx);
         });
-        self.drawing_open = true;
-        self.focus_input(window, cx);
+        if let Some(b) = self.writing_mut(id) {
+            b.drawing = Some(drawing);
+            b.drawing_open = true;
+        }
+        self.focus_box(id, window, cx);
         cx.notify();
     }
 
-    fn close_drawing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.drawing_open = false;
-        self.drew_last = false;
-        self.focus_input(window, cx);
+    fn close_drawing(&mut self, id: &BoxId, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(b) = self.writing_mut(id) {
+            b.drawing_open = false;
+            b.drew_last = false;
+        }
+        if let BoxId::Card { id, .. } = id {
+            self.remeasure_card(id, cx);
+        }
+        self.focus_box(id, window, cx);
         cx.notify();
     }
 
     /// What is drawn on, for as long as it is on the screen.
     pub fn drawing(&self) -> Option<&Entity<DrawingView>> {
-        self.drawing.as_ref().filter(|_| self.drawing_open)
+        self.writing(&self.drawing_box()?)?.drawing.as_ref()
     }
 
-    fn pictures_changed(&mut self, cx: &mut Context<Self>) {
-        if self.pictures.is_empty() {
-            self.drawing_open = false;
+    fn pictures_changed(&mut self, id: &BoxId, cx: &mut Context<Self>) {
+        let Some(b) = self.writing_mut(id) else { return };
+        if b.pictures.is_empty() {
+            b.drawing_open = false;
         }
-        if let Some(drawing) = &self.drawing {
-            let pictures = self.pictures.clone();
+        if let Some(drawing) = b.drawing.clone() {
+            let pictures = b.pictures.clone();
             drawing.update(cx, |d, cx| d.follow(&pictures, cx));
+        }
+        // A card is as tall as what is on it.
+        if let BoxId::Card { id, .. } = id {
+            self.remeasure_card(id, cx);
         }
         cx.notify();
     }
 
     /// A thumbnail clicked away takes its `[Image n]` out of the text with it.
-    fn drop_picture(&mut self, n: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let range = self.named_pictures(cx).into_iter().find(|(_, p)| *p == n).map(|(r, _)| r);
-        self.pictures.retain(|(p, _)| *p != n);
-        self.pictures_changed(cx);
+    fn drop_picture(&mut self, id: &BoxId, n: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(b) = self.writing_mut(id) else { return };
+        let range = b.named_pictures(cx).into_iter().find(|(_, p)| *p == n).map(|(r, _)| r);
+        b.pictures.retain(|(p, _)| *p != n);
+        let input = b.input.clone();
+        self.pictures_changed(id, cx);
         if let Some(range) = range {
-            self.input.update(cx, |input, cx| {
+            input.update(cx, |input, cx| {
                 // The space that came with it goes as well.
                 let end = if input.value()[range.end..].starts_with(' ') { range.end + 1 } else { range.end };
                 input.set_selected_range(range.start..end, cx);
@@ -2351,33 +2319,10 @@ impl SessionView {
         cx.notify();
     }
 
-    /// What goes to Claude: the text, its pictures numbered 1, 2… in the order it names them.
-    fn text_and_pictures(&mut self, cx: &mut Context<Self>) -> (String, Vec<Picture>) {
-        let raw = self.input.read(cx).value().to_string();
-        let named = self.named_pictures(cx);
-        let mut text = String::with_capacity(raw.len());
-        let mut pictures = Vec::new();
-        let mut going = Vec::new();
-        let drawing = self.drawing.take();
-        self.drawing_open = false;
-        self.drew_last = false;
-        let mut from = 0;
-        for (range, n) in named {
-            let Some((_, image)) = self.pictures.iter().find(|(p, _)| *p == n) else { continue };
-            // Drawn on, it goes with what was drawn.
-            pictures.push(match drawing.as_ref().and_then(|d| d.read(cx).finished(n)) {
-                Some(bytes) => Picture { media_type: "image/png".into(), bytes },
-                None => Picture { media_type: image.format.mime_type().to_string(), bytes: image.bytes.clone() },
-            });
-            going.push(n);
-            text.push_str(&raw[from..range.start]);
-            text.push_str(&wire::picture_mark(pictures.len()));
-            from = range.end;
-        }
-        text.push_str(&raw[from..]);
-        self.pictures.clear();
-        let legend = drawing.map(|d| d.read(cx).legend(&going)).unwrap_or_default();
-        (with_legend(text.trim(), &legend), pictures)
+    /// The message as it goes to Claude: the text, its pictures numbered 1, 2… in the order it
+    /// names them.
+    fn text_and_pictures(&self, cx: &App) -> (String, Vec<Picture>) {
+        self.message.said(1, cx, |n, _| Ok(wire::picture_mark(n))).unwrap_or_default()
     }
 
     /// The arrows, Enter and the space bar on the question Claude is waiting on, while the box
@@ -2392,7 +2337,7 @@ impl SessionView {
                 let after = draft.question();
                 // Another question came up: if the keyboard was in the words of the one that
                 // folded, it goes to the words of this one.
-                let words = |q: usize| self.drafts.get(&id).and_then(|d| d.words(q).cloned());
+                let words = |q: usize| self.drafts.get(&id).and_then(|d| d.boxes().get(q)).map(|b| b.input.clone());
                 if after != before
                     && words(before).is_some_and(|w| w.read(cx).focus_handle(cx).is_focused(window))
                     && let Some(w) = words(after)
@@ -2413,7 +2358,7 @@ impl SessionView {
                 };
                 if c == question.choices.len() {
                     // The box for one's own words.
-                    let Some(own) = draft.words(q).cloned() else { return true };
+                    let Some(own) = draft.boxes().get(q).map(|b| b.input.clone()) else { return true };
                     if own.read(cx).focus_handle(cx).is_focused(window) {
                         // Enter in it, empty: on to the next question.
                         if key == "enter" {
@@ -2444,10 +2389,10 @@ impl SessionView {
         let now = draft.question();
         if let Some(next) = draft.next_missing(questions, now, cx) {
             // The keyboard goes with the question only from the words of the one before.
-            let in_words = draft.words(now).is_some_and(|w| w.read(cx).focus_handle(cx).is_focused(window));
+            let in_words = draft.boxes().get(now).is_some_and(|b| b.is_focused(window, cx));
             self.go_to_question(id, next, window, cx);
             if !in_words {
-                self.input.update(cx, |input, cx| input.focus(window, cx));
+                self.message.input.update(cx, |input, cx| input.focus(window, cx));
             }
         } else {
             // Nothing goes while this one is still empty.
@@ -2472,14 +2417,11 @@ impl SessionView {
         self.question_done(id, &questions, window, cx);
     }
 
-    /// The keyboard is in the still empty box for the own words of the question being answered.
-    fn in_empty_own_words(&self, window: &Window, cx: &App) -> bool {
+    /// The keyboard is in the box for the own words of the question being answered.
+    fn in_own_words(&self, window: &Window, cx: &App) -> bool {
         let Some((id, _)) = self.open_questions() else { return false };
         let Some(draft) = self.drafts.get(&id) else { return false };
-        draft.words(draft.question()).is_some_and(|w| {
-            let w = w.read(cx);
-            w.focus_handle(cx).is_focused(window) && w.value().is_empty()
-        })
+        draft.boxes().get(draft.question()).is_some_and(|b| b.is_focused(window, cx))
     }
 
     /// The box being written in on a card was drawn, with this part of the conversation in sight:
@@ -2491,7 +2433,7 @@ impl SessionView {
             return;
         }
         let Some((id, _)) = self.open_questions() else { return };
-        let Some(drawn) = self.drafts.get(&id).and_then(|d| d.drawn(d.question())).map(|d| d.get()) else { return };
+        let Some(drawn) = self.drafts.get(&id).and_then(|d| d.boxes().get(d.question())).map(|b| b.drawn.get()) else { return };
         let missing = drawn.bottom() + AIR - seen.bottom();
         if missing > px(0.5) {
             self.scroll.update(cx, |s, cx| {
@@ -2501,11 +2443,6 @@ impl SessionView {
             });
             cx.notify();
         }
-    }
-
-    /// The box for one's own words on a card, when it has the keyboard.
-    fn focused_words(&self, window: &Window, cx: &App) -> Option<Entity<TextareaState>> {
-        self.drafts.values().flat_map(|d| (0..d.count_words()).filter_map(|q| d.words(q))).find(|w| w.read(cx).focus_handle(cx).is_focused(window)).cloned()
     }
 
     /// Where the card of a question sits among the messages.
@@ -2811,8 +2748,7 @@ impl SessionView {
             }
             Item::Tool { .. } => self.steps_row(ix, cx),
             Item::Ask(ask) => {
-                let list = self.words_list(&ask.request_id, cx);
-                asks::card(ix, &ask, self.drafts.get(&ask.request_id), list, self.cwd(), cx)
+                asks::card(ix, &ask, self.drafts.get(&ask.request_id), self, cx)
             }
             Item::Notice { text, bad } => {
                 div().text_sm().text_color(if bad { cx.theme().danger } else { muted }).child(text).into_any_element()
@@ -3085,7 +3021,7 @@ impl SessionView {
     /// goes as if Send had been pressed. Nothing written is left behind, and what went is in sight.
     fn press(&mut self, command: &str, window: &mut Window, cx: &mut Context<Self>) {
         let text = commands::joined(&self.input_text(cx), command);
-        put(&self.input, &text, window, cx);
+        put(&self.message.input, &text, window, cx);
         self.send(window, cx);
         cx.notify();
     }
@@ -3629,12 +3565,13 @@ impl SessionView {
 
     /// A picture of the message: a double click opens it to be drawn on, the × takes it out. While
     /// one is being drawn on, a click goes to another.
-    fn thumbnail(&self, n: usize, picture: &Arc<Image>, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let count = self.drawing.as_ref().map_or(0, |d| d.read(cx).count(n));
-        let front = self.drawing().is_some_and(|d| d.read(cx).shown() == n);
+    fn thumbnail(&self, id: &BoxId, b: &WritingBox, n: usize, picture: &Arc<Image>, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let count = b.drawing.as_ref().map_or(0, |d| d.read(cx).count(n));
+        let front = b.drawing_open && b.drawing.as_ref().is_some_and(|d| d.read(cx).shown() == n);
+        let (away, on) = (id.clone(), id.clone());
         let corner = || div().absolute().px_1().text_xs().bg(cx.theme().background);
         div()
-            .id(("picture", n))
+            .id(id.element("picture", n))
             .role(Role::Button)
             .aria_label(if count > 0 { format!("{}, {count} marks", wire::picture_mark(n)) } else { wire::picture_mark(n) })
             .test_support()
@@ -3651,7 +3588,7 @@ impl SessionView {
             .when(count > 0, |d| d.child(corner().bottom_0().left_0().rounded_tr_md().child(format!("✎ {count}"))))
             .child(
                 corner()
-                    .id(("picture-remove", n))
+                    .id(id.element("picture-remove", n))
                     .role(Role::Button)
                     .aria_label("Take the picture out")
                     .test_support()
@@ -3662,14 +3599,64 @@ impl SessionView {
                     .child("×")
                     .on_click(cx.listener(move |this, _, window, cx| {
                         cx.stop_propagation();
-                        this.drop_picture(n, window, cx);
+                        this.drop_picture(&away, n, window, cx);
                     })),
             )
             .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
-                if this.drawing_open || e.click_count() == 2 {
-                    this.draw_on(n, window, cx);
+                if this.writing(&on).is_some_and(|b| b.drawing_open) || e.click_count() == 2 {
+                    this.draw_on(&on, n, window, cx);
                 }
             }))
+    }
+
+    /// A box to write to Claude in, whichever it is: its pictures over it, and in it the list for what
+    /// is being typed. `edge` is the colour round it.
+    pub fn writing_box(&self, id: &BoxId, edge: Hsla, cx: &mut Context<Self>) -> AnyElement {
+        let Some(b) = self.writing(id) else { return div().into_any_element() };
+        let list = self.list(id, cx);
+        let drawn = b.drawn.clone();
+        let message = *id == BoxId::Message;
+        let (view, pasted, let_go) = (cx.weak_entity(), id.clone(), id.clone());
+        let (family, size) = look::body(cx);
+        let lit = cx.theme().foreground;
+        let name: ElementId = match id {
+            BoxId::Message => "composer-box".into(),
+            BoxId::Card { n, .. } => ("own-words", *n).into(),
+        };
+        let input = div()
+            .id(name)
+            .test_support()
+            .relative()
+            .w_full()
+            .map(|d| if message { d.rounded_lg().border_2() } else { d.rounded_md().border_1() })
+            .border_color(edge)
+            // A file held over the session: this is where it will go.
+            .when(message, |d| d.group_drag_over::<ExternalPaths>(SESSION, move |s| s.border_color(lit)))
+            // The same over the box itself: without it gpui gives the box no place to look at.
+            .drag_over::<ExternalPaths>(move |s, _, _, _| s.border_color(lit))
+            .when(!message, |d| {
+                d.on_drop(cx.listener(move |this, paths: &ExternalPaths, window, cx| this.dropped_in(&let_go, paths, window, cx)))
+            })
+            .child(canvas(move |bounds, _, _| drawn.set(bounds), |_, _, _, _| {}).absolute().top_0().left_0().size_full())
+            .child(
+                Textarea::new(&b.input)
+                    // The message box's edge has the colour of the state; a card's box has its own.
+                    .bordered(!message)
+                    .font_family(family)
+                    .text_size(size)
+                    .on_paste(move |item, window, cx| view.update(cx, |this, cx| this.paste(&pasted, item, window, cx)).unwrap_or(false)),
+            )
+            .children(list);
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .when(!b.pictures.is_empty(), |d| {
+                d.child(div().flex().flex_wrap().gap_2().children(b.pictures.iter().map(|(n, picture)| self.thumbnail(id, b, *n, picture, cx))))
+            })
+            .child(input)
+            .into_any_element()
     }
 
     /// The line that says Claude is alive while it works.
@@ -3727,7 +3714,8 @@ impl SessionView {
     fn pinned(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let ix = self.session.talk.open_ask()?;
         let Item::Ask(ask) = &self.session.talk.items[ix] else { return None };
-        asks::pinned(ix, ask, self.drafts.get(&ask.request_id)?, cx)
+        let drawing = matches!(self.drawing_box(), Some(BoxId::Card { .. }));
+        asks::pinned(ix, ask, self.drafts.get(&ask.request_id)?, self, drawing, cx)
     }
 
     /// The messages written while a card waits, each with a way to take it back.
@@ -3774,8 +3762,9 @@ impl SessionView {
     }
 
     fn composer(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
-        let list = self.list(cx);
-        let drawn = self.box_drawn.clone();
+        // While a picture of an answer is drawn on, its card is not in sight: its box is here.
+        let id = self.drawing_box().unwrap_or(BoxId::Message);
+        let message = id == BoxId::Message;
         let signed_out = self.session.talk.needs_login;
         let talk = &self.session.talk;
         let phase = talk.phase;
@@ -3785,10 +3774,12 @@ impl SessionView {
         let model = if talk.model.is_empty() { "Model".to_string() } else { format!("Model: {}", model_name(&talk.model)) };
         let next = self.next_button(cx);
         let alive = self.alive(cx);
-        let view = cx.weak_entity();
         let plan = self.pinned(cx);
         let queued = self.queued_rows(cx);
-        let (family, size) = look::body(cx);
+        // The box wears the colour of the state, as the bar on top does: a look down to the left says
+        // where things stand.
+        let edge = if message { colour } else { gpui_kit::transparent_black() };
+        let writing = self.writing_box(&id, edge, cx);
         div()
             .when_some(plan, |d, plan| {
                 d.border_t_1().border_color(colour).child(div().id("pinned").test_support().pt_2().pb_2().child(plan))
@@ -3800,9 +3791,6 @@ impl SessionView {
             .flex_col()
             .gap_2()
             .when_some(queued, |d, q| d.child(q))
-            .when(!self.pictures.is_empty(), |d| {
-                d.child(div().flex().gap_2().children(self.pictures.iter().map(|(n, picture)| self.thumbnail(*n, picture, cx))))
-            })
             .when(signed_out, |d| {
                 d.child(
                     div()
@@ -3822,44 +3810,22 @@ impl SessionView {
                         ),
                 )
             })
-            .child(
-                // The box wears the colour of the state, as the bar on top does: a look down to the
-                // left says where things stand.
-                div()
-                    .id("composer-box")
-                    .test_support()
-                    .relative()
-                    .rounded_lg()
-                    .border_2()
-                    .border_color(colour)
-                    // A file held over the session: this is where it will go.
-                    .group_drag_over::<ExternalPaths>(SESSION, |s| s.border_color(cx.theme().foreground))
-                    // The same over the box itself: without it gpui gives the box no place to look at.
-                    .drag_over::<ExternalPaths>(|s, _, _, cx| s.border_color(cx.theme().foreground))
-                    .child(canvas(move |bounds, _, _| drawn.set(bounds), |_, _, _, _| {}).absolute().top_0().left_0().size_full())
-                    .child(
-                        Textarea::new(&self.input)
-                            .bordered(false)
-                            .font_family(family)
-                            .text_size(size)
-                            .on_paste(move |item, window, cx| {
-                                view.update(cx, |this, cx| this.paste(item, window, cx)).unwrap_or(false)
-                            }),
-                    )
-                    .when_some(list, |d, list| d.child(list)),
-            )
+            .child(writing)
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(
-                        Button::new("send")
-                            .label(format!("Send  {}", crate::desk::shown_key("enter")))
-                            .small()
-                            .primary()
-                            .on_click(cx.listener(|this, _, window, cx| this.send(window, cx))),
-                    )
+                    // An answer has its own button, over the box.
+                    .when(message, |d| {
+                        d.child(
+                            Button::new("send")
+                                .label(format!("Send  {}", crate::desk::shown_key("enter")))
+                                .small()
+                                .primary()
+                                .on_click(cx.listener(|this, _, window, cx| this.send(window, cx))),
+                        )
+                    })
                     .when(stand == look::Stand::Stopped, |d| {
                         d.child(
                             Button::new("resume")
@@ -4254,47 +4220,6 @@ fn said_first(text: &str) -> String {
 }
 
 /// Fills the box and leaves the cursor at the end, where the next word goes.
-fn put(input: &Entity<TextareaState>, text: &str, window: &mut Window, cx: &mut App) {
-    let line = text.matches('\n').count() as u32;
-    let character = text.rsplit('\n').next().unwrap_or_default().encode_utf16().count() as u32;
-    input.update(cx, |input, cx| {
-        input.set_value(text.to_string(), window, cx);
-        input.set_cursor_position(gpui_kit::component::input::Position { line, character }, window, cx);
-    });
-}
-
-/// Something pasted, or dropped from outside the window.
-enum Brought {
-    Picture(Arc<Image>),
-    /// A file that is not a picture Claude can be shown, or a folder: it is named, never read.
-    File(PathBuf),
-}
-
-/// What is on the clipboard besides words: pictures, copied as such or as files, and other files.
-fn brought(item: &ClipboardItem) -> Vec<Brought> {
-    let mut all = Vec::new();
-    for entry in &item.entries {
-        match entry {
-            ClipboardEntry::Image(image) => all.push(Brought::Picture(Arc::new(image.clone()))),
-            ClipboardEntry::ExternalPaths(paths) => all.extend(paths.paths().iter().map(|path| {
-                let format = match path.extension().and_then(|e| e.to_str()).map(str::to_lowercase).as_deref() {
-                    Some("png") => Some(ImageFormat::Png),
-                    Some("jpg" | "jpeg") => Some(ImageFormat::Jpeg),
-                    Some("gif") => Some(ImageFormat::Gif),
-                    Some("webp") => Some(ImageFormat::Webp),
-                    _ => None,
-                };
-                match format.and_then(|format| Some((format, std::fs::read(path).ok()?))) {
-                    Some((format, bytes)) => Brought::Picture(Arc::new(Image::from_bytes(format, bytes))),
-                    None => Brought::File(path.clone()),
-                }
-            })),
-            ClipboardEntry::String(_) => {}
-        }
-    }
-    all
-}
-
 /// Looked at after every drawing of the conversation, and done once the drawing is over: nothing
 /// moves in the middle of one.
 fn keep_words_in_sight(view: &WeakEntity<SessionView>, seen: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
@@ -4316,45 +4241,6 @@ fn drag_after_typing(window: &mut Window) {
             });
         }
     });
-}
-
-/// Files dragged in, as if they had been copied and pasted.
-fn carried(paths: &ExternalPaths) -> ClipboardItem {
-    ClipboardItem { entries: vec![ClipboardEntry::ExternalPaths(paths.clone())] }
-}
-
-/// A file in a box: its name is what is seen, where it is is what Claude reads.
-fn file_token(path: &std::path::Path) -> InlineToken {
-    let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
-    InlineToken::new(format!("file-{}", path.display()), links::file_mark(path)).with_label(format!("[{}]", short_name(&name)))
-}
-
-/// A long name cut in the middle, so that how it begins and what kind of file it is both stay.
-fn short_name(name: &str) -> String {
-    const LONGEST: usize = 40;
-    const END: usize = 12;
-    let letters: Vec<char> = name.chars().collect();
-    if letters.len() <= LONGEST {
-        return name.to_string();
-    }
-    let start: String = letters[..LONGEST - END - 1].iter().collect();
-    let end: String = letters[letters.len() - END..].iter().collect();
-    format!("{}…{}", start.trim_end(), end.trim_start())
-}
-
-/// What a message says, and under it what the numbers on its pictures are. A k0 action stays the last
-/// thing it says.
-fn with_legend(text: &str, legend: &str) -> String {
-    if legend.is_empty() {
-        return text.to_string();
-    }
-    let action = commands::ending(text).unwrap_or_default();
-    let said = text[..text.len() - action.len()].trim_end();
-    [said, legend, action].into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join("\n\n")
-}
-
-fn picture_id(n: usize) -> String {
-    format!("picture-{n}")
 }
 
 fn step_mark(state: ToolState, cx: &App) -> (&'static str, Hsla) {
@@ -4422,14 +4308,6 @@ mod tests {
         assert_eq!(super::clock(Duration::from_secs(34)), "34s");
         assert_eq!(super::clock(Duration::from_secs(72)), "1m 12s");
         assert_eq!(super::clock(Duration::from_secs(3780)), "1h 03m");
-    }
-
-    #[test]
-    fn a_long_file_name_keeps_its_ends() {
-        assert_eq!(super::short_name("notes.pdf"), "notes.pdf");
-        let long = "245_PN Agenda Nord 2026-27 INIZIO corso_KET_venerd_261216_153553.pdf";
-        assert_eq!(super::short_name(long), "245_PN Agenda Nord 2026-27…6_153553.pdf");
-        assert!(super::short_name(&"è".repeat(90)).chars().count() <= 40);
     }
 
     #[test]
