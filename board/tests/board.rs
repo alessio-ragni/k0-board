@@ -623,6 +623,7 @@ fn a_title_missing_and_the_key(dark: bool) {
     let new = |r: &mut Rig| {
         r.click("new-story");
         r.click("new-kind-story");
+        r.click("editor-repo");
         r.click(("editor-repo-row", 0usize));
     };
     let press = |r: &mut Rig, key: &'static str| {
